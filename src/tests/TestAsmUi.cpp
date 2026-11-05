@@ -10919,14 +10919,19 @@ int scenarioTplMask() {
     // ---- ② 画笔按住拖一笔：进草稿、一步（步名带模板名与颜色）、红色叠着、马上排重训，画笔接着装着
     expect(pCtl->imageSource() == TplImageSource::Train, "the training image is shown (live retrain uses it)");
     const int nIdx0 = fnIdx();
+    const qsizetype nVer0 = pCtl->versionRows().size();   // 20261104 ZJH P5-6b 涂之前的版本数
     expect(pPage->setBrushSizeUi(20), "brush 20 px");
     viewDrag(pView, fnAt(0.15, 0.2), fnAt(0.35, 0.2));
     pump(200);
     expect(fnArea(false) > 0.0 && fnIdx() == nIdx0 + 1 && pView->editRegionShown(), "a brush stroke is one step, drawn red", QString::number(fnIdx() - nIdx0));
     const QString strStep0 = pSession->stack()->text(nIdx0);   // 20261104 ZJH 这一步的名字
     expect(strStep0.contains(strShape) && strStep0.contains(QStringLiteral("不关注")), "the step names the template and the colour", strStep0);
-    expect(pCtl->retrainScheduled(), "the stroke schedules a live retrain");
-    pCtl->setLiveRetrain(false);   // 20261104 ZJH 后面只核涂抹（常数灰图训不出模型，防抖到点会训一次失败、提示行被改写）
+    // 20261104 ZJH P5-6b 一段涂抹只留一版：涂抹段里一笔只排预览与停手正式训，不马上重训；预览画上来之后栈里只多那一笔、版本一个没加
+    expect(pCtl->maskSession() && pCtl->maskCommitPending() && !pCtl->retrainScheduled(), "the stroke starts a preview and the idle commit, not an immediate retrain");
+    expect(pumpUntil([&] { return pCtl->maskPreviewShown() && !pCtl->maskPreviewPending(); }, 15000), "the preview of the stroke is drawn");
+    expect(fnIdx() == nIdx0 + 1 && pCtl->versionRows().size() == nVer0, "a preview adds no undo step and no version",
+           QStringLiteral("%1 / %2").arg(fnIdx() - nIdx0).arg(pCtl->versionRows().size() - nVer0));
+    pCtl->setLiveRetrain(false);   // 20261104 ZJH 后面只核涂抹（常数灰图训不出模型，停手到点会训一次失败、提示行被改写）
     expect(pView->roiEditing() && pPage->maskMode() == TemplatePage::MaskMode::Brush, "the brush is armed again for the next stroke");
     // ---- ③ 不关注但计分 + 矩形：盖住画笔那一笔的右半——那一半从红挪到黄（一个像素只属于一层）；手柄挂着
     expect(pPage->setMaskColorUi(MaskColor::Score) && pPage->setMaskModeUi(TemplatePage::MaskMode::Rect) && pView->roiDrawing(), "score colour, rect mode drags");
@@ -11087,6 +11092,7 @@ int scenarioTplMask() {
     pPage->toolButton(TplTool::Origin)->click();
     pump(200);
     expect(!pPage->regionSessionActive() && !pPage->maskBarShown() && !pView->roiDrawing() && !pView->roiEditing(), "the origin tool ends painting, the paint bar hides");
+    expect(!pCtl->maskSession(), "the paint session on the controller ends with it");   // 20261104 ZJH P5-6b
     expect(pView->editRegionShown() && pView->secondEditRegionShown(), "both layers stay drawn on the image");
     // ---- ⑬ 再点「掩模」接着涂（画法、复制的那一块都还在）
     pPage->toolButton(TplTool::Mask)->click();
@@ -11139,6 +11145,7 @@ int scenarioTplMask() {
                QStringLiteral("%1,%2 -> %3,%4").arg(partA.dRow1).arg(partA.dCol1).arg(partB.dRow1).arg(partB.dCol1));
     }
     // 20261104 ZJH 训练中按 Ctrl+Z：涂抹不收（涂抹条、画笔都在）
+    pCtl->setMaskCommitIdleForTest(300);   // 20261104 ZJH P5-6b 停手 0.3 s 就正式训（缺省 5 s）
     pCtl->setLiveRetrain(true);
     viewDrag(pView, fnAt(0.45, 0.92), fnAt(0.55, 0.92));
     pump(100);

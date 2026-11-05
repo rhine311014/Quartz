@@ -56,11 +56,14 @@ struct CandidateBuild {
 // 20261011 ZJH 标签：v<N>-<yyyyMMddThhmmss>
 QString candidateTag(int nVersion, const QDateTime& now);
 // 20261011 ZJH 造候选：写新文件、给出候选建模键。nVersion = 生效后会是第几版（用在标签里）。失败时已写的文件删掉、*pErr 说原因
+// 20261104 ZJH P5-6b：strTag 非空 = 用它当文件标签（涂抹预览按序号起名「p3-…」——秒级的版本标签一秒里预览两次会撞名）；空 = candidateTag(nVersion, now)
 bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVariantMap& onlineModel, const TemplateDraft& draft, const CandidateImage& img,
                     const QString& strRecipesDir, const QString& strAssetPrefix, int nVersion, const QDateTime& now, CandidateBuild* pOut,
-                    QString* pErr);
+                    QString* pErr, const QString& strTag = QString());
 // 20261011 ZJH 丢弃候选：删这次新写的文件与候选主干下派生的模型文件
 void discardCandidate(const CandidateBuild& build, const QString& strRecipesDir);
+// 20261104 ZJH P5-6b：删 recipes 下涂抹预览的临时文件（文件名带「.p<序号>-<yyyyMMddTHHmmsszzz>.」）里最后修改早于 nOlderThanMs 的；交回删了几个。任意线程可调
+int sweepStalePreviewFiles(const QString& strRecipesDir, qint64 nOlderThanMs);
 // 20261011 ZJH 单模板形状匹配的原点：点 (dRow, dCol) 相对训练域（模型框减掩模）重心的偏移。训练域为空返回假
 bool originOffset(const QVariantMap& roi, const HalconCpp::HRegion* pMask, double dRow, double dCol, double* pRowOff, double* pColOff);
 

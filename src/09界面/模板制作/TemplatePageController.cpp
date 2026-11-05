@@ -115,6 +115,19 @@ TemplatePageController::TemplatePageController(vision::Solution& solution, const
     // 20261026 ZJH P2-t4：改了马上重训的防抖（单发；到点忙着就再等一会）
     m_retrainTimer.setSingleShot(true);
     connect(&m_retrainTimer, &QTimer::timeout, this, &TemplatePageController::onRetrainTimer);  // 20261031 ZJH 防抖到点：看要不要重训
+    // 20261104 ZJH P5-6b 评审：上次异常退出（被杀、断电）留下的涂抹预览临时文件——后台清掉 10 分钟前的（本进程刚写的不碰）
+    if (!m_hooks.strRecipesDir.isEmpty()) {
+        const QString strRecipes = m_hooks.strRecipesDir;
+        m_io.post([strRecipes](const std::atomic_bool&) -> BackgroundIo::Done {
+            sweepStalePreviewFiles(strRecipes, 10 * 60 * 1000);
+            return BackgroundIo::Done();
+        });
+    }
+    // 20261104 ZJH P5-6b 涂抹段：预览防抖、停手正式训（都单发）
+    m_previewTimer.setSingleShot(true);
+    connect(&m_previewTimer, &QTimer::timeout, this, &TemplatePageController::onPreviewTimer);
+    m_commitTimer.setSingleShot(true);
+    connect(&m_commitTimer, &QTimer::timeout, this, &TemplatePageController::onCommitTimer);
     if (m_pJob) {  // 20261031 ZJH 有回测作业才接它的信号
         // 20261031 ZJH 回测回来：判、生效或丢弃
         connect(m_pJob.get(), &TemplateBacktestJob::backtestFinished, this, &TemplatePageController::onBacktestFinished);
@@ -134,11 +147,16 @@ TemplatePageController::TemplatePageController(vision::Solution& solution, const
 TemplatePageController::~TemplatePageController() {
     // 20261015 ZJH Q12c-T5 还在写候选：作废（已写完的当场删，没写完的由 IO 线程写完后自己删），再限时停 IO 线程（之后的收尾一律不跑）
     if (m_pending.bActive && m_pending.pWrite) discardWrite(m_pending.pWrite);
+    if (m_pPreviewWrite) discardWrite(m_pPreviewWrite);   // 20261104 ZJH P5-6b 在写的预览候选：同样作废
     m_io.shutdown();  // 20261031 ZJH 限时停 IO 线程，之后的收尾一律不跑
     // 20261011 ZJH 先停作业（析构里等线程收尾），在途候选的文件删掉（没生效的东西不留在盘上）
     if (m_pJob) m_pJob->stop();
     m_pJob.reset();  // 20261031 ZJH 析构作业，等它的线程收尾
     if (m_pending.bActive) discardCandidate(m_pending.build, m_hooks.strRecipesDir);  // 20261031 ZJH 在途训练的候选文件删掉
+    // 20261104 ZJH P5-6b 预览的临时候选：画着的、排着的、在评的（作业已停，没人再读它们）一并删；在写的上面停 IO 前作废过了
+    discardCandidate(m_previewBuild, m_hooks.strRecipesDir);
+    discardCandidate(m_queuedPreviewBuild, m_hooks.strRecipesDir);
+    discardCandidate(m_previewEvalBuild, m_hooks.strRecipesDir);
     // 20261031 ZJH 审核 P3e：改用 removeTreeNoFollow——临时目录在系统临时目录下，里面若有联接点，QDir::removeRecursively 会钻进去删到别处
     foundation::removeTreeNoFollow(templateEvalTempDir());   // 20261011 ZJH Q2c 评审 F6：离线评估的临时模型（作业已停）
 }
@@ -201,6 +219,13 @@ void TemplatePageController::reset() {
     m_revert = PendingRevert();                        // 20261031 ZJH 在途撤回清掉
     m_nRevertToken = 0;       // 20261031 ZJH 撤回请求号清掉
     m_bEvalPending = false;   // 20261031 ZJH 欠着的评估不补了
+    // 20261104 ZJH P5-6b 涂抹段：换了方案，预览收掉、段作废（不正式训：草稿随下面一起清了）
+    m_commitTimer.stop();
+    discardPreview();
+    m_bMaskSession = false;
+    m_strSessionKey.clear();
+    m_bSessionUncommitted = false;
+    m_bPreviewShown = false;
     m_mapDraft.clear();       // 20261031 ZJH 草稿全清
     m_strSelected.clear();    // 20261031 ZJH 清掉选中
     m_hoImage = HalconCpp::HImage();  // 20261031 ZJH 清掉当前图
@@ -578,6 +603,22 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
     if (m_revert.bActive && m_nRevertToken != 0 && nToken == m_nRevertToken) {  // 20261031 ZJH 是撤回那次的评估
         m_nRevertToken = 0;  // 20261031 ZJH 撤回请求号清掉
         finishRevert(o);   // 20261011 ZJH 撤回那次评估回来了：写回
+    } else if (m_nPreviewToken != 0 && nToken == m_nPreviewToken) {   // 20261104 ZJH P5-6b 涂抹预览那次回来了
+        m_nPreviewToken = 0;                                      // 20261104 ZJH 没在评了
+        const CandidateBuild build = m_previewEvalBuild;          // 20261104 ZJH 它的候选
+        m_previewEvalBuild = CandidateBuild();
+        // 20261104 ZJH 还新鲜：没作废、这期间没再涂、段还开在这一条上、也没有更新的评估
+        const bool bFresh = !m_bPreviewEvalStale && nToken == m_nEvalToken && m_nPreviewEvalSerial == m_nMaskSerial && m_bMaskSession && current()
+                            && current()->key() == m_strSessionKey;
+        if (bFresh) {
+            discardCandidate(m_previewBuild, m_hooks.strRecipesDir);   // 20261104 ZJH 上一份预览的临时文件删掉
+            m_previewBuild = build;                                    // 20261104 ZJH 画着的换成这份
+            m_lastEval = o;                                            // 20261104 ZJH 画到图上（效果条、分数跟着）
+            m_bPreviewShown = true;                                    // 20261104 ZJH 记下画的是预览
+            emit imageReady();                                         // 20261104 ZJH 通知页面重画
+        } else {
+            discardCandidate(build, m_hooks.strRecipesDir);            // 20261104 ZJH 过时了：删
+        }
     } else if (nToken == m_nEvalToken && m_nWideToken != 0 && nToken == m_nWideToken) {   // 20261102 ZJH 第 1 刀 A5：全角度那一次回来了
         m_nWideToken = 0;                              // 20261102 ZJH 没在跑了
         m_lastEval.bWidePending = false;               // 20261102 ZJH 不再说「正在再找」
@@ -587,6 +628,7 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
         emit imageReady();  // 20261102 ZJH 通知页面重画（效果条换结论）
     } else if (nToken == m_nEvalToken) {  // 20261031 ZJH 是最新那次评估
         m_lastEval = o;   // 20261011 ZJH 最新那次：画到图上（更早的请求回来就丢）
+        m_bPreviewShown = false;   // 20261104 ZJH P5-6b 线上那份的评估：不再是预览
         m_bWideWanted = wantsWideRetry(o);             // 20261102 ZJH 第 1 刀 A5：没找到、范围不满一圈：要补一次全角度
         m_lastEval.bWidePending = m_bWideWanted;       // 20261102 ZJH 效果条先写「正在全角度再找一次」
         emit imageReady();  // 20261031 ZJH 通知页面重画
@@ -621,6 +663,16 @@ void TemplatePageController::startQueued() {
             emit revertFinished(false);   // 20261031 ZJH 通知页面与宿主：撤回结束、没成
         }
         return;             // 20261031 ZJH 一次只开一件
+    }
+    if (m_pQueuedPreview) {   // 20261104 ZJH P5-6b 排着的涂抹预览（还新鲜才发）
+        const std::unique_ptr<EvalTarget> pT = std::move(m_pQueuedPreview);   // 20261104 ZJH 取出
+        const CandidateBuild build = m_queuedPreviewBuild;                    // 20261104 ZJH 它的候选
+        m_queuedPreviewBuild = CandidateBuild();
+        if (m_nQueuedPreviewSerial == m_nMaskSerial && m_bMaskSession && current() && current()->key() == m_strSessionKey) {
+            startPreviewEval(*pT, build, m_nQueuedPreviewSerial);
+            return;               // 20261104 ZJH 一次只开一件
+        }
+        discardCandidate(build, m_hooks.strRecipesDir);   // 20261104 ZJH 过时了：删
     }
     if (m_bEvalPending) {   // 20261011 ZJH 最后补欠着的评估
         m_bEvalPending = false;  // 20261031 ZJH 欠着的清掉
@@ -718,7 +770,14 @@ void TemplatePageController::setMaskLayers(const HalconCpp::HRegion& hoMask, con
     // 20261104 ZJH 改了就生效（用户「改了就生效，不要应用按钮」）：调机态在训练图 / 调机图上马上重训（防抖合并连着的几笔，同建模参数那一路）
     if (m_bLiveRetrain) {
         if (liveRetrainImageOk()) {                          // 20261104 ZJH 眼前是训练图 / 调机图
-            scheduleRetrain();
+            // 20261104 ZJH P5-6b 涂抹段里：先预览、停手再正式训（一段只留一版）；不在段里（用例、别的入口）照旧马上重训
+            // 20261104 ZJH 评审 2：段开着却在别的条目上（撤销把选中换了过来）：先收那一段、在这一条上重开
+            if (m_bMaskSession && m_strSessionKey != m_strSelected) {
+                setMaskSession(false);
+                setMaskSession(true);
+            }
+            if (m_bMaskSession && m_strSessionKey == m_strSelected) onMaskDraftChanged();
+            else scheduleRetrain();
         } else {                                             // 20261104 ZJH 眼前这张会变：只进草稿（同建模参数，评审 S1）
             m_retrainTimer.stop();
             emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "改动进了草稿：换回「训练图」或工位的调机图才会马上重训（或点「训练」用眼前这张图训）"), 2);
@@ -791,6 +850,244 @@ void TemplatePageController::setDraftModelParam(const QString& strKey, const QVa
 void TemplatePageController::setLiveRetrain(bool bOn) {
     m_bLiveRetrain = bOn;              // 20261031 ZJH 记下开关
     if (!bOn) m_retrainTimer.stop();   // 20261026 ZJH 关掉：排着的不训
+    if (!bOn) {                        // 20261104 ZJH P5-6b：预览与停手正式训也停（改动留在草稿）
+        m_commitTimer.stop();
+        m_bSessionUncommitted = false;
+        discardPreview();
+        dropPreviewDisplay();          // 20261104 ZJH 评审 3：画面换回线上那份
+    }
+}
+
+// ---------------------------------------------------------------- 20261104 ZJH P5-6b 涂抹段（一段涂抹只留一版，见头文件 setMaskSession）
+
+// 20261104 ZJH 开 / 关涂抹段。关：预览收掉；段里有还没正式训的笔就马上正式训一次（同停手到点；忙着由防抖再等）
+void TemplatePageController::setMaskSession(bool bOn) {
+    if (bOn) {
+        if (m_bMaskSession && m_strSessionKey == m_strSelected) return;   // 20261104 ZJH 已开在这一条上
+        if (m_bMaskSession) setMaskSession(false);                        // 20261104 ZJH 开在别的条目上（宿主没先关）：先收上一段
+        m_bMaskSession = true;                                            // 20261104 ZJH 开
+        m_strSessionKey = m_strSelected;                                  // 20261104 ZJH 记下在哪一条上
+        m_bSessionUncommitted = false;                                    // 20261104 ZJH 还没涂
+        return;
+    }
+    if (!m_bMaskSession) return;                    // 20261104 ZJH 本来就没开
+    const bool bCommit = m_bSessionUncommitted;     // 20261104 ZJH 段里有还没正式训的笔
+    const QString strKey = m_strSessionKey;         // 20261104 ZJH 段在哪一条上
+    m_commitTimer.stop();                           // 20261104 ZJH 停手计时撤掉（下面要训就当场训）
+    discardPreview();                               // 20261104 ZJH 预览收掉（画面先留着，训完按线上重评）
+    m_bMaskSession = false;                         // 20261104 ZJH 关
+    m_strSessionKey.clear();
+    m_bSessionUncommitted = false;
+    if (bCommit && m_bLiveRetrain && m_strSelected == strKey && current()) {   // 20261104 ZJH 还在这一条上、调机态
+        m_strRetrainKey = m_strSelected;            // 20261104 ZJH 训这一条
+        onRetrainTimer();                           // 20261104 ZJH 同防抖到点（草稿没变 / 图不能训就作罢；忙着它自己再等）
+        // 20261104 ZJH 训不成（眼前的图不能训、草稿又回到线上那样）：画着的预览换回线上那份
+        if (!m_pending.bActive && !m_retrainTimer.isActive()) dropPreviewDisplay();
+        return;
+    }
+    // 20261104 ZJH 评审 2：段里有没训的笔、却已经不在那一条上（撤销把选中换走了）：说一句，改动留在那一条的草稿里
+    if (bCommit && m_strSelected != strKey && m_mapDraft.value(strKey).dirty()) {
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "「%1」涂的还没训练：回到那一条点「训练」").arg(strKey), 2);
+    }
+    dropPreviewDisplay();                           // 20261104 ZJH 不训：画着的预览换回线上那份
+}
+
+// 20261104 ZJH 画面上是预览：换回线上那份（训练过的重评；没训练过的没有可评的，清掉评估）
+void TemplatePageController::dropPreviewDisplay() {
+    if (!m_bPreviewShown) return;                   // 20261104 ZJH 画的本来就是线上那份
+    m_bPreviewShown = false;                        // 20261104 ZJH 不再说是预览
+    if (isTrained(m_onlineModel)) {
+        startEvalCurrent();                         // 20261104 ZJH 评线上那份（作业忙就欠着）
+    } else {
+        m_lastEval = EvalOutcome();                 // 20261104 ZJH 没有线上模型：清掉评估
+        emit imageReady();                          // 20261104 ZJH 通知页面重画
+    }
+}
+
+// 20261104 ZJH 用例：预览排着 / 在写 / 排着评 / 在评
+bool TemplatePageController::maskPreviewPending() const {
+    return m_previewTimer.isActive() || m_pPreviewWrite || m_pQueuedPreview || m_nPreviewToken != 0;
+}
+
+// 20261104 ZJH 涂抹段里草稿变了（涂了一笔、撤 / 重做了一笔）：在路上的预览过时；停手一会儿预览，再久一点正式训
+void TemplatePageController::onMaskDraftChanged(bool bFromUndo) {
+    ++m_nMaskSerial;                             // 20261104 ZJH 草稿换了一份
+    m_previewTimer.start(kRetrainDebounceMs);    // 20261104 ZJH 停手 0.6 s 先预览（又回到线上那样时预览那一下改画线上那份）
+    m_retrainTimer.stop();                       // 20261104 ZJH 段里不走「马上重训」（收尾那一次会把整份草稿一起训进去）
+    m_bSessionUncommitted = draft().dirty();     // 20261104 ZJH 评审 1：草稿回到线上那样就不欠训
+    // 20261104 ZJH 评审 1：涂了一笔才重新计停手；撤 / 重做只预览、计时撤掉（不然停手到点正式训会截掉重做，撤掉的训练步也会被训回来），段结束再补训
+    if (bFromUndo || !m_bSessionUncommitted) m_commitTimer.stop();
+    else m_commitTimer.start(m_nCommitIdleMs);
+}
+
+// 20261104 ZJH 预览防抖到点：段还开在这一条上、能训、不忙才写预览候选
+void TemplatePageController::onPreviewTimer() {
+    if (!m_bMaskSession || m_strSessionKey != m_strSelected || !current() || !m_bLiveRetrain) return;   // 20261104 ZJH 段关了 / 换了条目 / 关了自动
+    if (!liveRetrainImageOk() || !m_hoImage.IsInitialized() || !m_pJob) return;   // 20261104 ZJH 眼前这张不能训 / 没图 / 没评估器
+    if (busy()) {                                // 20261104 ZJH 正式训练 / 撤回在途：等它（回来按最新草稿再看）
+        m_previewTimer.start(kRetrainDebounceMs / 2);
+        return;
+    }
+    if (!draft().dirty()) {                      // 20261104 ZJH 又涂回线上那样：不预览，画线上那份
+        discardPreview();
+        dropPreviewDisplay();
+        return;
+    }
+    startPreview();                              // 20261104 ZJH 写预览候选
+}
+
+// 20261104 ZJH 写预览候选（IO 线程；同 train() 写候选那一段，但标签是预览序号、不登记版本、写完不回测）
+void TemplatePageController::startPreview() {
+    const TemplateEntry* pE = current();         // 20261104 ZJH 选中的条目
+    if (!pE) return;
+    if (m_pPreviewWrite) {                       // 20261104 ZJH 上一份还在写：作废（写完由后到的一方删）
+        discardWrite(m_pPreviewWrite);
+        m_pPreviewWrite.reset();
+    }
+    const TemplateEntry e = *pE;                                                              // 20261104 ZJH 拷一份进 IO 线程
+    const TrainKeys keys = trainKeysOf(e.strToolType, m_registry.paramSpecs(e.strToolType));  // 20261104 ZJH 条目的键集
+    const TemplateDraft d = draft();                                                          // 20261104 ZJH 此刻的草稿
+    const CandidateImage img{m_hoImage, m_strImageFile, m_strImageLabel};                     // 20261104 ZJH 眼前这张图
+    const QVariantMap onlineModel = m_onlineModel;                                            // 20261104 ZJH 线上建模键（候选从它改）
+    const QString strRecipes = m_hooks.strRecipesDir;                                         // 20261104 ZJH recipes 目录
+    const QString strPrefix = assetPrefixFor(e);                                              // 20261104 ZJH 资产前缀
+    // 20261104 ZJH 标签：预览序号 + 毫秒时刻（版本标签只到秒，一秒里预览两次会撞名；「p」开头一眼认得出是临时的）
+    const QString strTag = QStringLiteral("p%1-%2").arg(++m_nPreviewSeq).arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd'T'HHmmsszzz")));
+    const quint64 nSerial = m_nMaskSerial;       // 20261104 ZJH 按哪一刻的草稿写的（回来对不上就丢）
+    const auto pWrite = std::make_shared<CandidateWrite>();   // 20261104 ZJH 这次写（界面线程与 IO 线程共用）
+    m_pPreviewWrite = pWrite;
+    TemplatePageController* const pSelf = this;  // 20261104 ZJH 只抄进收尾，绝不在 IO 线程上解引用
+    m_io.post(
+        [pWrite, e, keys, onlineModel, d, img, strRecipes, strPrefix, strTag, nSerial, pSelf](const std::atomic_bool& bCancel) -> BackgroundIo::Done {
+            bool bAbandon = false;               // 20261104 ZJH 开写之前就作废了：不写
+            {
+                const std::lock_guard<std::mutex> guard(pWrite->mtx);
+                bAbandon = pWrite->bDiscarded || bCancel.load();
+            }
+            CandidateBuild build;                // 20261104 ZJH 写出的候选
+            QString strErr;                      // 20261104 ZJH 没写成的原因
+            bool bOk = false;                    // 20261104 ZJH 写成没有
+            if (!bAbandon) bOk = buildCandidate(e, keys, onlineModel, d, img, strRecipes, strPrefix, 0, QDateTime::currentDateTime(), &build, &strErr, strTag);
+            bool bSelfDelete = false;            // 20261104 ZJH 写的期间被作废：本线程删
+            {
+                const std::lock_guard<std::mutex> guard(pWrite->mtx);   // 20261104 ZJH 与作废互斥：谁后到谁删
+                if (pWrite->bDiscarded) {
+                    bSelfDelete = bOk;
+                } else {
+                    pWrite->bDone = true;
+                    pWrite->bOk = bOk;
+                    pWrite->build = build;
+                    pWrite->strErr = strErr;
+                }
+            }
+            if (bSelfDelete) discardCandidate(build, strRecipes);   // 20261104 ZJH 锁外删
+            return [pSelf, pWrite, nSerial]() { pSelf->onPreviewWritten(pWrite, nSerial); };
+        },
+        [this, pWrite, nSerial](const QString& strWhy) {   // 20261104 ZJH 写候选抛了异常：按没写成收尾
+            {
+                const std::lock_guard<std::mutex> guard(pWrite->mtx);
+                if (!pWrite->bDiscarded) {
+                    pWrite->bDone = true;
+                    pWrite->bOk = false;
+                    pWrite->strErr = strWhy;
+                }
+            }
+            onPreviewWritten(pWrite, nSerial);
+        });
+}
+
+// 20261104 ZJH 预览候选写回来（界面线程）：还新鲜就交评估（作业忙就排着），过时就删
+void TemplatePageController::onPreviewWritten(const std::shared_ptr<CandidateWrite>& pWrite, quint64 nSerial) {
+    if (!pWrite || m_pPreviewWrite != pWrite) return;   // 20261104 ZJH 已作废：文件由作废那一方 / IO 线程删了
+    m_pPreviewWrite.reset();                            // 20261104 ZJH 写的那一段结束
+    bool bOk = false;                                   // 20261104 ZJH 写成没有
+    CandidateBuild build;                               // 20261104 ZJH 写出的候选
+    QString strErr;                                     // 20261104 ZJH 没写成的原因
+    {
+        const std::lock_guard<std::mutex> guard(pWrite->mtx);
+        bOk = pWrite->bDone && pWrite->bOk;
+        build = pWrite->build;
+        strErr = pWrite->strErr;
+    }
+    if (!bOk) {                                         // 20261104 ZJH 没写成：说一句（草稿照旧，停手照样正式训）
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "涂抹预览没做成：%1").arg(strErr), 2);
+        return;
+    }
+    const TemplateEntry* pE = current();                // 20261104 ZJH 选中的条目
+    if (nSerial != m_nMaskSerial || !m_bMaskSession || !pE || pE->key() != m_strSessionKey || !m_pJob || !m_hoImage.IsInitialized()) {
+        discardCandidate(build, m_hooks.strRecipesDir); // 20261104 ZJH 写的期间又涂了 / 段关了：没用了（新的已由防抖排上）
+        return;
+    }
+    const EvalTarget t = evalTargetFor(*pE, build.model);   // 20261104 ZJH 候选那份在眼前这张图上的评估目标
+    if (m_pJob->busy()) {                               // 20261104 ZJH 作业正忙：排着（更早排着的那份顶掉）
+        discardCandidate(m_queuedPreviewBuild, m_hooks.strRecipesDir);
+        m_pQueuedPreview = std::make_unique<EvalTarget>(t);
+        m_queuedPreviewBuild = build;
+        m_nQueuedPreviewSerial = nSerial;
+        return;
+    }
+    startPreviewEval(t, build, nSerial);                // 20261104 ZJH 发评估
+}
+
+// 20261104 ZJH 发预览评估：它就是最新的一次评估（之前在跑的全角度诊断作废）
+void TemplatePageController::startPreviewEval(const EvalTarget& t, const CandidateBuild& build, quint64 nSerial) {
+    m_previewEvalBuild = build;                  // 20261104 ZJH 在评的这份
+    m_nPreviewEvalSerial = nSerial;              // 20261104 ZJH 按哪一刻的草稿
+    m_bPreviewEvalStale = false;                 // 20261104 ZJH 还没作废
+    m_nWideToken = 0;                            // 20261104 ZJH 全角度诊断作废（预览不补）
+    m_bWideWanted = false;
+    m_lastEval.bWidePending = false;             // 20261104 ZJH 评审 4：效果条别一直说「正在全角度再找」
+    m_nPreviewToken = ++m_nEvalToken;            // 20261104 ZJH 请求号
+    if (!m_pJob->startEval(t, m_hoImage, m_nPreviewToken)) {   // 20261104 ZJH 发不出：删掉、不预览
+        discardCandidate(build, m_hooks.strRecipesDir);
+        m_previewEvalBuild = CandidateBuild();
+        m_nPreviewToken = 0;
+    }
+}
+
+// 20261104 ZJH 预览全收：在写的作废、排着的丢、画着的删；在评的回来再删（评估还在读它的文件）。不动画面（m_bPreviewShown 由线上那份的评估清）
+void TemplatePageController::discardPreview() {
+    m_previewTimer.stop();                                   // 20261104 ZJH 排着的预览不做了
+    if (m_pPreviewWrite) {                                   // 20261104 ZJH 在写的：作废
+        discardWrite(m_pPreviewWrite);
+        m_pPreviewWrite.reset();
+    }
+    m_pQueuedPreview.reset();                                // 20261104 ZJH 排着评的：丢
+    discardCandidate(m_queuedPreviewBuild, m_hooks.strRecipesDir);
+    m_queuedPreviewBuild = CandidateBuild();
+    if (m_nPreviewToken != 0) m_bPreviewEvalStale = true;    // 20261104 ZJH 在评的：回来再删
+    discardCandidate(m_previewBuild, m_hooks.strRecipesDir); // 20261104 ZJH 画着的那份的临时文件
+    m_previewBuild = CandidateBuild();
+}
+
+// 20261104 ZJH 停手到点：正式训一次（同防抖到点；忙着再等一会；草稿没变 / 图不能训就作罢，改动留在草稿、段结束再试）
+void TemplatePageController::onCommitTimer() {
+    if (!m_bMaskSession || m_strSessionKey != m_strSelected || !current() || !m_bSessionUncommitted) return;
+    if (busy()) {                                 // 20261104 ZJH 训练 / 撤回在途：等它
+        m_commitTimer.start(kRetrainDebounceMs / 2);
+        return;
+    }
+    m_strRetrainKey = m_strSelected;              // 20261104 ZJH 训这一条
+    onRetrainTimer();                             // 20261104 ZJH 开训（train() 里收掉预览、清掉段里没训的标记）
+}
+
+// 20261104 ZJH 按某份建模键拼眼前这张图的评估目标（同 startEvalCurrent：门限压低拿得到低分）
+EvalTarget TemplatePageController::evalTargetFor(const TemplateEntry& e, const QVariantMap& model) const {
+    EvalTarget t;                                                  // 20261104 ZJH 评估目标
+    const vision::StationDef* pSt = m_solution.station(e.strStation);   // 20261104 ZJH 条目所在工位
+    if (pSt) {
+        t.flow = pSt->flow;                                        // 20261104 ZJH 工位当前流程
+        t.strCalibration = pSt->strCalibration;                    // 20261104 ZJH 工位所用标定
+    }
+    t.strStation = e.strStation;                                   // 20261104 ZJH 工位名
+    t.strNode = e.strNode;                                         // 20261104 ZJH 节点名
+    const double dT = passThreshold(m_solution, m_registry, e);    // 20261104 ZJH 通过门限
+    t.overrides = evalOverrides(m_solution, m_registry, e, model, std::max(0.2, dT / 2.0));   // 20261104 ZJH 这份建模键 + 压低的门限
+    const TrainKeys keys = trainKeysOf(e.strToolType, m_registry.paramSpecs(e.strToolType));  // 20261104 ZJH 条目的键集
+    t.strScoreKey = keys.strScore.isEmpty() ? QStringLiteral("score") : keys.strScore;        // 20261104 ZJH 分数字段
+    t.strScoresKey = keys.strScores;                               // 20261104 ZJH 多实例分数字段
+    t.dThreshold = dT;                                             // 20261104 ZJH 判过没过用的门限
+    return t;
 }
 
 // 20261031 ZJH 开始或重新开始防抖，记下要训的条目
@@ -806,7 +1103,10 @@ void TemplatePageController::onRetrainTimer() {
         m_retrainTimer.start(kRetrainDebounceMs / 2);  // 20261031 ZJH 过半个防抖周期再看
         return;                     // 20261031 ZJH 这次先不训
     }
-    if (!draft().dirty()) return;   // 20261026 ZJH 值没变（又改回去了）：不训
+    if (!draft().dirty()) {         // 20261026 ZJH 值没变（又改回去了）：不训
+        dropPreviewDisplay();       // 20261104 ZJH P5-6b 画着的是预览：画回线上那份
+        return;
+    }
     if (!liveRetrainImageOk()) return;   // 20261026 ZJH 评审 S1：防抖期间换了图——不拿别的图重训（改动留在草稿；20261103 ZJH 调机图照训）
     m_bTrainFromLive = true;    // 20261026 ZJH 评审 I6：这次是自动重训
     train();   // 20261026 ZJH 同「训练」那条路（拒绝时 message 说原因）
@@ -819,6 +1119,13 @@ void TemplatePageController::discardDraft() {
     const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：放弃之前有没有草稿（撤销放回）
     const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 放弃之前那份草稿
     m_mapDraft.remove(m_strSelected);  // 20261031 ZJH 丢掉草稿
+    // 20261104 ZJH P5-6b 涂抹段里放弃：预览收掉、停手正式训撤掉，画回线上那份
+    if (m_bMaskSession && m_strSessionKey == m_strSelected) {
+        m_commitTimer.stop();
+        m_bSessionUncommitted = false;
+    }
+    discardPreview();
+    dropPreviewDisplay();   // 20261104 ZJH 评审 3：没训练过的条目也换掉（清掉评估）
     // 20261031 ZJH 登记一步草稿撤销，撤销时放回
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "放弃模板「%1」的改动").arg(entryTitle(*current())), m_strSelected, bHad, before);
     emit changed();                    // 20261031 ZJH 通知页面刷新
@@ -860,6 +1167,10 @@ void TemplatePageController::recordDraftStep(const QString& strText, const QStri
         if (bHad) pSelf->m_mapDraft[strKey] = d;              // 20261025 ZJH 有：摆成这一份
         else pSelf->m_mapDraft.remove(strKey);                // 20261025 ZJH 没有：删掉
         if (pSelf->m_strSelected != strKey) pSelf->select(strKey);   // 20261025 ZJH 撤的是别的条目的草稿：选过去让人看见撤了什么（被过滤掉选不上就照旧）
+        // 20261104 ZJH P5-6b 涂抹段里撤 / 重做了一笔：重新预览、停手再正式训（模型跟着草稿走）
+        if (pSelf->m_bMaskSession && pSelf->m_strSessionKey == strKey && pSelf->m_strSelected == strKey && pSelf->m_bLiveRetrain && pSelf->liveRetrainImageOk()) {
+            pSelf->onMaskDraftChanged(true);   // 20261104 ZJH 评审 1：撤 / 重做只预览，不计停手
+        }
         emit pSelf->draftRestoredByUndo();                   // 20261025 ZJH 模板页跟上
         emit pSelf->changed();                               // 20261025 ZJH 清单「已改未训练」、按钮
     };
@@ -973,6 +1284,11 @@ bool TemplatePageController::train() {
     m_pending.strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();   // 20261011 ZJH Q2c 评审 F14：此刻点训练的人
     m_pending.bLive = m_bTrainFromLive;      // 20261026 ZJH P2-t4 评审 I6：自动重训（撤销不放回草稿）
     m_pending.bGateWorse = m_bGateWorse;     // 20261026 ZJH P2-t3 评审：门按点训练那一刻的
+    if (m_bMaskSession && m_strSessionKey == e.key()) {   // 20261104 ZJH P5-6b 涂抹段里正式训（停手到点 / 段结束 / 人点了「训练」）
+        m_commitTimer.stop();                // 20261104 ZJH 不再另训
+        m_bSessionUncommitted = false;       // 20261104 ZJH 这一次就是收尾那一版
+        discardPreview();                    // 20261104 ZJH 预览收掉（画面先留着预览那张，训完按线上重评）
+    }
     m_nProgressDone = 0;                     // 20261031 ZJH 回测进度清零
     m_nProgressTotal = 0;                    // 20261031 ZJH 回测总数清零
     // 20261015 ZJH ② IO 线程：写候选（编 PNG）、预算新文件与原有那份的指纹。活里只用按值抓进去的东西，不解引用宿主（宿主可能先析构）
@@ -1092,6 +1408,7 @@ void TemplatePageController::onCandidateWritten(const std::shared_ptr<CandidateW
     // 条目、草稿、模型框、训练图、线上建模键、掩模来源一律用点训练那一刻的快照（m_pending）
     if (!bOk) {   // 20261015 ZJH 没写成：原来是 train() 当场返回假并提示；现在训练已经开始了，按「训练结束、没生效」收尾（不记回测、不审计）
         m_pending = Pending();  // 20261031 ZJH 在途训练清掉
+        dropPreviewDisplay();   // 20261104 ZJH P5-6b 评审 3：画面别停在预览上
         emit message(strErr, 3);  // 20261031 ZJH 错误级提示原因
         emit trainFinished(false);  // 20261031 ZJH 通知页面与宿主：训练结束、没生效
         startQueued();              // 20261031 ZJH 补上排着的作业
@@ -1232,7 +1549,14 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         emit trainFinished(false);   // 20261104 ZJH 通知页面与宿主：训练结束、没生效
         startQueued();               // 20261104 ZJH 补上排着的作业
         // 20261104 ZJH 还在调机、还选着这一条、眼前还是能拿来重训的图：按最新草稿再训（防抖照常合并接着涂的）
-        if (m_bLiveRetrain && current() && current()->key() == p.entry.key() && liveRetrainImageOk() && m_mapDraft.value(p.entry.key()).dirty()) scheduleRetrain();
+        if (m_bMaskSession && m_strSessionKey == p.entry.key()) {
+            if (!m_commitTimer.isActive()) m_commitTimer.start(m_nCommitIdleMs);   // 20261104 ZJH P5-6b 涂抹段里：交给停手计时（预览已由那几笔排上）
+        } else if (m_bLiveRetrain && current() && current()->key() == p.entry.key() && liveRetrainImageOk() && m_mapDraft.value(p.entry.key()).dirty()) {
+            scheduleRetrain();
+        } else if (m_mapDraft.value(p.entry.key()).dirty() && (!current() || current()->key() != p.entry.key())) {
+            // 20261104 ZJH 评审 2：已经不在那一条上：改动留在它的草稿里，说一句（不静默丢）
+            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "「%1」训练期间又改过、还没训进去：回到那一条点「训练」").arg(p.entry.key()), 2);
+        }
         emit changed();              // 20261104 ZJH 通知页面刷新
         return;
     }
@@ -1256,6 +1580,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         // 20261011 ZJH Q2c 评审 F15：审计照旧中文（裁定 P6-g）
         foundation::Audit::record(QStringLiteral("模板 %1").arg(strTitle), QString(), QStringLiteral("重训未生效：%1").arg(strWhy));   // i18n: skip
         if (p.entry.key() == m_strSelected) loadSelection();  // 20261031 ZJH 选中的就是这条：重读它的线上状态
+        dropPreviewDisplay();   // 20261104 ZJH P5-6b 评审 3：没生效——画面别停在预览上
         // 20261031 ZJH 警示级提示：停止了说已停止，否则说没生效的原因
         emit message(r.bStopped ? QCoreApplication::translate("quartz::ui::TemplatePageController", "已停止，没有生效") : QCoreApplication::translate("quartz::ui::TemplatePageController", "没有生效：%1").arg(strWhy), 2);
         emit trainFinished(false);  // 20261031 ZJH 通知页面与宿主：训练结束、没生效
@@ -1739,6 +2064,11 @@ QString TemplatePageController::statusText() const {
     // 20261011 ZJH Q3-T6：现场改模板（只用当前帧）时按钮叫「用当前帧重训」，状态行跟着说，免得找不到「训练」
     const QString strTrainWord = m_bCurrentFrameOnly ? QCoreApplication::translate("quartz::ui::TemplatePageController", "用当前帧重训")
                                                      : QCoreApplication::translate("quartz::ui::TemplatePageController", "训练");
+    // 20261104 ZJH P5-6b 涂抹段里：画的是预览，停手 / 离开掩模工具才正式训、只留一版
+    if (m_bMaskSession && m_strSessionKey == m_strSelected && m_bLiveRetrain && m_bSessionUncommitted && draft().dirty()) {   // 20261104 ZJH 评审 3：欠训才这么说
+        return QCoreApplication::translate("quartz::ui::TemplatePageController", "涂抹中：每一笔先预览（线上仍用 %1）；停手 %2 秒或离开掩模工具就正式训练，这一段只留一版。")
+            .arg(strOnline).arg(m_nCommitIdleMs / 1000);
+    }
     if (draft().dirty()) {  // 20261031 ZJH 草稿里有没训练的改动
         // 20261031 ZJH 说改了什么、线上仍用哪版、点哪个按钮生效
         return QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。")
@@ -1788,6 +2118,14 @@ QString TemplatePageController::undoBlockReason() const {
 
 // 20261031 ZJH 撤或重做把方案换回去之后：作废在途评估、重列、重取图重评，再通知页面
 void TemplatePageController::afterUndoRestored() {
+    // 20261104 ZJH P5-6b 评审 1：涂抹段里撤 / 重做了方案步（训练、右栏参数……）——在路上的预览按撤之前的方案做的，收掉（下面重取图重评，画线上那份）。
+    // 停手计时与欠训标记不动：撤训练步之前排在它后面的笔已先被撤掉（每撤一笔计时就停、标记按草稿重算），撤掉的训练不会被训回来；
+    // 撤的是无关的步时段里还欠着的笔照常停手训
+    if (m_bMaskSession) {
+        discardPreview();
+        ++m_nMaskSerial;
+        m_bPreviewShown = false;
+    }
     ++m_nEvalToken;   // 20261025 ZJH 撤之前开始的评估回来一律丢（那是按撤之前的模型评的）
     refresh();        // 20261025 ZJH 重列（线上版本按参数比出来；选中的条目没了就清掉）
     loadImage();      // 20261025 ZJH 训练图可能换了：重取、按此刻的线上模型重评（没有选中：清图）

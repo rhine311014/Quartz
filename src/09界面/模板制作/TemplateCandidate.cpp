@@ -8,6 +8,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QDateTime>             // 20261104 ZJH P5-6b 启动清扫按修改时刻
+#include <QDirIterator>          // 20261104 ZJH P5-6b 启动清扫逐个文件看
+#include <QRegularExpression>    // 20261104 ZJH P5-6b 认涂抹预览的标签
 
 namespace quartz::ui {
 
@@ -92,7 +95,8 @@ bool originOffset(const QVariantMap& roi, const HalconCpp::HRegion* pMask, doubl
 
 // 20261031 ZJH 造一套候选：按条目种类写新文件，并给出候选建模键（失败时删掉已写的）
 bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVariantMap& onlineModel, const TemplateDraft& draft, const CandidateImage& img,
-                    const QString& strRecipesDir, const QString& strAssetPrefix, int nVersion, const QDateTime& now, CandidateBuild* pOut, QString* pErr) {
+                    const QString& strRecipesDir, const QString& strAssetPrefix, int nVersion, const QDateTime& now, CandidateBuild* pOut, QString* pErr,
+                    const QString& strTag) {
     CandidateBuild b;   // 20261011 ZJH 这次的产物（失败时按它删）
     const QString strDirRel = strAssetPrefix + QLatin1Char('/') + templateFileSafe(e.strStation);   // 20261011 ZJH <前缀>/<工位>
     const QString strDirAbs = absIn(strRecipesDir, strDirRel);  // 20261031 ZJH 目录的绝对路径
@@ -110,7 +114,7 @@ bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVarian
     const QString strMaskKey = bMulti ? QStringLiteral("maskFile") : keys.strMaskKey;  // 20261031 ZJH 掩模写到哪个键（多模板那一份固定叫 maskFile）
     const QString strRoiKey = bMulti ? QStringLiteral("modelRoi") : keys.strRoiKey;  // 20261102 ZJH 模型框写到哪个键（多模板那一份固定叫 modelRoi）
     // 20261011 ZJH 模板类：带标签的新名，同名已在就报错（从不覆盖）
-    b.strTag = candidateTag(nVersion, now);
+    b.strTag = strTag.isEmpty() ? candidateTag(nVersion, now) : strTag;   // 20261104 ZJH P5-6b：预览给了自己的标签就用它
     const QString strStem = strBase + QLatin1Char('.') + b.strTag;                // 20261011 ZJH 形状匹配.模板2.v3-20261011T081500
     const QString strRefRel = strDirRel + QLatin1Char('/') + strStem + QStringLiteral(".ref.png");  // 20261031 ZJH 参考图的相对路径（带标签）
     if (QFile::exists(absIn(strRecipesDir, strRefRel))) {  // 20261031 ZJH 同名已在：报错，从不覆盖
@@ -198,6 +202,22 @@ bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVarian
 }
 
 // 20261031 ZJH 丢弃候选：删这次新写的文件，模板类再删候选主干下派生的模型文件
+// 20261104 ZJH P5-6b 见头文件：预览标签只由涂抹预览起（「p」+ 序号 + 毫秒时刻），正式版本是「v」开头，不会误删
+int sweepStalePreviewFiles(const QString& strRecipesDir, qint64 nOlderThanMs) {
+    if (strRecipesDir.isEmpty() || !QDir(strRecipesDir).exists()) return 0;   // 20261104 ZJH 没有 recipes
+    static const QRegularExpression s_re(QStringLiteral("\\.p\\d+-\\d{8}T\\d{9}\\."));   // 20261104 ZJH 预览标签
+    const QDateTime dtLimit = QDateTime::currentDateTime().addMSecs(-nOlderThanMs);   // 20261104 ZJH 早于它的才删
+    int nRemoved = 0;                                                                  // 20261104 ZJH 删了几个
+    QDirIterator it(strRecipesDir, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString strPath = it.next();
+        const QFileInfo fi(strPath);
+        if (!s_re.match(fi.fileName()).hasMatch() || fi.lastModified() > dtLimit) continue;   // 20261104 ZJH 不是预览的 / 还新
+        if (QFile::remove(strPath)) ++nRemoved;
+    }
+    return nRemoved;
+}
+
 void discardCandidate(const CandidateBuild& build, const QString& strRecipesDir) {
     for (const QString& strRel : build.lstWritten) QFile::remove(absIn(strRecipesDir, strRel));   // 20261011 ZJH 这次新写的
     if (build.strTag.isEmpty() || build.strRefRel.isEmpty()) return;   // 20261102 ZJH 没有候选主干（空的产物）：到此为止

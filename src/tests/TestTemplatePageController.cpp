@@ -30,6 +30,7 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QMutex>
+#include <QRegularExpression>   // 20261104 ZJH P5-6b：认涂抹预览的临时文件名
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
@@ -1818,6 +1819,308 @@ TEST_CASE("P5-6 controller: setMaskLayers puts both layers in the draft as one u
     CHECK(maskRegionArea(hoNow) == doctest::Approx(100.0));
     REQUIRE(session.undo(&strWhy));
     CHECK((!rig.pCtl->currentMaskRegion(&hoNow) || maskRegionArea(hoNow) == 0.0));
+}
+
+namespace {
+// 20261104 ZJH P5-6b：推事件循环直到条件成立（最多 nMs）
+bool pumpCtlUntil(const std::function<bool()>& fn, int nMs) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMs) {
+        if (fn()) return true;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    return fn();
+}
+// 20261104 ZJH P5-6b：recipes 下涂抹预览的临时文件数（标签「p<序号>-<时刻>」）
+int previewFileCount(const QString& strRecipes) {
+    int n = 0;
+    const QRegularExpression re(QStringLiteral("\\.p\\d+-\\d{8}T"));
+    QDirIterator it(strRecipes, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        if (re.match(QFileInfo(it.next()).fileName()).hasMatch()) ++n;
+    }
+    return n;
+}
+// 20261104 ZJH P5-6b 评审 5：recipes 下涂抹预览的临时文件名（排好序）
+QStringList previewFileNames(const QString& strRecipes) {
+    QStringList lst;
+    const QRegularExpression re(QStringLiteral("\\.p\\d+-\\d{8}T"));
+    QDirIterator it(strRecipes, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString strName = QFileInfo(it.next()).fileName();
+        if (re.match(strName).hasMatch()) lst << strName;
+    }
+    lst.sort();
+    return lst;
+}
+// 20261104 ZJH P5-6b：先正式训一版（把线上那份登记上：之后每次正式训都只多一版）
+void trainBaseline(CtlRig& rig) {
+    rig.pCtl->setLiveRetrain(false);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 4);
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE_FALSE(rig.pCtl->draft().dirty());
+}
+}   // namespace
+
+// 20261104 ZJH P5-6b（用户 11-04「每涂一笔就多一个版本」→「改成这样」）：涂抹段里每笔只预览——线上、版本、撤销栈都不动，预览的临时文件只留最新一份；
+// 段结束（离开掩模工具）正式训一次：一个版本、一步训练撤销，临时文件全删
+TEST_CASE("P5-6b controller: in a mask session strokes only preview (online, versions and the undo stack untouched); ending the session trains once and removes the preview files") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    trainBaseline(rig);
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setMaskCommitIdleForTest(600000);   // 20261104 ZJH 停手不会到点：只有段结束才正式训
+    const auto rect = [](double dR1, double dC1, double dR2, double dC2) {
+        HalconCpp::HRegion ho;
+        ho.GenRectangle1(dR1, dC1, dR2, dC2);
+        return ho;
+    };
+    const QString strRef0 = rig.refImage();                 // 20261104 ZJH 线上那份的参考图
+    const qsizetype nVer0 = rig.pCtl->versionRows().size();  // 20261104 ZJH 版本数
+    const int nIdx0 = session.stack()->index();             // 20261104 ZJH 栈位
+    rig.pCtl->setMaskSession(true);
+    CHECK(rig.pCtl->maskSession());
+    // 20261104 ZJH 第一笔：只排预览与停手正式训
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19), HalconCpp::HRegion(), QStringLiteral("涂一笔"));
+    CHECK_FALSE(rig.pCtl->retrainScheduled());
+    CHECK(rig.pCtl->maskCommitPending());
+    REQUIRE(pumpCtlUntil([&rig] { return rig.pCtl->maskPreviewShown() && !rig.pCtl->maskPreviewPending(); }, 15000));
+    CHECK(rig.refImage() == strRef0);                       // 20261104 ZJH 线上没动
+    CHECK(rig.pCtl->versionRows().size() == nVer0);         // 20261104 ZJH 版本没加
+    CHECK(session.stack()->index() == nIdx0 + 1);           // 20261104 ZJH 栈里只多那一笔
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK_FALSE(rig.pCtl->busy());                          // 20261104 ZJH 预览不算「训练中」（撤销照常）
+    const int nFiles1 = previewFileCount(rig.strRecipes);
+    CHECK(nFiles1 > 0);                                     // 20261104 ZJH 预览的临时文件在
+    const QStringList lstFiles1 = previewFileNames(rig.strRecipes);
+    {
+        QMutexLocker l(&rig.pScript->mutex);                // 20261104 ZJH 评审 5：评的是候选（参考图带预览标签），不是线上那份
+        REQUIRE_FALSE(rig.pScript->vecSeen.isEmpty());
+        CHECK(rig.pScript->vecSeen.last().strRef.contains(QStringLiteral(".p")));
+    }
+    // 20261104 ZJH 第二笔：预览换成新的，上一份的临时文件删掉（只留一份）
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19).Union2(rect(30, 30, 39, 39)), HalconCpp::HRegion(), QStringLiteral("又涂一笔"));
+    REQUIRE(rig.pCtl->maskPreviewPending());
+    REQUIRE(pumpCtlUntil([&rig] { return !rig.pCtl->maskPreviewPending(); }, 15000));
+    CHECK(rig.pCtl->maskPreviewShown());
+    CHECK(previewFileCount(rig.strRecipes) == nFiles1);
+    CHECK(previewFileNames(rig.strRecipes) != lstFiles1);   // 20261104 ZJH 评审 5：换成了新的一份（不是第二笔的预览静默丢了）
+    CHECK(session.stack()->index() == nIdx0 + 2);
+    CHECK(rig.pCtl->versionRows().size() == nVer0);
+    // 20261104 ZJH 段里撤一笔：重新预览（模型跟着草稿走）；重做回来同样
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pCtl->maskPreviewPending());
+    REQUIRE(pumpCtlUntil([&rig] { return !rig.pCtl->maskPreviewPending(); }, 15000));
+    CHECK(session.stack()->index() == nIdx0 + 1);
+    REQUIRE(session.redo(&strWhy));
+    CHECK(rig.pCtl->maskPreviewPending());
+    REQUIRE(pumpCtlUntil([&rig] { return !rig.pCtl->maskPreviewPending(); }, 15000));
+    CHECK(session.stack()->index() == nIdx0 + 2);
+    CHECK(rig.pCtl->versionRows().size() == nVer0);
+    // 20261104 ZJH 段结束：当场正式训一次
+    QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    rig.pCtl->setMaskSession(false);
+    CHECK_FALSE(rig.pCtl->maskSession());
+    CHECK(rig.pCtl->busy());                                // 20261104 ZJH 开训了
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spy.count() == 1);
+    CHECK(spy.at(0).at(0).toBool());
+    CHECK(rig.pCtl->versionRows().size() == nVer0 + 1);     // 20261104 ZJH 这一段只多一版
+    CHECK(session.stack()->index() == nIdx0 + 3);           // 20261104 ZJH 两笔 + 一步训练
+    CHECK(rig.refImage() != strRef0);                       // 20261104 ZJH 线上换成新的
+    CHECK(previewFileCount(rig.strRecipes) == 0);           // 20261104 ZJH 临时文件全删
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK_FALSE(rig.pCtl->maskPreviewShown());              // 20261104 ZJH 画的是线上那份的评估
+    HalconCpp::HRegion hoNow;
+    REQUIRE(rig.pCtl->currentMaskRegion(&hoNow));
+    CHECK(maskRegionArea(hoNow) == doctest::Approx(200.0));
+}
+
+// 20261104 ZJH P5-6b：涂抹段里停手到点就正式训一次（段照常开着，接着涂又是新的一段计时）；没正式训的笔段结束时补训
+TEST_CASE("P5-6b controller: in a mask session stopping for the idle time trains once and the session stays open; strokes after it train again when the session ends") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    trainBaseline(rig);
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setMaskCommitIdleForTest(1500);   // 20261104 ZJH 停手 1.5 s 正式训
+    const auto rect = [](double dR1, double dC1, double dR2, double dC2) {
+        HalconCpp::HRegion ho;
+        ho.GenRectangle1(dR1, dC1, dR2, dC2);
+        return ho;
+    };
+    const qsizetype nVer0 = rig.pCtl->versionRows().size();
+    const int nIdx0 = session.stack()->index();
+    rig.pCtl->setMaskSession(true);
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19), HalconCpp::HRegion(), QStringLiteral("涂一笔"));
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19).Union2(rect(30, 30, 39, 39)), HalconCpp::HRegion(), QStringLiteral("又涂一笔"));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished, 30000));   // 20261104 ZJH 停手到点
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->maskSession());                          // 20261104 ZJH 段还开着
+    CHECK(rig.pCtl->versionRows().size() == nVer0 + 1);      // 20261104 ZJH 两笔一版
+    CHECK(previewFileCount(rig.strRecipes) == 0);            // 20261104 ZJH 正式训一开跑，预览的临时文件就删了
+    CHECK(session.stack()->index() == nIdx0 + 3);
+    CHECK_FALSE(rig.pCtl->maskCommitPending());
+    // 20261104 ZJH 接着涂一笔、不等停手就结束段：补训一次
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19), HalconCpp::HRegion(), QStringLiteral("擦回去"));
+    CHECK(rig.pCtl->maskCommitPending());
+    rig.pCtl->setMaskSession(false);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->versionRows().size() == nVer0 + 2);
+    CHECK(previewFileCount(rig.strRecipes) == 0);
+    // 20261104 ZJH 没涂过的段：开了又关，不训
+    QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    rig.pCtl->setMaskSession(true);
+    rig.pCtl->setMaskSession(false);
+    CHECK_FALSE(rig.pCtl->busy());
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    CHECK(spy.count() == 0);
+}
+
+// 20261104 ZJH P5-6b 评审 1：段里撤 / 重做一笔只预览、不计停手；撤掉段里那次训练，停手计时不会把它训回来，重做还在，段结束也不补训
+TEST_CASE("P5-6b controller: undo in a mask session only previews; undoing the session's training is not trained back by the idle timer and redo stays") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    trainBaseline(rig);
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setMaskCommitIdleForTest(800);   // 20261104 ZJH 停手 0.8 s 正式训
+    const auto rect = [](double dR1, double dC1, double dR2, double dC2) {
+        HalconCpp::HRegion ho;
+        ho.GenRectangle1(dR1, dC1, dR2, dC2);
+        return ho;
+    };
+    rig.pCtl->setMaskSession(true);
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19), HalconCpp::HRegion(), QStringLiteral("涂一笔"));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished, 30000));   // 20261104 ZJH 停手到点训了一版
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const qsizetype nVer1 = rig.pCtl->versionRows().size();
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19).Union2(rect(30, 30, 39, 39)), HalconCpp::HRegion(), QStringLiteral("又涂一笔"));
+    CHECK(rig.pCtl->maskCommitPending());
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));                      // 20261104 ZJH 撤「又涂一笔」
+    CHECK_FALSE(rig.pCtl->maskCommitPending());          // 20261104 ZJH 撤销不计停手
+    CHECK(rig.pCtl->maskPreviewPending());               // 20261104 ZJH 只重新预览（这里草稿回到线上那样：画线上那份）
+    REQUIRE(pumpCtlUntil([&rig] { return !rig.pCtl->maskPreviewPending(); }, 15000));
+    REQUIRE(session.undo(&strWhy));                      // 20261104 ZJH 撤段里那次训练（草稿放回）
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->draft().dirty());
+    QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    {
+        QElapsedTimer t;   // 20261104 ZJH 等过两个停手周期：不该自己训回来
+        t.start();
+        while (t.elapsed() < 2500) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    CHECK(spy.count() == 0);
+    CHECK(session.stack()->canRedo());                   // 20261104 ZJH 重做还在
+    CHECK(rig.pCtl->versionRows().size() == nVer1);
+    rig.pCtl->setMaskSession(false);                     // 20261104 ZJH 段结束也不补训（撤掉的训练不自动训回来）
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    CHECK_FALSE(rig.pCtl->busy());
+    CHECK(spy.count() == 0);
+}
+
+// 20261104 ZJH P5-6b 评审 1：段里还欠着没训的笔时撤一笔（草稿仍然有改动）——停手计时撤掉、不自动训（不截断重做），段结束再补训
+TEST_CASE("P5-6b controller: undoing a stroke while earlier strokes are still untrained does not start the idle training; the session end trains them") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    trainBaseline(rig);
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setMaskCommitIdleForTest(800);
+    const qsizetype nVer0 = rig.pCtl->versionRows().size();
+    HalconCpp::HRegion hoA, hoB;
+    hoA.GenRectangle1(10.0, 10.0, 19.0, 19.0);
+    hoB.GenRectangle1(30.0, 30.0, 39.0, 39.0);
+    rig.pCtl->setMaskSession(true);
+    rig.pCtl->setMaskLayers(hoA, HalconCpp::HRegion(), QStringLiteral("涂一笔"));
+    rig.pCtl->setMaskLayers(hoA.Union2(hoB), HalconCpp::HRegion(), QStringLiteral("又涂一笔"));
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));                     // 20261104 ZJH 撤「又涂一笔」：草稿还剩「涂一笔」
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK_FALSE(rig.pCtl->maskCommitPending());         // 20261104 ZJH 撤销不计停手
+    QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    {
+        QElapsedTimer t;   // 20261104 ZJH 等过两个停手周期：不自己训
+        t.start();
+        while (t.elapsed() < 2500) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    CHECK(spy.count() == 0);
+    CHECK(session.stack()->canRedo());                  // 20261104 ZJH 重做还在
+    rig.pCtl->setMaskSession(false);                    // 20261104 ZJH 段结束：补训「涂一笔」
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->versionRows().size() == nVer0 + 1);
+    HalconCpp::HRegion hoNow;
+    REQUIRE(rig.pCtl->currentMaskRegion(&hoNow));
+    CHECK(maskRegionArea(hoNow) == doctest::Approx(100.0));
+}
+
+// 20261104 ZJH P5-6b 评审 5：控制器析构时预览还在评——临时文件照样删干净
+TEST_CASE("P5-6b controller: destroying the controller while a preview is being evaluated leaves no preview files") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    trainBaseline(rig);
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setMaskCommitIdleForTest(600000);
+    HalconCpp::HRegion hoA;
+    hoA.GenRectangle1(10.0, 10.0, 19.0, 19.0);
+    rig.pCtl->setMaskSession(true);
+    rig.pScript->nSleepMs = 1500;                        // 20261104 ZJH 评估拉长：析构时还在评
+    const int nCalls0 = rig.pScript->nCalls.load();      // 20261104 ZJH 评估开跑前的次数
+    rig.pCtl->setMaskLayers(hoA, HalconCpp::HRegion(), QStringLiteral("涂一笔"));
+    // 20261104 ZJH 等预览评估真开跑（假评估器进门就计数，接着睡 1.5 s）：析构时它在评、文件在用
+    REQUIRE(pumpCtlUntil([&rig, nCalls0] { return rig.pScript->nCalls.load() > nCalls0; }, 10000));
+    REQUIRE(previewFileCount(rig.strRecipes) > 0);
+    rig.pCtl.reset();                                    // 20261104 ZJH 析构（停作业、等线程）
+    CHECK(pumpCtlUntil([&rig] { return previewFileCount(rig.strRecipes) == 0; }, 5000));
+    rig.pScript->nSleepMs = 0;
+}
+
+// 20261104 ZJH P5-6b 评审：启动清扫只删旧的涂抹预览临时文件（新的、正式版本的不碰）
+TEST_CASE("P5-6b sweepStalePreviewFiles removes old preview files only") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDir = tmp.path() + QStringLiteral("/assets/工位1");
+    QDir().mkpath(strDir);
+    const auto touch = [&strDir](const QString& strName, qint64 nAgeMs) {
+        const QString strPath = strDir + QLatin1Char('/') + strName;
+        QFile f(strPath);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("x");
+        f.close();
+        REQUIRE(f.open(QIODevice::ReadWrite));
+        REQUIRE(f.setFileTime(QDateTime::currentDateTime().addMSecs(-nAgeMs), QFileDevice::FileModificationTime));
+        f.close();
+        return strPath;
+    };
+    const QString strOld = touch(QStringLiteral("形状匹配.p3-20261104T101500123.ref.png"), 3600 * 1000);     // 20261104 ZJH 一小时前的预览
+    const QString strNew = touch(QStringLiteral("形状匹配.p4-20261104T221500456.mask.hobj"), 1000);        // 20261104 ZJH 刚写的预览
+    const QString strVer = touch(QStringLiteral("形状匹配.v3-20261104T101500.ref.png"), 3600 * 1000);       // 20261104 ZJH 正式版本
+    CHECK(sweepStalePreviewFiles(tmp.path(), 10 * 60 * 1000) == 1);
+    CHECK_FALSE(QFile::exists(strOld));
+    CHECK(QFile::exists(strNew));
+    CHECK(QFile::exists(strVer));
 }
 
 // 20261026 ZJH P2-t5（裁定 P2t-7）：训练图上点模型轮廓——那一段并进掩模草稿、自动的对比度键锁成读回值、原点钉在原来的参考点；

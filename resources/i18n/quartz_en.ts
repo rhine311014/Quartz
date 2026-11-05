@@ -32044,6 +32044,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Change %2 in the draft of template "%1"</translation>
         </message>
         <message>
+            <source>涂抹预览没做成：%1</source>
+            <translation>The painting preview failed: %1</translation>
+        </message>
+        <message>
             <source>放弃模板「%1」的改动</source>
             <translation>Discard the changes to template "%1"</translation>
         </message>
@@ -32142,6 +32146,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>训练</source>
             <translation>Train</translation>
+        </message>
+        <message>
+            <source>涂抹中：每一笔先预览（线上仍用 %1）；停手 %2 秒或离开掩模工具就正式训练，这一段只留一版。</source>
+            <translation>Painting: each stroke is previewed first (%1 stays online); stop for %2 s or leave the mask tool and it trains for real, one version for this stretch.</translation>
         </message>
         <message>
             <source>模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。</source>

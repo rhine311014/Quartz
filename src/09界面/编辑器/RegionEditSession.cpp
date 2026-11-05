@@ -201,7 +201,11 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
                 if (pErr) *pErr = QCoreApplication::translate("quartz::ui::RegionEditSession", "画笔没有轨迹点");
                 return false;
             }
-            for (int i = 0; i < lstR.size(); ++i) { htR.Append(lstR[i].toDouble()); htC.Append(lstC[i].toDouble()); }
+            // 20261104 ZJH P5-6b 评审 6：gen_region_polygon 收整数坐标——四舍五入再传（不靠引擎隐式截断，笔迹不往左上偏）
+            for (int i = 0; i < lstR.size(); ++i) {
+                htR.Append(static_cast<Hlong>(std::lround(lstR[i].toDouble())));
+                htC.Append(static_cast<Hlong>(std::lround(lstC[i].toDouble())));
+            }
             // 画笔直径由调用方随 roi 一起传进来；缺了就按 30（与界面缺省一致，不静默退化成 1 px 的发丝线）
             const double dBrush = roi.contains(QStringLiteral("brush")) ? roi.value(QStringLiteral("brush")).toDouble() : 30.0;
             const double dRadius = std::max(0.5, dBrush / 2.0);            // 20261031 ZJH 画笔半径，至少半个像素
@@ -209,10 +213,11 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
                 pOut->GenCircle(lstR[0].toDouble(), lstC[0].toDouble(), dRadius);
                 return true;
             }
-            HalconCpp::HXLDCont cont;  // 20261031 ZJH 轨迹折线轮廓
-            cont.GenContourPolygonXld(htR, htC);  // 20261031 ZJH 用轨迹点连成折线
-            // "margin" = 只要轮廓线本身（不填充内部）——这正是笔迹的骨架
-            const HalconCpp::HRegion regLine = cont.GenRegionContourXld(QStringLiteral("margin").toUtf8().constData());
+            // 20261104 ZJH P5-6（用户 11-04「画弧线他自动把起点和终点连起来」）：原来是 轮廓 → gen_region_contour_xld('margin')，
+            // 开口的轮廓会被自动闭合，起点到终点多出一条连线（弧线涂成了月牙）。改成 gen_region_polygon：只按相邻两点连成的折线
+            // 生成细线区域，不闭合，首尾点不相连
+            HalconCpp::HRegion regLine;   // 20261104 ZJH 轨迹折线的细线区域（笔迹骨架）
+            regLine.GenRegionPolygon(htR, htC);
             *pOut = regLine.DilationCircle(dRadius);  // 20261031 ZJH 按画笔半径做圆形膨胀，得到有宽度的笔迹
             return true;  // 20261031 ZJH 换算成功
         }

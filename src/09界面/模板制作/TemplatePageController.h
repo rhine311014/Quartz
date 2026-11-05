@@ -133,6 +133,17 @@ public:
     // 20261104 ZJH P5-6（用户 11-04「掩膜功能不好用」，照 VisionPro 三色涂抹）：两层一起进草稿——掩模（不关注）与负区域（不关注但计分），
     // 空区域 = 清空；没变不记步。一步撤销（strMergeKey 非空：同键 1 s 内合成一步——拖手柄再调最近一笔）；调机态眼前是训练图 / 调机图就马上重训（防抖）
     void setMaskLayers(const HalconCpp::HRegion& hoMask, const HalconCpp::HRegion& hoClutter, const QString& strStep, const QString& strMergeKey = QString());
+    // 20261104 ZJH P5-6b（用户 11-04「每涂一笔就多一个版本」→「改成这样」）：一段涂抹只留一版——页面涂掩模时开着「涂抹段」：
+    // 每笔停手 kRetrainDebounceMs 后只做预览训练（候选写成临时文件、在眼前这张图上评一次给页面画；线上、版本、撤销栈都不动），
+    // 停手 kMaskCommitIdleMs 或段结束（离开掩模工具、换条目、换图）才正式训一次（候选 → 回测 → 一个版本 → 一步训练撤销），预览的临时文件随即删掉。
+    // 撤 / 重做涂抹那几笔照样一笔一笔来（段里撤了也重新预览、停手再正式训）
+    static constexpr int kMaskCommitIdleMs = 5000;
+    void setMaskSession(bool bOn);                                  // 开 / 关涂抹段（关 = 有没正式训的就马上训）
+    bool maskSession() const { return m_bMaskSession; }             // 涂抹段开着没有
+    bool maskPreviewShown() const { return m_bPreviewShown; }       // 眼前画的是涂抹预览（还没正式训）
+    bool maskPreviewPending() const;                                // 用例：预览排着 / 在写 / 在评
+    bool maskCommitPending() const { return m_commitTimer.isActive(); }   // 用例：停手正式训的计时在走
+    void setMaskCommitIdleForTest(int nMs) { m_nCommitIdleMs = nMs; }    // 用例：停手多久正式训
     bool maskCapable() const;      // 20261104 ZJH P5-6 选中的这一条有掩模键（不关注能涂）
     bool clutterCapable() const;   // 20261104 ZJH P5-6 选中的这一条有负区域键（不关注但计分能涂）
     void onOriginClicked(double dRow, double dCol);  // 20261102 ZJH 单击设原点（进草稿）
@@ -363,6 +374,34 @@ private:
     QString                              m_strRetrainKey;          // 20261026 ZJH P2-t4：排着重训的那条（换了条目就不训）
     void scheduleRetrain();                                        // 20261026 ZJH P2-t4：（重新）开始防抖
     void onRetrainTimer();                                         // 20261026 ZJH P2-t4：防抖到点
+    // ---- 20261104 ZJH P5-6b 涂抹段（见 setMaskSession）
+    bool                                 m_bMaskSession = false;   // 涂抹段开着
+    QString                              m_strSessionKey;          // 涂抹段在哪一条上
+    bool                                 m_bSessionUncommitted = false;   // 段里有还没正式训的笔
+    bool                                 m_bPreviewShown = false;  // m_lastEval 来自预览（线上那份的评估回来就清）
+    QTimer                               m_previewTimer;           // 预览的防抖（单发）
+    QTimer                               m_commitTimer;            // 停手正式训（单发）
+    int                                  m_nCommitIdleMs = kMaskCommitIdleMs;   // 停手多久正式训
+    quint64                              m_nMaskSerial = 1;        // 涂抹草稿的序号（每涂 / 撤一笔加一；预览回来对不上就丢）
+    int                                  m_nPreviewSeq = 0;        // 预览候选的序号（文件标签 p<序号>-<时刻>）
+    std::shared_ptr<CandidateWrite>      m_pPreviewWrite;          // 在写的预览候选
+    CandidateBuild                       m_previewBuild;           // 画着的那份预览的候选（换新的 / 段结束时删）
+    CandidateBuild                       m_previewEvalBuild;       // 在评的那份
+    quint64                              m_nPreviewEvalSerial = 0; // 在评的那份按哪一刻的草稿做的
+    bool                                 m_bPreviewEvalStale = false;   // 在评的那份已作废（回来就删：评估还在读它的文件）
+    int                                  m_nPreviewToken = 0;      // 在评的预览的请求号（0 = 没在评）
+    std::unique_ptr<EvalTarget>          m_pQueuedPreview;         // 作业忙时排着的预览评估
+    CandidateBuild                       m_queuedPreviewBuild;     // 排着的那份的候选
+    quint64                              m_nQueuedPreviewSerial = 0;   // 排着的那份按哪一刻的草稿做的
+    void onMaskDraftChanged(bool bFromUndo = false);   // 涂抹段里草稿变了：排预览；涂了一笔才重新计停手（撤 / 重做只预览，段结束再补训——不截断重做）
+    void dropPreviewDisplay();           // 画面上是预览：换回线上那份（没训练过的清掉评估）
+    void onPreviewTimer();               // 预览防抖到点
+    void startPreview();                 // 写预览候选（IO 线程）
+    void onPreviewWritten(const std::shared_ptr<CandidateWrite>& pWrite, quint64 nSerial);   // 预览候选写回来：交评估（忙就排着）
+    void startPreviewEval(const EvalTarget& t, const CandidateBuild& build, quint64 nSerial); // 发预览评估
+    void discardPreview();               // 预览全收：在写的作废、排着的丢、画着的删；在评的回来再删
+    void onCommitTimer();                // 停手到点：正式训一次
+    EvalTarget evalTargetFor(const TemplateEntry& e, const QVariantMap& model) const;   // 按某份建模键拼当前图的评估目标（同 startEvalCurrent）
     mutable QString                      m_strRefContourKey;   // 20261026 ZJH P2-t2：参考轮廓缓存的键（节点 + 主干名 + 摘要文件戳）
     mutable QString                      m_strJsonKey;         // 20261026 ZJH P2-t1 评审 M2：训练摘要缓存的键（主干名 + 修改时刻 + 大小）
     mutable QJsonObject                  m_jsonCache;          // 20261026 ZJH 缓存的训练摘要

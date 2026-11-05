@@ -1410,6 +1410,7 @@ void TemplatePage::beginRegionSession(RegionEditSession::Kind eKind) {
     }
     if (!m_bPainting) {               // 20261104 ZJH 还没在涂：装上
         m_bPainting = true;           // 20261104 ZJH 记下在涂
+        m_pCtl->setMaskSession(true);   // 20261104 ZJH P5-6b 开涂抹段：每笔先预览，停手 / 离开才正式训、只留一版
         m_pMaskEsc->setEnabled(true);   // 20261104 ZJH Esc 归涂抹
         armMaskPaint();               // 20261104 ZJH 按画法装好图上交互
         showImage();                  // 20261104 ZJH 模型框一圈画上
@@ -1422,6 +1423,7 @@ void TemplatePage::endRegionSession() {
     if (!m_bPainting) return;         // 20261104 ZJH 没在涂：不动
     disarmMaskTransient();            // 20261104 ZJH 图上的交互全收（不交：停住时已进草稿）
     m_bPainting = false;              // 20261104 ZJH 记下不在涂
+    if (m_pCtl) m_pCtl->setMaskSession(false);   // 20261104 ZJH P5-6b 关涂抹段：有没正式训的笔就马上训一次（这一段只留这一版）
     m_pMaskEsc->setEnabled(false);    // 20261104 ZJH Esc 还回去
     syncMaskBar();                    // 20261104 ZJH 涂抹条藏起
     showImage();                      // 20261104 ZJH 模型框那一圈去掉（两层照常画）
