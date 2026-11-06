@@ -2371,6 +2371,36 @@ void RunWindow::undoStepEnd(const QString& strText, const QByteArray& baBefore, 
     if (bRecorded && bHint) hintUndoable(tr("%1：已生效").arg(strText), 6000, true);  // 20261025 ZJH 底栏带「撤销这一步」
 }
 
+// 20261107 ZJH 对位 ⑤「新建 PLC 通道…」：开框核过 → 取改前 → 写 comm 段 → 六步页用上 → 合成一个快照步（见头文件）
+bool RunWindow::createPlcChannelThen(const std::function<bool(const QString& strName, QString* pWhy)>& fnUse, QString* pName, QString* pSummary, QString* pWhy) {
+    if (pWhy) pWhy->clear();   // 20261107 ZJH 取消时 *pWhy 是空的
+    if (!m_pFlowEditor) {      // 20261107 ZJH 框与校验在编辑器里：没接上就做不了
+        if (pWhy) *pWhy = tr("没接上：编辑器（「新建 PLC 通道」的框在它里面）");   // 20261107 ZJH 说原因
+        return false;          // 20261107 ZJH 不成
+    }
+    PlcChannelForm form;       // 20261107 ZJH 框里填好、核过的表单
+    // 20261107 ZJH 同检测输出页一个框、同一套校验（权限、通信校验、撞名）；取消 / 不过都不写方案（*pWhy 空 = 取消）
+    if (!m_pFlowEditor->askPlcChannel(&form, pWhy)) return false;
+    const QString strName = form.strName.trimmed();   // 20261107 ZJH 新通道名
+    // 20261107 ZJH 改前在框关了之后取（框开着期间别处的改动不并进这一步）；生产态 / 撤销途中为空 = 不登记
+    const QByteArray baBefore = undoStepBegin();
+    const QJsonObject commBefore = m_solution.comm;   // 20261107 ZJH 加之前的 comm 段（用不上时放回）
+    // 20261107 ZJH 通道加进 comm 段（置脏、审计、编辑器候选跟上）；不欠重装：下面六步页整份重装，带上新的 comm 段
+    m_pFlowEditor->writeCommSection(commWithChannel(commBefore, plcChannelJson(form)), false);
+    QString strWhy;   // 20261107 ZJH 用不上的原因
+    // 20261107 ZJH 六步页把点的那个下拉切到 PLC、通道选新的、写进方案（它不登记撤销：这里合成一步）
+    if (!fnUse || !fnUse(strName, &strWhy)) {
+        if (m_pFlowEditor) m_pFlowEditor->writeCommSection(commBefore, false);   // 20261107 ZJH 用不上：comm 段放回（通道不留）
+        if (pWhy) *pWhy = tr("没有新建通道：%1").arg(strWhy.isEmpty() ? tr("切不过去") : strWhy);   // 20261107 ZJH 说原因
+        return false;  // 20261107 ZJH 不成、不登记
+    }
+    // 20261107 ZJH 一个快照步：comm 段 + 工位定义一起（撤销 = 两件一起换回去、重装；重做 = 一起回来）。底栏不挂提示：六步页自己说
+    undoStepEnd(tr("新建 PLC 通道「%1」").arg(strName), baBefore, false);
+    if (pName) *pName = strName;                           // 20261107 ZJH 交回新通道名
+    if (pSummary) *pSummary = plcChannelSummary(form);     // 20261107 ZJH 一句话说这条通道
+    return true;   // 20261107 ZJH 建成并用上了
+}
+
 // 20261031 ZJH 撤销或重做一步：模板页图上编辑先归页面，其余走撤销栈，返回给人看的结果
 QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
     if (pOk) *pOk = false;                   // 20261031 ZJH 先按没做成

@@ -328,6 +328,13 @@ public:
     // 下拉最后一项「新建 PLC 通道…」：经钩子开一级小对话框（缺省名字 PLC1 起自增），过了校验就把这一条写进方案 comm.channels 并选进 strNode——
     // 两件事一个宏、一次 Ctrl+Z 一起撤；运行侧按新的 comm 段跟上（同改流程：产线在跑停手 1.5 s 重装，停着等「启动」）。取消 = 假、不报错
     bool createPlcChannel(const QString& strNode, QString* pWhy);
+    // 20261107 ZJH 对位 ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」）用的不带节点的两段——运行画面拿它们编排，把「加通道 + 切触发 / 运动」合成一步撤销：
+    // askPlcChannel：「编辑流程」权限、通信校验、缺省名（PLC1 起自增不撞名）、开同一个框（钩子注入时不真弹）、框里交回的再核一遍；不写方案。
+    //   点了「新建」且核过 = 真、*pForm 是表单；取消 = 假、*pWhy 空；不过 = 假、*pWhy 说原因（同时写顶栏）
+    bool askPlcChannel(PlcChannelForm* pForm, QString* pWhy);
+    // writeCommSection：方案 comm 段换成这一份——置脏、审计（改前改后的 PLC 通道）、工作区通道候选跟上；不进撤销栈（调用方自己登记）。
+    //   bRuntimeFollow 真 = 运行侧欠一次重装、挑时机跟上（同改流程）；假 = 调用方自己重装（向导整份重装）
+    void writeCommSection(const QJsonObject& comm, bool bRuntimeFollow);
     // 组合根注入 comm 段的校验（CommConfig::fromJson；09 不能包含 04 的头）。没接 = 不能新建通道（说一句）
     void setCommCheck(CommCheckFn fn) { m_fnCommCheck = std::move(fn); }
     // 开「新建 PLC 通道」对话框的钩子：comm = 方案此刻的 comm 段，strDefaultName = 缺省名字；填好交回真、取消交回假。

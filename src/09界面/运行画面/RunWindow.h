@@ -204,6 +204,11 @@ public:
     // 先核栈外写入、交回改前；不登记时交回空），做完 undoStepEnd（改前空 = 不登记；方案没变不压；记上了底栏带「撤销这一步」）
     QByteArray undoStepBegin();
     void undoStepEnd(const QString& strText, const QByteArray& baBefore, bool bHint = true);   // 20261025 ZJH 评审：bHint 假 = 不挂底栏提示（调用方自己有提示）
+    // 20261107 ZJH 对位 ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」；组合根接给六步页的钩子 fnCreatePlcChannel）：开编辑器里检测输出页同一个框、
+    // 同一套校验 → 取改前 → 通道加进方案 comm 段 → fnUse(新通道名) 把它用上（六步页切触发 / 运动、整份重装）→ 两件登记成一步撤销（一个快照步：
+    // 撤销连 comm 段带工位定义一起换回去、重装）。fnUse 交回假：comm 段放回、不登记，*pWhy 说原因。取消交回假、*pWhy 空、什么都不动；
+    // 成了 *pName = 新通道名、*pSummary = 一句话（「Modbus TCP 192.168.0.10:502」）
+    bool createPlcChannelThen(const std::function<bool(const QString& strName, QString* pWhy)>& fnUse, QString* pName, QString* pSummary, QString* pWhy);
     // 20261025 ZJH P2-b5a：包过撤销的那一份（用例经它调）——别再回灌给 setAssemblyHooks（会再包一层、一下登记两步）
     const AssemblyHooks& assemblyHooks() const { return m_asmHooks; }
     // 20261025 ZJH P2-b5c：这一次装配标定发出去之前叫——取一份标定文件与引擎变量，轮询到这个工位下一次标定完成再登记一步（调机态才登记；

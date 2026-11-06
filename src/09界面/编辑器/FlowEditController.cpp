@@ -5036,23 +5036,9 @@ bool FlowEditController::createPlcChannel(const QString& strNode, QString* pWhy)
     // 20261101 ZJH 通道表是方案的结构（各配方共用、改了要重装运行）：按「编辑流程」权限管
     if (!PermGuard::instance().can(Capability::EditFlow)) return failEdit(tr("当前身份不能新建通道（要「编辑流程」权限）"), pWhy);
     if (pDraft->paramLocked(QStringLiteral("channel"))) return failEdit(tr("「%1」的参数「通道」锁定").arg(strNode), pWhy);   // 20261101 ZJH 选不进去就不建
-    if (!m_fnCommCheck) return failEdit(tr("没接通信校验（组合根还没接上）：现在不能新建通道"), pWhy);   // 20261101 ZJH 不拿没校验过的配置改方案
-    const QString strDefault = nextPlcChannelName(m_solution.comm);   // 20261101 ZJH 缺省名字：PLC1 起自增不撞名
     PlcChannelForm form;   // 20261101 ZJH 对话框交回的表单
-    bool bOk = false;      // 20261101 ZJH 点了「新建」
-    // 20261101 ZJH 用例注入的钩子：不真弹
-    if (m_fnPlcChannelDialog) {
-        bOk = m_fnPlcChannelDialog(m_solution.comm, strDefault, &form);
-    } else {   // 20261101 ZJH 真弹一级小对话框（校验不过红字、不关框）
-        PlcChannelDialog dlg(m_solution.comm, strDefault, m_fnCommCheck, m_pWorkspace ? m_pWorkspace->window() : nullptr);
-        bOk = dlg.exec() == QDialog::Accepted;   // 20261101 ZJH 点了「新建」且过了校验
-        if (bOk) form = dlg.form();              // 20261101 ZJH 取表单
-    }
-    if (!bOk) return false;   // 20261101 ZJH 取消：什么都不动、不报错
-    // 20261101 ZJH 再核一遍（框里核过；钩子交回的、框开着期间方案的 comm 段被别处改了的，都在这里拦）
-    QString strField;   // 20261101 ZJH 错的是哪一项（这里只要原因）
-    const QString strProblem = plcChannelProblem(form, m_solution.comm, m_fnCommCheck, &strField);
-    if (!strProblem.isEmpty()) return failEdit(tr("没有新建通道：%1").arg(strProblem), pWhy);   // 20261101 ZJH 说原因
+    // 20261107 ZJH 开框与核（权限、通信校验、缺省名、对话框、再核）拆进 askPlcChannel：对位 ⑤ 页同一段。取消：什么都不动、不报错（*pWhy 空）
+    if (!askPlcChannel(&form, pWhy)) return false;
     if (!flushSync()) return failEdit(tr("画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再新建通道"), pWhy);   // 20261101 ZJH 刚插进来的节点要先进方案
     const QJsonObject commBefore = m_solution.comm;                                         // 20261101 ZJH 改前
     const QJsonObject commAfter = commWithChannel(commBefore, plcChannelJson(form));        // 20261101 ZJH 改后：末尾加这一条
@@ -5060,16 +5046,7 @@ bool FlowEditController::createPlcChannel(const QString& strNode, QString* pWhy)
     if (m_pUndoSession) m_pUndoSession->checkUntouched();   // 20261101 ZJH 之前的栈外写入：清栈（不并进这一步）
     // 20261101 ZJH 读 / 写方案的 comm 段：写 = 换段、置脏、审计、运行侧跟上（同改流程：产线在跑停手 1.5 s 重装、停着等「启动」）、工作区候选跟上
     auto fnRead = [this]() { return m_solution.comm; };
-    auto fnWrite = [this](const QJsonObject& comm) {
-        const QStringList lstFrom = plcWordChannels(m_solution.comm);   // 20261101 ZJH 改前的 PLC 通道（审计）
-        m_solution.comm = comm;                                         // 20261101 ZJH 换段
-        m_solution.markDirty();                                         // 20261101 ZJH 置脏：关窗 / 换型 / 保存时落盘
-        // 20261101 ZJH 留痕：改前改后的 PLC 通道
-        foundation::Audit::record(QStringLiteral("通信通道"), lstFrom.join(QStringLiteral("、")), plcWordChannels(comm).join(QStringLiteral("、")));   // i18n: skip（审计照旧中文）
-        m_bRebuildPending = true;   // 20261101 ZJH 运行侧还按旧的通道表：欠一次重装
-        scheduleRuntimeFollow();    // 20261101 ZJH 挑时机让运行跟上
-        refreshWorkspace();         // 20261101 ZJH 通道下拉的候选跟上
-    };
+    auto fnWrite = [this](const QJsonObject& comm) { writeCommSection(comm, true); };   // 20261107 ZJH 写法拆进 writeCommSection（对位 ⑤ 页同一段）
     QUndoStack* pStack = m_model.undoStack();   // 20261101 ZJH 草稿的撤销栈（接了会话就是会话的栈）
     pStack->beginMacro(tr("新建 PLC 通道「%1」").arg(strName));   // 20261101 ZJH 一个宏：写 comm 段 + 选进节点，一次 Ctrl+Z 一起撤
     m_model.pushCommand(new LiveCommCommand(tr("新建 PLC 通道「%1」").arg(strName), commBefore, commAfter, fnRead, fnWrite));   // 20261101 ZJH push 立刻 redo：写进方案
@@ -5091,6 +5068,46 @@ bool FlowEditController::createPlcChannel(const QString& strNode, QString* pWhy)
     // 20261101 ZJH 顶栏说建了什么、选进了谁、怎么撤
     m_pToolBar->setHint(tr("已新建 PLC 通道「%1」（%2）并选进「%3」（Ctrl+Z 可撤回）").arg(strName, plcChannelSummary(form), strNode), false);
     return true;   // 20261101 ZJH 建成了
+}
+
+// 20261107 ZJH 「新建 PLC 通道」开框与核，不写方案（见头文件；原 createPlcChannel 前半段原样挪来）
+bool FlowEditController::askPlcChannel(PlcChannelForm* pForm, QString* pWhy) {
+    if (pWhy) pWhy->clear();   // 20261107 ZJH 取消时 *pWhy 必须是空的（调用方据此分「取消」与「被拒」）
+    // 20261101 ZJH 通道表是方案的结构（各配方共用、改了要重装运行）：按「编辑流程」权限管
+    if (!PermGuard::instance().can(Capability::EditFlow)) return failEdit(tr("当前身份不能新建通道（要「编辑流程」权限）"), pWhy);
+    if (!m_fnCommCheck) return failEdit(tr("没接通信校验（组合根还没接上）：现在不能新建通道"), pWhy);   // 20261101 ZJH 不拿没校验过的配置改方案
+    const QString strDefault = nextPlcChannelName(m_solution.comm);   // 20261101 ZJH 缺省名字：PLC1 起自增不撞名
+    PlcChannelForm form;   // 20261101 ZJH 对话框交回的表单
+    bool bOk = false;      // 20261101 ZJH 点了「新建」
+    // 20261101 ZJH 用例注入的钩子：不真弹
+    if (m_fnPlcChannelDialog) {
+        bOk = m_fnPlcChannelDialog(m_solution.comm, strDefault, &form);
+    } else {   // 20261101 ZJH 真弹一级小对话框（校验不过红字、不关框）
+        PlcChannelDialog dlg(m_solution.comm, strDefault, m_fnCommCheck, m_pWorkspace ? m_pWorkspace->window() : nullptr);
+        bOk = dlg.exec() == QDialog::Accepted;   // 20261101 ZJH 点了「新建」且过了校验
+        if (bOk) form = dlg.form();              // 20261101 ZJH 取表单
+    }
+    if (!bOk) return false;   // 20261107 ZJH 取消：什么都不动、不报错（*pWhy 上面清过）
+    // 20261101 ZJH 再核一遍（框里核过；钩子交回的、框开着期间方案的 comm 段被别处改了的，都在这里拦）
+    QString strField;   // 20261101 ZJH 错的是哪一项（这里只要原因）
+    const QString strProblem = plcChannelProblem(form, m_solution.comm, m_fnCommCheck, &strField);
+    if (!strProblem.isEmpty()) return failEdit(tr("没有新建通道：%1").arg(strProblem), pWhy);   // 20261101 ZJH 说原因
+    if (pForm) *pForm = form;   // 20261107 ZJH 交回表单
+    return true;                // 20261107 ZJH 点了「新建」且核过
+}
+
+// 20261107 ZJH 方案 comm 段换成这一份（见头文件；原 createPlcChannel 里的写函数原样挪来，运行侧跟不跟由调用方定）
+void FlowEditController::writeCommSection(const QJsonObject& comm, bool bRuntimeFollow) {
+    const QStringList lstFrom = plcWordChannels(m_solution.comm);   // 20261101 ZJH 改前的 PLC 通道（审计）
+    m_solution.comm = comm;                                         // 20261101 ZJH 换段
+    m_solution.markDirty();                                         // 20261101 ZJH 置脏：关窗 / 换型 / 保存时落盘
+    // 20261101 ZJH 留痕：改前改后的 PLC 通道
+    foundation::Audit::record(QStringLiteral("通信通道"), lstFrom.join(QStringLiteral("、")), plcWordChannels(comm).join(QStringLiteral("、")));   // i18n: skip（审计照旧中文）
+    if (bRuntimeFollow) {           // 20261107 ZJH 调用方不自己重装：编辑器挑时机让运行跟上
+        m_bRebuildPending = true;   // 20261101 ZJH 运行侧还按旧的通道表：欠一次重装
+        scheduleRuntimeFollow();    // 20261101 ZJH 挑时机让运行跟上
+    }
+    refreshWorkspace();             // 20261101 ZJH 通道下拉的候选跟上
 }
 
 // 20261031 ZJH 安排一次画布到方案的同步（合并同一轮的多次改动）

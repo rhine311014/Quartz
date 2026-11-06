@@ -2898,6 +2898,11 @@ int main(int argc, char* argv[]) {
             }, pErr);
         };
         wizHooks.fnPermit = [] { return quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditFlow); };  // 20261031 ZJH 能不能用向导：要有编辑流程的权限
+        // 20261107 ZJH ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」）：交运行画面编排——编辑器里检测输出页同一个框与校验 → 写 comm 段 →
+        // 六步页把点的那个下拉切过去（整份重装）→ 两件合成一步撤销
+        wizHooks.fnCreatePlcChannel = [&window](std::function<bool(const QString&, QString*)> fnUse, QString* pName, QString* pSummary, QString* pWhy) {
+            return window.createPlcChannelThen(fnUse, pName, pSummary, pWhy);   // 20261107 ZJH 运行画面接着编辑器与撤销栈
+        };
         auto* pWizard = new quartz::ui::AsmWizardPage();   // 20261011 ZJH 运行画面认它作父（与模板制作页同一种交法）
         // 20261025 ZJH P2-b5c：向导第 3 步发标定——发之前取一份，等这一次完成再登记（同阶段板「标定」）
         if (wizHooks.fnFire) {

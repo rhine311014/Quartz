@@ -111,6 +111,12 @@ struct AsmWizardHooks {
     // 20261106 ZJH 现场简化 P6（AlignSim 实测：产线在跑时点「拍」只能钉最近一帧）：停线——同顶栏「停止」（等在跑的动作做完再停）。
     // 停稳（或没停成）后在界面线程上经 fnDone 回；交回假 = 发不出去（*pErr 说原因）
     std::function<bool(std::function<void(bool bOk, const QString& strWhy)> fnDone, QString* pErr)> fnStopLine;
+    // 20261107 ZJH ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」：方案里一条通道都没有，PLC / 周期交换选不了，界面上又没地方配）：
+    // 开检测输出页同一个框、同一套校验（「编辑流程」权限、撞名、通信校验）→ 通道加进方案 comm 段 → 叫 fnUse(新通道名) 把它用上
+    //（向导把点的那个下拉切到 PLC、整份重装）→ 两件合成一步撤销（组合根接运行画面 createPlcChannelThen）。
+    // 取消：交回假、*pWhy 空、什么都不动；不成（权限 / 校验 / fnUse 交回假）：交回假、*pWhy 说原因，comm 段放回原样；
+    // 成了：*pName = 新通道名、*pSummary = 一句话（「Modbus TCP 192.168.0.10:502」）。没接上 = 下拉末项与说明行的按钮灰着
+    std::function<bool(std::function<bool(const QString& strName, QString* pWhy)> fnUse, QString* pName, QString* pSummary, QString* pWhy)> fnCreatePlcChannel;
 };
 
 }  // namespace quartz::ui

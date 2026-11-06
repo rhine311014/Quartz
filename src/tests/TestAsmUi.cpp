@@ -82,6 +82,8 @@
 #include <QTabWidget>             // 20261014 ZJH Q10c-T4 设备窗口的分页
 #include <QTableWidget>           // 20261014 ZJH Q10c-T4 采集序列列表
 #include "AssemblyAssembler.h"   // 20261011 ZJH Q2e-T7 台架的向导钩子走组合根那一跳（createAssembly / removeAssembly / applyAssemblyDef）
+#include "CommConfig.h"          // 20261107 ZJH 场景 alignplc：编辑器的 comm 段校验 = 组合根注入的 CommConfig::fromJson
+#include "AsmSteps.h"            // 20261107 ZJH 场景 alignplc：提示与 ② 标定的仿真提醒同一句（asmCalibSimMotionWarn）
 #include "AppMode.h"             // 调机态
 #include "AppSettings.h"         // 设置作用域（子进程写临时目录）
 #include "EditorToolBar.h"       // 编辑器顶栏（锁定的说明）
@@ -12136,6 +12138,235 @@ int scenarioWizUndo() {
     return g_nFails;
 }
 
+// 20261107 ZJH 场景 alignplc（用户 11-07 试用截图「这里改不了」：⑤ PLC 指令页方案里一条通道都没有，触发来源 / 运动输出只剩手动、仿真能选，
+// 灰项的原因只在悬停里、界面上又没地方配）——
+// ① 没通道：两个下拉下面露一行说明（PLC / 周期交换选不了 + 「新建 PLC 通道…」），没有文本通道、IO 设备也各说一句；说明行与基址撞车提示各占一行
+// ② 触发来源选末项「新建 PLC 通道…」、框里取消：什么都不改、不报错，下拉回到手动
+// ③ 再选、填好：同检测输出页一个框（钩子注入不真弹）——通道进方案 comm 段、触发来源 = PLC 且通道 = 新那条、说明行藏；一步撤销；提示与 ② 标定的仿真提醒同一句
+// ④ Ctrl+Z 一次：通道与触发来源一起退回（手动、没通道、说明行又露，方案逐字节回到之前）；重做回来
+// ⑤ 撤掉再点说明行的按钮：同触发来源那一条路（一步）
+// ⑥ 运动输出那个下拉：新通道 PLC2 选进运动输出（不是已有的 PLC1）、触发来源不动；一步撤销、重做
+// ⑦ 撞名、校验不过、没「编辑流程」权限：拒绝并说原因，方案与撤销栈都不动
+// ⑧ 方案里有了文本通道：说明行里那一句藏起
+int scenarioAlignPlc() {
+    auto* pRig = new AsmUiRig();   // 20261107 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    auto* pReject = new bool(false);   // 20261107 ZJH 装作改设置被拒（切不过去：comm 段要放回）；故意不释放
+    AsmWizardHooks wh;   // 20261107 ZJH 向导钩子（同 wizundo：方案里改、重铺；不重装）
+    wh.fnApplyDef = [r, pReject](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        if (*pReject) {   // 20261107 ZJH 装作被拒（方案不动）
+            if (pErr) *pErr = QStringLiteral("假装被拒：动作进行中");
+            return false;
+        }
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [r] { return quartz::app::asmWordChannels(r->sol.comm); };       // 20261107 ZJH 同组合根：按方案 comm 段现取
+    wh.fnTextChannels = [r] { return quartz::app::asmTextChannels(r->sol.comm); };   // 20261107 ZJH 同组合根
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return PermGuard::instance().can(Capability::EditFlow); };   // 20261107 ZJH 同组合根
+    // 20261107 ZJH 同组合根：交运行画面编排（编辑器的框与校验 → 写 comm 段 → 向导切过去 → 合成一步撤销）
+    wh.fnCreatePlcChannel = [r](std::function<bool(const QString&, QString*)> fnUse, QString* pName, QString* pSummary, QString* pWhy) {
+        return r->pWin->createPlcChannelThen(fnUse, pName, pSummary, pWhy);
+    };
+    auto* pWiz = new AsmWizardPage();   // 20261107 ZJH 运行窗口认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261107 ZJH 故意不释放
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pSession->setAfterRestoreFn([pRig](bool bStructural, QString*) {   // 20261107 ZJH 同组合根：结构变了重铺
+        if (bStructural) pRig->pWin->reloadStations(QStringLiteral("撤销"), QString());
+        return true;
+    });
+    // 20261107 ZJH 编辑器的通信校验 = 组合根注入的 CommConfig::fromJson
+    pRig->pEditor->setCommCheck([](const QJsonObject& comm, QString* pErr) {
+        quartz::comm::CommConfig cfg;
+        return quartz::comm::CommConfig::fromJson(comm, &cfg, pErr);
+    });
+    // 20261107 ZJH 「新建 PLC 通道」框换成钩子（不真弹）：记被叫几次、拿到的缺省名；按计划取消 / 填名字 / 填 IP
+    struct DlgPlan {
+        bool bAccept = true;   // 点「新建」（假 = 取消）
+        QString strName;       // 名字（空 = 用缺省名）
+        QString strHost = QStringLiteral("192.168.0.10");   // IP（空 = 没填）
+        int nCalls = 0;        // 被叫几次
+        QString strDefault;    // 最近一次拿到的缺省名
+    };
+    auto* pDlg = new DlgPlan();   // 20261107 ZJH 故意不释放
+    pRig->pEditor->setPlcChannelDialogFn([pDlg](const QJsonObject&, const QString& strDefault, PlcChannelForm* pForm) {
+        ++pDlg->nCalls;
+        pDlg->strDefault = strDefault;
+        if (!pDlg->bAccept) return false;   // 20261107 ZJH 取消
+        pForm->strName = pDlg->strName.isEmpty() ? strDefault : pDlg->strName;
+        pForm->strProtocol = QStringLiteral("modbusTcp");
+        pForm->strHost = pDlg->strHost;
+        pForm->nPort = 502;
+        pForm->nUnitId = 1;
+        return true;
+    });
+    pump(150);
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    const QString strSt = QStringLiteral("装配2");   // 20261107 ZJH 新建的对位工位（缺省手动 + 仿真）
+    expect(createAlignStation(pRig, strSt, 4, {QStringLiteral("相机1"), QStringLiteral("相机2")}), "align station added");
+    expect(openAlignSteps(pRig, pWiz, strSt, 5), "six-step page at step 5 (PLC)");
+    // 20261107 ZJH 方案里这个工位此刻的定义
+    const auto fnDef = [pRig, strSt] {
+        qa::AssemblyDef d;
+        solutionDef(pRig, strSt, &d);
+        return d;
+    };
+    const auto fnChans = [pRig] { return quartz::app::asmWordChannels(pRig->sol.comm); };   // 20261107 ZJH 方案里的字读写通道
+    const auto fnTrigShown = [pWiz] { return pWiz->triggerCombo() ? pWiz->triggerCombo()->currentData().toString() : QString(); };   // 20261107 ZJH 触发来源下拉此刻显示的
+    bool bOk = false;
+    QString strMsg;
+    // ---- ① 没通道：说明行露着、各缺什么说什么；与撞车提示各占一行 ----
+    expect(fnChans().isEmpty() && pWiz->plcNoteVisible(), "no channel: the note under the two dropdowns is shown", pWiz->channelNoteText());
+    expect(pWiz->channelNoteText().contains(QStringLiteral("PLC 通道")) && pWiz->channelNoteText().contains(QStringLiteral("周期交换")),
+           "the note says PLC / cyclic cannot be picked", pWiz->channelNoteText());
+    expect(pWiz->channelNoteText().contains(QStringLiteral("文本通道")) && pWiz->channelNoteText().contains(QStringLiteral("IO 设备")),
+           "the note also names the missing text channel and IO device", pWiz->channelNoteText());
+    auto* pClash = pWiz->findChild<QWidget*>(QStringLiteral("baseClash"));   // 20261107 ZJH 基址撞车提示那一行
+    const QString strNoteCell = gridCell(pWiz->channelNoteWidget());          // 20261107 ZJH 说明行的格子
+    expect(pClash && strNoteCell.section(QLatin1Char(','), 1, 1) == QStringLiteral("1")
+               && strNoteCell.section(QLatin1Char(','), 0, 0) != gridCell(pClash).section(QLatin1Char(','), 0, 0),
+           "the note sits in the field column on its own row, apart from the base clash row", strNoteCell + QStringLiteral(" / ") + gridCell(pClash));
+    // ---- ② 取消：什么都不改、不报错 ----
+    const QByteArray ba0 = pSession->currentSnapshot();   // 20261107 ZJH 建通道之前的方案
+    const int nIdx0 = pSession->stack()->index();          // 20261107 ZJH 建之前的栈位置
+    pDlg->bAccept = false;
+    expect(pWiz->pickNewPlcChannelUi(false), "the trigger dropdown's last item: new PLC channel");
+    pump(300);
+    expect(pDlg->nCalls == 1, "the PLC channel dialog was opened", QString::number(pDlg->nCalls));
+    expect(pSession->currentSnapshot() == ba0 && pSession->stack()->index() == nIdx0 && fnChans().isEmpty(), "cancelling changes nothing");
+    expect(pWiz->model().triggerId() == QStringLiteral("manual") && fnTrigShown() == QStringLiteral("manual"), "the dropdown goes back to manual", fnTrigShown());
+    expect(!pWiz->messageText().contains(QStringLiteral("没有新建")), "cancelling reports no error", pWiz->messageText());
+    // ---- ③ 填好：通道进 comm 段、触发来源切 PLC 选新通道、说明行藏、一步 ----
+    pDlg->bAccept = true;
+    expect(pWiz->pickNewPlcChannelUi(false), "pick new PLC channel again");
+    pump(400);
+    expect(pDlg->strDefault == QStringLiteral("PLC1"), "the dialog gets the default name PLC1", pDlg->strDefault);
+    expect(fnChans() == QStringList{QStringLiteral("PLC1")}, "the new channel is in the solution's comm section", fnChans().join(QLatin1Char(',')));
+    expect(fnDef().plc.bEnabled && fnDef().plc.strChannel == QStringLiteral("PLC1"), "the trigger is PLC on the new channel in the solution", fnDef().plc.strChannel);
+    expect(pWiz->model().triggerId() == QStringLiteral("plc") && fnTrigShown() == QStringLiteral("plc") && pWiz->triggerChannelItems().contains(QStringLiteral("PLC1")),
+           "the page shows PLC and the new channel", fnTrigShown() + QStringLiteral(" / ") + pWiz->triggerChannelItems().join(QLatin1Char(',')));
+    expect(!pWiz->plcNoteVisible(), "the no-PLC-channel line hides", pWiz->channelNoteText());
+    expect(pSession->stack()->index() == nIdx0 + 1, "creating the channel and switching the trigger is one undo step", QString::number(pSession->stack()->index() - nIdx0));
+    expect(pWiz->messageText().contains(QStringLiteral("PLC1")) && pWiz->messageText().contains(asmCalibSimMotionWarn(fnDef())),
+           "the message names the channel and says the motion is still simulated (same words as step 2)", pWiz->messageText());
+    const QByteArray ba1 = pSession->currentSnapshot();   // 20261107 ZJH 建成之后
+    // ---- ④ Ctrl+Z 一次：两件一起退回；重做回来 ----
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba0, "one undo puts the solution back byte for byte", strMsg);
+    expect(fnChans().isEmpty() && !fnDef().plc.bEnabled, "one undo takes both the channel and the trigger back", fnChans().join(QLatin1Char(',')));
+    expect(pWiz->model().triggerId() == QStringLiteral("manual") && fnTrigShown() == QStringLiteral("manual") && pWiz->plcNoteVisible(),
+           "the page follows: manual, no channel, the note is back", fnTrigShown());
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba1 && fnChans() == QStringList{QStringLiteral("PLC1")} && fnDef().plc.strChannel == QStringLiteral("PLC1"),
+           "redo brings both back", strMsg);
+    expect(pWiz->model().triggerId() == QStringLiteral("plc") && !pWiz->plcNoteVisible(), "the page follows the redo", fnTrigShown());
+    // ---- ⑤ 撤掉再点说明行的按钮：同触发来源那一条路 ----
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pWiz->plcNoteVisible(), "undo again: the note is back", strMsg);
+    const int nIdx2 = pSession->stack()->index();
+    expect(pWiz->pressNewPlcButtonUi(), "press the note's new PLC channel button");
+    pump(400);
+    expect(fnChans() == QStringList{QStringLiteral("PLC1")} && fnDef().plc.bEnabled && fnDef().plc.strChannel == QStringLiteral("PLC1") && !pWiz->plcNoteVisible(),
+           "the button creates the channel and picks it as the trigger", fnChans().join(QLatin1Char(',')));
+    expect(pSession->stack()->index() == nIdx2 + 1, "the button is one undo step too", QString::number(pSession->stack()->index() - nIdx2));
+    // ---- ⑥ 运动输出那个下拉：新通道 PLC2 选进运动输出，触发来源不动 ----
+    const QByteArray ba3 = pSession->currentSnapshot();
+    const int nIdx3 = pSession->stack()->index();
+    expect(pWiz->pickNewPlcChannelUi(true), "the motion dropdown's last item: new PLC channel");
+    pump(400);
+    expect(pDlg->strDefault == QStringLiteral("PLC2"), "the next default name is PLC2", pDlg->strDefault);
+    expect(fnChans() == (QStringList{QStringLiteral("PLC1"), QStringLiteral("PLC2")}), "PLC2 appended to the comm section", fnChans().join(QLatin1Char(',')));
+    expect(fnDef().motion.eKind == qa::AsmMotionKind::Plc && fnDef().motion.strChannel == QStringLiteral("PLC2"), "the motion output is PLC on the new channel PLC2",
+           fnDef().motion.strChannel);
+    expect(fnDef().plc.bEnabled && fnDef().plc.strChannel == QStringLiteral("PLC1"), "the trigger stays on PLC1", fnDef().plc.strChannel);
+    expect(pWiz->model().motionId() == QStringLiteral("plc") && pWiz->motionCombo() && pWiz->motionCombo()->currentData().toString() == QStringLiteral("plc")
+               && pWiz->motionChannelItems().contains(QStringLiteral("PLC2")),
+           "the page shows the motion on PLC2", pWiz->motionChannelItems().join(QLatin1Char(',')));
+    expect(pSession->stack()->index() == nIdx3 + 1, "the motion channel is one undo step", QString::number(pSession->stack()->index() - nIdx3));
+    const QByteArray ba4 = pSession->currentSnapshot();
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba3 && fnChans() == QStringList{QStringLiteral("PLC1")} && fnDef().motion.eKind == qa::AsmMotionKind::Sim,
+           "one undo takes PLC2 and the motion output back", strMsg);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba4 && fnDef().motion.strChannel == QStringLiteral("PLC2"), "redo brings the motion channel back", strMsg);
+    // ---- ⑦ 撞名、校验不过、没权限：拒绝并说原因，方案与撤销栈不动 ----
+    const int nIdx5 = pSession->stack()->index();
+    pDlg->strName = QStringLiteral("PLC1");   // 20261107 ZJH 撞名
+    expect(pWiz->pickNewPlcChannelUi(false), "new channel with a clashing name");
+    pump(400);
+    expect(pSession->currentSnapshot() == ba4 && pSession->stack()->index() == nIdx5, "a clashing name changes nothing");
+    expect(pWiz->messageText().contains(QStringLiteral("已经有了")), "a clashing name is refused naming why", pWiz->messageText());
+    pDlg->strName = QStringLiteral("PLC9");   // 20261107 ZJH 名字对了、IP 没填
+    pDlg->strHost.clear();
+    expect(pWiz->pickNewPlcChannelUi(true), "new channel without an IP");
+    pump(400);
+    expect(pSession->currentSnapshot() == ba4 && pSession->stack()->index() == nIdx5, "a failed check changes nothing");
+    expect(pWiz->messageText().contains(QStringLiteral("IP")), "a failed check is refused naming why", pWiz->messageText());
+    pDlg->strHost = QStringLiteral("192.168.0.11");
+    *pReject = true;   // 20261107 ZJH 框里都对、切过去时改设置被拒：通道不留（comm 段放回）、不进栈、说原因
+    expect(pWiz->pickNewPlcChannelUi(false), "new channel while applying the settings is refused");
+    pump(400);
+    expect(pSession->currentSnapshot() == ba4 && fnChans().size() == 2 && pSession->stack()->index() == nIdx5,
+           "a refused switch puts the comm section back and records nothing", fnChans().join(QLatin1Char(',')));
+    expect(pWiz->messageText().contains(QStringLiteral("假装被拒")) && pWiz->model().triggerId() == QStringLiteral("plc") && fnDef().plc.strChannel == QStringLiteral("PLC1"),
+           "a refused switch says why and the page keeps the old trigger", pWiz->messageText());
+    *pReject = false;
+    const int nCallsBefore = pDlg->nCalls;   // 20261107 ZJH 没权限时框不该开
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(300);
+    expect(pWiz->pickNewPlcChannelUi(false), "the operator picks new PLC channel");
+    pump(400);
+    expect(pSession->currentSnapshot() == ba4 && fnChans().size() == 2 && pDlg->nCalls == nCallsBefore, "no edit-flow permission: nothing changes, no dialog",
+           QString::number(pDlg->nCalls - nCallsBefore));
+    expect(pWiz->messageText().contains(QStringLiteral("编辑流程")), "no permission is refused naming the capability", pWiz->messageText());
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(300);
+    expect(openAlignSteps(pRig, pWiz, strSt, 5), "back on step 5 as an engineer");
+    // ---- ⑧ 主控裁定（11-07）：配好 PLC 通道后整行藏——文本通道 / IO 设备两句只在 PLC 那句也露着时跟着说，不常驻（原因留在下拉灰项的悬停里） ----
+    expect(pWiz->channelNoteText().isEmpty() && !pWiz->plcNoteVisible() && pWiz->channelNoteWidget() && pWiz->channelNoteWidget()->isHidden(),
+           "with PLC channels the whole note hides (the text / IO lines do not linger)", pWiz->channelNoteText());
+    {
+        QJsonObject comm = pRig->sol.comm;   // 20261107 ZJH 加一条文本通道（机械手）
+        QJsonArray arr = comm.value(QStringLiteral("channels")).toArray();
+        arr.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("arm")},
+                               {QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpClient")}, {QStringLiteral("host"), QStringLiteral("10.0.0.5")}, {QStringLiteral("port"), 9000}}},
+                               {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}}}});
+        comm.insert(QStringLiteral("channels"), arr);
+        pRig->sol.comm = comm;
+    }
+    pWiz->solutionChanged();
+    pump(300);
+    // 20261107 ZJH 方案变了（加文本通道）重刷：有 PLC 通道照旧整行藏，IO 设备那句也不冒出来
+    expect(pWiz->channelNoteText().isEmpty() && pWiz->channelNoteWidget() && pWiz->channelNoteWidget()->isHidden(),
+           "after the solution changes the note stays hidden while a PLC channel exists", pWiz->channelNoteText());
+    return g_nFails;
+}
+
 // 20261025 ZJH P2-b5c 场景 varsundo（设计「b5 细则」）：运行窗口包的引擎变量钩子——改补偿量是一步（撤销只换回补偿表）、生产态不登记；
 // 发标定之后等这一次完成：标定文件变了才登记一步（撤销把标定文件换回去）
 int scenarioVarsUndo() {
@@ -15364,6 +15595,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("nsundo")) nRc = scenarioNsUndo();               // 20261025 ZJH P2-b4c
     else if (strScenario == QStringLiteral("asmundo")) nRc = scenarioAsmUndo();             // 20261025 ZJH P2-b5a
     else if (strScenario == QStringLiteral("wizundo")) nRc = scenarioWizUndo();             // 20261025 ZJH P2-b5a
+    else if (strScenario == QStringLiteral("alignplc")) nRc = scenarioAlignPlc();           // 20261107 ZJH ⑤ 页就地新建 PLC 通道
     else if (strScenario == QStringLiteral("varsundo")) nRc = scenarioVarsUndo();           // 20261025 ZJH P2-b5c
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
@@ -16032,6 +16264,15 @@ TEST_CASE("P2-b5a wizard undo: create is one step, a settings change is one step
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizundo")));
+}
+
+// 20261107 ZJH 对位 ⑤ PLC 指令页就地新建 PLC 通道（用户 11-07「这里改不了」）
+TEST_CASE("alignplc step 5: with no channel a note and a new-PLC-channel entry show; creating one from the trigger or motion dropdown writes comm and switches that dropdown to PLC on the new channel in one undo step; cancel, clash, failed check and no permission change nothing") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("alignplc"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS alignplc")));
 }
 
 // 20261025 ZJH P2-b4c 老节点设置窗口开窗到关窗一步

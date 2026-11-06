@@ -64,6 +64,8 @@ constexpr int kPollMs = 200;              // 20261011 ZJH 轮询周期（同阶�
 constexpr int kDisarmMs = 3000;           // 20261011 ZJH 模板切换待确认 3 s 自清
 constexpr int kFactsEveryTicks = 5;       // 20261103 ZJH P5 轮询每 5 跳（1 s）重算一次轻的事实（拍到没有、最近一次计算）
 constexpr qint64 kTrialTimeoutMs = 30000;    // 20261011 ZJH 一发（示教 / 拾取）30 秒没回算超时（20261106 ZJH 试跑撤了，名字照旧）
+// 20261107 ZJH ⑤ 触发来源 / 运动输出下拉末项「新建 PLC 通道…」的键（不是来源：选它 = 开框；带「+」不会撞上目录里的键）
+constexpr const char* kNewPlcChoice = "+newPlcChannel";
 
 // 20261011 ZJH 每一步一页包进滚动区：页面再长也不把窗口撑高撑宽（无边框全屏被撑出屏幕的老坑）
 QScrollArea* wrapScroll(QWidget* pInner, QWidget* pParent) {
@@ -683,6 +685,12 @@ void AsmWizardPage::buildFormPages(QWidget** ppShots, QWidget** ppCalibForm, QWi
     auto onTrigger = [this] {               // 20261031 ZJH 选了一种触发来源时
         if (m_bSyncing) return;             // 20261031 ZJH 程序化摆时不算
         const QString strId = m_pTrigger->currentData().toString();   // 20261011 ZJH 选的来源
+        // 20261107 ZJH 选的是末项「新建 PLC 通道…」：不是来源——下拉先回到原来那项，下一拍开框（不在下拉自己的信号里弹模态框）
+        if (strId == QLatin1String(kNewPlcChoice)) {
+            syncTriggerRow();                                                 // 20261107 ZJH 显示回到草稿里的来源
+            QTimer::singleShot(0, this, [this] { onNewPlcChannel(false); });  // 20261107 ZJH 建成切的是触发来源
+            return;                                                           // 20261107 ZJH 草稿不动
+        }
         QString strWhy;                     // 20261031 ZJH 被拒的原因
         // 20261012 ZJH Q9a-T4 通道按这种来源的候选取（PLC 字读写通道 / 机器人请求文本通道），不拿通道框此刻的字
         if (!m_model.setTrigger(strId, triggerChannelFor(strId), &strWhy)) showMessage(strWhy, 3);
@@ -780,6 +788,12 @@ void AsmWizardPage::buildFormPages(QWidget** ppShots, QWidget** ppCalibForm, QWi
     connect(m_pMotion, qOverload<int>(&QComboBox::activated), this, [this] {  // 20261031 ZJH 用户选了一种运动输出
         if (m_bSyncing) return;                   // 20261031 ZJH 程序化摆时不算
         const QString strId = m_pMotion->currentData().toString();   // 20261011 ZJH 选的输出
+        // 20261107 ZJH 末项「新建 PLC 通道…」：同触发来源那一条（下拉回原项、下一拍开框），建成切的是运动输出
+        if (strId == QLatin1String(kNewPlcChoice)) {
+            syncMotionRow();                                                 // 20261107 ZJH 显示回到草稿里的输出
+            QTimer::singleShot(0, this, [this] { onNewPlcChannel(true); });  // 20261107 ZJH 建成切的是运动输出
+            return;                                                          // 20261107 ZJH 草稿不动
+        }
         QString strWhy;    // 20261031 ZJH 被拒的原因
         // 20261012 ZJH Q9a-T3 通道按这种输出的候选取（PLC 字读写通道 / 机械手文本通道），不拿通道框此刻的字（那是上一种输出的候选）
         if (!m_model.setMotion(strId, motionChannelFor(strId), &strWhy)) showMessage(strWhy, 3);
@@ -814,6 +828,34 @@ void AsmWizardPage::buildFormPages(QWidget** ppShots, QWidget** ppCalibForm, QWi
     pMotLay->addWidget(m_pMotionBase);
     pMotLay->addStretch(1);                // 20261031 ZJH 靠左
     addRow(tr("运动输出"), pMot);              // 20261031 ZJH 进表单
+    // ---- 20261107 ZJH 两个下拉下面的说明行（用户 11-07「这里改不了」：方案里没通道时灰项的原因只在悬停里、界面上又没地方配）：
+    // 缺什么说什么，PLC 通道那一句带「新建 PLC 通道…」按钮；网格第 1 列自己占一行（与下面的撞车提示各一行、不互相盖）；都不缺整行藏 ----
+    m_pChanNote = new QWidget(pPage);                                    // 20261107 ZJH 说明行容器
+    m_pChanNote->setObjectName(QStringLiteral("asmChannelNote"));       // 20261107 ZJH 用例 / 截图按名字找
+    auto* pNoteV = new QVBoxLayout(m_pChanNote);                         // 20261107 ZJH 一句一行（别一句话太长）
+    pNoteV->setContentsMargins(0, 0, 0, 0);                              // 20261107 ZJH 不留边（与上面的下拉对齐）
+    pNoteV->setSpacing(uiTokens().nSpace1);                              // 20261107 ZJH 句与句之间留一点
+    m_pNoPlcRow = new QWidget(m_pChanNote);                              // 20261107 ZJH PLC 通道那一句 + 按钮
+    auto* pNoPlcLay = new QHBoxLayout(m_pNoPlcRow);                      // 20261107 ZJH 横排
+    pNoPlcLay->setContentsMargins(0, 0, 0, 0);                           // 20261107 ZJH 不留边
+    m_pNoPlcLbl = noteLabel(tr("方案里还没有 PLC 通道，PLC / 周期交换选不了"), m_pNoPlcRow);   // 20261107 ZJH 说缺什么、哪几种选不了
+    m_pNoPlcLbl->setWordWrap(false);                                     // 20261107 ZJH 一句短话不折行（折行的标签在横排里会被挤成按字宽一列）
+    m_pNewPlcBtn = new QPushButton(tr("新建 PLC 通道…"), m_pNoPlcRow);  // 20261107 ZJH 同触发来源下拉末项那一条
+    m_pNewPlcBtn->setObjectName(QStringLiteral("asmNewPlcChannel"));    // 20261107 ZJH 用例按名字找
+    // 20261107 ZJH 悬停说按下去会怎样
+    m_pNewPlcBtn->setToolTip(tr("开一个小框填协议、IP / 端口、站号（同检测输出页那一个）；建好当场选作触发来源，Ctrl+Z 两件一起撤回"));
+    // 20261107 ZJH 点了：下一拍开框（同下拉末项：不在按钮自己的信号里弹模态框、重摆页面），建成切的是触发来源
+    connect(m_pNewPlcBtn, &QPushButton::clicked, this, [this] { QTimer::singleShot(0, this, [this] { onNewPlcChannel(false); }); });
+    pNoPlcLay->addWidget(m_pNoPlcLbl);                                   // 20261107 ZJH 那一句
+    pNoPlcLay->addWidget(m_pNewPlcBtn);                                  // 20261107 ZJH 紧跟着按钮
+    pNoPlcLay->addStretch(1);                                            // 20261107 ZJH 靠左
+    m_pNoTextLbl = noteLabel(tr("方案里还没有文本通道，机器人请求、机械手（文本协议）选不了"), m_pChanNote);   // 20261107 ZJH 文本通道那一句（这次不加新建入口）
+    m_pNoIoLbl = noteLabel(tr("方案里还没有 IO 设备，数字 I/O 选不了"), m_pChanNote);                       // 20261107 ZJH IO 设备那一句（同上）
+    pNoteV->addWidget(m_pNoPlcRow);                                      // 20261107 ZJH 第一句
+    pNoteV->addWidget(m_pNoTextLbl);                                     // 20261107 ZJH 第二句
+    pNoteV->addWidget(m_pNoIoLbl);                                       // 20261107 ZJH 第三句
+    pCur->pGrid->addWidget(m_pChanNote, pCur->nRow, 1);                  // 20261107 ZJH 第 1 列（标签列空着）
+    ++pCur->nRow;                                                        // 20261107 ZJH 下一行（撞车提示排在它下面）
     // 20261106 ZJH 现场走查（对位2 把基址改成 100 撞上对位1：提示挤在运动输出那一行末尾、被截成「…」看不全）：撞车提示单占一行（标签列空着，整行宽）
     m_pBaseClash = new ElidedChip(pPage);  // 20261106 ZJH 撞车提示（会让路；悬停看全文）
     m_pBaseClash->setObjectName(QStringLiteral("baseClash"));
@@ -1389,6 +1431,7 @@ void AsmWizardPage::contextChanged() {
     loadIoDevices();   // 20261014 ZJH Q10c 评审 B-m4：IO 设备、输出路数、采集序列与问题
     syncSyncRow();     // 20261014 ZJH 相机同步一行（设备候选）
     syncAcqRow();      // 20261014 ZJH 采集序列一行（候选与灰）
+    syncChannelNote();    // 20261107 ZJH IO 设备变了：⑤ 说明行那一句跟上
     syncStep1Problem();   // 20261014 ZJH 原因行（序列可不可用）
 }
 
@@ -1610,6 +1653,7 @@ void AsmWizardPage::syncStep1() {
     syncSyncRow();     // 20261013 ZJH Q10a-T6 相机同步
     syncAcqRow();      // 20261014 ZJH Q10c-T4 采集序列
     syncMotionRow();   // 20261012 ZJH Q9a-T3 运动输出、运动通道（候选按输出种类）、机械手协议区
+    syncChannelNote();   // 20261107 ZJH 两个下拉下面的说明行（缺什么说什么）
     syncStep1Problem();  // 20261031 ZJH 原因行与「下一步」跟上
 }
 
@@ -1680,7 +1724,7 @@ void AsmWizardPage::syncTriggerRow() {
     const bool bRobot = strId == QStringLiteral("robot");           // 20261031 ZJH 此刻是机器人请求
     const bool bIo = strId == QStringLiteral("io");   // 20261018 ZJH Q13e-T5 数字 I/O
     const assembly::AssemblyDef& d = m_model.def();    // 20261018 ZJH 草稿
-    fillChoiceCombo(m_pTrigger, m_model.triggerChoices(), strId);   // 20261012 ZJH 目录变了才重填
+    fillChoiceCombo(m_pTrigger, withNewPlcChoice(m_model.triggerChoices()), strId);   // 20261012 ZJH 目录变了才重填（20261107 ZJH 末尾带「新建 PLC 通道…」）
     // 20261018 ZJH Q13e-T5 候选按来源：文本通道 / IO 设备 / 字读写通道
     fillChannelCombo(m_pTrigChannel, bRobot ? m_model.textChannels() : (bIo ? m_model.ioDevices() : m_model.channels()),
                      bRobot ? d.robotReq.strChannel : (bIo ? d.io.strDevice : d.plc.strChannel));
@@ -1829,7 +1873,7 @@ void AsmWizardPage::syncMotionRow() {
     const bool bRobot = strId == QStringLiteral("robot");     // 20261031 ZJH 此刻是机械手运动
     const bool bCyclic = strId == QStringLiteral("cyclic");   // 20261014 ZJH Q11a-T5 周期交换
     const bool bPlugin = strId == QStringLiteral("plugin");   // 20261014 ZJH Q11b-T4 运动插件
-    fillChoiceCombo(m_pMotion, m_model.motionChoices(), strId);   // 20261012 ZJH 目录跟平台走（机械手要机械手平台）：变了才重填
+    fillChoiceCombo(m_pMotion, withNewPlcChoice(m_model.motionChoices()), strId);   // 20261012 ZJH 目录跟平台走（机械手要机械手平台）：变了才重填（20261107 ZJH 末尾带「新建 PLC 通道…」）
     // 20261014 ZJH Q11b-T4 运动插件的「通道」框列运动设备、当前项是设备名
     fillChannelCombo(m_pMotionChannel, bRobot ? m_model.textChannels() : (bPlugin ? m_model.motionDevices() : m_model.channels()),
                      bPlugin ? m_model.def().motion.strDevice : m_model.def().motion.strChannel);
@@ -3101,6 +3145,119 @@ void AsmWizardPage::applyDraft() {
 }
 
 // ============================================================================
+// 20261107 ZJH ⑤「新建 PLC 通道…」（用户 11-07 试用截图「这里改不了」：方案里一条通道都没有，触发来源 / 运动输出只剩手动、仿真能选）
+// ============================================================================
+
+// 20261107 ZJH 选项目录末尾加一项「新建 PLC 通道…」（键带「+」不撞来源键；没接上钩子灰着、悬停说原因）
+QVector<assembly::AsmChoice> AsmWizardPage::withNewPlcChoice(QVector<assembly::AsmChoice> vec) const {
+    const bool bCan = static_cast<bool>(m_hooks.fnCreatePlcChannel);   // 20261107 ZJH 组合根接上了才能建
+    vec << assembly::AsmChoice{QLatin1String(kNewPlcChoice), tr("新建 PLC 通道…"), bCan, tr("没接上：新建 PLC 通道")};   // 20261107 ZJH 末项
+    return vec;   // 20261107 ZJH 交回带末项的目录
+}
+
+// 20261107 ZJH 两个下拉下面的说明行：方案里缺 PLC 通道 / 文本通道 / IO 设备的各说一句（PLC 那句带按钮），都不缺整行藏
+void AsmWizardPage::syncChannelNote() {
+    if (!m_pChanNote) return;                                   // 20261107 ZJH 还没建好
+    const bool bNoPlc = m_model.channels().isEmpty();           // 20261107 ZJH 没有字读写通道：PLC / 周期交换选不了
+    const bool bNoText = m_model.textChannels().isEmpty();      // 20261107 ZJH 没有文本通道：机器人请求、机械手选不了
+    const bool bNoIo = m_model.ioDevices().isEmpty();           // 20261107 ZJH 没有 IO 设备：数字 I/O 选不了
+    // 20261107 ZJH 悬停看全文：文本通道 / IO 设备两句取选项目录里的原因（去哪配，与下拉灰项的悬停同一句）
+    for (const assembly::AsmChoice& c : m_model.triggerChoices()) {
+        if (c.strId == QStringLiteral("robot")) m_pNoTextLbl->setToolTip(c.strWhyNot);   // 20261107 ZJH 文本通道去 comm 段配
+        if (c.strId == QStringLiteral("io")) m_pNoIoLbl->setToolTip(c.strWhyNot);        // 20261107 ZJH IO 设备去 io 段配
+    }
+    m_pNewPlcBtn->setEnabled(static_cast<bool>(m_hooks.fnCreatePlcChannel));   // 20261107 ZJH 没接上灰着
+    m_pNoPlcRow->setVisible(bNoPlc);                            // 20261107 ZJH 有通道了这一句藏起
+    // 20261107 ZJH 主控裁定：文本通道 / IO 设备两句只在 PLC 那句也露着时（新工位什么都没配）跟着说——多数对位工位不接机械手 / IO，
+    // 配好 PLC 通道之后它们常驻就是噪声；原因照旧在下拉灰项的悬停里
+    m_pNoTextLbl->setVisible(bNoPlc && bNoText);                // 20261107 ZJH 有文本通道了、或已配 PLC：藏起
+    m_pNoIoLbl->setVisible(bNoPlc && bNoIo);                    // 20261107 ZJH 有 IO 设备了、或已配 PLC：藏起
+    m_pChanNote->setVisible(bNoPlc);                            // 20261107 ZJH 有 PLC 通道：整行藏（不留空行）
+}
+
+// 20261107 ZJH 开框建通道（下拉末项 / 说明行按钮都走这里，推到下一拍才进来）：建成把点的那个下拉切到 PLC、通道选新的，两件一步撤销
+void AsmWizardPage::onNewPlcChannel(bool bMotion) {
+    if (m_bNewPlcBusy) return;   // 20261107 ZJH 框已开着（连点两下）：不叠第二个
+    if (!m_model.created()) {    // 20261107 ZJH 没对着工位：建了也没处切
+        showMessage(tr("先在左栏选一个对位工位"), 3);
+        return;
+    }
+    if (!m_hooks.fnCreatePlcChannel) {   // 20261107 ZJH 组合根没接上
+        showMessage(tr("没接上：新建 PLC 通道"), 3);
+        return;
+    }
+    // 20261107 ZJH 装配工位动作进行中：切过去要整份重装，必被拒——框都不开（免得白填）
+    if (m_hooks.fnBusy && m_hooks.fnBusy()) {
+        showMessage(tr("装配工位动作进行中：跑完再新建 PLC 通道"), 3);
+        return;
+    }
+    // 20261107 ZJH 停手里的改动先生效（它自己一步，不并进这一步、也不被这一步的整份重装冲掉）
+    if (m_bApplyPending) {
+        m_pDebounce->stop();   // 20261107 ZJH 停手定时器别再到点生效第二次
+        applyDraft();          // 20261107 ZJH 当场生效
+    }
+    if (m_bApplyPending) {     // 20261107 ZJH 还挂着 = 生效不了（草稿不合法 / 被拒）：先处理它
+        showMessage(tr("还有没生效的改动（%1）：先处理它再新建 PLC 通道").arg(m_strApplyWhy), 3);
+        return;
+    }
+    m_bNewPlcBusy = true;      // 20261107 ZJH 框开着
+    QString strName;           // 20261107 ZJH 新通道名
+    QString strSummary;        // 20261107 ZJH 一句话说这条通道
+    QString strWhy;            // 20261107 ZJH 不成的原因（取消为空）
+    QString strWarn;           // 20261107 ZJH 切过去时附带的告警（重装没成之类）
+    // 20261107 ZJH 宿主开框、核、写 comm 段，再叫回来把点的那个下拉切过去，两件合成一步撤销
+    const bool bOk = m_hooks.fnCreatePlcChannel([this, bMotion, &strWarn](const QString& strChannel, QString* pWhy) {
+        return useNewPlcChannel(bMotion, strChannel, &strWarn, pWhy);   // 20261107 ZJH 切触发 / 运动、写进方案
+    }, &strName, &strSummary, &strWhy);
+    m_bNewPlcBusy = false;     // 20261107 ZJH 框关了
+    // 20261107 ZJH 候选与草稿按方案读回（建成：新通道、切过去的那份；没成 / 取消：原样）
+    reloadFromSolution();
+    if (!m_model.created()) {  // 20261107 ZJH 读回发现工位没了：已复位
+        syncAll();
+        return;
+    }
+    computeFacts(false);       // 20261107 ZJH 触发 / 运动是轻的事实（步骤条 ⑤ 跟上）
+    syncAll();                 // 20261107 ZJH 下拉、通道、说明行按读回的刷
+    if (!bOk) {                // 20261107 ZJH 没成：取消不说（什么都没改），被拒说原因
+        if (!strWhy.isEmpty()) showMessage(strWhy, 3);
+        return;
+    }
+    // 20261107 ZJH 建成：说建了什么、切了哪一个、怎么撤
+    QString strMsg = bMotion ? tr("已新建 PLC 通道「%1」（%2），运动输出切到 PLC（Ctrl+Z 两件一起撤回）").arg(strName, strSummary)
+                             : tr("已新建 PLC 通道「%1」（%2），触发来源切到 PLC · 通用映射（Ctrl+Z 两件一起撤回）").arg(strName, strSummary);
+    // 20261107 ZJH 触发是外部的而运动还是仿真：与 ② 标定状态行同一句提醒（asmCalibSimMotionWarn，口径只有一份）
+    const QString strSim = asmCalibSimMotionWarn(m_defApplied);
+    if (!strSim.isEmpty()) strMsg += tr("，") + strSim;
+    if (!strWarn.isEmpty()) strMsg += tr("；") + strWarn;   // 20261107 ZJH 附带的告警（重装没成之类）
+    showMessage(strMsg, strWarn.isEmpty() ? 1 : 2);         // 20261107 ZJH 干净成功 / 带告警
+}
+
+// 20261107 ZJH 宿主写好 comm 段之后叫：点的那个下拉切到 PLC、通道选新的，当场写进方案（不登记撤销：宿主合成一步）
+bool AsmWizardPage::useNewPlcChannel(bool bMotion, const QString& strChannel, QString* pWarn, QString* pWhy) {
+    // 20261107 ZJH 候选重取（新通道刚进方案 comm 段；模型按候选核通道）
+    m_model.setContext(m_hooks.fnStations ? m_hooks.fnStations() : QStringList(), m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList(),
+                       m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList());
+    QString strWhy;   // 20261107 ZJH 不成的原因
+    // 20261107 ZJH 点的那个下拉切到 PLC、通道 = 新的（运动输出的基址照草稿现有的缺省）
+    bool bOk = bMotion ? m_model.setMotion(QStringLiteral("plc"), strChannel, &strWhy) : m_model.setTrigger(QStringLiteral("plc"), strChannel, &strWhy);
+    if (bOk) bOk = m_model.draftValid(&strWhy);   // 20261107 ZJH 草稿要合法才写得进方案
+    if (bOk && !m_hooks.fnApplyDef) {             // 20261107 ZJH 改设置的钩子没接上
+        strWhy = tr("没接上：改装配工位设置");
+        bOk = false;
+    }
+    QString strErr;   // 20261107 ZJH 钩子的拒绝原因 / 附带告警
+    // 20261107 ZJH 当场写进方案、整份重装（不等停手 0.8 s：comm 段已经写了，两件要一起成）
+    if (bOk) bOk = m_hooks.fnApplyDef(m_model.createdName(), m_model.def(), &strErr);
+    if (!bOk) {       // 20261107 ZJH 切不过去：草稿由调用方按方案读回（宿主放回 comm 段）
+        if (pWhy) *pWhy = strWhy.isEmpty() ? strErr : strWhy;   // 20261107 ZJH 说原因
+        return false;
+    }
+    m_bApplyPending = false;           // 20261107 ZJH 已生效（没有待生效的改动）
+    if (pWarn) *pWarn = strErr;        // 20261107 ZJH 附带的告警（空 = 没有）
+    return true;                       // 20261107 ZJH 切过去了
+}
+
+// ============================================================================
 // 标定与试跑
 // ============================================================================
 
@@ -4074,5 +4231,38 @@ bool AsmWizardPage::pressReadPoseUi() {
 }
 
 QString AsmWizardPage::baseWhyText() const { return m_pBaseWhy->text(); }  // 20261031 ZJH 基准位编辑区的说明 / 原因
+
+// 20261107 ZJH 用例口子：照用户选下拉那条路选末项「新建 PLC 通道…」（开框推到下一拍：调完 pump 再看）
+bool AsmWizardPage::pickNewPlcChannelUi(bool bMotion) {
+    QComboBox* pCombo = bMotion ? m_pMotion : m_pTrigger;               // 20261107 ZJH 点的是哪个下拉
+    const int nIdx = pCombo->findData(QLatin1String(kNewPlcChoice));    // 20261107 ZJH 末项
+    if (nIdx < 0) return false;                                         // 20261107 ZJH 没有这一项
+    if (auto* pModel = qobject_cast<QStandardItemModel*>(pCombo->model())) {                         // 20261107 ZJH 标准项模型才看得出项灰没灰
+        if (QStandardItem* pItem = pModel->item(nIdx); pItem && !pItem->isEnabled()) return false;   // 20261107 ZJH 灰着：点不了
+    }
+    pCombo->setCurrentIndex(nIdx);   // 20261107 ZJH 与用户选下拉同一条路
+    emit pCombo->activated(nIdx);    // 20261107 ZJH 补发 activated，走用户选的那条槽
+    return true;                     // 20261107 ZJH 选上了（开框在下一拍）
+}
+
+// 20261107 ZJH 用例口子：点说明行的「新建 PLC 通道…」（藏着 / 灰着 = 假）
+bool AsmWizardPage::pressNewPlcButtonUi() {
+    if (m_pChanNote->isHidden() || m_pNoPlcRow->isHidden() || !m_pNewPlcBtn->isEnabled()) return false;   // 20261107 ZJH 藏着 / 灰着
+    m_pNewPlcBtn->click();   // 20261107 ZJH 与用户点同一条路
+    return true;             // 20261107 ZJH 点了（开框在下一拍）
+}
+
+// 20261107 ZJH 说明行里「还没有 PLC 通道」那一句露着没有
+bool AsmWizardPage::plcNoteVisible() const { return !m_pChanNote->isHidden() && !m_pNoPlcRow->isHidden(); }
+
+// 20261107 ZJH 说明行此刻露着的那几句（换行隔开；整行藏着 = 空）
+QString AsmWizardPage::channelNoteText() const {
+    if (m_pChanNote->isHidden()) return QString();   // 20261107 ZJH 整行藏着
+    QStringList lst;   // 20261107 ZJH 露着的句子
+    if (!m_pNoPlcRow->isHidden()) lst << m_pNoPlcLbl->text();   // 20261107 ZJH PLC 通道那一句
+    if (!m_pNoTextLbl->isHidden()) lst << m_pNoTextLbl->text();  // 20261107 ZJH 文本通道那一句
+    if (!m_pNoIoLbl->isHidden()) lst << m_pNoIoLbl->text();      // 20261107 ZJH IO 设备那一句
+    return lst.join(QLatin1Char('\n'));   // 20261107 ZJH 交回
+}
 
 }  // namespace quartz::ui

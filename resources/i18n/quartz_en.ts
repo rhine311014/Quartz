@@ -780,10 +780,6 @@
             <translation>%1 comes in %2</translation>
         </message>
         <message>
-            <source>方案里还没有通信通道：先在方案的通信段（comm）里配一个 PLC 通道</source>
-            <translation>The solution has no comm channel yet: add a PLC channel to the solution's comm section first</translation>
-        </message>
-        <message>
             <source>方案里还没有文本通道：先在方案的通信段（comm）里配一条 protocol.type = text 的通道（连机械手控制器）</source>
             <translation>The solution has no text channel yet: first add a channel with protocol.type = text in the solution's communication section (comm), connected to the robot controller</translation>
         </message>
@@ -870,6 +866,10 @@
         <message>
             <source>只拾取</source>
             <translation>Pick only</translation>
+        </message>
+        <message>
+            <source>方案里还没有 PLC 通道：选下拉末尾的「新建 PLC 通道…」建一条</source>
+            <translation>No PLC channel in the solution yet: pick “New PLC channel…” at the end of the dropdown to create one</translation>
         </message>
         <message>
             <source>图像来源只能是相机 / 图片文件夹 / 单张图片：%1</source>
@@ -17192,6 +17192,30 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Every shot uses Basic</translation>
         </message>
         <message>
+            <source>没接上：新建 PLC 通道</source>
+            <translation>Not connected: new PLC channel</translation>
+        </message>
+        <message>
+            <source>先在左栏选一个对位工位</source>
+            <translation>Select an alignment station in the left column first</translation>
+        </message>
+        <message>
+            <source>装配工位动作进行中：跑完再新建 PLC 通道</source>
+            <translation>An assembly station action is in progress: create the PLC channel after it finishes</translation>
+        </message>
+        <message>
+            <source>还有没生效的改动（%1）：先处理它再新建 PLC 通道</source>
+            <translation>There is a change that has not taken effect (%1): deal with it before creating a PLC channel</translation>
+        </message>
+        <message>
+            <source>已新建 PLC 通道「%1」（%2），运动输出切到 PLC（Ctrl+Z 两件一起撤回）</source>
+            <translation>Created PLC channel “%1” (%2) and switched the motion output to PLC (Ctrl+Z undoes both)</translation>
+        </message>
+        <message>
+            <source>已新建 PLC 通道「%1」（%2），触发来源切到 PLC · 通用映射（Ctrl+Z 两件一起撤回）</source>
+            <translation>Created PLC channel “%1” (%2) and switched the trigger source to PLC · generic mapping (Ctrl+Z undoes both)</translation>
+        </message>
+        <message>
             <source>就绪：%1</source>
             <translation>Ready: %1</translation>
         </message>
@@ -17246,6 +17270,26 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>拍照</source>
             <translation>Shoot</translation>
+        </message>
+        <message>
+            <source>方案里还没有 PLC 通道，PLC / 周期交换选不了</source>
+            <translation>No PLC channel in the solution yet, so PLC / cyclic exchange cannot be picked</translation>
+        </message>
+        <message>
+            <source>新建 PLC 通道…</source>
+            <translation>New PLC channel…</translation>
+        </message>
+        <message>
+            <source>开一个小框填协议、IP / 端口、站号（同检测输出页那一个）；建好当场选作触发来源，Ctrl+Z 两件一起撤回</source>
+            <translation>Opens a small dialog for the protocol, IP / port and unit ID (the same one as on the inspection output page); the new channel becomes the trigger source at once, Ctrl+Z undoes both</translation>
+        </message>
+        <message>
+            <source>方案里还没有文本通道，机器人请求、机械手（文本协议）选不了</source>
+            <translation>No text channel in the solution yet, so robot request and robot (text protocol) cannot be picked</translation>
+        </message>
+        <message>
+            <source>方案里还没有 IO 设备，数字 I/O 选不了</source>
+            <translation>No IO device in the solution yet, so digital I/O cannot be picked</translation>
         </message>
         <message>
             <source>标定模板</source>
@@ -29290,6 +29334,22 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>已切到「%1」</source>
             <translation>Switched to "%1"</translation>
+        </message>
+        <message>
+            <source>没接上：编辑器（「新建 PLC 通道」的框在它里面）</source>
+            <translation>Not connected: the editor (the “New PLC channel” dialog lives there)</translation>
+        </message>
+        <message>
+            <source>没有新建通道：%1</source>
+            <translation>No channel created: %1</translation>
+        </message>
+        <message>
+            <source>切不过去</source>
+            <translation>could not switch to it</translation>
+        </message>
+        <message>
+            <source>新建 PLC 通道「%1」</source>
+            <translation>New PLC channel “%1”</translation>
         </message>
         <message>
             <source>撤掉了多边形的上一个顶点 / 退出了粘贴（涂好的每一笔照常 Ctrl+Z 撤）</source>

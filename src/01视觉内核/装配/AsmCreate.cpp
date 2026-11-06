@@ -36,8 +36,9 @@ QString laterText(const QString& strWhat, const QString& strStage) {
 }
 
 // 20261011 ZJH 没有通信通道时 PLC 类选项的原因（通道只能在方案的通信段里配，界面上没有入口——照实说）
+// 20261107 ZJH 用户 11-07「这里改不了」：⑤ 页两个下拉末尾有了「新建 PLC 通道…」——原因改成指那里（不再叫人去改方案文件）
 QString noChannelText() {
-    return QCoreApplication::translate("AsmCreate", "方案里还没有通信通道：先在方案的通信段（comm）里配一个 PLC 通道");  // 20261031 ZJH 返回原因文字
+    return QCoreApplication::translate("AsmCreate", "方案里还没有 PLC 通道：选下拉末尾的「新建 PLC 通道…」建一条");  // 20261107 ZJH 返回原因文字
 }
 
 // 20261012 ZJH Q9a-T3 没有文本通道时「机械手」运动输出的原因（同上：通道只能在方案的通信段里配）

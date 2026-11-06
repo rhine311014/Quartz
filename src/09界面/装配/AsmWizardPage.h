@@ -194,6 +194,13 @@ public:
     // 20261018 ZJH Q13e-T5 照用户改格子那条路写数字 I/O 一整行（输入线、动作码、忙 / 完成 / OK / NG）；藏着返回假，写完按草稿核
     bool setIoLinesUi(int nIn, int nAction, int nBusy, int nDone, int nOk, int nNg);
     QString robotReqNoteText() const;                      // 20261013 ZJH Q9c 评审 B-M1：那段说明的全文
+    // 20261107 ZJH ⑤「新建 PLC 通道…」的用例口子（与用户点控件同一条路；开框推到下一拍，调完 pump 再看）
+    bool pickNewPlcChannelUi(bool bMotion);                // 选触发来源（假）/ 运动输出（真）下拉末项「新建 PLC 通道…」（没有 / 灰着 = 假）
+    bool pressNewPlcButtonUi();                            // 点说明行的「新建 PLC 通道…」按钮（藏着 / 灰着 = 假；同触发来源那一条）
+    bool plcNoteVisible() const;                           // 说明行里「方案里还没有 PLC 通道」那一句露着没有
+    QString channelNoteText() const;                       // 说明行此刻露着的那几句（换行隔开；整行藏着 = 空）
+    QWidget* channelNoteWidget() const { return m_pChanNote; }   // 说明行（用例核它在网格里的格子）
+    QComboBox* triggerCombo() const { return m_pTrigger; }       // 触发来源下拉（用例核取消后显示回到原来那项）
     // 20261012 ZJH Q9a 评审 B-S1 / B-I1：控件本身（滚轮守卫、正在输入不回填的用例要对它发事件、给焦点）
     QDoubleSpinBox* robotZSpin() const { return m_pRobotZ; }      // 20261012 ZJH 恒定 Z 框
     QComboBox* motionCombo() const { return m_pMotion; }          // 20261012 ZJH 运动输出下拉
@@ -241,6 +248,13 @@ private:
     void syncAcqRow();                       // 20261014 ZJH Q10c-T4 采集序列一行（阶段下拉按工段有的列、序列下拉跟着阶段、一句汇总；硬触发同步整行灰）
     void onAcqEdited();                      // 20261014 ZJH Q10c-T4 选了某阶段的序列：写进草稿
     QString triggerChannelFor(const QString& strId) const;  // 20261012 ZJH Q9a-T4 换到这种来源时用哪条通道（机器人请求避开机械手运动输出那条）
+    // 20261107 ZJH ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」）
+    QVector<assembly::AsmChoice> withNewPlcChoice(QVector<assembly::AsmChoice> vec) const;   // 选项目录末尾加一项「新建 PLC 通道…」（不是来源：选它 = 开框）
+    void syncChannelNote();                  // 两个下拉下面那一行说明：缺什么说什么（PLC 通道那一句带按钮、有了就藏）
+    void onNewPlcChannel(bool bMotion);      // 开框建通道，建成把点的那个下拉（假 = 触发来源、真 = 运动输出）切到 PLC、通道选新的
+    // 20261107 ZJH 宿主写好 comm 段之后叫：点的那个下拉切到 PLC、通道选 strChannel，当场经 fnApplyDef 写进方案（不登记撤销：宿主合成一步）；
+    // 成了 *pWarn = 附带的告警（可空），不成交回假、*pWhy 说原因
+    bool useNewPlcChannel(bool bMotion, const QString& strChannel, QString* pWarn, QString* pWhy);
     // 20261012 ZJH Q9a-T3 选项下拉：目录（键、显示名、能不能选）变了才重填，没变只对当前项（重填会收起展开着的下拉）
     static void fillChoiceCombo(QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur);
     static void fillChannelCombo(QComboBox* pCombo, QStringList lstCand, const QString& strCur);   // 通道下拉：候选 + 方案里没有了的照实显示
@@ -392,6 +406,14 @@ private:
     QLabel* m_pMotionBaseLbl = nullptr;      // 20261106 ZJH 现场简化 P5「基址」字样（运动输出走 PLC 时露）
     QSpinBox* m_pMotionBase = nullptr;       // 20261106 ZJH 现场简化 P5 运动输出基址
     ElidedChip* m_pBaseClash = nullptr;      // 20261106 ZJH 现场简化 P5 基址撞车提示（没撞藏着）
+    // ---- 20261107 ZJH ⑤ 两个下拉下面的说明行（方案里缺什么说什么；都不缺整行藏）----
+    QWidget* m_pChanNote = nullptr;          // 20261107 ZJH 说明行（网格第 1 列、自己占一行，与撞车提示分开）
+    QWidget* m_pNoPlcRow = nullptr;          // 20261107 ZJH 「还没有 PLC 通道」那一句 + 按钮（有通道藏）
+    QLabel* m_pNoPlcLbl = nullptr;           // 20261107 ZJH 那一句
+    QPushButton* m_pNewPlcBtn = nullptr;     // 20261107 ZJH 「新建 PLC 通道…」（同触发来源下拉末项）
+    QLabel* m_pNoTextLbl = nullptr;          // 20261107 ZJH 「还没有文本通道」（机器人请求、机械手）
+    QLabel* m_pNoIoLbl = nullptr;            // 20261107 ZJH 「还没有 IO 设备」（数字 I/O）
+    bool m_bNewPlcBusy = false;              // 20261107 ZJH 正开着「新建 PLC 通道」框（连点两下不叠第二个）
     QLabel* m_pRobotProtoLbl = nullptr;      // 20261012 ZJH Q9a-T3 行标签「机械手文本协议」
     QWidget* m_pRobotProtoBox = nullptr;     // 20261012 ZJH 协议区（只在运动输出走机械手时露）
     QLineEdit* m_pRobotMove = nullptr;       // 20261012 ZJH MOVE 模板
