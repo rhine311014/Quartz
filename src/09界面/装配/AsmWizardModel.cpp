@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2e-T5 新建装配工位向导的模型（见头文件）
 #include "AsmWizardModel.h"
 
+#include "AsmPlcCodec.h"    // 20261106 ZJH 现场简化 P4：PLC 整数倍率的范围
 #include "AsmCalibCore.h"   // 20261014 ZJH Q10b-T6 asmCalibSourceIndex：标定来源（与走位同一规则）
 #include <QCoreApplication>   // QCoreApplication::translate：文字在产生处翻译
 #include <QDateTime>          // 标定时刻
@@ -80,48 +81,7 @@ QString doneText(const AsmWizardCalibKey& k) {
 
 }   // namespace
 
-// 20261031 ZJH 把试跑记录汇总成次数、通过数、不过的原因、平均用时与三项最大偏差
-AsmTrialSummary asmTrialSummary(const QVector<AsmTrialRun>& vecRuns) {
-    AsmTrialSummary s;                                // 20261011 ZJH 交回的汇总
-    s.nRuns = static_cast<int>(vecRuns.size());       // 20261011 ZJH 次数
-    double dSumMs = 0.0;                              // 20261011 ZJH 用时累计
-    // 20261011 ZJH 逐次：通过计数、不过的记原因（第几次从 1 数）、偏差取绝对值的最大
-    for (int i = 0; i < s.nRuns; ++i) {
-        const AsmTrialRun& r = vecRuns.at(i);   // 20261011 ZJH 第 i 次
-        if (r.bOk) {       // 20261031 ZJH 这次通过
-            ++s.nPassed;   // 20261011 ZJH 过了
-        } else {           // 20261031 ZJH 这次没过
-            const QString strWhy = r.strErr.isEmpty() ? QCoreApplication::translate("AsmWizardModel", "没给原因") : r.strErr;   // 20261011 ZJH 不过的原因
-            // 20261031 ZJH 记一句：第几次、原因
-            s.lstFailures << QCoreApplication::translate("AsmWizardModel", "第 %1 次：%2").arg(i + 1).arg(strWhy);
-        }
-        dSumMs += r.dMs;   // 20261011 ZJH 用时
-        if (r.bHasDev) {   // 20261031 ZJH 有产品偏差才算进最大偏差
-            s.dMaxAbsX = std::max(s.dMaxAbsX, std::abs(r.dev.dX));        // 20261011 ZJH X
-            s.dMaxAbsY = std::max(s.dMaxAbsY, std::abs(r.dev.dY));        // 20261011 ZJH Y
-            s.dMaxAbsDeg = std::max(s.dMaxAbsDeg, std::abs(r.dev.dDeg));  // 20261011 ZJH 角度
-        }
-    }
-    s.dAvgMs = s.nRuns > 0 ? dSumMs / s.nRuns : 0.0;   // 20261011 ZJH 平均（没跑过 = 0）
-    return s;   // 20261011 ZJH 交回
-}
-
-// 20261031 ZJH 试跑汇总的一句话，不过的逐行接在后面
-QString asmTrialSummaryText(const AsmTrialSummary& s) {
-    if (s.nRuns == 0) return QCoreApplication::translate("AsmWizardModel", "还没试跑");   // 20261011 ZJH 没跑过
-    // 20261031 ZJH 次数、通过数、平均用时与三项最大偏差
-    QString str = QCoreApplication::translate("AsmWizardModel", "试跑 %1 次，通过 %2 次；平均 %3 ms；最大偏差 X %4 mm、Y %5 mm、角度 %6°")
-                      .arg(s.nRuns)
-                      .arg(s.nPassed)
-                      .arg(s.dAvgMs, 0, 'f', 1)
-                      .arg(s.dMaxAbsX, 0, 'f', 4)
-                      .arg(s.dMaxAbsY, 0, 'f', 4)
-                      .arg(s.dMaxAbsDeg, 0, 'f', 3);
-    if (!s.lstFailures.isEmpty()) str += QLatin1Char('\n') + s.lstFailures.join(QLatin1Char('\n'));   // 20261011 ZJH 不过的逐行
-    return str;   // 20261011 ZJH 交回
-}
-
-// 20261031 ZJH 开一张空白新建（见头文件）：草稿、记忆、步骤、试跑全部回缺省
+// 20261031 ZJH 开一张空白新建（见头文件）：草稿、记忆、步骤全部回缺省
 void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels) {
     m_lstStations = lstStations;                                            // 20261011 ZJH 方案里的工位名
     m_lstCameras = lstCameras;                                              // 20261011 ZJH 相机名
@@ -142,7 +102,6 @@ void AsmWizardModel::reset(const QStringList& lstStations, const QStringList& ls
     m_cyclicMemo = assembly::AsmCyclicDef{};                                // 20261014 ZJH Q11a-T5 周期交换映射记忆回缺省
     m_mapMotionChannel.clear();                                             // 20261012 ZJH Q9a 评审 B-M1：运动通道记忆清空
     rememberMotionChannel();                                                // 20261012 ZJH 缺省定义的运动通道记下（缺省有通道时走 PLC）
-    m_vecTrial.clear();                                                     // 20261011 ZJH 试跑清空
 }
 
 // 20261031 ZJH 方案变了只换候选名单，草稿、步骤、名字不动
@@ -927,6 +886,11 @@ QString AsmWizardModel::triggerId() const {
     return QStringLiteral("manual");                                // 20261011 ZJH 手动
 }
 // 20261014 ZJH Q11a-T5 整份写周期交换映射，记忆跟上
+// 20261106 ZJH 现场简化 P4 PLC 整数倍率（见头文件）
+void AsmWizardModel::setPlcIntExp(int nExp) {
+    m_def.plc.nIntExp = std::clamp(nExp, assembly::kPlcIntExpMin, assembly::kPlcIntExpMax);   // 20261106 ZJH 只收 1–4
+}
+
 void AsmWizardModel::setCyclic(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder) {
     assembly::AsmCyclicDef& c = m_def.motion.cyclic;   // 20261014 ZJH Q11a-T5 草稿里的映射
     c.nOutBase = nOutBase;                             // 20261014 ZJH 输出块基址

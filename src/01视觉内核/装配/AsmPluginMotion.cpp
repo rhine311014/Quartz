@@ -3,6 +3,7 @@
 #include "Clock.h"            // foundation::nowUs：单调时钟（截止时刻）
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <QThread>            // 轮询间隔
+#include "Watchdog.h"        // 20261106 ZJH 现场简化 P4：长等待里喂本线程的看门狗
 #include <algorithm>          // std::min
 #include <cmath>              // std::isfinite
 
@@ -81,6 +82,7 @@ bool AsmPluginMotion::waitPoll(qint64 nDeadlineMs, const std::atomic_bool* pStop
         const qint64 nLeft = nUntil - nowMs();               // 20261014 ZJH 还剩多久
         if (nLeft <= 0) return true;                         // 20261014 ZJH 睡够了
         QThread::msleep(static_cast<unsigned long>(std::min(nLeft, s_nSliceMs)));   // 20261014 ZJH 睡一片
+        foundation::Watchdog::instance().beatCurrentThread();   // 20261106 ZJH 现场简化 P4：等到位每片喂一下看门狗（同 AsmPlcMotion）
     }
 }
 

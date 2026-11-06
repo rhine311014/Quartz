@@ -15,8 +15,6 @@
 #include <string>
 
 using namespace quartz::assembly;
-using quartz::ui::AsmTrialRun;
-using quartz::ui::AsmTrialSummary;
 using quartz::ui::AsmWizardCalibKey;
 using quartz::ui::AsmWizardCalibRow;
 using quartz::ui::AsmWizardModel;
@@ -139,22 +137,26 @@ TEST_CASE("Q2e-T5 位置数夹在 1–16；加行按点号起名（目标2 / 对
     CHECK(m.def().vecPositions.at(2).strName != QStringLiteral("目标2"));
 }
 
-// 20261103 ZJH P5：原「步骤」用例——六步的走法与做没做完挪到 AsmSteps（TestAsmSteps.cpp）；模型这边只剩「对着哪个工位」与试跑记录
-TEST_CASE("Q2e-T5 对着工位与试跑记录：markCreated 之后对着它、名字锁住；试跑记录加了读得到、清了就空") {
+// 20261103 ZJH P5：原「步骤」用例——六步的走法与做没做完挪到 AsmSteps（TestAsmSteps.cpp）；模型这边只剩「对着哪个工位」（20261106 ZJH 试跑记录随试跑撤了）
+TEST_CASE("Q2e-T5 对着工位：markCreated 之后对着它、名字锁住") {
     AsmWizardModel m = freshModel();
     CHECK_FALSE(m.created());
     CHECK(m.createdName().isEmpty());
     m.markCreated(m.name());
     CHECK(m.created());
     CHECK(m.createdName() == QStringLiteral("装配2"));
-    CHECK(m.trialRuns().isEmpty());
-    AsmTrialRun r;
-    r.bOk = true;
-    m.addTrialRun(r);
-    REQUIRE(m.trialRuns().size() == 1);
-    CHECK(m.trialRuns().first().bOk);
-    m.clearTrial();
-    CHECK(m.trialRuns().isEmpty());
+}
+
+// 20261106 ZJH 现场简化 P4：PLC 整数倍率写进草稿的 plc.intExp，钳到 1–4
+TEST_CASE("FieldSimplify P4 wizard model: the PLC integer exponent goes into the draft clamped to 1-4") {
+    AsmWizardModel m = freshModel();
+    CHECK(m.def().plc.nIntExp == 3);
+    m.setPlcIntExp(2);
+    CHECK(m.def().plc.nIntExp == 2);
+    m.setPlcIntExp(0);
+    CHECK(m.def().plc.nIntExp == 1);
+    m.setPlcIntExp(9);
+    CHECK(m.def().plc.nIntExp == 4);
 }
 
 TEST_CASE("Q2e-T5 工步预览：关闭环少两项、复检随第 1 步勾选；可选工段开关（闭环可点、复检只显示）") {
@@ -218,45 +220,6 @@ TEST_CASE("Q2e-T5 标定行：管对象的相机按标定库出已标定（残�
     const QVector<AsmWizardCalibRow> none = m.calibRows({});
     CHECK_FALSE(calibRowOf(none, QStringLiteral("相机1 · 对象")).bDone);
     CHECK_FALSE(calibRowOf(none, QStringLiteral("旋转中心")).bDone);
-}
-
-TEST_CASE("Q2e-T5 试跑汇总：次数、通过、平均用时、最大偏差取绝对值、不过的原因带第几次") {
-    QVector<AsmTrialRun> vec;
-    AsmTrialRun a;
-    a.bOk = true;
-    a.dMs = 100.0;
-    a.bHasDev = true;
-    a.dev.dX = 0.010;
-    a.dev.dY = -0.030;
-    a.dev.dDeg = 0.02;
-    AsmTrialRun b;
-    b.bOk = false;
-    b.dMs = 300.0;
-    b.strErr = QStringLiteral("对象1 没找到 Mark");
-    AsmTrialRun c;
-    c.bOk = true;
-    c.dMs = 200.0;
-    c.bHasDev = true;
-    c.dev.dX = -0.020;
-    c.dev.dY = 0.010;
-    c.dev.dDeg = -0.05;
-    vec << a << b << c;
-    const AsmTrialSummary s = quartz::ui::asmTrialSummary(vec);
-    CHECK(s.nRuns == 3);
-    CHECK(s.nPassed == 2);
-    CHECK(s.dAvgMs == doctest::Approx(200.0));
-    CHECK(s.dMaxAbsX == doctest::Approx(0.020));
-    CHECK(s.dMaxAbsY == doctest::Approx(0.030));
-    CHECK(s.dMaxAbsDeg == doctest::Approx(0.05));
-    REQUIRE(s.lstFailures.size() == 1);
-    CHECK(s.lstFailures.first().contains(QStringLiteral("2")));
-    CHECK(s.lstFailures.first().contains(QStringLiteral("对象1 没找到 Mark")));
-    const QString strText = quartz::ui::asmTrialSummaryText(s);
-    CHECK(strText.contains(QStringLiteral("3")));
-    CHECK(strText.contains(QStringLiteral("2")));
-    const AsmTrialSummary empty = quartz::ui::asmTrialSummary({});
-    CHECK(empty.nRuns == 0);
-    CHECK(empty.dAvgMs == doctest::Approx(0.0));
 }
 
 TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动 / 眼在手上可用（Q4、Q9a、Q10b 起；一键调优 Q5 起可用，见 Q5-T7）；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {

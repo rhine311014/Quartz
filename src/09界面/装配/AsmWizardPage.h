@@ -94,8 +94,13 @@ public:
     bool setRecheckUi(bool bOn);                           // 20261103 ZJH P5 第 ④ 步「复检」勾选（与 ① 的复检芯片同一处）
     QString problemText() const;                           // 改动没生效的原因行（草稿不合法时露）
     QString messageText() const;                           // 页面提示行
-    bool calibStartEnabled() const;                        // 第 ② 步「全部开始」能不能按
-    QString calibStartTip() const;                         // 它的原因 / 说明
+    // 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始」）：标定由 PLC 发命令字 6，② 页只剩参数与状态行
+    bool calibReady() const;                               // 第 ② 步：PLC 发标定之前的条件都齐了（产线在跑、有能标的相机、标定 Mark 都训过）
+    QString calibStatusText() const;                       // 第 ② 步状态行（等 PLC 发 / 标定中第几步 / 上次结果 / 还差什么）
+    bool setCalibStepUi(int nAxis, double dValue);         // 第 ② 步走位步长框（0 X、1 Y、2 θ；灰着 / 越界 = 假）
+    double calibStepUi(int nAxis) const;                   // 第 ② 步走位步长框此刻的值
+    bool setPlcIntExpUi(int nExp);                         // 第 ② 步 PLC 整数倍率框（×10^n 的 n；被钳 = 假）
+    QString plcIntExpHint() const;                         // 它旁边那句换算提示
     QStringList calibRowTexts() const;                     // 标定表逐行「标题 | 状态」
     // 20261012 ZJH Q9b-T3 标定点与标定基准位的用例口子（与用户点控件同一条路）
     bool setRoleUi(int nRow, assembly::AsmRole eRole);     // 第 ① 步某一行的用途下拉
@@ -112,8 +117,6 @@ public:
     QString autoTuneTip() const;  // 20261031 ZJH 「一键调优」的悬停说明（不能按的原因或出处）
     bool pressAutoTune();                                  // 20261012 ZJH Q5-T7：按「一键调优」（灰着 = 假）
     QString autoTuneResultText() const;                    // 20261012 ZJH Q5-T7：按完之后的汇总（按钮下面那段）
-    bool trialEnabled() const;                             // 第 ④ 步「试跑」
-    QString trialTip() const;  // 20261031 ZJH 「试跑」不能按的原因或进度
     bool pressTrainMark(const QString& strPosition);       // 20261104 ZJH P5-2 按 ③ 某个位置 Mark 卡的按钮（训练 / 开着时收起；没有 / 灰着 = 假）
     // 20261026 ZJH P2-g3 第 ③ 步基准行的用例口子（与点按钮同一条路）
     // 20261102 ZJH 第 2 刀 P1（A8）：基准行挪进共用面板 AsmRefPanel（检查器也用它），去掉「填入」——数框改完离开就生效
@@ -139,13 +142,8 @@ public:
     QString shotNote() const;                                    // 20261104 ZJH P5-4 ① 拍照那一行的说明 / 结果
     AsmKeyParams* keyParams() const { return m_pKeyParams; }     // 20261104 ZJH P5-3 ④ 那排关键参数卡
     QWidget* positionCellWidget(int nRow, int nCol) const;  // 拍照位置表某一格的部件（相机 / 用途 / 点号；用例核「没整张重摆」）
-    bool setTrialCountUi(int n);                           // 改试跑次数
-    bool pressTrial();                                     // 按「试跑」
-    QString trialText() const;                             // 20261013 ZJH Q9c-T6 「试跑」按钮上的字（按模板换）
     QString teachWhyText() const;                          // 20261013 ZJH Q9c-T6 拾取示教一行的说明 / 结果
     QString templateNoteText() const;                      // 20261013 ZJH Q9c 评审 B-I1：模板芯片旁那一句（上膛时点名要删的位置工位）
-    bool pressCalibStart();                                // 按「全部开始」
-    QString trialSummaryText() const;                      // 试跑汇总全文
     QString runReadyText() const;                          // 20261103 ZJH P5 第 ⑥ 步「还差什么 / 全部就绪」那一句
     bool pressPrecision();                                 // 20261103 ZJH P5 第 ⑥ 步「精度体检」（灰着 = 假）
     // 20261011 ZJH Q4-T6 运控平台的用例口子
@@ -241,12 +239,15 @@ private:
     static void fillChannelCombo(QComboBox* pCombo, QStringList lstCand, const QString& strCur);   // 通道下拉：候选 + 方案里没有了的照实显示
     void syncSections();                     // 20261103 ZJH P5 第 ④ 步闭环 / 复检开关（原第 2 步那一行）
     void syncKeyParams();                    // 20261104 ZJH P5-3 第 ④ 步关键参数卡（按方案里那份：有哪些段就列哪些节点）
-    void syncStep3();                        // 标定表与「全部开始」
+    void syncStep3();                        // 标定表与状态行
+    void syncCalibParams();                  // 20261106 ZJH 现场简化 P4 ② 走位步长与 PLC 整数倍率跟方案（正在敲时不覆盖）
+    void onCalibStepEdited(int nAxis);       // 20261106 ZJH 走位步长框改了：写进「标定走位」节点参数（进撤销栈）
+    void onIntExpEdited(int nExp);           // 20261106 ZJH PLC 整数倍率改了：写进草稿（停手生效）
+    void pollCalibOutcome(const AsmStatusView& v);   // 20261106 ZJH 看最近一次标定变没变：变了说结果、刷标定表与步骤条
     void syncPointSpin(int nRow);            // 20261012 ZJH Q9b-T3 某一行的点号框跟用途（标定点固定 0、灰掉；不发改动）
     void syncMountCombos();                  // 20261014 ZJH Q10b-T6 各行安装下拉按模型摆（按相机联动之后；不发改动、不重摆）
     void onTemplateChip(const QString& strId, bool bChecked);   // 20261013 ZJH Q9c-T6 点了一个模板芯片（引导 / 贴装互斥、拾取 / 复检叠加）
     void syncTemplateChips();                // 20261013 ZJH Q9c-T6 芯片按草稿摆（按下、能不能点、悬停说明）
-    QVector<assembly::AsmAction> trialPhases() const;   // 20261013 ZJH Q9c-T6 一次试跑发哪几发：有核心段 = 拍目标 → 拍对象 → 计算；只拾取 = 拾取
     void onRecordGrip();                     // 20261013 ZJH Q9c-T6 第 ④ 步「记抓取位」
     void onPickTeach();                      // 20261013 ZJH Q9c-T6 第 ④ 步「拾取示教」（发动作 7、等完成）
     void onTeachTick();                      // 20261013 ZJH Q9c-T6 示教轮询
@@ -258,21 +259,17 @@ private:
     void onReadPose();                       // 20261012 ZJH Q9b-T3 「读当前」
     void onBaseOwnToggled(bool bOn);         // 20261013 ZJH Q9b 评审 B-I2：勾 / 取消「单独基准位」
     bool readCurrentPose(align::Axis3* pOut, QString* pErr);   // 20261013 ZJH Q9b 评审 B-M1：读当前位姿（产线发不了时不读；读的时候忙光标）
-    void syncStep4();                        // 去训练 Mark、试跑汇总与门
+    void syncStep4();                        // 去训练 Mark、基准行与示教一行
     void syncRefRows();                      // 20261026 ZJH P2-g3 第 ③ 步目标+对象的基准行（20261102 ZJH 交给共用面板：换定义、忙不忙、刷字）
     void onDraftChanged();                   // 草稿改了：原因行跟上；对着工位就起停手定时器
     void applyDraft();                       // 停手定时器到点：合法就经 fnApplyDef 写进方案
     void reloadFromSolution();               // 对着工位时：读回方案里那份（带位置工位名）
-    void onCalibStart();                     // 第 ② 步「全部开始」
-    void onTrialStart();                     // 第 ④ 步「试跑」
     void onAutoTune();                       // 20261012 ZJH Q5-T7 第 ③ 步「一键调优」：调钩子、汇总写在按钮下面（Q5 评审：异步，跑完经 onAutoTuneDone 回来）
     void onAutoTuneDone(const QString& strStation, const assembly::AsmAutoTuneReport& r);   // 20261012 ZJH Q5 评审：一键调优交回汇总
     void refreshTuneGate();                  // 20261012 ZJH Q5 评审 B-8：「一键调优」的可用与原因（试跑 / 标定 / 装配工位动作进行中不调）
-    void onTrialTick();                      // 试跑轮询：等完成、记一次、发下一次
-    void onCalibTick();                      // 标定轮询：等完成、刷表
     void showMessage(const QString& strText, int nLevel);   // 提示行（按级别上色）+ 发信号
     void editPosition(int nRow, const std::function<void(assembly::AsmPosition&)>& fn);   // 改一行（单元格回调用：只改模型、不重摆）
-    void refreshCalibGate();                 // 「全部开始」的可用与原因
+    void refreshCalibGate();                 // ② 标定的前提（还差什么）与状态行
     // 20261104 ZJH P5-2 重问各位置的 Mark 训没训（重：每问一个要重列全方案模板清单），顺带算没训的标定来源（fnMarkTrained 没接上 = 空，不核）
     void refreshTrainedCache(const assembly::AssemblyDef& def);
     int trainedOf(const assembly::AsmPosition& p) const;   // 20261104 ZJH P5-2 缓存里这个位置的 Mark：1 训过 / 0 没训 / -1 看不到（钩子没接上、还没问过）
@@ -302,10 +299,7 @@ private:
     void applyPositionSource(QString strPosition, QString strSource, QString strStart);   // 20261104 ZJH P5-5 上面两个共用：选路径（读盘时）→ 写 → 说结果、刷卡（按值，同上）
     void requestTemplateFor(const QString& strPosition);   // 20261104 ZJH P5-2 卡片点了「训练」：按位置名找到位置工位与 Mark 节点，请宿主就地开
     QString positionStationOf(const assembly::AsmPosition& p) const;   // 20261023 ZJH P2-f1 位置工位名（没写按装配工位名拼；三处共用）
-    void refreshTrialGate();                 // 「试跑」的可用与原因、拾取示教一行
-    void startTrialRun();                    // 20261011 ZJH Q2e 评审 B-S1：开始一次试跑（从「拍目标」起）
-    void firePhase();                        // 20261011 ZJH 发这一次试跑当前这一发（拍目标 / 拍对象 / 计算）
-    void finishTrialRun(const AsmTrialRun& run);   // 20261011 ZJH 记下一次试跑，接着下一次或收尾
+    void refreshTeachGate();                 // 拾取示教一行的可用与原因（20261106 ZJH 现场简化 P4：试跑撤了，原 refreshTrialGate 只剩这一半）
     void onPoll();                           // 轮询：在等完成就等，否则刷门
     void doSolutionChanged();                // solutionChanged 推到下一拍之后真去做
     QString lineBlockedWhy() const;          // 产线发不了动作的原因（没接上 / 没装配 / 没启动 / 忙；空 = 能发）
@@ -424,8 +418,14 @@ private:
 
     // ---- ② ----
     QTableWidget* m_pCalib = nullptr;        // 标定表
-    QPushButton* m_pCalibStart = nullptr;    // 全部开始
-    ElidedChip* m_pCalibWhy = nullptr;       // 它的原因 / 进度
+    ElidedChip* m_pCalibWhy = nullptr;       // 状态行（20261106 ZJH 现场简化 P4：等 PLC 发 / 标定中第几步 / 上次结果 / 还差什么）
+    QDoubleSpinBox* m_arrStepSpin[3] = {};   // 20261106 ZJH 走位步长 X / Y（mm）、θ（°）——「标定走位」节点的 stepX / stepY / stepD
+    QSpinBox* m_pIntExp = nullptr;           // 20261106 ZJH PLC 整数倍率 ×10^n 的 n（1–4）
+    QLabel* m_pIntExpHint = nullptr;         // 20261106 ZJH 它旁边的换算提示（「寄存器里的 1 = 0.001 mm」）
+    bool m_bCalibReady = false;              // 20261106 ZJH 前提都齐了（状态行不说「还差」）
+    bool m_bCalibRunning = false;            // 20261106 ZJH PLC 发的标定正在跑（两排卡的「训练」灰、一键调优不调）
+    qint64 m_nCalibSeenTs = 0;               // 20261106 ZJH 看到过的最近一次标定的时刻
+    QString m_strCalibSeenSt;                // 20261106 ZJH 是哪个工位的（换了 = 头一次看：只记下、不报）
     AsmMarkCards* m_pCalibCards = nullptr;   // 20261104 ZJH P5-2 标定模板卡（每个标定来源一张：训没训、小图、就地训练）
     QVector<assembly::AsmPosition> m_vecUntrainedCache;   // 20261023 ZJH P2-f1 评审 A-2：没训的标定来源（问一次要重列全方案模板清单，轮询不重算）
     bool m_bUntrainedDirty = true;           // 20261023 ZJH P2-f1 要重算：进第 ② 步、页面露面、点「全部开始」时置上
@@ -448,10 +448,6 @@ private:
     AsmRefPanel* m_pRefPanel = nullptr;      // 20261102 ZJH 第 2 刀 P1：目标+对象的基准面板（与检查器共用；原来的基准行容器、布局、位置表都在它里面）
 
     // ---- ④ ----
-    QSpinBox* m_pTrialN = nullptr;           // 试跑次数
-    QPushButton* m_pTrial = nullptr;         // 试跑
-    ElidedChip* m_pTrialWhy = nullptr;       // 试跑不能按的原因 / 进度
-    QLabel* m_pTrialSummary = nullptr;       // 汇总
     QWidget* m_pTeachRow = nullptr;          // 20261013 ZJH Q9c-T6 拾取示教一行（有拾取段才露）
     QPushButton* m_pGripBtn = nullptr;       // 20261013 ZJH Q9c-T6 记抓取位
     QPushButton* m_pTeachBtn = nullptr;      // 20261013 ZJH Q9c-T6 拾取示教
@@ -478,13 +474,11 @@ private:
 
     // ---- 标定 / 试跑的进行状态 ----
     // 20261013 ZJH Q9c 评审 B-I2：PickTry = 第 ④ 步「拾取」在等完成
-    enum class Busy { None, Calib, Trial, Tune, Teach, PickTry };   // 20261012 ZJH Q5 评审 B-8：Tune = 一键调优在跑（试跑、标定都灰着）；20261013 ZJH Q9c-T6 Teach = 拾取示教在等完成
+    // 20261106 ZJH 现场简化 P4：标定改由 PLC 发、试跑撤了，Calib / Trial 两种忙随之去掉（PLC 标定在跑看 m_bCalibRunning）
+    enum class Busy { None, Tune, Teach, PickTry };   // 20261012 ZJH Q5 评审 B-8：Tune = 一键调优在跑；20261013 ZJH Q9c-T6 Teach = 拾取示教在等完成
     Busy m_eBusy = Busy::None;               // 此刻在等哪种完成
     quint64 m_nWaitReq = 0;                  // 20261011 ZJH Q2e 评审 B-M5：在等的那一发的请求号（最近一次完成的请求号 == 它 = 完成了）
     qint64 m_nSentMs = 0;                    // 这一发发出的时刻（墙钟毫秒）
-    qint64 m_nRunStartMs = 0;                // 20261011 ZJH 这一次试跑开始的时刻（用时从拍目标算到计算完成）
-    int m_nTrialPhase = 0;                   // 20261011 ZJH 这一次试跑走到第几发：0 拍目标 / 1 拍对象 / 2 计算
-    int m_nTrialLeft = 0;                    // 试跑还剩几次
 };
 
 }  // namespace quartz::ui

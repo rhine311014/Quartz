@@ -37,6 +37,9 @@ public:
 
     // 20261010 ZJH 配方根（引擎变量、标定、虚拟场景的相对路径都相对它）；缺省 Paths::recipes()
     void setDataRoot(const QString& strRecipesDir);
+    // 20261106 ZJH 现场简化 P4：PLC 发标定前核标定来源 Mark 训没训的判法——build 时接给每个工位的触发中枢（见 AsmTriggerHub::setMarkTrainedFn：
+    // 在 PLC 轮询线程上调，只能读线程安全的缓存）。空 = 不核（无头运行器不接）
+    void setMarkTrainedFn(assembly::AsmTriggerHub::MarkTrainedFn fn);
     // 20261011 ZJH Q2a-T5 prepare 之前：旧版本存的装配工位主干（少了新段）按生成器重生成，现场参数照留、方案置脏、记审计与日志。返回升级了几个
     int upgradeTrunks(vision::Solution* pSol);
     // 20261010 ZJH SolutionAssembler::build 之前：虚拟场景画参考图与首帧（模拟相机打开时要扫到 frame.png、粗定位实例化时要读参考图），按场景补真标定
@@ -98,6 +101,7 @@ private:
 
     std::shared_ptr<assembly::AsmRuntimeDirectory>  m_pDir;       // 运行时目录（与工具注册共用一份）
     QString                                         m_strRoot;    // 配方根
+    assembly::AsmTriggerHub::MarkTrainedFn          m_fnMarkTrained;   // 20261106 ZJH 现场简化 P4：标定前核 Mark（build 时接给中枢）
     AssemblerPositionPort                           m_port;       // 位置端口（全部装配工位共用）
     std::vector<std::unique_ptr<Slot>>              m_vecSlots;   // 在用的接线
     std::vector<std::unique_ptr<Slot>>              m_vecRetired;  // 拆下来的接线：留到下一次 build（上一代运行器拆掉之后）才放，防在跑的工步拿着悬空指针

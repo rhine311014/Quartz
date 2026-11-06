@@ -2,6 +2,12 @@
 
 ## [2026-11-06]
 
+### 15:45 - 标定改由 PLC 触发
+- **修改文件**: `src/00工程底座/Watchdog.h/.cpp`、`WorkerHost.cpp`；`src/01视觉内核/装配/AsmTypes.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmPlcCodec.h/.cpp`、`AsmPlcMotion.h/.cpp`、`AsmPlcPoller.h/.cpp`、`AsmCyclicMotion.cpp`、`AsmPluginMotion.cpp`、`AsmToolsCalib.cpp`、`AsmRuntime.h`、`AssemblyDef.h/.cpp`、`AsmCreate.cpp`；`src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AssemblyHooks.h`、`AsmSteps.h/.cpp`；`src/09界面/模板制作/TemplateAccess.h/.cpp`、`TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`；`src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`；用例 `TestWatchdog`、`TestWorkerHost`、`TestAsmMotion`、`TestAsmTrigger`、`TestAsmDef`、`TestTemplateStatus`、`TestTemplatePageController`、`TestAsmWizardModel`、`TestAsmSteps`、`TestAsmUi`
+- **修改类型**: 修改
+- **修改内容**: 现场简化 P4（用户 11-06「全套流程执行应该是PLC触发控制，软件上只需要做好模板、选好单位幂、移动步长」「去掉全部开始，在模板界面中保留测试功能」「试跑也撤掉」）。② 去掉「全部开始」，换成状态行（还差什么 / 就绪等 PLC 发 6 / 标定中走位第 k / n 步 / 上次成功或被拒的错误码与原因），PLC 标定完了标定表当场刷新；② 直接填走位步长（写「标定走位」节点参数、可撤销）与 PLC 整数倍率 ×10^n（n 填 1–4、缺省 3，提示「寄存器里的 1 = 0.001 mm」；方案 plc.intExp，命令字回复与 PLC 运动都按它换算）。④ 去掉试跑，步骤条 ④ 改看「这一回 PLC 算成过」。新错误码 20「标定模板没训」：PLC 发 6 时中枢先核标定来源 Mark，没训当场拒、点名位置、平台不动（判法在界面线程算缓存，轮询线程只读缓存）。看门狗：工作线程记名，等到位每片喂本线程的狗（标定走位不再误报）。模板页加「测试」：现拍一张（不钉调机图、不动平台）用线上那份找一次，提示行说分数与位置
+- **关联功能**: 对位六步页、触发中枢、PLC 通讯、模板制作（现场简化 P4）
+
 ### 13:50 - 六步页卡片打开时不按位置跳
 - **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

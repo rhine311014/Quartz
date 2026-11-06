@@ -939,7 +939,7 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("装配/AsmInspector.cpp"), {1, "makeWrapLabel 帮手：检查器的抬头、名称、节点实现说明（随选中节点换）与各类结论"}},
         {QStringLiteral("装配/AsmMachinePanel.cpp"), {2, "状态行（原因）、缺项清单（机械手平台的说明已收进 ⓘ）"}},
         {QStringLiteral("装配/AsmStageBoard.cpp"), {7, "卡片的逐行细节 / 原因 / 标题 / 位置挂法、门段标题（已译数据）、空卡槽占位（随定义）（主干说明已收进 ⓘ）"}},
-        {QStringLiteral("装配/AsmWizardPage.cpp"), {3, "noteLabel 帮手（只剩一键调优不可用的原因）、调优汇总、试跑汇总（口径与步骤说明已收进 ⓘ）"}},
+        {QStringLiteral("装配/AsmWizardPage.cpp"), {2, "noteLabel 帮手（一键调优不可用的原因、② PLC 整数倍率的换算提示）、调优汇总（口径与步骤说明已收进 ⓘ；20261106 ZJH 试跑汇总随试跑撤了）"}},
         {QStringLiteral("设备页/CommPage.cpp"), {8, "配置读坏提示、运行中提示、页脚、内置条目状态、插件描述（插件给的）、访问等级警示、实例状态、插件没加载时的原样参数"}},
         {QStringLiteral("设备页/DeviceWindow.cpp"), {7, "预览状态、参数 / 工位 / IO / 运动 / 采集序列五页的页脚、运动设备状态行（页说明已收进 ⓘ）"}},
         {QStringLiteral("设置导航/SetupNavigator.cpp"), {1, "导航 chip 的提示语（还有几条没设，随方案变）"}},

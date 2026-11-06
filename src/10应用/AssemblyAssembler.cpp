@@ -85,6 +85,14 @@ void AssemblyAssembler::setDataRoot(const QString& strRecipesDir) {
     m_strRoot = strRecipesDir;   // 20261010 ZJH 配方根
 }
 
+// 20261106 ZJH 现场简化 P4 标定前核 Mark 的判法（见头文件）：记下，已建的中枢也换上
+void AssemblyAssembler::setMarkTrainedFn(assembly::AsmTriggerHub::MarkTrainedFn fn) {
+    m_fnMarkTrained = std::move(fn);   // 20261106 ZJH 之后 build 的中枢用它
+    for (const std::unique_ptr<Slot>& pSlot : m_vecSlots) {   // 20261106 ZJH 在用的接线
+        if (pSlot && pSlot->pHub) pSlot->pHub->setMarkTrainedFn(m_fnMarkTrained);   // 20261106 ZJH 换上
+    }
+}
+
 // 20261031 ZJH 工位的数据目录，工位名先换掉非法字符
 QString AssemblyAssembler::dataDirOf(const QString& strStation) const {
     // 20261010 ZJH recipes/assembly/<工位>；20261011 ZJH Q2a-T6（Q1 M11）工位名先过滤 Windows 非法字符（换全角）
@@ -476,6 +484,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             // 20261011 ZJH Q4-T5 实轴 3 / 4 根（四轴 UVW 第 4 根走扩展字）；物理平台包平台换算
             // 20261014 ZJH Q11a-T1 记住构型；Q11a-T2 轮询周期按方案（原来写死 10 ms）
             auto pPlc = std::make_shared<assembly::AsmPlcMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.nBase, pSlot->def.motion.nPollMs, nStageAxes, stage.eKind);
+            pPlc->setIntExp(pSlot->def.plc.nIntExp);   // 20261106 ZJH 现场简化 P4：整数倍率按方案（PLC 通用映射同一个口径）
             std::shared_ptr<assembly::IAsmMotion> pMotion = assembly::asmMotionOf(pPlc, stage, &strErr);   // 20261014 ZJH Q11a-T1 唯一装配口
             // 20261014 ZJH 接不成：点名工位
             if (!pMotion) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出：%2").arg(st.strName, strErr));
@@ -486,6 +495,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         // 20261010 ZJH ⑤ 触发中枢与 PLC 命令字
         pSlot->pRunPort = std::make_unique<assembly::AsmRunnerPort>(pRunner);
         pSlot->pHub = std::make_unique<assembly::AsmTriggerHub>(pSlot->pRt, pSlot->pRunPort.get());  // 20261031 ZJH 中枢用运行时与运行口
+        pSlot->pHub->setMarkTrainedFn(m_fnMarkTrained);   // 20261106 ZJH 现场简化 P4：PLC 发标定前核标定来源 Mark（没接 = 不核）
         if (pSlot->def.plc.bEnabled) {              // 20261031 ZJH 开了 PLC 命令字才接
             comm::ICommChannel* pCh = sa.commPool().channel(pSlot->def.plc.strChannel);              // 20261031 ZJH 按名取命令字通道
             // 20261031 ZJH 通道不在方案里：点名
@@ -506,6 +516,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             pSlot->pPlcIo->bind(pCh);  // 20261031 ZJH 绑到这一次装配的通道
             // 20261011 ZJH Q4-T5 四轴 UVW：回复多写第 4 根（B+50..51）
             pSlot->pPoller = std::make_unique<assembly::AsmPlcPoller>(pSlot->pHub.get(), pSlot->pPlcIo.get(), pSlot->def.plc.nBase, pSlot->def.plc.nPollMs, nStageAxes);
+            pSlot->pPoller->setIntExp(pSlot->def.plc.nIntExp);   // 20261106 ZJH 现场简化 P4：整数倍率按方案
         }
         // 20261012 ZJH Q9a-T4 机器人请求：文本通道 → 一行一问一答 → 监听器（照 PLC 轮询器：start 起、拆工位先 quiesce 再 stop）。
         // 与机械手运动输出同一条通道由定义校验拒（裁定 Q9a-R5）

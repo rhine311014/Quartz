@@ -91,6 +91,7 @@ enum class AsmErr : int {
     PickNotTaught = 17,      // 20261013 ZJH Q9c-T1 拾取没示教（这一槽还没示教，或示教被清掉）——PLC 据此提示操作员去示教，与配置错分开
     GripNotRecorded = 18,    // 20261013 ZJH Q9c 评审 A-I2 没记抓取位（示教的抓取位来源是「记下的」却没记）——PLC 据此先发 9 记抓取位，与配置错分开
     NoReference = 19,        // 20261026 ZJH P2-g1 没设基准（「目标+对象」位置在这个品种下还没设基准）——PLC 据此提示去设基准，与配置错分开
+    TemplateNotTrained = 20, // 20261106 ZJH 现场简化 P4 标定模板没训（标定来源位置的 Mark 还没训练）——PLC 发标定当场拒、不走位；与拍照失败分开，PLC 据此提示去做模板
 };
 
 // 20261011 ZJH Q2a-T9 拍照阶段（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）：

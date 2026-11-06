@@ -38,19 +38,26 @@ inline constexpr int kStatusNg = 3;     // NG（超限 / 没收敛 / 复检超�
 inline constexpr int kStatusError = 4;  // 出错（错误码在 B+11）
 }   // namespace plcmap
 
-// 20261010 ZJH 值 → × 1000 的 32 位整数；非有限、超出 int32 返回 false（判范围在 double 上做：MSVC 的 llround 超范围返回 0）
-bool scaleToInt(double dValue, qint32* pOut);
-// 20261010 ZJH 32 位整数 → 值（÷ 1000）
-double intToScale(qint32 nValue);
+// 20261106 ZJH 现场简化 P4（用户 11-06「前面固定是是后面填1，2，3，4软件内部换算，做好提示即可」）：PLC 整数倍率 ×10^n 的指数 n——
+// 3 = ×1000（寄存器里的 1 = 0.001 mm / 0.001°，原来写死的口径），只收 1–4；越界按 3（读方案时校验已拒，这里兜底）
+inline constexpr int kPlcIntExpDefault = 3;
+inline constexpr int kPlcIntExpMin = 1;
+inline constexpr int kPlcIntExpMax = 4;
+// 20261106 ZJH 指数 → 倍率（10 / 100 / 1000 / 10000）
+double plcIntScale(int nExp);
+// 20261010 ZJH 值 → × 10^nExp（缺省 × 1000）的 32 位整数；非有限、超出 int32 返回 false（判范围在 double 上做：MSVC 的 llround 超范围返回 0）
+bool scaleToInt(double dValue, qint32* pOut, int nExp = kPlcIntExpDefault);
+// 20261010 ZJH 32 位整数 → 值（÷ 10^nExp，缺省 ÷ 1000）
+double intToScale(qint32 nValue, int nExp = kPlcIntExpDefault);
 // 20261010 ZJH 32 位整数写进两个字（低字在前）；nOff 越界时什么都不做
 void putI32(QVector<quint16>* pWords, int nOff, qint32 nValue);
 // 20261010 ZJH 两个字读成 32 位整数（低字在前）；越界返回 0
 qint32 getI32(const QVector<quint16>& vecWords, int nOff);
-// 20261010 ZJH 轴位 ↔ 六个字（X / Y / D 各 32 位）
-bool encodeAxis(const align::Axis3& axis, QVector<quint16>* pOut, QString* pErr);
-bool decodeAxis(const QVector<quint16>& vecWords, int nOff, align::Axis3* pOut);
+// 20261010 ZJH 轴位 ↔ 六个字（X / Y / D 各 32 位）；20261106 ZJH 现场简化 P4：nExp 整数倍率指数（同 scaleToInt）
+bool encodeAxis(const align::Axis3& axis, QVector<quint16>* pOut, QString* pErr, int nExp = kPlcIntExpDefault);
+bool decodeAxis(const QVector<quint16>& vecWords, int nOff, align::Axis3* pOut, int nExp = kPlcIntExpDefault);
 // 20261010 ZJH 位姿（偏差 / 残差）→ 六个字（X / Y / 角度）
-bool encodePose(const align::Pose& pose, QVector<quint16>* pOut, QString* pErr);
+bool encodePose(const align::Pose& pose, QVector<quint16>* pOut, QString* pErr, int nExp = kPlcIntExpDefault);
 
 // 20261014 ZJH Q11a-T3 周期交换的数值格式与字序（设计 docs/superpowers/specs/2026-10-14-quartz-q11a-motion-adapters-design.md §3）
 enum class AsmWordFormat : int {

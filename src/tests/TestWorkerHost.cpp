@@ -20,6 +20,7 @@ struct ProbeState {
     std::atomic<int>      nTicks{0};
     std::atomic<bool>     bHang{false};        // 20260902 ZJH 为 true 时 onStarted 后投递一个长睡眠，模拟卡死
     std::atomic<bool>     bDestroyed{false};
+    QString               strWorkerSeen;     // 20261106 ZJH 现场简化 P4：onStarted 时本线程登记的工作名（停机 join 之后再读）
 };
 
 // 20260902 ZJH 记录 onStarted/onStopping 在哪个线程跑；开一个 20 ms 定时器数拍并喂狗
@@ -31,6 +32,7 @@ public:
 public slots:
     void onStarted() override {
         m_pState->pStartedThread = QThread::currentThread();
+        m_pState->strWorkerSeen = quartz::foundation::Watchdog::currentThreadWorker();   // 20261106 ZJH 现场简化 P4
         m_pTimer = new QTimer(this);   // 20260902 ZJH 定时器必须在工作线程里建，才归工作线程的事件循环
         m_pTimer->setInterval(20);
         connect(m_pTimer, &QTimer::timeout, this, [this] { ++m_pState->nTicks; beat(); });
@@ -82,6 +84,16 @@ TEST_CASE("WorkerHost: onStarted 在工作线程执行，定时器在工作线�
     CHECK(st.pStartedThread.load() != QThread::currentThread());
     CHECK(st.nTicks.load() >= 3);
     CHECK(host.stop() == StopResult::Clean);
+}
+
+// 20261106 ZJH 现场简化 P4：工作线程起来时记下自己的工作名（长等待里按它喂看门狗）
+TEST_CASE("FieldSimplify P4 worker host: the worker thread knows its own worker name from the start") {
+    ProbeState st;
+    WorkerHost host(std::make_unique<ProbeWorker>("probe-fs", &st));
+    REQUIRE(host.start());
+    QThread::msleep(100);
+    CHECK(host.stop() == StopResult::Clean);
+    CHECK(st.strWorkerSeen == QStringLiteral("probe-fs"));
 }
 
 TEST_CASE("WorkerHost: stop 先在工作线程跑 onStopping，再结束线程并在线程末尾释放 worker") {

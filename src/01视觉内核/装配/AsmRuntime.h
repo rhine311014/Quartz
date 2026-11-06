@@ -69,6 +69,11 @@ public:
     // 20261011 ZJH Q2a-T8 卡片逐段亮起（Q1 M5）：最新一轮还没收尾时已开跑的节点（开跑顺序）；没有在跑的轮次 = 空。界面线程上轮询
     QStringList liveNodes() const;
     void noteSub(quint64 nRunSeq, const QString& strNode, const AsmTraceSub& sub);  // 复合节点调：一个子步（nStartUs 为绝对 nowUs，成条时换算成偏移）
+    // 20261106 ZJH 现场简化 P4：标定走位的进度（调机页 ② 状态行「标定中：走位第 k / n 步」）——走位工步每步之前写（工位线程），界面线程读。
+    // nPlanned = 各组主走位步数之和（求精、回起点的步不在里面：k 大于 n 时在求精或回起点）；两个数各自原子，读到一前一后不要紧（只给人看）
+    void setCalibProgress(int nStep, int nPlanned) { m_nCalibStep.store(nStep); m_nCalibPlanned.store(nPlanned); }
+    int calibStep() const { return m_nCalibStep.load(); }         // 20261106 ZJH 走到第几步（0 = 还没走）
+    int calibPlanned() const { return m_nCalibPlanned.load(); }   // 20261106 ZJH 主走位一共几步（0 = 还没算出来）
     void finishRun(const vision::RunRecord& rec);                                  // 运行器「一轮结束」钩子：成条进环；引擎变量这一轮改过就落一次盘（裁定 Q1-h）
     void setPersist(bool bOn);                                                     // 一轮结束落不落盘（缺省落；性能评测关掉，只量框架开销）
 
@@ -144,6 +149,8 @@ private:
     std::shared_ptr<IAsmMotion>        m_pMotion;      // 运动输出
     QMap<quint64, Pending>             m_mapPending;   // 轮次 → 攒着的追踪（最多留 8 轮，防没收尾的轮次越攒越多）
     std::atomic<bool>                  m_bPersist{true};        // 一轮结束落盘
+    std::atomic<int>                   m_nCalibStep{0};         // 20261106 ZJH 现场简化 P4：标定走位走到第几步
+    std::atomic<int>                   m_nCalibPlanned{0};      // 20261106 ZJH 现场简化 P4：主走位一共几步
     QHash<QString, abi::ParamSet>      m_mapNodeParams;         // 20261011 ZJH Q2a-T3 主干节点参数镜像（m_mutex 保护）
     QMap<quint64, AsmRound>            m_mapRound;              // 20261011 ZJH Q2a-T3 本轮上下文（m_mutex 保护）
     QHash<QString, AsmCapsule>         m_mapCapsules;           // 20261011 ZJH Q2a-T7 节点 → 最近一份胶囊（m_mutex 保护）

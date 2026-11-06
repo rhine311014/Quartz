@@ -120,15 +120,26 @@ bool isModelTrained(const QVariantMap& model, const QString& strRecipesDir) {
 // 20261031 ZJH 某工位某节点的模板训过没有（装配向导标定前要问）
 bool isNodeTrained(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode,
                    const QString& strRecipesDir) {
+    // 20261106 ZJH 现场简化 P4：与 trainedNodeMap 同一个判法（它一次算全方案）；不在清单里 = 不拦（真）
+    return trainedNodeMap(sol, registry, strRecipesDir).value(trainedNodeKey(strStation, strNode), true);
+}
+
+// 20261106 ZJH 现场简化 P4 「工位|节点」→ 训过没有（见头文件）
+QHash<QString, bool> trainedNodeMap(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir) {
+    QHash<QString, bool> map;                                        // 20261106 ZJH 交回
     const TemplateEntryList lst = templateEntries(sol, registry);   // 20261023 ZJH P2-f1 全方案模板清单
-    bool bListed = false;   // 20261023 ZJH 这个节点在清单里
-    for (const TemplateEntry& e : lst.vecEntries) {   // 20261023 ZJH 逐条找这个节点的几份
-        if (e.strStation != strStation || e.strNode != strNode) continue;   // 20261023 ZJH 别的节点
-        if (e.eKind == TrainKind::Locator) return true;   // 20261105 ZJH P6-2 几何定位不用训练（同不在清单里：不拦）
-        bListed = true;   // 20261023 ZJH 列着：不再按「不拦」交回
-        if (isModelTrained(readEntryModel(sol, registry, e), strRecipesDir)) return true;   // 20261023 ZJH 有一份训过
+    for (const TemplateEntry& e : lst.vecEntries) {   // 20261023 ZJH 逐条（多模板逐份一条）
+        bool& bTrained = map[trainedNodeKey(e.strStation, e.strNode)];   // 20261106 ZJH 第一次见插入「没训」：列着就不再按「不拦」
+        if (bTrained) continue;                                          // 20261106 ZJH 这个节点已有一份训过
+        // 20261105 ZJH P6-2 几何定位不用训练（同不在清单里：不拦）；20261023 ZJH 其余有一份训过就算
+        if (e.eKind == TrainKind::Locator || isModelTrained(readEntryModel(sol, registry, e), strRecipesDir)) bTrained = true;
     }
-    return !bListed;   // 20261023 ZJH 列着却一份没训 = 没训；不在清单里 = 不拦
+    return map;   // 20261106 ZJH 列着的节点各一条
+}
+
+// 20261106 ZJH trainedNodeMap 的键
+QString trainedNodeKey(const QString& strStation, const QString& strNode) {
+    return strStation + QLatin1Char('|') + strNode;   // 20261106 ZJH 「工位|节点」（同调机页 m_mapTrained 的拼法）
 }
 
 // 20261102 ZJH P4-6：方案里还没训练的模板类工具（见头文件）

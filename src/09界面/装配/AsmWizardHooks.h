@@ -105,6 +105,9 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strPositionStation, const QString& strSource, const QString& strPath, QString* pMsg)> fnSetPositionSource;
     // 20261104 ZJH P5-3 ④ 关键参数卡：方案里这个工位流程节点此刻的参数（读方案那份——产线没装配上也看得到；空 = 退回 fnNodeParams 的运行时镜像）
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnFlowParams;
+    // 20261106 ZJH 现场简化 P4（用户 11-06「软件上只需要做好模板选好单位幂，移动步长等」）：② 页直接改「标定走位」的步长——写方案里这个工位流程节点的一个参数
+    // （按参数声明校验 / 修正、审计、热更新进运行时；调机态进撤销栈）。写不进交回假、*pErr 说原因；*pFixed（可空）= 修正后实际写进的值
+    std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value, QVariant* pFixed, QString* pErr)> fnSetFlowParam;
 };
 
 }  // namespace quartz::ui

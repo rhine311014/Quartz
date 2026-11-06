@@ -210,6 +210,22 @@ TEST_CASE("P2-f1 isNodeTrained: trained / untrained like the template page; a no
     CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("别的工位"), QStringLiteral("B"), QString()));      // 20261023 ZJH 工位不在：不拦
 }
 
+// 20261106 ZJH 现场简化 P4：一次算全方案的「工位|节点 → 训过没有」（PLC 发标定前核 Mark 的缓存从它来）——列着的节点各一条、与 isNodeTrained 逐条一致；
+// 不要训练的节点不在里面（查不到 = 不拦）
+TEST_CASE("FieldSimplify P4 trainedNodeMap: one pass over the solution agrees with isNodeTrained; nodes that need no training are absent") {
+    const Solution sol = statusSolution();
+    const QHash<QString, bool> map = trainedNodeMap(sol, statusReg(), QString());
+    CHECK(map.value(trainedNodeKey(QStringLiteral("工位1"), QStringLiteral("A")), false));       // 20261106 ZJH 有参考图
+    REQUIRE(map.contains(trainedNodeKey(QStringLiteral("工位1"), QStringLiteral("B"))));
+    CHECK_FALSE(map.value(trainedNodeKey(QStringLiteral("工位1"), QStringLiteral("B"))));        // 20261106 ZJH 没训
+    CHECK_FALSE(map.contains(trainedNodeKey(QStringLiteral("工位1"), QStringLiteral("斑点"))));  // 20261106 ZJH 不要训练：不列
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it) {   // 20261106 ZJH 逐条与单问一致
+        const qsizetype nBar = it.key().indexOf(QLatin1Char('|'));
+        INFO(it.key().toStdString());
+        CHECK(isNodeTrained(sol, statusReg(), it.key().left(nBar), it.key().mid(nBar + 1), QString()) == it.value());
+    }
+}
+
 // 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「轮廓匹配没训练就点启动，一开就连续 NG」）：开线前要报的「还没训练的模板类工具」——
 // 与模板制作页同一判法；不要训练的节点不报、停用的不报（引擎跳过它，不会判 NG）、同一节点只报一次
 TEST_CASE("P4-6 untrainedTemplateNodes: names untrained template tools as station/node in list order; trained, no-training and disabled nodes are not named") {

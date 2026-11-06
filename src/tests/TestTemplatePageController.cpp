@@ -224,7 +224,9 @@ struct CtlRig {
     std::unique_ptr<TemplatePageController> pCtl;
     const QString strKey = QStringLiteral("工位1/形状匹配");
     HImage hoCurrent = grayImage(50);   // 20261106 ZJH 现场简化 P2：当前帧（用例可换成带形状的图）
-    CtlRig() {
+    // 20261106 ZJH 现场简化 P4「测试」拍一张：构造时 bGrabHook 真才接（接了就转给它；用例自己填）
+    std::function<bool(const QString&, std::function<void(const abi::FramePtr&, const QString&)>, QString*)> fnGrab;
+    explicit CtlRig(bool bGrabHook = false) {
         REQUIRE(tmp.isValid());
         strRecipes = tmp.path() + QStringLiteral("/recipes");
         pAudit = std::make_unique<CtlAuditCapture>(tmp.path() + QStringLiteral("/logs"));
@@ -271,6 +273,11 @@ struct CtlRig {
         const std::shared_ptr<FakeScript> pS = pScript;
         h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
         h.strRecipesDir = strRecipes;
+        if (bGrabHook) {   // 20261106 ZJH 现场简化 P4
+            h.fnGrabFrame = [this](const QString& strSt, std::function<void(const abi::FramePtr&, const QString&)> fnDone, QString* pErr) {
+                return fnGrab && fnGrab(strSt, std::move(fnDone), pErr);
+            };
+        }
         pCtl = std::make_unique<TemplatePageController>(sol, ctlReg(), h);
         pCtl->refresh();
     }
@@ -2823,6 +2830,120 @@ void ctlAddObjectStation(CtlRig& rig) {
 
 // 20261106 ZJH 现场简化 P3（用户 11-06：双位置做完一个又要回去选另一个）：同一装配工位的位置成一组；生产态按其中一个位置过滤时整组都留；
 // 组里下一个没训过的，都训过为空
+// 20261106 ZJH 推事件循环直到条件成立（最多 nMs）
+bool ctlPumpUntil(const std::function<bool()>& fn, int nMs = 10000) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMs) {
+        if (fn()) return true;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return fn();
+}
+
+// 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始在模板界面中保留测试功能」）：「测试」没接拍照——用眼前这张找一次，提示行说找到、分数与位置；图不换
+TEST_CASE("FieldSimplify P4 template test: without a grab hook it finds once on the image at hand and reports score and position") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    QString strWhy;
+    REQUIRE_MESSAGE(rig.pCtl->canTest(&strWhy), strWhy.toStdString());
+    const int nCalls = rig.pScript->nCalls.load();
+    REQUIRE_MESSAGE(rig.pCtl->testOnce(&strWhy), strWhy.toStdString());
+    CHECK(rig.pCtl->testing());
+    CHECK_FALSE(rig.pCtl->canTest(nullptr));   // 20261106 ZJH 在等结果：不能再点
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：")); }));
+    const QString strAll = lstMsg.join(QLatin1Char('\n'));
+    CHECK(strAll.contains(QStringLiteral("测试：找到了，分数 0.92")));
+    CHECK(strAll.contains(QStringLiteral("位置 (行 20.00, 列 15.00)")));
+    CHECK(rig.pScript->nCalls.load() > nCalls);   // 20261106 ZJH 找了一次
+    CHECK_FALSE(rig.pCtl->testing());
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Train);   // 20261106 ZJH 没拍：图不换
+    // 20261106 ZJH 没找到：说最高分与门限
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    lstMsg.clear();
+    rig.pScript->bMissAll = true;
+    REQUIRE(rig.pCtl->testOnce(&strWhy));
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：")); }));
+    CHECK(lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：没找到（最高分 0.00")));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+}
+
+// 20261106 ZJH 现场简化 P4：没训练的不能测（说原因）
+TEST_CASE("FieldSimplify P4 template test: an untrained entry cannot be tested and says why") {
+    CtlRig rig;
+    rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("refImage"), QString());
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    QString strWhy;
+    CHECK_FALSE(rig.pCtl->canTest(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("还没训练")));
+    strWhy.clear();
+    CHECK_FALSE(rig.pCtl->testOnce(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("还没训练")));
+    CHECK_FALSE(rig.pCtl->testing());
+}
+
+// 20261106 ZJH 现场简化 P4：接了拍照——现拍一张换上（来源写当前帧、说明写「测试拍的一张…没钉成调机图」）、在这张上找；拍不了 / 没拍到说原因、用眼前这张找
+TEST_CASE("FieldSimplify P4 template test: with a grab hook it shows the fresh frame without pinning and finds on it; a refused or empty grab falls back to the image at hand") {
+    CtlRig rig(true);
+    int nGrabs = 0;   // 20261106 ZJH 拍了几次
+    rig.fnGrab = [&nGrabs](const QString& strSt, std::function<void(const abi::FramePtr&, const QString&)> fnDone, QString*) {
+        CHECK(strSt == QStringLiteral("工位1"));
+        ++nGrabs;
+        QTimer::singleShot(10, [fnDone] {   // 20261106 ZJH 异步回（同组合根）
+            auto p = std::make_shared<abi::Frame>();
+            p->hoImage = grayImage(77);
+            fnDone(p, QStringLiteral("相机「相机1」现拍"));
+        });
+        return true;
+    };
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    QString strWhy;
+    REQUIRE_MESSAGE(rig.pCtl->testOnce(&strWhy), strWhy.toStdString());
+    CHECK(rig.pCtl->testing());   // 20261106 ZJH 在拍
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：找到了")); }));
+    CHECK(nGrabs == 1);
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Current);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("测试拍的一张")));
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("没钉成调机图")));
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("相机1")));
+    {
+        QMutexLocker lock(&rig.pScript->mutex);
+        REQUIRE_FALSE(rig.pScript->vecSeen.isEmpty());
+        bool bOnFresh = false;   // 20261106 ZJH 有一次评估是在灰度 77 那张上
+        for (const auto& seen : rig.pScript->vecSeen) bOnFresh = bOnFresh || std::abs(seen.dGray - 77.0) < 0.5;
+        CHECK(bOnFresh);
+    }
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    // 20261106 ZJH 拍不了：说原因，用眼前这张找
+    lstMsg.clear();
+    rig.fnGrab = [](const QString&, std::function<void(const abi::FramePtr&, const QString&)>, QString* pErr) {
+        if (pErr) *pErr = QStringLiteral("相机占着");
+        return false;
+    };
+    REQUIRE(rig.pCtl->testOnce(&strWhy));
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：找到了")); }));
+    CHECK(lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("拍不了（相机占着）")));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    // 20261106 ZJH 拍了没出图：说原因，用眼前这张找
+    lstMsg.clear();
+    rig.fnGrab = [](const QString&, std::function<void(const abi::FramePtr&, const QString&)> fnDone, QString*) {
+        QTimer::singleShot(10, [fnDone] { fnDone(abi::FramePtr(), QStringLiteral("到时没出图")); });
+        return true;
+    };
+    REQUIRE(rig.pCtl->testOnce(&strWhy));
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：找到了")); }));
+    CHECK(lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("没拍到（到时没出图）")));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+}
+
 TEST_CASE("FieldSimplify P3 controller: positions of one assembly form a group; the production filter keeps the whole group; next untrained skips trained ones") {
     CtlRig rig;
     ctlMakePositionStation(rig);

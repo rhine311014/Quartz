@@ -41,28 +41,7 @@ struct AsmWizardCalibRow {
     align::Axis3 axisBase;        // 标定基准位（bBase 时有效）
 };
 
-// 20261011 ZJH 第 4 步试跑一次的结果（页面发「计算」、等完成后记）
-struct AsmTrialRun {
-    bool bOk = false;        // 判定
-    double dMs = 0.0;        // 用时（发出到完成，毫秒）
-    bool bHasDev = false;    // 有产品偏差
-    align::Pose dev;         // 产品偏差（X / Y mm、角度 °）
-    QString strErr;          // 不过的原因
-};
-
-// 20261011 ZJH 试跑汇总
-struct AsmTrialSummary {
-    int nRuns = 0;              // 次数
-    int nPassed = 0;            // 通过几次
-    double dAvgMs = 0.0;        // 平均用时
-    double dMaxAbsX = 0.0;      // 最大偏差 X（绝对值，mm）
-    double dMaxAbsY = 0.0;      // 最大偏差 Y（绝对值，mm）
-    double dMaxAbsDeg = 0.0;    // 最大偏差角度（绝对值，°）
-    QStringList lstFailures;    // 不过的：「第 2 次：原因」
-};
-// 20261011 ZJH 汇总与一句话
-AsmTrialSummary asmTrialSummary(const QVector<AsmTrialRun>& vecRuns);
-QString asmTrialSummaryText(const AsmTrialSummary& s);  // 20261031 ZJH 汇总成一句话，不过的逐行接在后面
+// 20261106 ZJH 现场简化 P4（用户 11-06「试跑也撤掉」）：试跑一次的结果与汇总（AsmTrialRun / AsmTrialSummary）随试跑去掉
 
 // 20261031 ZJH 新建装配工位向导的模型：草稿定义与各步要显示的行
 // 20261103 ZJH P5：对位工位调机六步页的模型——步骤走法挪到 AsmSteps（六步随时能点，按事实判做没做完），这里只剩草稿与各页的行
@@ -126,6 +105,8 @@ public:
     void setRobotConst(double dZ, double dRx, double dRy);            // 恒定的 Z（mm）/ Rx / Ry（度）
     // 20261014 ZJH Q11a-T5 周期交换的映射（输出块基址、输入块基址、数值格式、字序）：不走周期交换时也照写（换回来还在），合法与否交给第 1 步的校验
     void setCyclic(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder);
+    // 20261106 ZJH 现场简化 P4：PLC 整数倍率 ×10^n 的 n（钳到 1–4；命令字回复与 PLC 运动共用）
+    void setPlcIntExp(int nExp);
     // manual / plc（字读写通道）/ 20261012 ZJH Q9a-T4 robot（文本通道：机器人请求）/ 20261018 ZJH Q13e-T5 io（第二个参数是 IO 设备名）；
     // 一个来源（向导里单选）；其余拒并说出处
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);
@@ -196,10 +177,6 @@ public:
     // 20261011 ZJH Q2e 评审 B-I5：按给定的定义出标定行（页面用方案里那份：草稿没生效前，标定看的是方案）
     static QVector<AsmWizardCalibRow> calibRowsOf(const assembly::AssemblyDef& def, const QVector<AsmWizardCalibKey>& vecHave);
 
-    // ---- 第 ④ 步 ----
-    void clearTrial() { m_vecTrial.clear(); }
-    void addTrialRun(const AsmTrialRun& run) { m_vecTrial.push_back(run); }  // 20261031 ZJH 记一次试跑
-    QVector<AsmTrialRun> trialRuns() const { return m_vecTrial; }            // 20261031 ZJH 全部试跑记录
 
 private:
     assembly::AsmPosition newRow(int nIndex) const;   // 第 nIndex 行（0 起）的缺省
@@ -241,7 +218,6 @@ private:
     // 20261012 ZJH Q9a 评审 B-M1：运动通道按种类的记忆（plc / robot → 通道名；PLC 与机械手共用 motion.strChannel，绕一圈回来不能丢）
     QHash<QString, QString> m_mapMotionChannel;
     void rememberMotionChannel();          // 20261012 ZJH 把草稿当前这种运动输出的通道记进对应的记忆
-    QVector<AsmTrialRun> m_vecTrial;       // 试跑记录
 };
 
 }  // namespace quartz::ui

@@ -20,6 +20,8 @@ public:
     AsmPlcPoller& operator=(const AsmPlcPoller&) = delete;  // 20261031 ZJH 禁止拷贝赋值
     // 20261014 ZJH Q11a 评审 A-M6：单笔最多读写的字数（回复一次写 B+20..32 共 13 个字）——组合根拿它核通道上限
     static int requestWords();
+    // 20261106 ZJH 现场简化 P4：整数倍率 ×10^n 的 n（AsmPlcDef::nIntExp；缺省 3）。start 之前设（轮询线程读）
+    void setIntExp(int nExp) { m_nIntExp = nExp; }
 
     bool start(QString* pErr);   // 起轮询线程（已起返回 false）；状态机回到「起轮询第一拍」
     // 20261010 ZJH 评审 I1：停并等线程退出（幂等）。动作在跑时不一走了之：中枢已回完成就照常写回，没回就回 4 / 中止
@@ -39,6 +41,7 @@ private:
     int                 m_nBase;             // 基址
     int                 m_nPollMs;           // 轮询周期
     int                 m_nStageAxes;        // 20261011 ZJH Q4-T4 实轴根数（3 / 4）
+    int                 m_nIntExp = 3;       // 20261106 ZJH 现场简化 P4：整数倍率指数（同 kPlcIntExpDefault）
     int                 m_nListener = -1;    // 中枢监听登记号
     Phase               m_phase = Phase::Init;   // 状态机（只在轮询线程上改；线程停了以后 stop 独占）
     quint64             m_nReqId = 0;        // 在等的请求号

@@ -25,8 +25,7 @@ AsmStepFacts full() {
     f.nCalibDone = 2;
     f.nMarks = 4;
     f.nMarksTrained = 4;
-    f.nTrialRuns = 3;
-    f.nTrialPassed = 3;
+    f.bAlignOkSeen = true;   // 20261106 ZJH 现场简化 P4：试跑撤了，④ 看这一回成功算过
     f.strTriggerId = QStringLiteral("plc");
     f.strMotionId = QStringLiteral("plc");
     f.strTriggerText = QStringLiteral("PLC 命令字");
@@ -126,22 +125,20 @@ TEST_CASE("AsmSteps: marks need training and references, unknown never ticks") {
     CHECK(asmStepHint(AsmStep::Mark, f).contains(QStringLiteral("没有要训的")));
 }
 
-TEST_CASE("AsmSteps: loop follows the trial, or an alignment seen this run when not tried") {
+// 20261106 ZJH 现场简化 P4（用户 11-06「试跑也撤掉」）：④ 只看这一回成功算过没有；没算过时说让 PLC 发「计算」（只拾取：示教后「拾取」）
+TEST_CASE("AsmSteps: loop is done once an alignment was computed this run; otherwise it says to let the PLC send compute") {
     AsmStepFacts f = full();
-    f.nTrialPassed = 2;
-    f.strTrialFail = QStringLiteral("「计算」：超限");
-    CHECK(asmStepState(AsmStep::Loop, f) == AsmStepState::Warn);
-    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("超限")));
-    f.nTrialRuns = 0;
-    f.nTrialPassed = 0;
+    f.bAlignOkSeen = false;
     CHECK(asmStepState(AsmStep::Loop, f) == AsmStepState::Todo);
-    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("试跑")));
+    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("命令字 3")));
+    CHECK_FALSE(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("试跑")));
     f.bAlignOkSeen = true;
     CHECK(asmStepState(AsmStep::Loop, f) == AsmStepState::Done);
     CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("成功算过")));
     f.bAlignOkSeen = false;
     f.bHasCore = false;
     CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("示教")));
+    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("拾取")));
 }
 
 TEST_CASE("AsmSteps: plc is done only with a real trigger and a real motion output") {

@@ -801,6 +801,8 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readInt(oPlc, QStringLiteral("base"), QStringLiteral("plc.base"), &d.plc.nBase, pErr)) return false;
     // 20261031 ZJH 轮询周期（毫秒）
     if (!readInt(oPlc, QStringLiteral("pollMs"), QStringLiteral("plc.pollMs"), &d.plc.nPollMs, pErr)) return false;
+    // 20261106 ZJH 现场简化 P4：整数倍率指数（缺键 = 3；范围由校验核）
+    if (!readInt(oPlc, QStringLiteral("intExp"), QStringLiteral("plc.intExp"), &d.plc.nIntExp, pErr)) return false;
     // 20261012 ZJH Q9a-T4 机器人请求：有就必须是对象（缺键 = 关、其余取缺省口径）
     QJsonObject oReq;   // 20261012 ZJH robotReq 段
     if (!readObject(o, QStringLiteral("robotReq"), &oReq, pErr)) return false;  // 20261031 ZJH robotReq 段（缺 = 空对象）
@@ -1023,6 +1025,7 @@ QJsonObject AssemblyDef::toJson() const {
     oPlc.insert(QStringLiteral("channel"), plc.strChannel);          // 20261031 ZJH 字读写通道名
     oPlc.insert(QStringLiteral("base"), plc.nBase);                  // 20261031 ZJH 命令字映射基址
     oPlc.insert(QStringLiteral("pollMs"), plc.nPollMs);              // 20261031 ZJH 轮询周期（毫秒）
+    if (plc.nIntExp != 3) oPlc.insert(QStringLiteral("intExp"), plc.nIntExp);   // 20261106 ZJH 现场简化 P4：整数倍率指数，只在改过时写
     o.insert(QStringLiteral("plc"), oPlc);  // 20261031 ZJH 挂进装配定义
     // 20261012 ZJH Q9a-T4 机器人请求：只在开着时写（没开的老方案存一次不多一个键）；开着就全写（现场照着改机器人程序）
     if (robotReq.bEnabled) {
@@ -1482,6 +1485,10 @@ bool AssemblyDef::validate(QString* pErr) const {
     if (plc.nPollMs < 1 || plc.nPollMs > 1000) {  // 20261031 ZJH 轮询周期出了 1–1000 ms
         // 20261031 ZJH 拒：报出写的值
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）").arg(plc.nPollMs));
+    }
+    if (plc.nIntExp < 1 || plc.nIntExp > 4) {   // 20261106 ZJH 现场简化 P4：整数倍率指数只收 1–4
+        // 20261106 ZJH 拒：报出写的值、说清口径
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 整数倍率 ×10^%1 不合法：只能填 1–4（3 = 寄存器里的 1 是 0.001 mm）").arg(plc.nIntExp));
     }
     // 20261014 ZJH ⑨a Q11a 评审 B-m4：周期交换的两块不压同一条通道上 PLC 命令字的映射区（本工位；跨工位由组合根核）
     if (!checkWordClaims({qMakePair(QString(), this)}, pErr)) return false;

@@ -454,6 +454,7 @@ void TemplatePageController::loadImage() {
     m_strImageLabel.clear();          // 20261031 ZJH 清图的说法
     m_bCurrentPinned = false;         // 20261103 ZJH U4：先当不是调机图，取到了再记
     m_lastEval = EvalOutcome();       // 20261031 ZJH 清评估结果
+    m_bTestReport = false;            // 20261106 ZJH 现场简化 P4：换图 / 换条目了，「测试」那次的结果不再报（不然报在别的图 / 条目上）
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE) {                        // 20261031 ZJH 没选中
         emit imageReady();            // 20261031 ZJH 通知页面清图
@@ -614,7 +615,107 @@ void TemplatePageController::startEvalCurrent() {
     m_bWideWanted = false;            // 20261102 ZJH 第 1 刀 A5：欠着的全角度也作废
     m_nMultiToken = 0;                // 20261106 ZJH 现场简化 P1b：之前在跑的多找一次作废（同全角度）
     m_bMultiWanted = false;           // 20261106 ZJH 现场简化 P1b：欠着的多找一次也作废
+    if (m_bTestReport) t.nCollectInstances = 1;   // 20261106 ZJH 现场简化 P4：「测试」要说位置——收最高那一件的行列
     m_pJob->startEval(t, m_hoImage, ++m_nEvalToken);  // 20261031 ZJH 发评估，请求号加一
+}
+
+// 20261106 ZJH 现场简化 P4 此刻能不能「测试」（见头文件）
+bool TemplatePageController::canTest(QString* pWhy) const {
+    auto fail = [pWhy](const QString& s) { if (pWhy) *pWhy = s; return false; };
+    const TemplateEntry* pE = current();   // 20261106 ZJH 选中的条目
+    if (!pE) return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "先在左边选一条模板"));
+    if (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::Locator) {   // 20261106 ZJH 训练集 / 交付包没有「找一次」
+        return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "这种工具没有「测试」（只有匹配与几何定位）"));
+    }
+    if (pE->eKind == TrainKind::Template && !isTrained(m_onlineModel)) {   // 20261106 ZJH 没有线上那份
+        return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "这一条还没训练：先训练再测试"));
+    }
+    if (!m_pJob) return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "没接上评估"));
+    if (busy() || testing()) return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "正在训练 / 回测 / 测试：完了再点"));
+    return true;
+}
+
+// 20261106 ZJH 现场简化 P4 「测试」（见头文件）
+bool TemplatePageController::testOnce(QString* pWhy) {
+    if (!canTest(pWhy)) return false;   // 20261106 ZJH 不能测：原因已写
+    const TemplateEntry* pE = current();
+    m_strTestKey = pE->key();           // 20261106 ZJH 对着这一条
+    if (m_hooks.fnGrabFrame) {          // 20261106 ZJH 接了拍照：现拍一张
+        QString strErr;                 // 20261106 ZJH 拍不了的原因
+        const QPointer<TemplatePageController> pSelf(this);   // 20261106 ZJH 拍回来时本类可能已不在
+        m_bTestGrabbing = true;         // 20261106 ZJH 先记「在拍」（钩子可能当场回）
+        const bool bStarted = m_hooks.fnGrabFrame(pE->strStation, [pSelf](const abi::FramePtr& pFrame, const QString& strMsg) {
+            if (pSelf) pSelf->finishTestGrab(pFrame, strMsg);
+        }, &strErr);
+        if (bStarted) {
+            emit changed();             // 20261106 ZJH 按钮灰（在拍）
+            return true;
+        }
+        m_bTestGrabbing = false;        // 20261106 ZJH 没拍：用眼前这张
+        // 20261106 ZJH 说为什么没拍
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "测试：拍不了（%1），用眼前这张图找").arg(strErr), 2);
+    }
+    if (!m_hoImage.IsInitialized()) {   // 20261106 ZJH 眼前也没有图
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::TemplatePageController", "眼前没有图：先拍一张或「从文件打开…」");
+        return false;
+    }
+    m_bTestReport = true;               // 20261106 ZJH 下一次评估回来说结果
+    startEvalCurrent();                 // 20261106 ZJH 用线上那份找一次（作业忙就欠着，回来照说）
+    emit changed();
+    return true;
+}
+
+// 20261106 ZJH 「测试」拍回来了（界面线程）：条目没换就换上这一帧（不钉调机图）、找一次
+void TemplatePageController::finishTestGrab(const abi::FramePtr& pFrame, const QString& strMsg) {
+    m_bTestGrabbing = false;   // 20261106 ZJH 不在拍了
+    const TemplateEntry* pE = current();
+    if (!pE || pE->key() != m_strTestKey) {   // 20261106 ZJH 拍的期间换了条目：这张不是它的，不用
+        emit changed();
+        return;
+    }
+    if (pFrame && pFrame->hoImage.IsInitialized()) {   // 20261106 ZJH 拍到了：换图
+        m_hoImage = pFrame->hoImage.CopyImage();   // 20261106 ZJH 深拷贝（相机帧在池块上）
+        m_eSource = TplImageSource::Current;       // 20261106 ZJH 来源下拉写「当前帧」（这就是此刻的一帧）
+        m_bCurrentPinned = false;                  // 20261106 ZJH 不是调机图：不拿它当训练图的来历
+        m_strImageFile.clear();                    // 20261106 ZJH 不来自文件
+        m_strBrowseFile.clear();
+        m_lastEval = EvalOutcome();                // 20261106 ZJH 旧结果不留
+        // 20261106 ZJH 图的来历：测试拍的、没钉成调机图（宿主给了说法就带上）
+        m_strImageLabel = strMsg.isEmpty() ? QCoreApplication::translate("quartz::ui::TemplatePageController", "测试拍的一张（没钉成调机图）")
+                                           : QCoreApplication::translate("quartz::ui::TemplatePageController", "测试拍的一张（%1；没钉成调机图）").arg(strMsg);
+        emit imageReady();                         // 20261106 ZJH 页面换图
+    } else {   // 20261106 ZJH 没拍到：说原因，用眼前这张
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "测试：没拍到（%1），用眼前这张图找").arg(strMsg), 2);
+        if (!m_hoImage.IsInitialized()) {          // 20261106 ZJH 眼前也没有
+            emit changed();
+            return;
+        }
+    }
+    m_bTestReport = true;   // 20261106 ZJH 下一次评估回来说结果
+    startEvalCurrent();     // 20261106 ZJH 找一次
+    emit changed();
+}
+
+// 20261106 ZJH 「测试」那次评估回来：提示行说找没找到、分数、位置（几何定位说位置）
+void TemplatePageController::reportTest(const EvalOutcome& o) {
+    m_bTestReport = false;   // 20261106 ZJH 说过了
+    if (!o.bRan) {           // 20261106 ZJH 没跑成
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "测试：没跑成（%1）").arg(o.strError), 3);
+        return;
+    }
+    if (!o.bFound) {         // 20261106 ZJH 没找到：说最高分与门限
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "测试：没找到（最高分 %1，门限 %2）").arg(o.dScore, 0, 'f', 2).arg(o.dThreshold, 0, 'f', 2), 3);
+        return;
+    }
+    QString strPos;          // 20261106 ZJH 位置（像素；拿不到就不说）
+    if (!o.vecInstances.isEmpty()) {
+        strPos = QCoreApplication::translate("quartz::ui::TemplatePageController", "，位置 (行 %1, 列 %2)").arg(o.vecInstances.first().dRow, 0, 'f', 2).arg(o.vecInstances.first().dCol, 0, 'f', 2);
+    } else if (!std::isnan(o.dX) && !std::isnan(o.dY)) {   // 20261106 ZJH 几何定位：x = 列、y = 行
+        strPos = QCoreApplication::translate("quartz::ui::TemplatePageController", "，位置 (行 %1, 列 %2)").arg(o.dY, 0, 'f', 2).arg(o.dX, 0, 'f', 2);
+    }
+    const QString strAngle = std::isnan(o.dAngleDeg) ? QString()
+                                                     : QCoreApplication::translate("quartz::ui::TemplatePageController", "，角度 %1°").arg(o.dAngleDeg, 0, 'f', 2);
+    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "测试：找到了，分数 %1%2%3").arg(o.dScore, 0, 'f', 2).arg(strPos, strAngle), 1);
 }
 
 // 20261102 ZJH 第 1 刀 A5（docs/界面与原型操作对照-2026-11-02.md）：线上那一次没找到，要不要按全角度再找一次——
@@ -718,6 +819,7 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
         emit imageReady();  // 20261106 ZJH 通知页面重画（效果条接提醒、图上补标记）
     } else if (nToken == m_nEvalToken) {  // 20261031 ZJH 是最新那次评估
         m_lastEval = o;   // 20261011 ZJH 最新那次：画到图上（更早的请求回来就丢）
+        if (m_bTestReport) reportTest(o);   // 20261106 ZJH 现场简化 P4：「测试」发的那次：提示行说结果
         m_bPreviewShown = false;   // 20261104 ZJH P5-6b 线上那份的评估：不再是预览
         m_bWideWanted = wantsWideRetry(o);             // 20261102 ZJH 第 1 刀 A5：没找到、范围不满一圈：要补一次全角度
         m_lastEval.bWidePending = m_bWideWanted;       // 20261102 ZJH 效果条先写「正在全角度再找一次」

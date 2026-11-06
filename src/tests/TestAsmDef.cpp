@@ -1129,6 +1129,32 @@ TEST_CASE("Q10a-T4 assembly sync section: absent by default, round trip when on,
     }
 }
 
+// 20261106 ZJH 现场简化 P4：plc.intExp 缺省 3、只在改过时写（老方案存一次逐字节不变）；1–4 才合法，越界的报错说清口径
+TEST_CASE("FieldSimplify P4 assembly def: plc intExp defaults to 3 and is written only when changed; 1-4 validated") {
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(obj(R"({"plc": {"enabled": false}})"), &d, &strErr), strErr.toStdString());
+    CHECK(d.plc.nIntExp == 3);
+    CHECK_FALSE(d.toJson().value(QStringLiteral("plc")).toObject().contains(QStringLiteral("intExp")));
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(obj(R"({"plc": {"enabled": false, "intExp": 2}})"), &d, &strErr), strErr.toStdString());
+    CHECK(d.plc.nIntExp == 2);
+    CHECK(d.toJson().value(QStringLiteral("plc")).toObject().value(QStringLiteral("intExp")).toInt() == 2);
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"plc": {"intExp": "x"}})"), &d, &strErr));   // 20261106 ZJH 类型不对点名
+    CHECK(strErr.contains(QStringLiteral("intExp")));
+    AssemblyDef v = twoPointDef();
+    for (const int n : {0, 5, -1}) {
+        v.plc.nIntExp = n;
+        INFO(n);
+        CHECK(why(v).contains(QStringLiteral("整数倍率")));
+        CHECK(why(v).contains(QStringLiteral("1–4")));
+    }
+    for (const int n : {1, 4}) {
+        v.plc.nIntExp = n;
+        INFO(n);
+        CHECK(why(v).isEmpty());
+    }
+}
+
 // 20261014 ZJH Q11a-T2（裁定 Q11a-R8）：motion.pollMs 缺省 10、只在改过时写（老方案存一次逐字节不变）；1–1000 才合法
 TEST_CASE("Q11a-T2 assembly def: motion pollMs defaults to 10 and is written only when changed; 1-1000 validated") {
     AssemblyDef d;

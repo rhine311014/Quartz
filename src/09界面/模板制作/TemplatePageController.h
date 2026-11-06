@@ -83,6 +83,10 @@ struct TemplatePageHooks {
     // 进撤销栈、在新图上整条跑一遍）。给了：页上「从文件打开…」「上一张 / 下一张」换的就是工位的调机图（同一张图贯穿，编辑器那边也换），
     // 换完按「当前帧」重取；交回假 = 没换（*pWhy 说原因），页上退回只看这张本地文件。没给（老用例 / 无头）：照旧只在页上看
     std::function<bool(const QString& strStation, const QString& strFile, QString* pWhy)> fnPinSetupImage;
+    // 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始在模板界面中保留测试功能」）：「测试」拍一张——从这个工位的相机现拍一帧（产线在跑给最近一帧），
+    // **不钉成调机图、不动平台**；在界面线程上经 fnDone 交回（拍不到交空帧、strMsg 说原因）。交回假 = 拍不了（*pErr 说原因：读盘来源 / 没相机 / 相机占着），
+    // 页上退回用眼前这张图找。没给（老用例 / 无头）同拍不了
+    std::function<bool(const QString& strStation, std::function<void(const abi::FramePtr& pFrame, const QString& strMsg)> fnDone, QString* pErr)> fnGrabFrame;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -123,6 +127,11 @@ public:
     // 20261101 ZJH P1-2：在同一目录里按图像源工具同样的排序前后翻（nDelta = −1 上一张、+1 下一张），到头循环；翻到的图按本地文件看。做不了交回假
     bool stepImage(int nDelta);
     QString imageFilePath() const { return m_strBrowseFile; }      // 20261101 ZJH P1-2：眼前这张图来自哪个文件（绝对路径；内存帧 / 没图为空）
+    // 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始在模板界面中保留测试功能」）：「测试」——能拍就现拍一张（宿主钩子，不钉调机图、不动平台），
+    // 拍不了用眼前这张；拿线上那份找一次，结果画在图上，提示行说找没找到、分数与位置。不能测（没选条目 / 没训练 / 不是模板与定位 / 在忙）交回假、*pWhy 说原因
+    bool testOnce(QString* pWhy);
+    bool canTest(QString* pWhy) const;                  // 20261106 ZJH 此刻能不能「测试」（按钮亮灭与悬停用）
+    bool testing() const { return m_bTestGrabbing || m_bTestReport; }   // 20261106 ZJH 在拍 / 在等结果
     void setTool(TplTool eTool) { m_eTool = eTool; emit changed(); }  // 20261031 ZJH 换图上工具并通知页面刷新
     TplTool tool() const { return m_eTool; }                        // 20261031 ZJH 当前图上工具
 
@@ -435,6 +444,11 @@ private:
     int                                  m_nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：方案代号（reset 加一；在途回测 / 撤回回来时对不上就作废）
     int                                  m_nRevertToken = 0;  // 撤回那次评估的请求号
     bool                                 m_bEvalPending = false;   // 作业忙时欠着一次评估
+    bool                                 m_bTestGrabbing = false;  // 20261106 ZJH 现场简化 P4：「测试」在拍
+    bool                                 m_bTestReport = false;    // 20261106 ZJH 现场简化 P4：下一次评估回来要在提示行说结果（「测试」发的）
+    QString                              m_strTestKey;             // 20261106 ZJH 「测试」对着哪一条（拍回来条目换了就不用）
+    void finishTestGrab(const abi::FramePtr& pFrame, const QString& strMsg);   // 20261106 ZJH 「测试」拍回来了：换图、评估
+    void reportTest(const EvalOutcome& o);              // 20261106 ZJH 「测试」那次评估回来：提示行说结果
     std::unique_ptr<EvalTarget>          m_pLastEvalTarget;         // 20261102 ZJH 第 1 刀 A5：最近一次发出的线上评估目标（全角度再找一次照它改角度窗；空 = 没记过）
     int                                  m_nWideToken = 0;          // 20261102 ZJH 第 1 刀 A5：全角度那一次的请求号（0 = 没在跑）
     bool                                 m_bWideWanted = false;     // 20261102 ZJH 第 1 刀 A5：刚回来的那次要补全角度（等排着的作业开完再发）

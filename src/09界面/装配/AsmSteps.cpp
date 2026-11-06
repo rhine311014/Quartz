@@ -33,10 +33,9 @@ AsmStepState markState(const AsmStepFacts& f) {
     return (f.nMarksTrained > 0 || bTrained) ? AsmStepState::Warn : AsmStepState::Todo;
 }
 
-// 20261103 ZJH ④ 闭环试对：这一回试跑全过；没试跑过时这一回成功算过一次也算
+// 20261103 ZJH ④ 闭环试对：这一回成功算过一次（20261106 ZJH 现场简化 P4：试跑撤了——PLC 发的「计算」/「全流程」/「拾取」成了就算）
 AsmStepState loopState(const AsmStepFacts& f) {
-    if (f.nTrialRuns > 0) return f.nTrialPassed >= f.nTrialRuns ? AsmStepState::Done : AsmStepState::Warn;   // 20261103 ZJH 试跑过：全过绿、有不过的黄
-    return f.bAlignOkSeen ? AsmStepState::Done : AsmStepState::Todo;   // 20261104 ZJH 没试跑：看这一回有没有成功算过
+    return f.bAlignOkSeen ? AsmStepState::Done : AsmStepState::Todo;   // 20261104 ZJH 看这一回有没有成功算过
 }
 
 // 20261103 ZJH ⑤ PLC 指令：触发不是手动、运动输出不是仿真才算接上了产线
@@ -101,13 +100,10 @@ QString asmStepHint(AsmStep eStep, const AsmStepFacts& f) {
         // 20261103 ZJH 做完：一个都不用训时说清楚
         return f.nMarks > 0 ? QCoreApplication::translate("AsmSteps", "%1 个 Mark 都训好了").arg(f.nMarks) : QCoreApplication::translate("AsmSteps", "没有要训的 Mark");
     case AsmStep::Loop:                                     // 20261103 ZJH ④ 闭环试对
-        if (f.nTrialRuns > 0 && f.nTrialPassed < f.nTrialRuns) {   // 20261103 ZJH 有不过的
-            return QCoreApplication::translate("AsmSteps", "试跑 %1 次过了 %2 次：%3").arg(f.nTrialRuns).arg(f.nTrialPassed).arg(f.strTrialFail);
-        }
-        if (f.nTrialRuns > 0) return QCoreApplication::translate("AsmSteps", "试跑 %1 次都过了").arg(f.nTrialRuns);   // 20261103 ZJH 全过
-        if (f.bAlignOkSeen) return QCoreApplication::translate("AsmSteps", "这一回成功算过");   // 20261104 ZJH 没试跑，但这一回算成过一次
-        // 20261103 ZJH 没做：按有没有核心段说怎么试
-        return f.bHasCore ? QCoreApplication::translate("AsmSteps", "还没试对：点「试跑」（拍目标 → 拍对象 → 计算，不动平台）") : QCoreApplication::translate("AsmSteps", "还没试拾取：先示教，再点「试跑」");
+        if (f.bAlignOkSeen) return QCoreApplication::translate("AsmSteps", "这一回成功算过");   // 20261104 ZJH 这一回算成过一次
+        // 20261103 ZJH 没做：按有没有核心段说怎么试（20261106 ZJH 现场简化 P4：试跑撤了，让 PLC 发）
+        return f.bHasCore ? QCoreApplication::translate("AsmSteps", "还没试对：让 PLC 发一次「计算」（命令字 3）或「全流程」（5），算成了就打勾")
+                          : QCoreApplication::translate("AsmSteps", "还没试拾取：先示教，再点「拾取」或让 PLC 发「拾取」（命令字 8）");
     case AsmStep::Plc:                                      // 20261103 ZJH ⑤ PLC 指令
         // 20261103 ZJH 两样都说出来，没接的指出来
         if (e == AsmStepState::Done) return QCoreApplication::translate("AsmSteps", "触发：%1 · 运动：%2").arg(f.strTriggerText, f.strMotionText);

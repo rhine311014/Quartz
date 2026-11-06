@@ -42,9 +42,7 @@ struct AsmStepFacts {
     QStringList lstRefMissing;       // 目标+对象还没设基准的位置名
     bool bRefUnknown = false;        // 20261104 ZJH 有目标+对象位置，但此刻读不到引擎变量（产线没装配上）：基准设没设看不到，③ 不打勾
     bool bHasCore = true;            // 有拍目标 / 拍对象 / 计算段（只拾取没有）
-    int nTrialRuns = 0;              // 这一回试跑的次数
-    int nTrialPassed = 0;            // 其中通过的
-    QString strTrialFail;            // 第一次不过的原因（空 = 没有不过的）
+    // 20261106 ZJH 现场简化 P4（用户 11-06「试跑也撤掉」）：试跑次数 / 通过 / 不过的原因三项去掉——④ 只看这一回成功算过没有
     // 20261104 ZJH 这一回开软件以来这个工位成功算过一次（计算 / 全流程 / 拾取）：换工位清掉试跑记录后靠它认 ④；
     // 只看「有过」不看「最近一次」（PLC 轮流发拍照与计算，最近一次在两者间跳）。重开软件后两样都没了，④ 要重新试一次
     bool bAlignOkSeen = false;

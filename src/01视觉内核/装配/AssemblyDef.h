@@ -149,6 +149,9 @@ struct AsmPlcDef {
     QString strChannel;         // 通道名
     int     nBase = 100;        // 基址 B
     int     nPollMs = 20;       // 轮询周期
+    // 20261106 ZJH 现场简化 P4：整数倍率 ×10^n 的 n（1–4，缺省 3 = ×1000）——命令字回复（目标轴位 / 偏差）与 PLC 运动（目标 / 当前轴位）的 32 位整数都按它换算。
+    // JSON 键 intExp，只在不是 3 时写（老方案存一次逐字节不变）
+    int     nIntExp = 3;
 };
 
 // 20261011 ZJH Q2e 可选工段（D10，CONTEXT.md「可选工段」）：主干里可以不生成的段；不生成，它对应的动作就不能发

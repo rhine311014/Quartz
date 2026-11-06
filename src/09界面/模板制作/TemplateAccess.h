@@ -14,6 +14,7 @@
 #include "TemplateEntries.h"   // TemplateEntry
 #include "TrainKinds.h"        // TrainKeys
 
+#include <QHash>      // 20261106 ZJH 现场简化 P4：trainedNodeMap
 #include <QString>
 #include <QVariant>
 #include <QVariantMap>
@@ -36,6 +37,11 @@ bool isModelTrained(const QVariantMap& model, const QString& strRecipesDir);
 // 20261102 ZJH U2 删 BV：去掉按哪个品种认的参数（没有品种维度了）
 bool isNodeTrained(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode,
                    const QString& strRecipesDir);
+// 20261106 ZJH 现场简化 P4：上面同一个判法一次算全方案——「工位|节点」→ 训过没有（只收清单里列着的节点；查不到的按 isNodeTrained 口径当训过）。
+// PLC 发标定前在轮询线程上核 Mark 训没训，不能碰方案：组合根在界面线程用它算一份缓存（isNodeTrained 也走它，两处不会说法不一）
+QHash<QString, bool> trainedNodeMap(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir);
+// 20261106 ZJH trainedNodeMap 的键：「工位|节点」
+QString trainedNodeKey(const QString& strStation, const QString& strNode);
 // 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「没训练也能开线」）：方案里还没训练的模板类工具（形状 / 灰度 / 形变匹配这一类，TrainKind::Template），
 // 写成「工位/节点」、按清单顺序、同一节点只写一次；一个节点的几份有一份训过就不算；停用的节点不算（引擎跳过它，不会判 NG）
 QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir);

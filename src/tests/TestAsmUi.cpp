@@ -5587,11 +5587,12 @@ int scenarioAlignGrid() {
     pump(300);
     auto* pHides = new HideCounter(pWiz);   // 20261103 ZJH 随页面
     pWiz->installEventFilter(pHides);
-    QPointer<QWidget> pFocus;   // 20261103 ZJH ④ 上第一个露着的整数框（试跑次数）拿焦点
-    for (QSpinBox* p : pWiz->findChildren<QSpinBox*>()) {
-        if (p->isVisible()) { pFocus = p; break; }
+    // 20261103 ZJH ④ 上一个露着的控件拿焦点（20261106 ZJH 现场简化 P4：试跑次数框随试跑撤了，改用「复检」勾选——测的还是重铺后焦点留着）
+    QPointer<QWidget> pFocus;
+    for (QCheckBox* p : pWiz->findChildren<QCheckBox*>()) {
+        if (p->isVisible() && p->text() == QStringLiteral("复检")) { pFocus = p; break; }
     }
-    expect(!pFocus.isNull() && giveFocus(pRig->pWin.get(), pFocus), "a box on step 4 has the focus");
+    expect(!pFocus.isNull() && giveFocus(pRig->pWin.get(), pFocus), "a control on step 4 has the focus");
     expect(pWiz->setLoopUi(false), "loop off");
     pump(1500);   // 20261103 ZJH 停手生效 + 重铺
     qa::AssemblyDef dNow;
@@ -5758,7 +5759,53 @@ struct WizardLine {
     qa::AsmCompletion last;              // 最近一次完成
     QVector<qa::AsmAction> vecFired;     // 发过的动作（按顺序）
     int nApplyDef = 0;                   // 改设置钩子真改成的次数
+    // 20261106 ZJH 现场简化 P4：标定由 PLC 发——最近一次标定、走位进度、本轮已开跑的节点（同组合根的状态快照）
+    qa::AsmCompletion lastCalib;
+    int nCalibStep = 0;
+    int nCalibPlanned = 0;
+    QStringList lstLive;
+    int nCalibMs = 600;                  // 标定多久回（看得到「标定中」）
+    QStringList lstSetParam;             // 写节点参数钩子收到的「节点/键=值」
 };
+
+// 20261106 ZJH 现场简化 P4：发一个动作（六步页的钩子与「PLC 发命令字」共用这一条）——50 ms 回完成；标定 nCalibMs 回、期间走位第 3 / 12 步
+bool wizLineFire(WizardLine* pLine, qa::AsmAction eA, quint64* pReq, QString* pErr) {
+    if (!pLine->bRunning) {
+        if (pErr) *pErr = QStringLiteral("没装配上");
+        return false;
+    }
+    if (pLine->bBusy) {
+        if (pErr) *pErr = QStringLiteral("忙");
+        return false;
+    }
+    const quint64 nReq = ++pLine->nNextReq;   // 20261011 ZJH 新请求号
+    if (pReq) *pReq = nReq;
+    pLine->vecFired << eA;
+    pLine->bBusy = true;
+    const bool bCalib = eA == qa::AsmAction::Calibrate;
+    if (bCalib) {   // 20261106 ZJH 标定段在跑、走到第 3 步
+        pLine->lstLive = {qa::trunk::kCalibWalk};
+        pLine->nCalibStep = 3;
+        pLine->nCalibPlanned = 12;
+    }
+    QTimer::singleShot(bCalib ? pLine->nCalibMs : 50, [pLine, nReq, eA, bCalib] {   // 20261011 ZJH 过一会儿回完成
+        qa::AsmCompletion c;
+        c.nReqId = nReq;
+        c.req.eAction = eA;
+        c.bOk = true;
+        c.nTsMs = QDateTime::currentMSecsSinceEpoch();
+        if (eA == qa::AsmAction::Compute) {
+            c.bHasAxis = true;
+            c.bHasDev = true;
+            c.poseDev = quartz::align::Pose{0.001 * static_cast<double>(nReq), -0.002, 0.01};
+        }
+        pLine->last = c;
+        if (bCalib) pLine->lastCalib = c;   // 20261106 ZJH 同中枢：标定另记一份
+        pLine->lstLive.clear();
+        pLine->bBusy = false;
+    });
+    return true;
+}
 
 }   // namespace
 
@@ -5799,44 +5846,33 @@ int scenarioWizard() {
         v.bLineRunning = pLine->bRunning;
         v.bBusy = pLine->bBusy;
         v.last = pLine->last;
+        v.lastCalib = pLine->lastCalib;       // 20261106 ZJH 现场简化 P4
+        v.nCalibStep = pLine->nCalibStep;
+        v.nCalibPlanned = pLine->nCalibPlanned;
+        v.lstLive = pLine->lstLive;
         return v;
     };
-    wh.fnFire = [pLine](const QString&, qa::AsmAction eA, quint64* pReq, QString* pErr) {
-        if (!pLine->bRunning) {
-            if (pErr) *pErr = QStringLiteral("没装配上");
-            return false;
-        }
-        if (pLine->bBusy) {
-            if (pErr) *pErr = QStringLiteral("忙");
-            return false;
-        }
-        const quint64 nReq = ++pLine->nNextReq;   // 20261011 ZJH 新请求号
-        if (pReq) *pReq = nReq;
-        pLine->vecFired << eA;
-        pLine->bBusy = true;
-        QTimer::singleShot(50, [pLine, nReq, eA] {   // 20261011 ZJH 50 ms 后回完成
-            qa::AsmCompletion c;
-            c.nReqId = nReq;
-            c.req.eAction = eA;
-            c.bOk = true;
-            if (eA == qa::AsmAction::Compute) {
-                c.bHasAxis = true;
-                c.bHasDev = true;
-                c.poseDev = quartz::align::Pose{0.001 * static_cast<double>(nReq), -0.002, 0.01};
-            }
-            pLine->last = c;
-            pLine->bBusy = false;
-        });
-        return true;
-    };
+    wh.fnFire = [pLine](const QString&, qa::AsmAction eA, quint64* pReq, QString* pErr) { return wizLineFire(pLine, eA, pReq, pErr); };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
     wh.fnPermit = [] { return true; };
     // 20261104 ZJH P5-3 ④ 关键参数卡读方案那份流程节点的参数：台架给两个（判定的精度 X、补偿的坐标系枚举），别的走「缺省」
-    wh.fnFlowParams = [](const QString&, const QString& strNode) {
+    // 20261106 ZJH 现场简化 P4：② 走位步长读「标定走位」那份（台架给 0.2 / 0.2 / 0.5），写钩子记下收到的、钳到 50 mm 交回
+    auto* pWalk = new quartz::abi::ParamSet();   // 20261106 ZJH 故意不释放
+    pWalk->set(QStringLiteral("stepX"), 0.2);
+    pWalk->set(QStringLiteral("stepY"), 0.2);
+    pWalk->set(QStringLiteral("stepD"), 0.5);
+    wh.fnFlowParams = [pWalk](const QString&, const QString& strNode) {
         quartz::abi::ParamSet ps;
         if (strNode == qa::trunk::kJudge) ps.set(QStringLiteral("precX"), 0.01);
         if (strNode == qa::trunk::kCompensate) ps.set(QStringLiteral("coord"), 1);
+        if (strNode == qa::trunk::kCalibWalk) ps = *pWalk;
         return ps;
+    };
+    wh.fnSetFlowParam = [pLine, pWalk](const QString&, const QString& strNode, const QString& strKey, const QVariant& v, QVariant* pFixed, QString*) {
+        pLine->lstSetParam << QStringLiteral("%1/%2=%3").arg(strNode, strKey, v.toString());
+        pWalk->set(strKey, v);
+        if (pFixed) *pFixed = v;
+        return true;
     };
     // 20261023 ZJH P2-f1 位置的 Mark 训没训（假的：一个开关，② 先没训、在模板页「训好」后打开）
     auto* pMarksTrained = new bool(false);       // 20261023 ZJH 故意不释放（_Exit 收尾）
@@ -5983,11 +6019,16 @@ int scenarioWizard() {
     expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.vecPositions.size() >= 2 && dNew.vecPositions.at(1).strCamera == QStringLiteral("相机3"),
            "the camera change is applied");
     expect(!pCell0.isNull(), "the table was not rebuilt after applying");
-    // 20261011 ZJH ⑦ ② 标定：产线没起时「全部开始」灰并说原因；起了能发、等到完成
+    // 20261011 ZJH ⑦ ② 标定：产线没起时状态行说原因；20261106 ZJH 现场简化 P4：「全部开始」去掉了——标定由 PLC 发命令字 6，这里只看状态、填步长与倍率
     expect(pWiz->pressStep(2), "to step 2");
     pump(300);
     expect(pWiz->step() == 2, "at step 2");
-    expect(!pWiz->calibStartEnabled(), "calibrate greyed without a running line");
+    {
+        bool bStartAll = false;   // 20261106 ZJH 页上还有没有「全部开始」
+        for (QPushButton* pB : pWiz->findChildren<QPushButton*>()) bStartAll = bStartAll || pB->text() == QStringLiteral("全部开始");
+        expect(!bStartAll, "P4: no start-all button on step 2");
+    }
+    expect(!pWiz->calibReady(), "calibration not ready without a running line");
     // 20261026 ZJH P2-f2c 标定方式：只有模板可选，二维码 / 棋盘格灰（P6）
     {
         auto* pMethod = pWiz->findChild<QComboBox*>(QStringLiteral("wizCalibMethod"));
@@ -5996,15 +6037,38 @@ int scenarioWizard() {
         expect(pItems && pItems->item(0)->isEnabled() && !pItems->item(1)->isEnabled() && !pItems->item(2)->isEnabled() && !pItems->item(3)->isEnabled(),
                "only the template method is selectable");
     }
-    expect(pWiz->calibStartTip().contains(QStringLiteral("启动")), "calibrate tip says start the line", pWiz->calibStartTip());
+    expect(pWiz->calibStatusText().contains(QStringLiteral("启动")) && pWiz->calibStatusText().contains(QStringLiteral("命令字 6")),
+           "P4: the status says start the line before the PLC sends 6", pWiz->calibStatusText());
+    // 20261106 ZJH 现场简化 P4：走位步长三个框读「标定走位」那份；改了经钩子写进节点参数（提示行说下次标定起作用）
+    expect(pWiz->calibStepUi(0) == 0.2 && pWiz->calibStepUi(1) == 0.2 && pWiz->calibStepUi(2) == 0.5, "P4: step sizes come from the walk node",
+           QStringLiteral("%1 %2 %3").arg(pWiz->calibStepUi(0)).arg(pWiz->calibStepUi(1)).arg(pWiz->calibStepUi(2)));
+    expect(pWiz->setCalibStepUi(0, 0.5), "P4: type a new X step");
+    expect(pLine->lstSetParam == QStringList{qa::trunk::kCalibWalk + QStringLiteral("/stepX=0.5")}, "P4: the X step is written to the walk node",
+           pLine->lstSetParam.join(QLatin1Char(',')));
+    expect(pWiz->messageText().contains(QStringLiteral("走位步长 X")), "P4: the message confirms the step", pWiz->messageText());
+    expect(!pWiz->setCalibStepUi(2, 31.0), "P4: the θ step is clamped to 30°");
+    // 20261106 ZJH 现场简化 P4（用户 11-06「前面固定是是后面填1，2，3，4软件内部换算，做好提示即可」）：PLC 整数倍率 ×10^n，缺省 3、提示寄存器里的 1 是多少；
+    // 改了停手生效进方案（plc.intExp），只收 1–4
+    expect(pWiz->plcIntExpHint().contains(QStringLiteral("0.001 mm")), "P4: the default multiplier hint says 1 = 0.001 mm", pWiz->plcIntExpHint());
+    expect(pWiz->setPlcIntExpUi(2), "P4: set the multiplier exponent to 2");
+    expect(pWiz->plcIntExpHint().contains(QStringLiteral("0.01 mm")), "P4: the hint follows", pWiz->plcIntExpHint());
+    expect(!pWiz->setPlcIntExpUi(5), "P4: 5 is clamped (1–4 only)");
+    pump(1500);
+    pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.plc.nIntExp == 4, "P4: the clamped exponent 4 is applied to the solution",
+           QString::number(dNew.plc.nIntExp));
+    expect(pWiz->setPlcIntExpUi(3), "P4: back to 3");
+    pump(1500);
+    pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.plc.nIntExp == 3, "P4: back to 3 in the solution", QString::number(dNew.plc.nIntExp));
     const QStringList lstCal = pWiz->calibRowTexts();
     expect(lstCal.join(QLatin1Char('\n')).contains(QStringLiteral("相机3 · 对象")), "calibration rows follow the solution", lstCal.join(QLatin1Char('\n')));
     pLine->bRunning = true;
     pump(500);
     // 20261023 ZJH P2-f1 标定来源的 Mark 没训：「全部开始」灰并点名。20261104 ZJH P5-2：② 每个标定来源一张卡，点「训练」在六步页下面
     // 就地做（不跳页：六步页上三行、模板页下四行），开着的卡写「收起」；训好、收起回来门放开
-    expect(!pWiz->calibStartEnabled() && pWiz->calibStartTip().contains(QStringLiteral("还没训练")) && pWiz->calibStartTip().contains(QStringLiteral("对象1")),
-           "P2-f1: untrained source Mark keeps calibrate greyed and names the position", pWiz->calibStartTip());
+    expect(!pWiz->calibReady() && pWiz->calibStatusText().contains(QStringLiteral("还没训练")) && pWiz->calibStatusText().contains(QStringLiteral("对象1")),
+           "P2-f1: an untrained source Mark keeps calibration not ready and names the position", pWiz->calibStatusText());
     expect(pWiz->calibMarkPositions().contains(QStringLiteral("对象1")) && !pWiz->calibMarkPositions().contains(QStringLiteral("目标1")),
            "P5-2: step 2 has a template card per calibration source (objects), not the targets", pWiz->calibMarkPositions().join(QLatin1Char(',')));
     expect(pWiz->calibCards()->cardStatus(QStringLiteral("对象1")) == QStringLiteral("没训练"), "P5-2: the source card says untrained",
@@ -6048,19 +6112,38 @@ int scenarioWizard() {
     expect(pWiz->step() == 2 && pWiz->calibCards()->cardStatus(QStringLiteral("对象1")) == QStringLiteral("已训练")
                && pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("训练"),
            "P5-2: back on step 2 the card says trained", pWiz->calibCards()->cardStatus(QStringLiteral("对象1")));
-    expect(pWiz->calibStartEnabled(), "calibrate enabled once the line runs", pWiz->calibStartTip());
-    expect(pWiz->pressCalibStart(), "press calibrate");
-    expect(pumpUntil([&] { return pWiz->messageText().contains(QStringLiteral("标定完成")); }, 3000), "calibration completion seen", pWiz->messageText());
+    expect(pumpUntil([&] { return pWiz->calibReady() && pWiz->calibStatusText().contains(QStringLiteral("等 PLC 发标定")); }, 2000),
+           "P4: ready once the line runs and the Mark is trained: waiting for the PLC", pWiz->calibStatusText());
+    // 20261106 ZJH 现场简化 P4：PLC 发命令字 6——状态行跟着走位进度；完成了提示行说结果、状态行写上次成功、标定表重读
+    expect(wizLineFire(pLine, qa::AsmAction::Calibrate, nullptr, nullptr), "the PLC sends calibrate");
+    expect(pumpUntil([&] { return pWiz->calibStatusText().contains(QStringLiteral("走位第 3 / 12 步")); }, 1000), "P4: the status follows the walk", pWiz->calibStatusText());
+    expect(!pWiz->calibCards()->trainEnabled(QStringLiteral("对象1")), "P4: the calibration cards cannot train while the PLC calibration runs");
+    expect(pumpUntil([&] { return pWiz->messageText().contains(QStringLiteral("标定完成（PLC 触发）")); }, 3000), "P4: the PLC calibration completion is seen", pWiz->messageText());
+    expect(pumpUntil([&] { return pWiz->calibStatusText().contains(QStringLiteral("上次标定")) && pWiz->calibStatusText().contains(QStringLiteral("成功")); }, 1000),
+           "P4: the status says the last calibration succeeded", pWiz->calibStatusText());
+    expect(pWiz->calibCards()->trainEnabled(QStringLiteral("对象1")), "P4: the cards can train again");
     expect(pLine->vecFired.size() == 1 && pLine->vecFired.first() == qa::AsmAction::Calibrate, "calibrate sent once", QString::number(pLine->vecFired.size()));
+    // 20261106 ZJH 现场简化 P4：PLC 发的 6 被中枢当场拒（错误码 20）——提示行与状态行都说码与原因
+    {
+        qa::AsmCompletion cRej;
+        cRej.req.eAction = qa::AsmAction::Calibrate;
+        cRej.eErr = qa::AsmErr::TemplateNotTrained;
+        cRej.strErr = QStringLiteral("标定模板没训：「对象1」的 Mark 还没训练");
+        cRej.nTsMs = QDateTime::currentMSecsSinceEpoch() + 1;
+        pLine->lastCalib = cRej;
+    }
+    expect(pumpUntil([&] { return pWiz->messageText().contains(QStringLiteral("PLC 发的标定没接（错误码 20）")); }, 1000), "P4: a refused PLC calibration is reported",
+           pWiz->messageText());
+    expect(pWiz->calibStatusText().contains(QStringLiteral("错误码 20")) && pWiz->calibStatusText().contains(QStringLiteral("标定模板没训")),
+           "P4: the status line names code 20", pWiz->calibStatusText());
     // 20261011 ZJH ⑧ ③ 产品 Mark：一键调优（20261012 ZJH Q5-T7：可用，按了调钩子、汇总写在按钮下面）；「去训练 Mark」跳模板制作页并选中这一条
     expect(pWiz->pressStep(3), "to step 3");
     pump(300);
     expect(pWiz->step() == 3, "at step 3");
     expect(pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("卡尺1")), "auto tune available and names the tools", pWiz->autoTuneTip());
     expect(pWiz->pressAutoTune(), "press auto tune");
-    // 20261012 ZJH Q5 评审 B-8：跑的期间一键调优、试跑都灰着（按钮旁写原因），汇总还没出来
-    expect(!pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("一键调优在跑")) && !pWiz->trialEnabled(),
-           "auto tune and trial greyed while tuning", pWiz->autoTuneTip() + QStringLiteral(" / ") + pWiz->trialTip());
+    // 20261012 ZJH Q5 评审 B-8：跑的期间一键调优灰着（按钮旁写原因），汇总还没出来（20261106 ZJH 试跑撤了）
+    expect(!pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("一键调优在跑")), "auto tune greyed while tuning", pWiz->autoTuneTip());
     expect(pWiz->autoTuneResultText().isEmpty(), "no summary before the job comes back", pWiz->autoTuneResultText());
     expect(!pWiz->markCards()->trainEnabled(QStringLiteral("目标1")), "P5-2: the Mark cards cannot train while tuning");
     pump(600);
@@ -6154,7 +6237,7 @@ int scenarioWizard() {
     pump(400);
     expect(pWiz->markCards()->openPosition().isEmpty() && pWiz->markCards()->trainText(QStringLiteral("目标1")) == QStringLiteral("训练"), "P5-2: no card open after coming back");
     expect(pStrip->chipState(AsmStep::Mark) == AsmStepState::Done, "step 3 ticked once the Marks are trained", QString::number(static_cast<int>(pStrip->chipState(AsmStep::Mark))));
-    // 20261011 ZJH ⑨ ④ 闭环试对：没有拾取段时示教一行藏着；试跑 3 次——每次依次发「拍目标」「拍对象」「计算」并等各自完成；汇总 3 次通过
+    // 20261011 ZJH ⑨ ④ 闭环试对：没有拾取段时示教一行藏着；20261106 ZJH 现场简化 P4：试跑撤了——PLC 发拍目标 / 拍对象 / 计算，算成了 ④ 打勾
     expect(pWiz->pressStep(4), "to step 4");
     pump(300);
     expect(pWiz->step() == 4, "at step 4", QString::number(pWiz->step()));
@@ -6183,17 +6266,19 @@ int scenarioWizard() {
     }
     auto* pTeachNo = pWiz->findChild<QPushButton*>(QStringLiteral("wizPickTeach"));   // 20261013 ZJH Q9c 评审 B-M11：没有拾取段时示教一行藏着
     expect(pTeachNo && !pTeachNo->isVisible(), "no pick section: the teach row is hidden");
-    expect(pStrip->chipState(AsmStep::Loop) == AsmStepState::Todo, "step 4 open before the trial");
-    pLine->vecFired.clear();
-    expect(pWiz->setTrialCountUi(3) && pWiz->pressTrial(), "start a 3-run trial");
-    // 20261012 ZJH Q5 评审 B-8：试跑期间一键调优灰着（写参当场热更新，试跑汇总会混着两套参数）
-    expect(!pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("试跑")), "auto tune greyed while the trial runs", pWiz->autoTuneTip());
-    expect(pumpUntil([&] { return pWiz->trialSummaryText().contains(QStringLiteral("通过 3 次")); }, 6000), "trial summary 3 of 3", pWiz->trialSummaryText());
-    const QVector<qa::AsmAction> vecWant = {qa::AsmAction::Target, qa::AsmAction::Object, qa::AsmAction::Compute,
-                                            qa::AsmAction::Target, qa::AsmAction::Object, qa::AsmAction::Compute,
-                                            qa::AsmAction::Target, qa::AsmAction::Object, qa::AsmAction::Compute};
-    expect(pLine->vecFired == vecWant, "each run fires target, object, compute in order", QString::number(pLine->vecFired.size()));
-    expect(pStrip->chipState(AsmStep::Loop) == AsmStepState::Done, "step 4 ticked after a clean trial");
+    {
+        bool bTrial = false;   // 20261106 ZJH 页上还有没有「试跑」
+        for (QPushButton* pB : pWiz->findChildren<QPushButton*>()) bTrial = bTrial || pB->text().startsWith(QStringLiteral("试跑"));
+        expect(!bTrial, "P4: no trial button on step 4");
+    }
+    expect(pStrip->chipState(AsmStep::Loop) == AsmStepState::Todo, "step 4 open before an alignment is computed");
+    expect(pStrip->chipTip(AsmStep::Loop).contains(QStringLiteral("命令字 3")), "P4: step 4 says to let the PLC send compute", pStrip->chipTip(AsmStep::Loop));
+    for (qa::AsmAction eA : {qa::AsmAction::Target, qa::AsmAction::Object, qa::AsmAction::Compute}) {   // 20261106 ZJH PLC 依次发三发，各等完成
+        expect(pumpUntil([&] { return !pLine->bBusy; }, 2000), "the line is free");
+        expect(wizLineFire(pLine, eA, nullptr, nullptr), "the PLC sends an action", QString::number(static_cast<int>(eA)));
+    }
+    expect(pumpUntil([&] { return pStrip->chipState(AsmStep::Loop) == AsmStepState::Done; }, 3000), "step 4 ticked once the PLC computed an alignment",
+           pStrip->chipTip(AsmStep::Loop));
     // 20261103 ZJH ⑩ ⑥ 运行：六步页只占一行（还差什么、精度体检），下面阶段板与追踪；PLC 还是手动 / 仿真：还差 ⑤
     expect(pWiz->pressStep(6), "to step 6");
     pump(300);
@@ -8719,20 +8804,26 @@ int scenarioWizardCalibPoint() {
         const qa::AsmPosition* pSolNow = dNow.positionNamed(strCalibPos);
         expect(pSolNow && !pSolNow->bCalibBase, "solution has no (0, 0, 0) base either");
     }
-    // 20261013 ZJH Q9b 评审 B-S1：填了数紧接着点「全部开始」（不等停手生效）——动作 6 发出时方案里已经是新基准位
+    // 20261013 ZJH Q9b 评审 B-S1 → 20261106 ZJH 现场简化 P4：「全部开始」去掉了（PLC 发 6），没有「按下前先生效」那一下——
+    // 刚敲的基准位停手 0.8 s 才生效，这期间状态行说「还没生效」、不算就绪（PLC 这时发 6 会按旧基准位走）；生效了回到就绪
     expect(pWiz->setBaseUi(7.0, 8.0, 0.0), "type a new base");
-    expect(pWiz->pressCalibStart(), "start calibration right away");
-    expect(s_nFired > 0, "action 6 fired");
-    const qa::AsmPosition* pAtFire = s_defAtFire.positionNamed(strCalibPos);
-    expect(pAtFire && pAtFire->bCalibBase && pAtFire->axisCalibBase.dX == 7.0 && pAtFire->axisCalibBase.dY == 8.0,
-           "the walk sees the new base (draft applied before firing)");
-    pump(400);
-    // 20261013 ZJH Q9b 评审 B-S1：草稿生效不了（被拒）时不发——不按旧基准位走
+    pump(250);   // 20261106 ZJH 轮询刷一次状态行
+    expect(!pWiz->calibReady() && pWiz->calibStatusText().contains(QStringLiteral("还没生效")), "P4: a just-typed base is not applied yet and the status says so",
+           pWiz->calibStatusText());
+    pump(1200);
+    {
+        qa::AssemblyDef dNow;
+        expect(qa::assemblyDefOf(*pRig->sol.station(QStringLiteral("装配2")), &dNow, nullptr), "def readable");
+        const qa::AsmPosition* pSolNow = dNow.positionNamed(strCalibPos);
+        expect(pSolNow && pSolNow->bCalibBase && pSolNow->axisCalibBase.dX == 7.0 && pSolNow->axisCalibBase.dY == 8.0, "P4: the new base is applied after the pause");
+    }
+    expect(pWiz->calibReady() && !pWiz->calibStatusText().contains(QStringLiteral("还没生效")), "P4: applied: ready again", pWiz->calibStatusText());
+    // 20261013 ZJH Q9b 评审 B-S1：草稿生效不了（被拒）——状态行一直说没生效（PLC 发了会按方案里的旧基准位走，界面不装作已就绪）
     s_bApplyFails = true;
     expect(pWiz->setBaseUi(9.0, 8.0, 0.0), "type another base");
-    const quint64 nFiredBefore = s_nFired;   // 20261013 ZJH 之前发过几次
-    pWiz->pressCalibStart();
-    expect(s_nFired == nFiredBefore, "not fired while the draft cannot be applied");
+    pump(1500);
+    expect(!pWiz->calibReady() && pWiz->calibStatusText().contains(QStringLiteral("还没生效")), "P4: a draft that cannot be applied keeps the status not ready",
+           pWiz->calibStatusText());
     s_bApplyFails = false;
     pump(1200);
     // 20261013 ZJH Q9b 评审 B-M1：产线没在跑时「读当前」灰着（不去卡界面）
@@ -9037,7 +9128,11 @@ int scenarioWizardPick() {
     pTeach->click();
     expect(pumpUntil([pWiz] { return pWiz->teachWhyText().contains(QStringLiteral("示教没成")); }, 3000), "teach NG names the reason", pWiz->teachWhyText());
     s_bNg = false;
-    expect(pWiz->trialText().contains(QStringLiteral("拍目标")), "guide trial shoots target / object / compute", pWiz->trialText());
+    {
+        bool bTrial = false;   // 20261106 ZJH 现场简化 P4：试跑撤了
+        for (QPushButton* pB : pWiz->findChildren<QPushButton*>()) bTrial = bTrial || pB->text().startsWith(QStringLiteral("试跑"));
+        expect(!bTrial, "P4: no trial button next to the teach row");
+    }
     expect(pRig->pWin->width() == nW0, "window not widened by the teach row", QString::number(pRig->pWin->width()));
     // 20261013 ZJH ⑥ 改成只拾取（建好之后改模板也生效）：试跑发「拾取」
     expect(pWiz->pressStep(1), "back to step 1");
@@ -9066,19 +9161,19 @@ int scenarioWizardPick() {
     for (const qv::StationDef& st : pRig->sol.stations) nPosSt1 += st.strName.startsWith(QStringLiteral("装配2·")) ? 1 : 0;
     expect(nPosSt1 < nPosSt0 && pRig->sol.station(QStringLiteral("装配2·目标1")) == nullptr, "the target / object position stations are gone",
            QStringLiteral("%1 → %2").arg(nPosSt0).arg(nPosSt1));
-    expect(pWiz->pressStep(4), "step 4 again");   // 20261103 ZJH P5 试跑在 ④
+    expect(pWiz->pressStep(4), "step 4 again");   // 20261103 ZJH P5 示教一行在 ④
     pump(300);
-    expect(pWiz->trialText().contains(QStringLiteral("拾取")), "pick-only trial picks", pWiz->trialText());
-    expect(pWiz->setTrialCountUi(1), "one trial");
-    expect(pWiz->pressTrial(), "press trial");
+    // 20261106 ZJH 现场简化 P4：试跑撤了——只拾取时示教一行的「拾取」发动作 8
+    expect(pumpUntil([pPickTry] { return pPickTry->isEnabled(); }, 2000), "the pick button is free");
+    pPickTry->click();
     pump(50);
-    expect(s_eLast == qa::AsmAction::Pick, "trial fires action 8");
+    expect(s_eLast == qa::AsmAction::Pick, "the pick button fires action 8");
     pump(500);
     // 20261013 ZJH Q9c 评审 B-M11：只拾取时料盘相机靠标定点标。20261026 ZJH P2-f2a：建工位时已给料盘相机补了标定点（收起目标 / 对象时它留着：
     // 这台相机还有料）——切到只拾取当场就能标；加到 3 行（料1、标定点、料2）照样能标
     expect(pWiz->pressStep(2), "to step 2");   // 20261103 ZJH P5 标定在 ②
     pump(300);
-    expect(pWiz->calibStartEnabled(), "pick only keeps the tray camera's auto calib point and can calibrate", pWiz->calibStartTip());
+    expect(pumpUntil([pWiz] { return pWiz->calibReady(); }, 1000), "pick only keeps the tray camera's auto calib point and can calibrate", pWiz->calibStatusText());
     expect(pWiz->pressStep(1), "back to step 1 for a calib point");
     pump(100);
     expect(pWiz->setPositionCountUi(3), "three rows: part 2 and a calib point");
@@ -9099,7 +9194,7 @@ int scenarioWizardPick() {
     }
     expect(pWiz->pressStep(2), "step 2 again");
     pump(300);
-    expect(pWiz->calibStartEnabled(), "pick only with a calib point can calibrate", pWiz->calibStartTip());
+    expect(pumpUntil([pWiz] { return pWiz->calibReady(); }, 1000), "pick only with a calib point can calibrate", pWiz->calibStatusText());
     // 20261013 ZJH Q9c 评审 B-M9：换一个工位（原「另建一个」）：示教提示与模板待确认都不留；20261103 ZJH P5：左栏点别的对位工位
     expect(pWiz->pressStep(4), "teach row again");
     pump(200);
@@ -9742,6 +9837,17 @@ int scenarioTplSearchBox() {
     pCenter->click();
     pump(200);
     expect(pPage->hintShown().contains(QStringLiteral("没找到形状的边")), "no shape in the box: says why", pPage->hintShown());
+    // 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始在模板界面中保留测试功能」）：模板页有「测试」——能测时点了提示行说结果（台架没接拍照：用眼前这张找）；
+    // 灰着时悬停说为什么
+    auto* pTest = pPage->findChild<QPushButton*>(QStringLiteral("tplTest"));
+    expect(pTest && pTest->isVisible() && pTest->text() == QStringLiteral("测试"), "P4: the template page has a test button");
+    if (!pTest) return 1;
+    if (pTest->isEnabled()) {
+        pTest->click();
+        expect(pumpUntil([pPage] { return pPage->hintShown().startsWith(QStringLiteral("测试：")); }, 5000), "P4: test reports on the hint line", pPage->hintShown());
+    } else {
+        expect(!pTest->toolTip().isEmpty(), "P4: a greyed test button says why", pTest->toolTip());
+    }
     if (g_nFails == 0) std::printf("PASS tplsearch\n");
     return g_nFails == 0 ? 0 : 1;
 }
@@ -10195,12 +10301,10 @@ int scenarioWizardRef() {
     expect(!pWiz->pressRefUi(QStringLiteral("上料1"), 1), "reference buttons greyed without a running line");
     pLine->bRunning = true;
     pump(500);   // 20261026 ZJH 轮询刷一次
-    expect(pWiz->pressStep(4), "to step 4");   // 20261103 ZJH P5 试跑在 ④
-    pump(400);
-    expect(!pWiz->trialEnabled() && pWiz->trialTip().contains(QStringLiteral("上料1")) && pWiz->trialTip().contains(QStringLiteral("还没设基准")),
-           "trial gate names the missing reference", pWiz->trialTip());
-    expect(pWiz->pressStep(3), "back to step 3");
-    pump(400);
+    // 20261106 ZJH 现场简化 P4：试跑门随试跑撤了——没设基准由步骤条 ③ 点名（PLC 发「计算」会被中枢拒、回 19）
+    expect(pumpUntil([pWiz] { return pWiz->stepStrip() && pWiz->stepStrip()->chipTip(AsmStep::Mark).contains(QStringLiteral("上料1"))
+                                     && pWiz->stepStrip()->chipTip(AsmStep::Mark).contains(QStringLiteral("还没设基准")); }, 2000),
+           "P4: the step strip names the missing reference", pWiz->stepStrip() ? pWiz->stepStrip()->chipTip(AsmStep::Mark) : QString());
     expect(pWiz->pressRefUi(QStringLiteral("上料1"), 1), "use the image centre");
     pump(50);
     const qa::AsmRefPose c = pVars->mapRefs.value(QStringLiteral("装配2·上料1"));
@@ -10213,9 +10317,6 @@ int scenarioWizardRef() {
     expect(pWiz->pressRefUi(QStringLiteral("上料1"), 0), "press current piece");
     pump(50);
     expect(*pSetCalls == 2 && pWiz->messageText().contains(QStringLiteral("先把件放好")), "current piece without a shot says shoot first", pWiz->messageText());
-    expect(pWiz->pressStep(4), "to step 4 again");
-    pump(400);
-    expect(pWiz->trialEnabled(), "trial open once the reference is set", pWiz->trialTip());
     // 20261104 ZJH P5-1 评审 2：基准设上了 → ③ 打勾；产线没装配上（引擎变量读不到）基准看不到 → ③ 不打勾、说先启动；装配回来又打勾
     {
         AsmStepStrip* pStrip = pWiz->stepStrip();
@@ -15543,7 +15644,7 @@ TEST_CASE("Q2e-T2 阶段板：关掉闭环段后「全流程」灰并说原因�
     CHECK(strOut.contains(QStringLiteral("PASS sections")));
 }
 
-TEST_CASE("Q2e-T6 / P5 alignment six steps: created from the add-station dialog, opened on the bench at the first unfinished step; trunk cards and the strip change steps; an unchanged draft is not applied, a busy line keeps the change until it can; calibration gate, in-place Mark / calibration templates, auto tune, key parameter cards and the trial; step 6 shows board and trace") {
+TEST_CASE("Q2e-T6 / P5 alignment six steps: created from the add-station dialog, opened on the bench at the first unfinished step; trunk cards and the strip change steps; an unchanged draft is not applied, a busy line keeps the change until it can; calibration status for the PLC trigger, step sizes and the integer multiplier, in-place Mark / calibration templates, auto tune, key parameter cards; step 4 ticks once the PLC computed; step 6 shows board and trace") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("wizard"), &strOut);
     INFO(strOut.toStdString());
@@ -15709,7 +15810,7 @@ TEST_CASE("Q9b-T3 position table calib point: point box greyed at 0, applied as 
 }
 
 // 20261013 ZJH Q9c-T6 向导：模板芯片的组合规则、拾取叠加的料行、第 4 步记抓取位与拾取示教、只拾取试跑发「拾取」
-TEST_CASE("Q9c-T6 wizard pick: template chips (guide / place exclusive, last core sticks, pick stacks with a part row, pick-only parks target / object and greys recheck), step 4 record-grip and teach, pick-only trial fires pick") {
+TEST_CASE("Q9c-T6 wizard pick: template chips (guide / place exclusive, last core sticks, pick stacks with a part row, pick-only parks target / object and greys recheck), step 4 record-grip and teach, pick-only pick button fires pick") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("wizardpick"), &strOut);
     INFO(strOut.toStdString());
@@ -15965,7 +16066,7 @@ TEST_CASE("P2-e2b production grid assembly: four positions on two cameras give o
     CHECK(nRc == 0);
 }
 
-TEST_CASE("P2-g3 wizard feed preset and reference: feed chip gives one target+object row with loop / recheck off; look-at reaches the solution; step 4 sets the reference from the image centre or typed values through the hook; step 5 trial gate names a missing reference") {
+TEST_CASE("P2-g3 wizard feed preset and reference: feed chip gives one target+object row with loop / recheck off; look-at reaches the solution; step 4 sets the reference from the image centre or typed values through the hook; the step strip names a missing reference") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("wizardref"), &strOut);
     INFO(strOut.toStdString());

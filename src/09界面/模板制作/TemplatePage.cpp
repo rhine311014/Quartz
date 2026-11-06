@@ -423,6 +423,10 @@ void TemplatePage::buildUi() {
     m_pBtnDiscard = new QPushButton(tr("放弃改动"), pCenter);           // 20261031 ZJH 「放弃改动」
     m_pBtnStop = new QPushButton(tr("停止"), pCenter);                // 20261031 ZJH 「停止」
     m_pBtnStop->setVisible(false);  // 20261031 ZJH 缺省藏起（忙时才露）
+    // 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始在模板界面中保留测试功能」）：「测试」——现拍一张（不钉调机图、不动平台），用线上那份找一次
+    m_pBtnTest = new QPushButton(tr("测试"), pCenter);
+    m_pBtnTest->setObjectName(QStringLiteral("tplTest"));   // 20261106 ZJH 用例按名字找
+    pBar->addWidget(m_pBtnTest);    // 20261106 ZJH 摆在「训练」前面
     pBar->addWidget(m_pBtnTrain);   // 20261031 ZJH 摆进工具条
     pBar->addWidget(m_pBtnDiscard);              // 20261031 ZJH 摆进工具条
     pBar->addWidget(m_pBtnStop);                 // 20261031 ZJH 摆进工具条
@@ -567,6 +571,15 @@ void TemplatePage::buildUi() {
     // 20261101 ZJH 「下一张」
     connect(m_pBtnNextImage, &QPushButton::clicked, this, [fnSwitchImage] { fnSwitchImage([](TemplatePageController* p) { return p->stepImage(1); }); });
     // 20261031 ZJH 「训练」
+    // 20261106 ZJH 现场简化 P4「测试」：不能测说原因（能测时结果由控制器在提示行说）
+    connect(m_pBtnTest, &QPushButton::clicked, this, [this] {
+        endTouch();   // 20261106 ZJH 先收取样（同训练）
+        QString strWhy;
+        if (m_pCtl->testOnce(&strWhy)) return;   // 20261106 ZJH 开始了：结果由控制器经 message 说
+        m_pHint->setText(strWhy);               // 20261106 ZJH 不能测：提示行说原因
+        m_pHint->setProperty("level", 2);       // 20261106 ZJH 警告色
+        emit pageMessage(strWhy, 2);            // 20261106 ZJH 转给宿主（底栏）
+    });
     connect(m_pBtnTrain, &QPushButton::clicked, this, [this] {
         endTouch();   // 20261021 ZJH Q16b 评审 A-9：开训练先收取样（训练期间不该还按着「取样」）
         // 20261106 ZJH 现场简化 P1a：选中的条目不在工作台此刻的工位上（换了工位模板页没跟上）——不训，说原因
@@ -952,6 +965,14 @@ void TemplatePage::syncCenter() {
         m_pSource->setCurrentIndex(static_cast<int>(m_pCtl->imageSource()));  // 20261031 ZJH 来源下拉对上控制器
     }
     m_pBtnTrain->setEnabled(bModel && !bBusy);       // 20261031 ZJH 能编辑且不忙才可训练
+    {
+        QString strTestWhy;   // 20261106 ZJH 现场简化 P4：「测试」能不能点（悬停说为什么灰）
+        const bool bTestable = m_pCtl->canTest(&strTestWhy);
+        m_pBtnTest->setEnabled(bTestable);
+        m_pBtnTest->setText(m_pCtl->testing() ? tr("测试中…") : tr("测试"));
+        m_pBtnTest->setToolTip(bTestable ? tr("现拍一张（产线在跑用最近一帧；不钉成调机图、不动平台），拿线上那份模板找一次：图上画结果，提示行说分数与位置")
+                                         : strTestWhy);
+    }
     m_pEffect->setEffect(m_pCtl->currentEffect());   // 20261026 ZJH 评审 M6：查找期参数改了（判定线 / 角度窗）效果条当场跟上，不等重评
     m_pBtnTrain->setText(bBusy ? tr("训练中…") : (m_bProduction ? tr("用当前帧重训") : tr("训练")));   // 20261011 ZJH Q3-T6 精简态改字
     m_pSource->setEnabled(!m_bProduction);   // 20261011 ZJH Q3-T6 精简态：图像固定当前帧
