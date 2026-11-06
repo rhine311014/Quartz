@@ -211,6 +211,8 @@ add_library(quartz_ui STATIC
     # 20260913 ZJH HC2-T2：显示出口的工作线程。把降采样挪出界面线程，产出小图后立刻放掉源帧
     # （池块当场归还）。与 DisplayThrottle 的分工：那个管多久刷一次，这个管每次刷多大
     ${QZ_ADAPTER_DIR}/DisplayImage.h
+    # 20261106 ZJH 界面线程撑大区域裁剪范围的转交口（界面不直连引擎层，见 RegionClip.h）
+    ${QZ_ADAPTER_DIR}/RegionClip.h
     ${QZ_ADAPTER_DIR}/DisplayWorker.h
     ${QZ_ADAPTER_DIR}/DisplayWorker.cpp
     # 20260908 ZJH U1-d Task 2：本地执行器——工作线程跑草稿流程（instantiate/run/buildDisplayPack）、

@@ -133,6 +133,7 @@ TEST_CASE("形状匹配 掩模: 盖住亮圆后模型轮廓与掩模区域面积
     // clip_region 重新裁剪一遍（写盘时哪怕临时关掉，若在 pTool->applyParams 读这份文件之前就把它转回 'true'，算子内部
     // ReadRegion 时又会把 (150,150)-(250,250) 裁回 (150,150)-(199,199)，测不出越界）——所以这里把关闭窗口一路延伸到
     // 算子读完这份掩模文件（即 applyParams 调用完）才转回 'true'，而不是只包住 GenRectangle1 那一行
+    // 20261106 ZJH 订正：裁剪范围按线程算（本线程第一次碰 HALCON 时抄全局值、之后只随本线程建的图长），不是全进程见过的最大图——这里先建图管用，是因为用例与算子在同一条线程上（见 TestRegionClipThread.cpp）
     HalconCpp::HSystem::SetSystem("clip_region", "false");
     HRegion outside; outside.GenRectangle1(150.0, 150.0, 250.0, 250.0);
     outside.WriteRegion((strDir + QStringLiteral("/out.hobj")).toStdString().c_str());

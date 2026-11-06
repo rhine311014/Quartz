@@ -239,6 +239,7 @@ inline BranchWork makeBranchWork(int nW, int nH) {
     BranchWork w;              // 20261015 ZJH 结果
     HalconCpp::HImage hoImg;   // 20261015 ZJH 画布
     hoImg.GenImageConst("byte", nW, nH);   // 20261015 ZJH 先建图（区域按进程见过的最大图幅裁，先建图再生成区域）
+    // 20261106 ZJH 订正：裁剪范围按线程算（本线程第一次碰 HALCON 时抄全局值、之后只随本线程建的图长），不是全进程见过的最大图——这里先建图管用，是因为用例与算子在同一条线程上（见 TestRegionClipThread.cpp）
     HalconCpp::HRegion hoAll;  // 20261015 ZJH 全图
     hoAll.GenRectangle1(0.0, 0.0, nH - 1.0, nW - 1.0);   // 20261015 ZJH 全图矩形
     hoImg = hoImg.PaintRegion(hoAll, static_cast<double>(kBranchBackGray), "fill");   // 20261015 ZJH 底色

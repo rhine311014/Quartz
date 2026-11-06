@@ -232,6 +232,7 @@ TEST_CASE("P7a 区域映回原图: 模型输入尺寸坐标的区域按拉伸比
     m.nWidth = 64; m.nHeight = 48;
     // 先有一张原图：HALCON 的 clip_region（缺省开）把区域裁到进程迄今见过的最大图幅（见 TestShapeMatchMask），
     // 生产里原图总是先进来的，映回的区域落在原图里不会被裁；用例只跑本文件时最大图幅只有模型输入那么大，不先建原图会裁空
+    // 20261106 ZJH 订正：裁剪范围按线程算（本线程第一次碰 HALCON 时抄全局值、之后只随本线程建的图长），不是全进程见过的最大图——这里先建图管用，是因为用例与算子在同一条线程上（见 TestRegionClipThread.cpp）
     HObject hoOriginal;
     GenImageConst(&hoOriginal, "byte", 400, 300);
     HObject hoRect;

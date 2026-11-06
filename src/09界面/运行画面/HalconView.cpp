@@ -1,4 +1,5 @@
 #include "HalconView.h"
+#include "RegionClip.h"   // 20261106 ZJH ensureRegionClipFits：界面线程在换上的图上生成区域前撑大裁剪范围（经 07 转交引擎）
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的叠加文字按界面语言上屏）
 #include <QTimer>   // 20260925 ZJH P3 复查 R10：读数补发
 #include <QMetaMethod>   // 20260925 ZJH P3 复查 R10：读数补发
@@ -151,6 +152,8 @@ void HalconView::showRecord(const RecordView& view) {
     // （冻结的情况已在函数顶部返回，这里不必再判 m_bFrozen）
     if (view.pFrame) {
         m_pFrame = view.pFrame;  // 20261031 ZJH 换上新帧
+        // 20261106 ZJH 帧在采集线程建：界面线程之后在这张图上涂掩模 / 框选区时生成的区域，按本线程的裁剪范围裁（见 HalconEngine.h）
+        ensureRegionClipFits(m_pFrame->hoImage);
         // 20260926 ZJH P3 复查 R12：画面上是替身时 m_nImgW/H 是**替身**的图幅，不能拿新帧的图幅去比——输出图幅与底图
         // 不同的算子（几何校正裁切、图像变换缩放）下每次自动重跑都会比出「变了」、按底图重新适配，把用户放大的那块
         // 重置掉，中间还闪一帧错位画面。替身留不留、要不要重适配由紧随其后的 set/clearDisplayOverride 决定
@@ -261,6 +264,7 @@ bool HalconView::fitPartGeometry() {
 void HalconView::beginStaticImage(const HalconCpp::HImage& hoImage) {
     scheduleReadoutRefresh();   // 20260925 ZJH P3 复查 R10：底图换了
     m_hoStatic = hoImage;       // 20261031 ZJH 记下静态底图（句柄拷贝）
+    ensureRegionClipFits(hoImage);   // 20261106 ZJH 调机图常是钉住的相机帧：同 showRecord
     m_bStatic = true;           // 20261031 ZJH 进静态图模式
     // 20260925 ZJH B5：有替身时画面上是替身，换底图不改画面图幅，只重画一次。替身留不留由宿主定（见头文件）：
     // 节点设置窗口试跑回填时先留着旧替身、紧接着换上新的，中间不闪一下底图
@@ -345,6 +349,7 @@ void HalconView::setDisplayOverride(const HalconCpp::HImage& hoImage, bool bDraw
     // 传未初始化的图 = 撤替身，调用方不用分两次调
     if (!hoImage.IsInitialized()) { clearDisplayOverride(); return; }
     m_hoOverride = hoImage;                 // 只拷句柄：像素的寿命由调用方连同它的 keepAlive 一起持有
+    ensureRegionClipFits(hoImage);   // 20261106 ZJH 替身是别的线程算出的图：同 showRecord
     m_bOverrideOverlays = bDrawOverlays;    // 20261031 ZJH 替身上画不画叠加
     m_strOverrideLabel = strReadoutLabel;   // 20261031 ZJH 替身的读数前缀
     adoptDisplayedSize();                   // 20261031 ZJH 按替身图幅适配或重画

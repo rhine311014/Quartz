@@ -155,6 +155,7 @@
 #include "NodeSetupWindow.h"       // 20261025 ZJH P2-b4c 场景 nsundo：老节点设置窗口开窗到关窗一步
 #include <QLineEdit>               // 20261012 ZJH Q6 评审 B-M7：第 9 步备注框
 #include <QThread>                 // 20261012 ZJH Q6 评审 B-I3：慢钩子
+#include <thread>                  // 20261106 ZJH viewclip：在别的线程建图
 #include <QKeyEvent>
 #include "Solution.h"            // 内存方案
 #include "LineVerdict.h"         // 20261026 ZJH P2-e1：整线判定的结论（场景 lineverdict）
@@ -9507,6 +9508,64 @@ int scenarioViewAspect() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261106 ZJH 区域裁剪按线程定格（AlignSim 实测 11-06）：图在别的线程建、界面线程的裁剪范围还小时，界面线程在这张图上
+// 涂掩模 / 框选区生成的区域会被悄悄裁掉。HalconView 换上图的三条路（实况帧 / 静态调机图 / 替身）都要把界面线程撑到图幅
+int scenarioViewClip() {
+    HalconView::setBufferWindowForTest(true);   // 20261106 ZJH 离屏开内存窗口（同 viewaspect）
+    HalconCpp::HImage img;                       // 20261106 ZJH 900×600 单通道：在别的线程建，不撑大界面线程
+    std::thread th([&img] { img.GenImageConst("byte", 900, 600); });
+    th.join();
+    // 20261106 ZJH 把界面线程的裁剪范围压回 128×128（线程第一次碰 HALCON 时的缺省）
+    const auto fnClamp = [] {
+        HalconCpp::HSystem::SetSystem(HalconCpp::HTuple("tsp_width"), HalconCpp::HTuple(Hlong(128)));
+        HalconCpp::HSystem::SetSystem(HalconCpp::HTuple("tsp_height"), HalconCpp::HTuple(Hlong(128)));
+    };
+    // 20261106 ZJH 在界面线程生成整图矩形，交回它被裁后的右下角「行,列」
+    const auto fnCorner = [] {
+        HalconCpp::HRegion ho;
+        ho.GenRectangle1(0.0, 0.0, 599.0, 899.0);
+        Hlong nR1 = 0, nC1 = 0, nR2 = 0, nC2 = 0;
+        ho.SmallestRectangle1(&nR1, &nC1, &nR2, &nC2);
+        return QStringLiteral("%1,%2").arg(static_cast<qlonglong>(nR2)).arg(static_cast<qlonglong>(nC2));
+    };
+    const QString strFull = QStringLiteral("599,899");   // 20261106 ZJH 不被裁时的右下角
+    // 20261106 ZJH 每条路一个新视图（静态图模式下不再接实况帧），先建视图再压裁剪范围：窗口自己的缓冲不算数
+    const auto fnView = [] {
+        auto* pView = new HalconView();   // 20261106 ZJH 故意不释放（_Exit 退出）
+        pView->resize(400, 300);
+        pView->show();
+        pump(100);
+        return pView;
+    };
+    HalconView* pLive = fnView();
+    fnClamp();
+    expect(fnCorner() == QStringLiteral("127,127"), "precondition: the UI thread clips regions to 128x128", fnCorner());
+    auto pFrame = std::make_shared<quartz::abi::Frame>();   // 20261106 ZJH 实况帧
+    pFrame->hoImage = img;
+    RecordView view;
+    view.bHasFrame = true;
+    view.pFrame = pFrame;
+    pLive->showRecord(view);
+    pump(50);
+    expect(fnCorner() == strFull, "a live frame lifts the UI thread's region clip to the image size", fnCorner());
+    HalconView* pStatic = fnView();
+    fnClamp();
+    pStatic->beginStaticImage(img);
+    pump(50);
+    expect(fnCorner() == strFull, "a static setup image lifts the UI thread's region clip to the image size", fnCorner());
+    HalconView* pOverride = fnView();
+    HalconCpp::HImage hoSmall;                        // 20261106 ZJH 底图小（64×64，撑不过 128），替身大
+    hoSmall.GenImageConst("byte", 64, 64);
+    pOverride->beginStaticImage(hoSmall);
+    pump(50);
+    fnClamp();
+    pOverride->setDisplayOverride(img, true, QString());
+    pump(50);
+    expect(fnCorner() == strFull, "a display override lifts the UI thread's region clip to the image size", fnCorner());
+    if (g_nFails == 0) std::printf("PASS viewclip\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：① 每个位置的卡上选图像来源——
 // 相机 / 图片文件夹 / 单张图片（同检测图像源）：选了读盘的先弹选路径（取消什么都不改），写进位置工位的图像源（来源 + 路径、清掉调机图，一步撤销），
 // 卡上小图换成那张；读盘来源的「拍」= 文件夹换下一张（到头回第一张）/ 单张重读；「选…」重选路径；撤销回相机；在拍时不能换
@@ -14881,6 +14940,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("loginfail")) nRc = scenarioLoginFail();         // 20261029 ZJH 审核 A8-7：登录失败记审计、连错递增延时
     else if (strScenario == QStringLiteral("spccompare")) nRc = scenarioSpcCompare();       // 20261029 ZJH 审核 P3b2：各穴对比表写明基线没有波动
     else if (strScenario == QStringLiteral("viewaspect")) nRc = scenarioViewAspect();       // 20261104 ZJH P5-5：窗口重建前改尺寸，图不被拉扁
+    else if (strScenario == QStringLiteral("viewclip")) nRc = scenarioViewClip();           // 20261106 ZJH 换上图时撑大界面线程的区域裁剪范围
     else if (strScenario == QStringLiteral("wizardsource")) nRc = scenarioWizardSource();   // 20261104 ZJH P5-5：① 卡上选图像来源
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
@@ -15693,6 +15753,15 @@ TEST_CASE("P5-5 image view: resized while its window is being rebuilt the view k
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS viewaspect")));
+}
+
+// 20261106 ZJH AlignSim 实测 11-06：区域裁剪按线程定格，界面线程在别的线程建的图上涂掩模会被裁成 128×128
+TEST_CASE("RegionClip image view: a live frame, a static setup image and a display override built on another thread each lift the UI thread's region clip to the image size") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("viewclip"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS viewclip")));
 }
 
 TEST_CASE("k2-P1 (A8) inspector object-capture page sets the target+object reference without the wizard: shown only there, greyed until assembled or while busy, image centre / typed numbers written on leave with no fill-in button, same numbers not rewritten, idle 0.8 s commits, card line names the missing reference") {

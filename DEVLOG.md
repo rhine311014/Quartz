@@ -1,5 +1,19 @@
 # 开发记录
 
+## [2026-11-06]
+
+### 10:00 - 界面经适配层调裁剪撑大
+- **修改文件**: `src/07适配层/RegionClip.h`（新增）、`src/09界面/运行画面/HalconView.cpp`、`src/09界面/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 全量两遍各红一条源码规则「依赖方向」：HalconView.cpp 直接包含 HalconEngine.h 是新违例（09 只许经 07 用 02）。按规则改代码不加例外：07 新增只做原样转交的 `quartz::ui::ensureRegionClipFits`，HalconView 三处改调它。补一处变异（转交体清空 → 界面场景红）
+- **关联功能**: 视觉内核 / 模板掩模
+
+### 09:02 - 搜索区被裁成 128 的修复
+- **修改文件**: `src/02引擎/HalconEngine.h/.cpp`、`src/01视觉内核/FlowEngine.cpp`、`src/09界面/运行画面/HalconView.cpp`、`src/tests/TestRegionClipThread.cpp`（新增）、`src/tests/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestShapeMatchMask.cpp`、`TestMaskPaint.cpp`、`TestBacktestJudge.cpp`、`TestDlPackage.cpp`、`BranchParallelRig.h`
+- **修改类型**: 新增 / 修改
+- **修改内容**: AlignSim 实测 11-06：重启后形状匹配「指定区域」一律找不到、整幅图能找到，算子还报 Ok。根因是 HALCON clip_region 按线程裁区域（tsp_width/height）：线程第一次碰 HALCON 时抄全局值（缺省 128×128），之后只随本线程建的图长；工位线程在 onStarted 设线程数时就定格 128，相机帧在采集线程建、单色图不转灰度不平滑，搜索框被裁成 (0,0)-(127,127)。用户选修法 C：新增 `HalconEngine::ensureRegionClipFits(img)`（把本线程裁剪范围撑到图幅、只增不减、空图不动、出错每线程只记一次 WARN），在 `FlowEngine::run` 入口按帧图幅撑一次；界面线程在 HalconView 换上图（实况帧 / 静态调机图 / 替身）时各撑一次，免得在相机帧上涂掩模被裁。不选全局 clip_region=false（负坐标、贴边膨胀面积会变、CropRectangle1 报 #1301）。评测引擎走整图查找、不生成搜索区，不加。用例：新线程压回 128 后整图矩形被裁到 127（前提）、撑后 599/899、再撑小图不缩；经 FlowEngine 在定格线程上跑形状匹配 / 灰度匹配搜索区与斑点区域（零件在 128 外）都找到；界面子进程场景三条路各撑到图幅。改前 10 条断言红、改后全绿。五处旧注释「进程见过的最大图幅」补订正（按线程）
+- **关联功能**: 视觉内核 / 形状匹配搜索区 / 模板掩模
+
 ## [2026-11-05]
 
 ### 15:05 - 定位工具变异补两条用例

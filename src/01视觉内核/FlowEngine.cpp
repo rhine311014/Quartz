@@ -3,6 +3,7 @@
 #include "CheckItem.h"   // 20260909 ZJH T2 P1 Task 2：kFieldBase 常量（结果表 "base" 字段名，别处不再各自硬编字符串）
 #include "Clock.h"
 #include "ExceptionText.h"   // 20260929 ZJH 规范审查 P0-6：节点兜底取异常文本（认得 HALCON）
+#include "HalconEngine.h"    // 20261106 ZJH ensureRegionClipFits：本线程区域裁剪范围撑到帧的图幅
 #include "Logger.h"
 #include "ITool.h"       // 20260918 ZJH forwardImageOfSkipped 要问算子的 outputFields()
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b：逐个检测区（引擎、体检、拾取器共用一个纯函数）
@@ -1413,6 +1414,9 @@ FlowRun::NodeOutcome FlowRun::writeBackRegion(int nFirst, const InstanceRegion& 
 // 20260929 ZJH 规范审查 P2-a：一轮运行的全部逻辑在上面的 FlowRun 里；这里只建对象、跑一轮
 RunReport FlowEngine::run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter, const QString& strOnly,
                           const std::function<void(const QString&)>& fnNodeStart, const InstanceRunOpts& instOpts) {
+    // 20261106 ZJH 帧多半在采集线程建，本线程（工位线程）的区域裁剪范围可能还定格在 128×128：先撑到帧的图幅，
+    // 不然算子在这条线程上生成的搜索框 / ROI 被悄悄裁掉（AlignSim 实测 11-06：searchMode=roi 一律找不到，见 HalconEngine.h）
+    if (rc.frame) HalconEngine::ensureRegionClipFits(rc.frame->hoImage);
     FlowRun run(inst, rc, strStopAfter, strOnly, fnNodeStart, instOpts);   // 一轮一个对象
     return run.execute();   // 返回本轮报告
 }
