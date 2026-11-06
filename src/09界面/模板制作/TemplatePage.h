@@ -259,6 +259,7 @@ private:
     QPushButton*  m_pBtnNextImage = nullptr;   // 20261101 ZJH P1-2：「下一张」（同上）
     QPushButton*  m_pBtnTrain = nullptr;   // 20261031 ZJH 「训练」（精简态叫「用当前帧重训」）
     QPushButton*  m_pBtnTest = nullptr;    // 20261106 ZJH 现场简化 P4「测试」：现拍一张、线上那份找一次
+    QString       m_strHintKey;            // 20261106 ZJH 现场简化 P6：提示行那句是哪一条的（换了条目就清）
     QPushButton*  m_pBtnDiscard = nullptr;     // 20261031 ZJH 「放弃改动」：丢掉这一条的草稿
     QPushButton*  m_pBtnStop = nullptr;        // 20261031 ZJH 「停止」：忙时才露，停掉这次训练
     ElidedChip*   m_pImageCaption = nullptr;   // 看的是哪张图（训练图 vN / 当前帧 / 最近一张 NG 图；会让路，不撑宽中栏）

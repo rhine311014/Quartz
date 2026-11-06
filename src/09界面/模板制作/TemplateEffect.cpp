@@ -106,7 +106,7 @@ void markEffectMulti(TemplateEffect* pE, const QVector<double>& vecScores) {
     for (double d : vecScores) lst << QString::number(d, 'f', 2);
     if (pE->bShown) {
         pE->strVerdict += QCoreApplication::translate("quartz::ui::TemplateEffect", " · 图上还有 %1 处也能匹配（%2）：用「搜索框」把它排除，不然会抓错")
-                              .arg(vecScores.size()).arg(lst.join(QStringLiteral("、")));   // 20261106 ZJH 接在结论后
+                              .arg(vecScores.size()).arg(lst.join(QCoreApplication::translate("quartz::ui::TemplateEffect", "、")));   // 20261106 ZJH 接在结论后（分隔符也译）
     }
 }
 

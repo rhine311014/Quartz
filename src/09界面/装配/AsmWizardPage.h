@@ -101,6 +101,12 @@ public:
     double calibStepUi(int nAxis) const;                   // 第 ② 步走位步长框此刻的值
     bool setPlcIntExpUi(int nExp);                         // 第 ② 步 PLC 整数倍率框（×10^n 的 n；被钳 = 假）
     QString plcIntExpHint() const;                         // 它旁边那句换算提示
+    // 20261106 ZJH 现场简化 P5：④ 超限上下限、⑤ 命令字 / 运动输出基址的用例口子（与用户敲完离开同一条路）
+    bool setLimitUi(int nAxis, double dMin, double dMax);  // nAxis 0 X、1 Y、2 θ（被钳 = 假）
+    double limitUi(int nAxis, bool bMax) const;            // 框里此刻的值
+    bool setPlcBaseUi(int nBase);                          // ⑤ 命令字基址（藏着 / 被钳 = 假）
+    bool setMotionBaseUi(int nBase);                       // ⑤ 运动输出基址（藏着 / 被钳 = 假）
+    QString baseClashText() const;                         // ⑤ 基址撞车的提示（空 = 没撞）
     QStringList calibRowTexts() const;                     // 标定表逐行「标题 | 状态」
     // 20261012 ZJH Q9b-T3 标定点与标定基准位的用例口子（与用户点控件同一条路）
     bool setRoleUi(int nRow, assembly::AsmRole eRole);     // 第 ① 步某一行的用途下拉
@@ -132,6 +138,7 @@ public:
     AsmMarkCards* calibCards() const { return m_pCalibCards; }   // 20261104 ZJH P5-2 ② 那排标定模板卡
     AsmMarkCards* shotCards() const { return m_pShotCards; }     // 20261104 ZJH P5-4 ① 那排拍照位置卡（用例读拍没拍到、点「拍」）
     bool pressGrabAll();                                         // 20261104 ZJH P5-4 点「全部位置一起拍」（藏着 / 灰着 = 假）
+    QPushButton* stopGrabButton() const { return m_pStopGrab; }  // 20261106 ZJH 现场简化 P6 ①「停线并拍」（产线在跑时才露）
     QSpinBox* exposureSpin() const { return m_pExpo; }           // 20261104 ZJH P5-4 ① 曝光框（用例改值、看露没露）
     bool grabbing() const { return !m_strGrabbing.isEmpty(); }   // 20261104 ZJH P5-4 有一张在拍
     void refreshCardImages();                                    // 20261104 ZJH P5-4 宿主叫：位置工位换了调机图——三排卡换图、步骤条跟上（不重问训没训）
@@ -238,6 +245,8 @@ private:
     static void fillChoiceCombo(QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur);
     static void fillChannelCombo(QComboBox* pCombo, QStringList lstCand, const QString& strCur);   // 通道下拉：候选 + 方案里没有了的照实显示
     void syncSections();                     // 20261103 ZJH P5 第 ④ 步闭环 / 复检开关（原第 2 步那一行）
+    void onLimitsEdited();                   // 20261106 ZJH 现场简化 P5 ④ 超限框改了：写进草稿（停手生效）
+    void refreshBaseClash();                 // 20261106 ZJH 现场简化 P5 ⑤ 基址跟方案里别的装配工位撞没撞（同通道地址交叠就警告色点名）
     void syncKeyParams();                    // 20261104 ZJH P5-3 第 ④ 步关键参数卡（按方案里那份：有哪些段就列哪些节点）
     void syncStep3();                        // 标定表与状态行
     void syncCalibParams();                  // 20261106 ZJH 现场简化 P4 ② 走位步长与 PLC 整数倍率跟方案（正在敲时不覆盖）
@@ -368,6 +377,8 @@ private:
     std::function<QString(bool, const QString&)> m_fnPickImagePath;   // 20261104 ZJH P5-5 选图片路径（空 = 弹系统文件框）
     QComboBox* m_pTrigger = nullptr;         // 触发来源
     QComboBox* m_pTrigChannel = nullptr;     // 触发通道
+    QLabel* m_pPlcBaseLbl = nullptr;         // 20261106 ZJH 现场简化 P5「基址」字样（PLC 命令字时露）
+    QSpinBox* m_pPlcBase = nullptr;          // 20261106 ZJH 现场简化 P5 命令字基址
     QComboBox* m_pSync = nullptr;            // 20261013 ZJH Q10a-T6 相机同步（软触发并行 / IO 硬触发同步）
     QComboBox* m_pSyncDev = nullptr;         // 20261013 ZJH 同步线的 IO 设备
     QSpinBox* m_pSyncLine = nullptr;         // 20261013 ZJH 输出线号
@@ -378,6 +389,9 @@ private:
     ElidedChip* m_pAcqNote = nullptr;        // 20261014 ZJH 各阶段用了什么的一句（会让路，不撑宽）
     QComboBox* m_pMotion = nullptr;          // 运动输出
     QComboBox* m_pMotionChannel = nullptr;   // 运动通道
+    QLabel* m_pMotionBaseLbl = nullptr;      // 20261106 ZJH 现场简化 P5「基址」字样（运动输出走 PLC 时露）
+    QSpinBox* m_pMotionBase = nullptr;       // 20261106 ZJH 现场简化 P5 运动输出基址
+    ElidedChip* m_pBaseClash = nullptr;      // 20261106 ZJH 现场简化 P5 基址撞车提示（没撞藏着）
     QLabel* m_pRobotProtoLbl = nullptr;      // 20261012 ZJH Q9a-T3 行标签「机械手文本协议」
     QWidget* m_pRobotProtoBox = nullptr;     // 20261012 ZJH 协议区（只在运动输出走机械手时露）
     QLineEdit* m_pRobotMove = nullptr;       // 20261012 ZJH MOVE 模板
@@ -449,6 +463,9 @@ private:
 
     // ---- ④ ----
     QWidget* m_pTeachRow = nullptr;          // 20261013 ZJH Q9c-T6 拾取示教一行（有拾取段才露）
+    QPushButton* m_pStopGrab = nullptr;      // 20261106 ZJH 现场简化 P6 ①「停线并拍」（产线在跑、接了停线钩子才露）
+    bool m_bStoppingForGrab = false;         // 20261106 ZJH 现场简化 P6 已发停线、在等停稳
+    QDoubleSpinBox* m_arrLimitSpin[3][2] = {};   // 20261106 ZJH 现场简化 P5 超限：[X / Y / θ][下限 / 上限]
     QPushButton* m_pGripBtn = nullptr;       // 20261013 ZJH Q9c-T6 记抓取位
     QPushButton* m_pTeachBtn = nullptr;      // 20261013 ZJH Q9c-T6 拾取示教
     QPushButton* m_pPickTryBtn = nullptr;    // 20261013 ZJH Q9c 评审 B-I2 拾取（示教完看抓取位姿）

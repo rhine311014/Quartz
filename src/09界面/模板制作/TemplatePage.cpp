@@ -139,6 +139,12 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
     m_pCtl->setLiveRetrain(true);  // 20261026 ZJH P2-t4（D-p）：调机态建模参数改了马上重训
     // 20261031 ZJH 控制器说有变化：中栏当场跟上，清单与右栏推到下一轮
     connect(m_pCtl, &TemplatePageController::changed, this, [this] {
+        // 20261106 ZJH 现场简化 P6（AlignSim 实测：换了一个模板，底下还写着上一个的回测结果）：提示行是上一条的就清掉
+        const QString strKeyNow = m_pCtl->current() ? m_pCtl->current()->key() : QString();
+        if (strKeyNow != m_strHintKey) {
+            m_pHint->clear();
+            m_strHintKey = strKeyNow;
+        }
         syncCenter();        // 20261011 ZJH 按钮与状态行：只改属性、不删控件，当场跟上
         syncEmbedRow();      // 20261103 ZJH U4：页顶那一行（选中换了、增删了模板）
         // 20261105 ZJH P6 评审 2：几何定位要改的框换了（右栏改了 Blob 的 shape、撤销换回别的形状）——手柄挂到新的框上
@@ -175,6 +181,7 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
     connect(m_pCtl, &TemplatePageController::message, this, [this](const QString& strText, int nLevel) {
         m_pHint->setText(strText);               // 20261031 ZJH 写进提示行
         m_pHint->setProperty("level", nLevel);   // 20261011 ZJH 主题按级别上色（0 普通、1 成功、2 警告、3 错误）
+        m_strHintKey = m_pCtl->current() ? m_pCtl->current()->key() : QString();   // 20261106 ZJH 现场简化 P6：这句是哪一条的
         emit pageMessage(strText, nLevel);       // 20261031 ZJH 转给宿主（底栏）
     });
     // 20261011 ZJH 训练 / 撤回结束：草稿或线上模型框变了，手柄重挂

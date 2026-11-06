@@ -274,6 +274,13 @@ align::AxisSign asmControllerSign(const AssemblyDef& def);
 // 周期交换输出块 / 输入块与同一条通道上别的映射区（别的工位的块、任何工位的 PLC 通用映射 48 / 54 个字）两两比，重叠了返回 false，
 // 点名通道、两个用处与地址。PLC 通用映射之间不比：同一工位的运动输出与 PLC 命令字本就共用一份映射（同一基址）；跨工位同址是 Q11a 之前就有的口子（另议）
 bool asmCheckWordRangeClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
+// 20261106 ZJH 现场简化 P5（用户 11-06「PLC 基址可以改，和别的工位撞了当场提示。新建工位自动挑一个没被占用的基址」）：
+// self 的 PLC 通用映射（开着的命令字触发、走 PLC 的运动输出）与 vecOthers（别的装配工位：工位名, 定义）里同一条通道上地址交叠的，逐条交回一句；
+// 不叠交回空。只提示、不拒：跨工位同址是 Q11a 之前就有的口子（见上），老方案照样装得上
+QStringList asmPlcMapClashes(const AssemblyDef& self, const QVector<QPair<QString, AssemblyDef>>& vecOthers);
+// 20261106 ZJH 现场简化 P5：给新建工位挑基址——从 100 起每次加 100，挑第一个与 vecOthers 的命令字 / 运动输出区间都不交叠的
+//（不论开没开、不论通道：新工位还没选通道，日后接到同一台 PLC 上也不撞；区间长度按各自平台的轴数）。挑不到交回 100
+int asmFreePlcBase(const AssemblyDef& self, const QVector<AssemblyDef>& vecOthers);
 // 20261014 ZJH Q11b（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §4）：运动插件实际用的轴映射——
 // 定义里给了就用它，空 = 0..n−1（n = 平台实轴根数）
 QVector<int> asmPluginAxisMap(const AssemblyDef& def);

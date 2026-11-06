@@ -354,6 +354,47 @@ TEST_CASE("P2-c4 splitCameraNames: one cell takes several cameras separated by t
     CHECK(sol.cameras.value(QStringLiteral("C9")).toObject().value(QStringLiteral("serial")).toString() == QStringLiteral("S9"));   // 20261026 ZJH 第二台照样从目录抄（不是模拟）
 }
 
+// 20261106 ZJH 现场简化 P5（AlignSim 实测：加工位选「拾取」、1 个位置建出来的是上料定位）：只拾取 1 个位置建成拾取工位；引导对位 1 个位置照旧上料定位
+TEST_CASE("FieldSimplify P5 newAlignDef: pick with one position builds a pick station; guide with one position stays the feed preset") {
+    const assembly::AssemblyDef pick = newAlignDef(1, {QStringLiteral("相机1")}, QStringLiteral("pick"), QString());
+    CHECK(pick.strTemplate == assembly::kAsmTemplatePick);
+    bool bPart = false, bRef = false;
+    for (const assembly::AsmPosition& p : pick.vecPositions) {
+        bPart = bPart || p.eRole == assembly::AsmRole::Part;
+        bRef = bRef || p.eRole == assembly::AsmRole::TargetRef;
+    }
+    CHECK(bPart);
+    CHECK_FALSE(bRef);
+    const assembly::AssemblyDef feed = newAlignDef(1, {QStringLiteral("相机1")}, QStringLiteral("guide"), QString());
+    REQUIRE_FALSE(feed.vecPositions.isEmpty());
+    CHECK(feed.vecPositions.first().eRole == assembly::AsmRole::TargetRef);
+}
+
+// 20261106 ZJH 现场简化 P5：一次建两个对位工位，第二个的基址错开第一个（命令字与运动输出同一个）
+TEST_CASE("FieldSimplify P5 buildNewSolution: two align rows get bases that do not clash") {
+    NewSolutionSpec spec;
+    spec.strSolution = QStringLiteral("两工位");
+    spec.strRecipe = QStringLiteral("配方1");
+    for (int i = 0; i < 2; ++i) {
+        NewStationRow row;
+        row.bAlign = true;
+        row.strName = QStringLiteral("对位%1").arg(i + 1);
+        row.lstCameras = {QStringLiteral("C%1").arg(i + 1)};
+        row.nPositions = 2;
+        spec.vecRows << row;
+    }
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    assembly::AssemblyDef d1, d2;
+    REQUIRE(assembly::assemblyDefOf(*sol.station(QStringLiteral("对位1")), &d1, &strErr));
+    REQUIRE(assembly::assemblyDefOf(*sol.station(QStringLiteral("对位2")), &d2, &strErr));
+    CHECK(d1.plc.nBase == 100);
+    CHECK(d1.motion.nBase == 100);
+    CHECK(d2.plc.nBase == 200);
+    CHECK(d2.motion.nBase == 200);
+}
+
 TEST_CASE("P2-a2 buildNewSolution: camera names are trimmed, blanks and repeats dropped") {
     NewSolutionSpec spec = twoRows();
     spec.vecRows[0].lstCameras = {QStringLiteral("  C1 "), QString(), QStringLiteral("C1")};   // 20261024 ZJH 带空白、空名、重复

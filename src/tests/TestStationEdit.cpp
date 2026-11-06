@@ -201,6 +201,28 @@ TEST_CASE("P5-5 addStationRow: an align row's image source reaches every positio
     CHECK(nCamSources >= 2);
 }
 
+// 20261106 ZJH 现场简化 P5（AlignSim 实测：两个工位的基址缺省都是 100）：加第二个对位工位时基址挑一个不跟第一个撞的
+TEST_CASE("FieldSimplify P5 addStationRow: a second align station picks a base that does not clash with the first") {
+    Solution sol = twoStations();
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    for (int i = 0; i < 2; ++i) {
+        ui::NewStationRow row;
+        row.bAlign = true;
+        row.strName = QStringLiteral("对位%1").arg(i + 1);
+        row.lstCameras = {QStringLiteral("CA%1").arg(i + 1)};
+        row.nPositions = 2;
+        REQUIRE_MESSAGE(app::addStationRow(&sol, row, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    }
+    assembly::AssemblyDef d1, d2;
+    REQUIRE(assembly::assemblyDefOf(*sol.station(QStringLiteral("对位1")), &d1, &strErr));
+    REQUIRE(assembly::assemblyDefOf(*sol.station(QStringLiteral("对位2")), &d2, &strErr));
+    CHECK(d1.plc.nBase != d2.plc.nBase);
+    CHECK(d2.motion.nBase == d2.plc.nBase);
+    CHECK(assembly::asmPlcMapClashes(d2, {{QStringLiteral("对位1"), d1}}).isEmpty());
+    CHECK(qAbs(d2.plc.nBase - d1.plc.nBase) >= 48);   // 20261106 ZJH 区间不交叠
+}
+
 TEST_CASE("P2-a3 addStationRow: row checks like the new-solution dialog, unknown cameras become simulated, a refusal backs them out byte for byte") {
     Solution sol = twoStations();
     const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();   // 20261024 ZJH 改前逐字节

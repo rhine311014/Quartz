@@ -91,7 +91,7 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     for (const assembly::AsmChoice& c : assembly::asmTemplateChoices()) {   // 20261103 ZJH 目录里的三种核心模板（复检是叠加的段，不在这里选）
         if (c.strId == QLatin1String("guide") || c.strId == QLatin1String("place") || c.strId == QLatin1String("pick")) m_pTemplate->addItem(c.strLabel, c.strId);
     }
-    m_pTemplate->setToolTip(tr("引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿。1 个拍照位置（上料定位）只用引导对位"));   // 20261103 ZJH 悬停说三种的区别
+    m_pTemplate->setToolTip(tr("引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿。1 个拍照位置：引导对位建成上料定位，只拾取建成一个料位置"));   // 20261103 ZJH 悬停说三种的区别
     pForm->addRow(tr("工艺模板"), m_pTemplate);             // 20261103 ZJH 工艺模板一行
     m_pPlatform = new QComboBox(this);                     // 20261103 ZJH 运控平台
     for (const assembly::AsmChoice& c : assembly::asmPlatformChoices()) m_pPlatform->addItem(c.strLabel, c.strId);   // 20261103 ZJH 四种平台

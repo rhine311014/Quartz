@@ -2,6 +2,12 @@
 
 ## [2026-11-06]
 
+### 17:30 - 设置进界面与小摩擦
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`、`AsmCreate.cpp`；`src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`；`src/09界面/系统页/NewSolution.cpp`、`AddStationDialog.cpp`；`src/09界面/模板制作/TemplatePage.h/.cpp`；`src/10应用/StationEdit.cpp`、`main.cpp`；用例 `TestAsmDef`、`TestAsmCreate`、`TestAsmWizardModel`、`TestNewSolution`、`TestStationEdit`、`TestAsmUi`；`docs/现场新人操作卡-对位.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 现场简化 P5 / P6。④ 超限上下限就地改（停手生效）；⑤ 命令字 / 运动输出基址可改，与别的装配工位同通道地址交叠当场警告色点名（asmPlcMapClashes，只提示不拒）；加工位框、新建方案框建对位工位时基址自动挑不撞的（asmFreePlcBase，从 100 起每 100 一档）；向导设置合并 / 比较带上超限与两个基址；新加的位置行在表里只用一台相机时挂它；加工位选「只拾取」+ 1 个位置建成拾取工位（原来一律上料定位）。产线在跑时 ① 露「停线并拍」（停稳后每个位置现拍）；模板页换了条目提示行不留上一条的回测文字。新人操作卡初稿
+- **关联功能**: 对位六步页、加工位、模板制作（现场简化 P5 / P6）
+
 ### 15:45 - 标定改由 PLC 触发
 - **修改文件**: `src/00工程底座/Watchdog.h/.cpp`、`WorkerHost.cpp`；`src/01视觉内核/装配/AsmTypes.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmPlcCodec.h/.cpp`、`AsmPlcMotion.h/.cpp`、`AsmPlcPoller.h/.cpp`、`AsmCyclicMotion.cpp`、`AsmPluginMotion.cpp`、`AsmToolsCalib.cpp`、`AsmRuntime.h`、`AssemblyDef.h/.cpp`、`AsmCreate.cpp`；`src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AssemblyHooks.h`、`AsmSteps.h/.cpp`；`src/09界面/模板制作/TemplateAccess.h/.cpp`、`TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`；`src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`；用例 `TestWatchdog`、`TestWorkerHost`、`TestAsmMotion`、`TestAsmTrigger`、`TestAsmDef`、`TestTemplateStatus`、`TestTemplatePageController`、`TestAsmWizardModel`、`TestAsmSteps`、`TestAsmUi`
 - **修改类型**: 修改

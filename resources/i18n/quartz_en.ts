@@ -2361,8 +2361,8 @@ This position is a calibration source: during the calibration walk the part move
     <context>
         <name>AsmPlcCodec</name>
         <message>
-            <source>值 %1 放大 1000 倍后超出 32 位整数，写不进 PLC</source>
-            <translation>Value %1 times 1000 exceeds a 32-bit integer and cannot be written to the PLC</translation>
+            <source>值 %1 放大 %2 倍后超出 32 位整数，写不进 PLC</source>
+            <translation>Value %1 times %2 exceeds a 32-bit integer and cannot be written to the PLC</translation>
         </message>
     </context>
     <context>
@@ -3298,24 +3298,16 @@ This position is a calibration source: during the calibration walk the part move
             <translation>No Marks to train</translation>
         </message>
         <message>
-            <source>试跑 %1 次过了 %2 次：%3</source>
-            <translation>Trial: %2 of %1 runs passed: %3</translation>
-        </message>
-        <message>
-            <source>试跑 %1 次都过了</source>
-            <translation>Trial: all %1 runs passed</translation>
-        </message>
-        <message>
             <source>这一回成功算过</source>
             <translation>Computed successfully this session</translation>
         </message>
         <message>
-            <source>还没试对：点「试跑」（拍目标 → 拍对象 → 计算，不动平台）</source>
-            <translation>Not tried yet: press "Trial Run" (capture target → capture object → compute, the stage does not move)</translation>
+            <source>还没试对：让 PLC 发一次「计算」（命令字 3）或「全流程」（5），算成了就打勾</source>
+            <translation>Not tried yet: have the PLC send "compute" (command 3) or "full flow" (5) once; the step is ticked when it succeeds</translation>
         </message>
         <message>
-            <source>还没试拾取：先示教，再点「试跑」</source>
-            <translation>Pick not tried yet: teach first, then press "Trial Run"</translation>
+            <source>还没试拾取：先示教，再点「拾取」或让 PLC 发「拾取」（命令字 8）</source>
+            <translation>Pick not tried yet: teach first, then click "Pick" or have the PLC send "pick" (command 8)</translation>
         </message>
         <message>
             <source>触发：%1 · 运动：%2</source>
@@ -3708,6 +3700,18 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Position "%1" has no reference yet: in setup, click the "拍照定位·对象" card on the stage board and set it under Reference in the inspector</translation>
         </message>
         <message>
+            <source>标定模板没训：%1 的 Mark 还没训练，平台没动——在「模板制作」里训好再让 PLC 发标定</source>
+            <translation>Calibration template not trained: the Mark of %1 is not trained yet and the stage did not move. Train it in "Template" and have the PLC send calibrate again</translation>
+        </message>
+        <message>
+            <source>「%1」</source>
+            <translation>"%1"</translation>
+        </message>
+        <message>
+            <source>」「</source>
+            <translation>", "</translation>
+        </message>
+        <message>
             <source>装配工位「%1」的动作还没下发就被中止了（拆工位或停止）</source>
             <translation>The action of assembly station "%1" was aborted before it was dispatched (station teardown or stop)</translation>
         </message>
@@ -4048,6 +4052,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>No reference</translation>
         </message>
         <message>
+            <source>标定模板没训</source>
+            <translation>Calibration template not trained</translation>
+        </message>
+        <message>
             <source>标定走位</source>
             <translation>Calibration moves</translation>
         </message>
@@ -4272,22 +4280,6 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>，</source>
             <translation>, </translation>
-        </message>
-        <message>
-            <source>没给原因</source>
-            <translation>no reason given</translation>
-        </message>
-        <message>
-            <source>第 %1 次：%2</source>
-            <translation>Run %1: %2</translation>
-        </message>
-        <message>
-            <source>还没试跑</source>
-            <translation>No trial run yet</translation>
-        </message>
-        <message>
-            <source>试跑 %1 次，通过 %2 次；平均 %3 ms；最大偏差 X %4 mm、Y %5 mm、角度 %6°</source>
-            <translation>Trial %1 runs, %2 passed; average %3 ms; max deviation X %4 mm, Y %5 mm, angle %6°</translation>
         </message>
         <message>
             <source>工艺模板「%1」不认识</source>
@@ -5276,6 +5268,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Invalid PLC command trigger poll period %1 ms (1–1000)</translation>
         </message>
         <message>
+            <source>PLC 整数倍率 ×10^%1 不合法：只能填 1–4（3 = 寄存器里的 1 是 0.001 mm）</source>
+            <translation>PLC integer multiplier x10^%1 is invalid: only 1-4 are allowed (3 = one register count is 0.001 mm)</translation>
+        </message>
+        <message>
             <source>机器人请求开着却没选文本通道</source>
             <translation>Robot requests are on but no text channel is selected</translation>
         </message>
@@ -5414,6 +5410,18 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>运动设备「%1」的轴 %2 被「%3」与「%4」同时用：一根轴只给一个装配工位（不同的轴可以分给不同的工位）</source>
             <translation>Axis %2 of motion device "%1" is used by both "%3" and "%4": an axis belongs to one assembly station only (different axes can go to different stations)</translation>
+        </message>
+        <message>
+            <source>命令字触发</source>
+            <translation>Command word trigger</translation>
+        </message>
+        <message>
+            <source>运动输出</source>
+            <translation>Motion output</translation>
+        </message>
+        <message>
+            <source>%1（通道「%2」地址 %3–%4）与「%5」的%6（地址 %7–%8）重叠：两边会互相改写对方的字，把基址改开</source>
+            <translation>%1 (channel "%2", words %3-%4) overlaps %6 of "%5" (words %7-%8): the two would overwrite each other's words. Move one of the bases</translation>
         </message>
     </context>
     <context>
@@ -14883,6 +14891,14 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>Settings of assembly station "%1" changed: trunk and position stations rearranged to match</translation>
         </message>
         <message>
+            <source>没有改流程的权限</source>
+            <translation>No permission to edit the flow</translation>
+        </message>
+        <message>
+            <source>改标定走位：%1</source>
+            <translation>Change calibration walk: %1</translation>
+        </message>
+        <message>
             <source>拍照要在调机态、有「改参数」权限</source>
             <translation>Shooting needs setup mode and the “Edit parameters” permission</translation>
         </message>
@@ -15057,6 +15073,26 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>相机「%1」到时没出图：看相机连接、触发与光源</source>
             <translation>Camera “%1” gave no image in time: check the camera connection, trigger and lighting</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>图像源读的是图片文件，不用拍</source>
+            <translation>The image source reads image files; nothing to shoot</translation>
+        </message>
+        <message>
+            <source>「%1」没配相机</source>
+            <translation>"%1" has no camera</translation>
+        </message>
+        <message>
+            <source>产线在跑，用的是最近一帧</source>
+            <translation>The line is running: using the latest frame</translation>
+        </message>
+        <message>
+            <source>相机「%1」现拍</source>
+            <translation>Camera "%1" shot just now</translation>
         </message>
         <message>
             <source>改图像来源要在调机态、有「改参数」权限</source>
@@ -15260,10 +15296,6 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation> shot positions</translation>
         </message>
         <message>
-            <source>引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿。1 个拍照位置（上料定位）只用引导对位</source>
-            <translation>Guided alignment: capture target → capture object → compute the offset → move the stage (closed loop and recheck optional); Place: after placing, the up-looking camera cannot see it (open loop); Pick only: capture parts and solve the grip pose. With 1 capture position (feed locating) only guided alignment applies</translation>
-        </message>
-        <message>
             <source>工艺模板</source>
             <translation>Process template</translation>
         </message>
@@ -15330,6 +15362,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿。1 个拍照位置：引导对位建成上料定位，只拾取建成一个料位置</source>
+            <translation>Guided alignment: shoot target -&gt; shoot object -&gt; compute offset -&gt; move the stage (closed loop and recheck optional); Place: the up-looking camera cannot see the part after placement (open loop); Pick only: shoot the part and solve the grip pose. With 1 shot position: guided alignment builds the feed preset, pick only builds one part position</translation>
         </message>
         <message>
             <source>加不了这个工位</source>
@@ -16574,28 +16610,12 @@ Not available now: %1</translation>
             <translation>Status</translation>
         </message>
         <message>
-            <source>全部开始</source>
-            <translation>Start all</translation>
-        </message>
-        <message>
             <source>一键调优</source>
             <translation>Auto tune</translation>
         </message>
         <message>
             <source>拾取</source>
             <translation>Pick</translation>
-        </message>
-        <message>
-            <source>试跑</source>
-            <translation>Trial Run</translation>
-        </message>
-        <message>
-            <source> 次</source>
-            <translation> runs</translation>
-        </message>
-        <message>
-            <source>试跑（拍目标 → 拍对象 → 计算，不下发运动）</source>
-            <translation>Trial run (capture target → capture object → calculate, no motion)</translation>
         </message>
         <message>
             <source>拾取示教</source>
@@ -16764,6 +16784,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Cannot read the current pose: %1 — type in the three numbers (takes effect once filled in)</translation>
         </message>
         <message>
+            <source>标定 / 一键调优 / 示教在跑：跑完再拍、再训</source>
+            <translation>Calibration / auto tune / teaching is running: shoot and train after it finishes</translation>
+        </message>
+        <message>
             <source>改曝光要在调机态、有「设备设置」权限</source>
             <translation>Changing exposure needs setup mode and the “Device settings” permission</translation>
         </message>
@@ -16784,36 +16808,48 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Auto tune is running: calibrate after it finishes</translation>
         </message>
         <message>
+            <source>刚改的设置还没生效（停手 0.8 秒自动生效）</source>
+            <translation>The latest change is not applied yet (it applies 0.8 s after you stop editing)</translation>
+        </message>
+        <message>
+            <source>刚改的设置还没生效：%1</source>
+            <translation>The latest change is not applied yet: %1</translation>
+        </message>
+        <message>
+            <source>标定中：走位第 %1 / %2 步</source>
+            <translation>Calibrating: walk step %1 / %2</translation>
+        </message>
+        <message>
+            <source>标定中：求精 / 回起点（第 %1 步）</source>
+            <translation>Calibrating: refining / returning to start (step %1)</translation>
+        </message>
+        <message>
+            <source>标定中…</source>
+            <translation>Calibrating...</translation>
+        </message>
+        <message>
+            <source>PLC 发标定（命令字 6）之前还差：%1</source>
+            <translation>Still missing before the PLC sends calibrate (command 6): %1</translation>
+        </message>
+        <message>
+            <source>就绪：等 PLC 发标定（命令字 6）</source>
+            <translation>Ready: waiting for the PLC to send calibrate (command 6)</translation>
+        </message>
+        <message>
+            <source>上次标定 %1 成功；就绪：等 PLC 发标定（命令字 6）</source>
+            <translation>Last calibration at %1 succeeded; ready: waiting for the PLC to send calibrate (command 6)</translation>
+        </message>
+        <message>
+            <source>%1 PLC 发的标定没接（错误码 %2 %3）：%4</source>
+            <translation>%1 calibrate from the PLC was refused (error %2 %3): %4</translation>
+        </message>
+        <message>
+            <source>%1 标定没成（错误码 %2 %3）：%4</source>
+            <translation>%1 calibration failed (error %2 %3): %4</translation>
+        </message>
+        <message>
             <source>「%1」（%2）</source>
             <translation>"%1" (%2)</translation>
-        </message>
-        <message>
-            <source>能开始；但 %1 是标定来源：标定走位时件在图里挪动，它的搜索区不跟着走，可能拍丢——换成形状 / 灰度 / 形变匹配，或加一个标定点</source>
-            <translation>Ready to start; but %1 is a calibration source: during the calibration walk the part moves in the image and its search area does not follow, so it may be lost. Switch to shape / gray-value / deformable matching, or add a calibration point</translation>
-        </message>
-        <message>
-            <source>一键调优在跑：跑完再试跑</source>
-            <translation>Auto tune is running: run the trial after it finishes</translation>
-        </message>
-        <message>
-            <source>拾取示教进行中…</source>
-            <translation>Pick teach in progress…</translation>
-        </message>
-        <message>
-            <source>拾取进行中…</source>
-            <translation>Pick in progress…</translation>
-        </message>
-        <message>
-            <source>试跑（拾取：拍料 → 求抓取位姿，不下发运动）</source>
-            <translation>Trial run (pick: snap the part → solve the grip pose, no motion sent)</translation>
-        </message>
-        <message>
-            <source>每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC</source>
-            <translation>Each run sends "Capture target", "Capture object" and "Calculate" in turn and waits for each: capture and calculate only, no stage motion, no PLC writes</translation>
-        </message>
-        <message>
-            <source>每次发「拾取」并等完成：只拍料与求抓取位姿，不动平台、不写 PLC（先在上面示教）</source>
-            <translation>Each run sends "Pick" and waits until done: only snaps the part and solves the grip pose; does not move the platform or write the PLC (teach above first)</translation>
         </message>
         <message>
             <source>「拾取求解」的抓取位来源是当前位姿：不用记，机械手 / 平台停在抓取位直接点「示教」</source>
@@ -16832,20 +16868,12 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Auto tune is running: each station runs one trial on its latest frame…</translation>
         </message>
         <message>
-            <source>试跑中：跑完再调</source>
-            <translation>Trial running: tune after it finishes</translation>
-        </message>
-        <message>
             <source>标定进行中：完成后再调</source>
             <translation>Calibration in progress: tune after it finishes</translation>
         </message>
         <message>
             <source>装配工位有动作在跑：跑完再调</source>
             <translation>An assembly station action is running: tune after it finishes</translation>
-        </message>
-        <message>
-            <source>标定已发出：平台按标定走位带着对象 / 标定点的 Mark 走一遍…</source>
-            <translation>Calibration sent: the platform carries the Marks of the objects / calibration points through the calibration walk…</translation>
         </message>
         <message>
             <source>引导对位：平台带着对象对到目标（拍目标 / 拍对象 / 计算，可闭环）；与贴装二选一</source>
@@ -16888,18 +16916,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Teach failed: %1</translation>
         </message>
         <message>
-            <source>试跑停了：「%1」没发出去：%2</source>
-            <translation>Trial stopped: "%1" was not sent: %2</translation>
-        </message>
-        <message>
-            <source>「%1」30 秒没回</source>
-            <translation>"%1" did not reply within 30 s</translation>
-        </message>
-        <message>
-            <source>「%1」：%2</source>
-            <translation>"%1": %2</translation>
-        </message>
-        <message>
             <source>一键调优没开始：%1</source>
             <translation>Auto tune did not start: %1</translation>
         </message>
@@ -16924,6 +16940,22 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Locating method</translation>
         </message>
         <message>
+            <source>停线并拍</source>
+            <translation>Stop line and shoot</translation>
+        </message>
+        <message>
+            <source>产线在跑时「拍」只能用最近一帧：点它先停线（等在跑的动作做完），停稳后每个位置现拍一张</source>
+            <translation>While the line runs, "Shoot" can only use the latest frame: click this to stop the line first (running actions finish), then every position is shot once it has stopped</translation>
+        </message>
+        <message>
+            <source>正在停线：等在跑的动作做完…</source>
+            <translation>Stopping the line: waiting for running actions to finish...</translation>
+        </message>
+        <message>
+            <source>停线没成：%1</source>
+            <translation>Could not stop the line: %1</translation>
+        </message>
+        <message>
             <source>选一个拍照阶段，再在右边选它用哪条采集序列</source>
             <translation>Pick a shot, then pick which acquisition sequence it uses on the right</translation>
         </message>
@@ -16934,6 +16966,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>采集序列</source>
             <translation>Acquisition sequence</translation>
+        </message>
+        <message>
+            <source>基址</source>
+            <translation>Base</translation>
+        </message>
+        <message>
+            <source>PLC 通用映射从这个寄存器起（命令字 B+0、状态字 B+10、结果 B+20…占 48 个字）；两个工位接同一台 PLC 要错开</source>
+            <translation>The PLC general map starts at this register (command B+0, status B+10, result B+20... 48 words); two stations on the same PLC must not overlap</translation>
         </message>
         <message>
             <source>数字 I/O</source>
@@ -16978,6 +17018,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>这一单工艺上不合格：超限、没收敛、复检超差、卡槽判 NG（保持到下一单开始）；出错线在方案 io.outputs.error 里接</source>
             <translation>This job failed the process: over range, not converged, recheck out of tolerance, slot NG (held until the next job starts); the error line is connected in the solution's io.outputs.error</translation>
+        </message>
+        <message>
+            <source>运动输出的 PLC 通用映射从这个寄存器起（目标 B+40、请求 B+46、到位 B+47）；与命令字同一台 PLC 时一般同一个基址</source>
+            <translation>The motion output's PLC general map starts at this register (target B+40, request B+46, in position B+47); usually the same base as the command word on the same PLC</translation>
         </message>
         <message>
             <source>机械手文本协议</source>
@@ -17076,8 +17120,40 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Use the pose the motion output reports right now as this camera's base pose (the assembly station must be running; not while an action is in progress)</translation>
         </message>
         <message>
+            <source>标定走位拍的是这些 Mark（每个标定来源一张：对象位置或标定点）——没训过拍不到、整次标定作废。点卡上的「训练」在下面就地框选、训练，回测通过就生效；有一张没训，PLC 发的标定当场拒（错误码 20）。</source>
+            <translation>The calibration walk shoots these Marks (one card per calibration source: object position or calibration point) - untrained ones cannot be found and the whole calibration fails. Click "Train" on a card to frame and train it in place below; it goes live once the backtest passes. If one card is untrained, calibrate from the PLC is refused (error 20).</translation>
+        </message>
+        <message>
+            <source>走位步长</source>
+            <translation>Walk step</translation>
+        </message>
+        <message>
+            <source>PLC 整数倍率 ×10^</source>
+            <translation>PLC integer multiplier x10^</translation>
+        </message>
+        <message>
+            <source>走位步长：标定走位每一步平台挪多少（X / Y 毫米、θ 度），改了就生效、可撤销；Mark 走出视野就调小，九点挤成一团就调大。PLC 整数倍率：PLC 寄存器里放整数——轴位、偏差乘 10^n 取整写进去，读回时除 10^n；n 填 1–4（缺省 3 = ×1000），要和 PLC 程序里的换算一致，改了就生效（工位重新装配）。</source>
+            <translation>Walk step: how far the stage moves per calibration walk step (X / Y in mm, theta in degrees); takes effect at once and can be undone. Make it smaller if the Mark leaves the view, larger if the nine points crowd together. PLC integer multiplier: PLC registers hold integers - axis positions and offsets are multiplied by 10^n and rounded when written, divided by 10^n when read; enter n = 1-4 (default 3 = x1000). It must match the PLC program; takes effect at once (the station is reassembled).</translation>
+        </message>
+        <message>
+            <source>标定状态</source>
+            <translation>Calibration status</translation>
+        </message>
+        <message>
+            <source>标定由 PLC 发命令字 6 触发：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，高度差会让比例差一截）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能先做别的步。</source>
+            <translation>Calibration is triggered by the PLC sending command 6: the stage walks the object / calibration point Marks through the calibration walk and every camera that can be calibrated is done in one go (targets on the same camera follow the object); a camera that only shoots targets is calibrated with a calibration point (the stage / robot brings a Mark into its view, added in step 1; this Mark must be at the same height as the Mark that camera shoots in production, a height difference skews the scale). When two cameras are far apart and one base pose cannot see both, give it its own calibration base. You can do other steps before calibration is finished.</translation>
+        </message>
+        <message>
             <source>产品 Mark</source>
             <translation>Product Mark</translation>
+        </message>
+        <message>
+            <source>超限</source>
+            <translation>Out of travel limits</translation>
+        </message>
+        <message>
+            <source>对位求出的单次修正量（平台坐标：X / Y 毫米、θ 度）超出这个范围就判超限（NG、平台不动）；来料偏得多就放宽。改了就生效</source>
+            <translation>If the single correction computed by alignment (platform coordinates: X / Y in mm, theta in degrees) leaves this range it is out of limits (NG, the stage does not move); widen it when parts arrive far off. Takes effect at once</translation>
         </message>
         <message>
             <source>接 PLC 线的 IO 设备（方案 io 段里的；不能是 IO 控制线 line_io.json 用的那台）</source>
@@ -17098,6 +17174,22 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>各阶段都用基本</source>
             <translation>Every shot uses Basic</translation>
+        </message>
+        <message>
+            <source>%1；但 %2 是标定来源：标定走位时件在图里挪动，它的搜索区不跟着走，可能拍丢——换成形状 / 灰度 / 形变匹配，或加一个标定点</source>
+            <translation>%1; but %2 is a calibration source: during the calibration walk the part moves in the image while its search area stays put, so it may be lost - switch to shape / gray / deformable matching, or add a calibration point</translation>
+        </message>
+        <message>
+            <source>标定完成（PLC 触发）</source>
+            <translation>Calibration done (triggered by the PLC)</translation>
+        </message>
+        <message>
+            <source>PLC 发的标定没接（错误码 %1）：%2</source>
+            <translation>Calibrate from the PLC was refused (error %1): %2</translation>
+        </message>
+        <message>
+            <source>标定没成（错误码 %1）：%2</source>
+            <translation>Calibration failed (error %1): %2</translation>
         </message>
         <message>
             <source>；</source>
@@ -17126,14 +17218,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>标定模板</source>
             <translation>Calibration templates</translation>
-        </message>
-        <message>
-            <source>标定走位拍的是这些 Mark（每个标定来源一张：对象位置或标定点）——没训过拍不到、整次标定作废。点卡上的「训练」在下面就地框选、训练，回测通过就生效；都训好了「全部开始」才放开。</source>
-            <translation>Calibration moves capture these Marks (one card per calibration source: object position or calibration point) — untrained ones cannot be found and the whole calibration is void. Press "Train" on a card to box and train it in place below; it takes effect once the back-test passes. "Start all" opens up once all are trained.</translation>
-        </message>
-        <message>
-            <source>「全部开始」发动作 6（标定）：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，高度差会让比例差一截）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能先做别的步。</source>
-            <translation>"Start all" sends action 6 (calibrate): the stage walks the calibration moves carrying the object / calibration-point Marks, and every camera that can be calibrated is done in one go (targets handled by the same camera are calibrated with the object); a camera that only captures the target is calibrated with a calibration point (the stage / robot carries a Mark into its view, added in step 1; that Mark must be at the same height as the Mark the camera captures in production — a height difference skews the scale). When two cameras are far apart and one base pose cannot see both, give it its own calibration base pose. You can do other steps before calibration is finished.</translation>
         </message>
         <message>
             <source>主干按工艺模板生成、锁定；闭环 / 复检是可选的段（不生成，它对应的动作就发不了：关闭环「全流程」发不了，PLC 用「计算」自己走位）。卡槽在「⑥ 运行」的阶段板上挂。改了就生效。</source>
@@ -17268,6 +17352,18 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>On position "%1"</translation>
         </message>
         <message>
+            <source>寄存器里的 1 = %1 mm（角度 %1°）；PLC 程序要按同一个倍率换算</source>
+            <translation>One register count = %1 mm (angle %1 deg); the PLC program must use the same multiplier</translation>
+        </message>
+        <message>
+            <source>走位步长没改成：%1</source>
+            <translation>Walk step not changed: %1</translation>
+        </message>
+        <message>
+            <source>走位步长 %1 = %2%3（下次 PLC 发标定起作用）</source>
+            <translation>Walk step %1 = %2%3 (used the next time the PLC sends calibrate)</translation>
+        </message>
+        <message>
             <source>没有能标的相机</source>
             <translation>No camera can be calibrated</translation>
         </message>
@@ -17286,10 +17382,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>正在拍「%1」：拍回来再点</source>
             <translation>Shooting “%1”: click again when it is back</translation>
-        </message>
-        <message>
-            <source>标定 / 试跑 / 一键调优在跑：跑完再拍、再训</source>
-            <translation>Calibration / trial / one-click tuning running: shoot and train when it finishes</translation>
         </message>
         <message>
             <source>曝光（µs）：改了下发到这个对位工位用的全部相机（%1）、写进方案，能撤销；显示的是第一台的</source>
@@ -17404,18 +17496,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>An action is running: send after it finishes</translation>
         </message>
         <message>
-            <source>标定进行中…</source>
-            <translation>Calibrating…</translation>
-        </message>
-        <message>
-            <source>一次走完全部相机（固定相机：标定点或对象位置；随动 / 眼在手上：世界里固定的 Mark）</source>
-            <translation>Walk all cameras in one go (fixed camera: calibration point or object position; follow / eye-in-hand: a world-fixed Mark)</translation>
-        </message>
-        <message>
-            <source>试跑中：还剩 %1 次</source>
-            <translation>Trial running: %1 left</translation>
-        </message>
-        <message>
             <source>拍料、把此刻的位姿当抓取位写进当前朝向那一槽（机械手 / 平台要停在抓取位、相机拍得到料）</source>
             <translation>Snaps the part and stores the current pose as the grip in the slot of the current orientation (the robot / stage must stand at the grip and the camera must see the part)</translation>
         </message>
@@ -17426,22 +17506,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>发一次「拾取」：拍料、按示教求抓取位姿（只算不走），结果写在这一行</source>
             <translation>Sends one "Pick": snaps the part and solves the grip pose from the teach (calculated, not moved); the result is written on this row</translation>
-        </message>
-        <message>
-            <source>标定没发出去：%1</source>
-            <translation>Calibration not sent: %1</translation>
-        </message>
-        <message>
-            <source>标定完成</source>
-            <translation>Calibration done</translation>
-        </message>
-        <message>
-            <source>标定没成：%1</source>
-            <translation>Calibration failed: %1</translation>
-        </message>
-        <message>
-            <source>标定两分钟没回：到工作台看工步追踪</source>
-            <translation>No calibration reply for two minutes: check the step trace on the workbench</translation>
         </message>
         <message>
             <source>再点一次确认：会删掉 %1 的位置工位（训练好的 Mark 与挂在上面的 %2 个卡槽一起没了）</source>
@@ -17466,10 +17530,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>「%1」的 Mark 还没训练：标定走位要拍它，先在上面那排卡里点「训练」</source>
             <translation>The Mark of "%1" is not trained: the calibration moves capture it — press "Train" on the cards above first</translation>
-        </message>
-        <message>
-            <source>位置「%1」还没设基准：在「③ 产品 Mark」设为基准</source>
-            <translation>Position "%1" has no reference yet: set it on "③ Product Mark"</translation>
         </message>
         <message>
             <source>
@@ -31227,8 +31287,8 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Candidate file already exists (not overwritten): %1</translation>
         </message>
         <message>
-            <source>原点算不出来：模型框减掉掩模之后什么都不剩</source>
-            <translation>Cannot compute the origin: nothing is left of the model box after removing the mask</translation>
+            <source>定位点算不出来：模型框减掉掩模之后什么都不剩</source>
+            <translation>Cannot compute the locating point: nothing is left of the model box after the mask</translation>
         </message>
     </context>
     <context>
@@ -31272,6 +31332,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source> · 比调之前差：%1</source>
             <translation> · worse than before: %1</translation>
+        </message>
+        <message>
+            <source> · 图上还有 %1 处也能匹配（%2）：用「搜索框」把它排除，不然会抓错</source>
+            <translation> - %1 more place(s) in the image also match (%2): exclude them with "Search box", or the wrong one may be picked</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
         <message>
             <source>没跑成：%1</source>
@@ -31422,10 +31490,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>mask</translation>
         </message>
         <message>
-            <source>原点</source>
-            <translation>Origin</translation>
-        </message>
-        <message>
             <source>负区域</source>
             <translation>clutter region</translation>
         </message>
@@ -31478,16 +31542,8 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Train</translation>
         </message>
         <message>
-            <source>模型框、原点画了先进草稿，点「训练」才生效（回测、留版本）；掩模（三种颜色）、擦边在调机时马上重训</source>
-            <translation>The model box and origin go into the draft and take effect on "Train" (back-test, keeps a version); the mask (three colours) and edge erasing retrain right away during setup</translation>
-        </message>
-        <message>
             <source>涂掩模：不关注（红，不参与建模）、不关注但计分（黄，这里有边缘会压低分数）、关注（擦掉）；按住拖就涂，每一笔都能撤销，调机时马上重训</source>
             <translation>Paint the mask: Don't Care (red, left out of the model), Don't Care But Score (yellow, edges here lower the score), Care (erase); drag to paint, every stroke can be undone, retrains right away during setup</translation>
-        </message>
-        <message>
-            <source>单击设原点：改了要训练</source>
-            <translation>Click to set the origin: retrain after changing it</translation>
         </message>
         <message>
             <source>放弃改动</source>
@@ -31614,6 +31670,62 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Search box</translation>
         </message>
         <message>
+            <source>这里也能匹配 %1</source>
+            <translation>Also matches here %1</translation>
+        </message>
+        <message>
+            <source>模型框、定位点画了先进草稿，点「训练」才生效（回测、留版本）；掩模（三种颜色）、擦边在调机时马上重训</source>
+            <translation>Model box and locating point go into the draft and take effect after "Train" (backtest, keeps a version); the mask (three colors) and edge erasing retrain at once during setup</translation>
+        </message>
+        <message>
+            <source>定位点</source>
+            <translation>Locating point</translation>
+        </message>
+        <message>
+            <source>定位点：找到 Mark 时报的就是这个点。在图上点一下把它摆过去，或点「放到图形中心」；改了要训练</source>
+            <translation>Locating point: the point reported when the Mark is found. Click on the image to move it, or click "Center on shape"; train after changing it</translation>
+        </message>
+        <message>
+            <source>放到图形中心</source>
+            <translation>Center on shape</translation>
+        </message>
+        <message>
+            <source>把定位点放到框里那个形状的中心（与框画得正不正无关）；改了要训练</source>
+            <translation>Put the locating point at the center of the shape inside the box (regardless of how well the box is drawn); train after changing it</translation>
+        </message>
+        <message>
+            <source>搜索框：只在框里找。拖一个框马上生效（不用训练），拖手柄再调；图上有好几个一样的东西时用它只认框里那一个</source>
+            <translation>Search box: only search inside the box. Dragging a box takes effect at once (no training); drag the handles to adjust; use it to pick the one inside the box when several identical things are in the image</translation>
+        </message>
+        <message>
+            <source>整幅图</source>
+            <translation>Whole image</translation>
+        </message>
+        <message>
+            <source>清掉搜索框，回到整幅图里找（马上生效）</source>
+            <translation>Clear the search box and search the whole image again (takes effect at once)</translation>
+        </message>
+        <message>
+            <source>测试</source>
+            <translation>Test</translation>
+        </message>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>模板页对着「%1」，工作台上选的是「%2」：没训练。在工作台上点一下要做的那个工具再训</source>
+            <translation>The template page is on "%1" but the bench has "%2" selected: not trained. Click the tool you want on the bench, then train</translation>
+        </message>
+        <message>
+            <source>卡槽</source>
+            <translation>Slots</translation>
+        </message>
+        <message>
+            <source>%1 · 没训练</source>
+            <translation>%1 - not trained</translation>
+        </message>
+        <message>
             <source>拖手柄改搜索框：改了就生效，找到的画在图上</source>
             <translation>Drag the handles to change the search box: takes effect at once, what is found is drawn on the image</translation>
         </message>
@@ -31628,6 +31740,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>拖搜索框、改右边参数，改了就生效</source>
             <translation>Drag the search box and change the parameters on the right: takes effect at once</translation>
+        </message>
+        <message>
+            <source>测试中…</source>
+            <translation>Testing...</translation>
+        </message>
+        <message>
+            <source>现拍一张（产线在跑用最近一帧；不钉成调机图、不动平台），拿线上那份模板找一次：图上画结果，提示行说分数与位置</source>
+            <translation>Shoot one image now (the latest frame while the line runs; not pinned as the setup image, the stage does not move) and search once with the live template: the result is drawn on the image and the hint line gives the score and position</translation>
         </message>
         <message>
             <source>自动（%1）</source>
@@ -32117,10 +32237,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Template "%1": %2</translation>
         </message>
         <message>
-            <source>设模板「%1」的原点</source>
-            <translation>Set the origin of template "%1"</translation>
-        </message>
-        <message>
             <source>改模板「%1」草稿里的%2</source>
             <translation>Change %2 in the draft of template "%1"</translation>
         </message>
@@ -32249,10 +32365,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Painting: each stroke is previewed first (%1 stays online); stop for %2 s or leave the mask tool and it trains for real, one version for this stretch.</translation>
         </message>
         <message>
-            <source>模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。</source>
-            <translation>The model box, mask, clutter region or origin changed and is not trained yet; %1 is still online. After "%2" it is backtested automatically and goes live only if it passes.</translation>
-        </message>
-        <message>
             <source>这个模板还没训练：在图上拖出模型框，再点「%1」。</source>
             <translation>This template is not trained yet: drag a model box on the image, then click "%1".</translation>
         </message>
@@ -32293,8 +32405,76 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Cannot read this image: %1</translation>
         </message>
         <message>
+            <source>先在左边选一条模板</source>
+            <translation>Select a template on the left first</translation>
+        </message>
+        <message>
+            <source>这种工具没有「测试」（只有匹配与几何定位）</source>
+            <translation>This kind of tool has no "Test" (only matching and geometric locators)</translation>
+        </message>
+        <message>
+            <source>这一条还没训练：先训练再测试</source>
+            <translation>This entry is not trained yet: train it before testing</translation>
+        </message>
+        <message>
+            <source>没接上评估</source>
+            <translation>Evaluation is not connected</translation>
+        </message>
+        <message>
+            <source>正在训练 / 回测 / 测试：完了再点</source>
+            <translation>Training / backtesting / testing is running: click again when it is done</translation>
+        </message>
+        <message>
+            <source>测试：拍不了（%1），用眼前这张图找</source>
+            <translation>Test: cannot shoot (%1), searching the image at hand</translation>
+        </message>
+        <message>
+            <source>眼前没有图：先拍一张或「从文件打开…」</source>
+            <translation>No image at hand: shoot one first or use "Open from file..."</translation>
+        </message>
+        <message>
+            <source>测试拍的一张（没钉成调机图）</source>
+            <translation>Image shot for the test (not pinned as the setup image)</translation>
+        </message>
+        <message>
+            <source>测试拍的一张（%1；没钉成调机图）</source>
+            <translation>Image shot for the test (%1; not pinned as the setup image)</translation>
+        </message>
+        <message>
+            <source>测试：没拍到（%1），用眼前这张图找</source>
+            <translation>Test: nothing shot (%1), searching the image at hand</translation>
+        </message>
+        <message>
+            <source>测试：没跑成（%1）</source>
+            <translation>Test: did not run (%1)</translation>
+        </message>
+        <message>
+            <source>测试：没找到（最高分 %1，门限 %2）</source>
+            <translation>Test: not found (best score %1, threshold %2)</translation>
+        </message>
+        <message>
+            <source>，位置 (行 %1, 列 %2)</source>
+            <translation>, position (row %1, col %2)</translation>
+        </message>
+        <message>
+            <source>，角度 %1°</source>
+            <translation>, angle %1 deg</translation>
+        </message>
+        <message>
+            <source>测试：找到了，分数 %1%2%3</source>
+            <translation>Test: found, score %1%2%3</translation>
+        </message>
+        <message>
             <source>改动进了草稿：换回「训练图」或工位的调机图才会马上重训（或点「训练」用眼前这张图训）</source>
             <translation>The change went into the draft: switch back to the "Training image" or the station's setup image to retrain right away (or click "Train" to train on this image)</translation>
+        </message>
+        <message>
+            <source>设模板「%1」的定位点</source>
+            <translation>Set the locating point of template "%1"</translation>
+        </message>
+        <message>
+            <source>第一次训练：定位点自动放到了图形中心（列 %1、行 %2）</source>
+            <translation>First training: the locating point was put at the shape center (col %1, row %2)</translation>
         </message>
         <message>
             <source>没有生效：%1</source>
@@ -32319,6 +32499,26 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>已撤回到 v%1，下一件起使用</source>
             <translation>Reverted to v%1; used from the next part</translation>
+        </message>
+        <message>
+            <source>没有图：先换一张训练图 / 当前帧</source>
+            <translation>No image: switch to a training image / current frame first</translation>
+        </message>
+        <message>
+            <source>模型框里没找到形状的边：定位点没动（框要把 Mark 框住）</source>
+            <translation>No shape edges found in the model box: the locating point did not move (the box must enclose the Mark)</translation>
+        </message>
+        <message>
+            <source>定位点放到图形中心了（列 %1、行 %2）：点「训练」生效</source>
+            <translation>Locating point moved to the shape center (col %1, row %2): click "Train" to apply</translation>
+        </message>
+        <message>
+            <source>清掉「%1」的搜索框</source>
+            <translation>Clear the search box of "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的搜索框</source>
+            <translation>Change the search box of "%1"</translation>
         </message>
         <message>
             <source>只有形状匹配能挂多份模板</source>
@@ -32371,6 +32571,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>（未训练）</source>
             <translation>(not trained)</translation>
+        </message>
+        <message>
+            <source>模型框、掩模、负区域或定位点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。</source>
+            <translation>Model box, mask, clutter region or locating point changed but not trained; %1 is still live. Click "%2" to backtest automatically; it goes live only if it passes.</translation>
         </message>
         <message>
             <source>上次重训没有生效：%1。线上仍用 %2。</source>

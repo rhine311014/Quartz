@@ -291,7 +291,7 @@ TEST_CASE("Q2e-T4 向导改设置：位置表、平台轴向、运动种类与�
     Solution sol = createSolution();
     AssemblyDef wiz = createForSettings(&sol);
     QString strErr;
-    // 20261011 ZJH 向导开着的时候，方案里这个工位被别处改了：挂了卡槽、换了品种、改了超限与基址（这些都不归向导管）
+    // 20261011 ZJH 向导开着的时候，方案里这个工位被别处改了：挂了卡槽、换了品种（不归向导管）、改了超限与基址（20261106 ZJH 现场简化 P5 起归向导管：取向导的）
     AsmSlot slot;
     slot.strName = QStringLiteral("读码");
     slot.nStage = 1;
@@ -323,6 +323,9 @@ TEST_CASE("Q2e-T4 向导改设置：位置表、平台轴向、运动种类与�
     wiz.plc.bEnabled = true;
     wiz.plc.strChannel = QStringLiteral("PLC1");
     wiz.sections.bLoop = false;
+    wiz.limits.dMaxX = 7.0;   // 20261106 ZJH 现场简化 P5：④ 改的超限
+    wiz.plc.nBase = 300;      // 20261106 ZJH 现场简化 P5：⑤ 改的两个基址
+    wiz.motion.nBase = 300;
     AsmTableChange chg;
     REQUIRE_MESSAGE(applyAssemblySettings(&sol, QStringLiteral("装配1"), wiz, &chg, &strErr), strErr.toStdString());
     AssemblyDef got;
@@ -335,11 +338,12 @@ TEST_CASE("Q2e-T4 向导改设置：位置表、平台轴向、运动种类与�
     CHECK(got.plc.bEnabled);
     CHECK(got.plc.strChannel == QStringLiteral("PLC1"));
     CHECK_FALSE(got.sections.bLoop);
-    // 20261011 ZJH 不归向导管的：方案现行那份（向导手上那份是旧的：一个品种、没有卡槽、缺省超限与基址）
+    CHECK(got.limits.dMaxX == doctest::Approx(7.0));   // 20261106 ZJH 现场简化 P5：超限、基址归向导管了（方案里别处改的 3.0 / 200 让位）
+    CHECK(got.plc.nBase == 300);
+    CHECK(got.motion.nBase == 300);
+    // 20261011 ZJH 不归向导管的：方案现行那份（向导手上那份是旧的：一个品种、没有卡槽）
     CHECK(got.lstProducts.size() == 2);
     CHECK(got.nProduct == 1);
-    CHECK(got.limits.dMaxX == doctest::Approx(3.0));
-    CHECK(got.motion.nBase == 200);
     REQUIRE(got.vecSlots.size() == 1);
     CHECK(got.vecSlots.first().strName == QStringLiteral("读码"));
     // 20261011 ZJH 位置表变了走改表那条路：新位置工位建了、主干跟上（没有闭环段）
@@ -448,9 +452,7 @@ TEST_CASE("Q2e 评审 B-I2 向导管的设置一样就是一样：位置表、�
     const AssemblyDef a = createForSettings(&sol);
     AssemblyDef b = a;
     CHECK(sameAssemblySettings(a, b));
-    b.lstProducts << QStringLiteral("品种9");   // 20261011 ZJH 向导不管：不算变
-    b.limits.dMaxX = 9.0;
-    b.motion.nBase = 300;
+    b.lstProducts << QStringLiteral("品种9");   // 20261011 ZJH 向导不管：不算变（20261106 ZJH 超限、基址 P5 起归向导管，挪到下面「算变」）
     CHECK(sameAssemblySettings(a, b));
     auto changed = [&a](const std::function<void(AssemblyDef&)>& fn) {
         AssemblyDef c = a;
@@ -468,6 +470,12 @@ TEST_CASE("Q2e 评审 B-I2 向导管的设置一样就是一样：位置表、�
     CHECK(changed([](AssemblyDef& c) { c.plc.strChannel = QStringLiteral("PLC2"); }));
     CHECK(changed([](AssemblyDef& c) { c.sections.bLoop = false; }));
     CHECK(changed([](AssemblyDef& c) { c.sections.bRecheck = false; }));
+    // 20261106 ZJH 现场简化 P4 / P5：倍率、超限、两个基址只改一项也算变（原来只改它们的提交被当成没改、不生效）
+    CHECK(changed([](AssemblyDef& c) { c.plc.nIntExp = 2; }));
+    CHECK(changed([](AssemblyDef& c) { c.limits.dMaxX = 9.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.limits.dMinD = -9.0; }));
+    CHECK(changed([](AssemblyDef& c) { c.motion.nBase = 300; }));
+    CHECK(changed([](AssemblyDef& c) { c.plc.nBase = 300; }));
 }
 
 // ============================================================================

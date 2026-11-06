@@ -59,6 +59,16 @@ AsmWizardModel freshModel() {
     return m;
 }
 
+// 20261106 ZJH 现场简化 P5：表里只用一台相机时新行挂它——要「相机1 管点 1、相机2 管点 2」的用例加完行后用它把第 2 对（第 3、4 行）挂到相机2
+//（原来靠按点号轮换上去）
+void pairTwoOnCamera2(AsmWizardModel& m) {
+    for (int i = 2; i < 4 && i < m.positionCount(); ++i) {
+        AsmPosition p = m.def().vecPositions.at(i);
+        p.strCamera = QStringLiteral("相机2");
+        m.setPosition(i, p);
+    }
+}
+
 }   // namespace
 
 // 20261103 ZJH P5：步骤走法挪到 AsmSteps（六步随时能点，见 TestAsmSteps.cpp），这里不再核步号
@@ -147,6 +157,27 @@ TEST_CASE("Q2e-T5 对着工位：markCreated 之后对着它、名字锁住") {
     CHECK(m.createdName() == QStringLiteral("装配2"));
 }
 
+// 20261106 ZJH 现场简化 P5（AlignSim 实测：单相机做双目标，新加的位置挂到了方案里另一台相机上）：表里只用了一台相机，新行就挂它；
+// 用了两台照旧按点号轮换
+TEST_CASE("FieldSimplify P5 wizard model: new rows go on the only camera the table uses; with two cameras they rotate by point") {
+    AsmWizardModel m;
+    // 20261106 ZJH 方案里三台：按点号轮换时点 2 会落到「相机2」，与「挂唯一那台」分得开（变异 P5-9：两台时轮换碰巧也落在 Cam1）
+    m.reset(QStringList(), {QStringLiteral("相机1"), QStringLiteral("相机2"), QStringLiteral("Cam1")}, QStringList());
+    AssemblyDef d = m.def();
+    for (AsmPosition& p : d.vecPositions) p.strCamera = QStringLiteral("Cam1");   // 20261106 ZJH 表里全在 Cam1
+    m.setDef(d);
+    m.setPositionCount(m.positionCount() + 2);   // 20261106 ZJH 加一对（点 2）
+    const auto& vec = m.def().vecPositions;
+    CHECK(vec.at(vec.size() - 1).strCamera == QStringLiteral("Cam1"));
+    CHECK(vec.at(vec.size() - 2).strCamera == QStringLiteral("Cam1"));
+    // 20261106 ZJH 两台都用着：照旧按点号轮换（点 3 → 方案里第三台），不挂表里第一台
+    d = m.def();
+    d.vecPositions[0].strCamera = QStringLiteral("相机1");
+    m.setDef(d);
+    m.setPositionCount(m.positionCount() + 1);
+    CHECK(m.def().vecPositions.last().strCamera == QStringLiteral("Cam1"));
+}
+
 // 20261106 ZJH 现场简化 P4：PLC 整数倍率写进草稿的 plc.intExp，钳到 1–4
 TEST_CASE("FieldSimplify P4 wizard model: the PLC integer exponent goes into the draft clamped to 1-4") {
     AsmWizardModel m = freshModel();
@@ -188,6 +219,10 @@ TEST_CASE("Q2e-T5 标定行：管对象的相机按标定库出已标定（残�
     AsmWizardModel m = freshModel();
     m.setPositionCount(4);   // 20261011 ZJH 相机1：目标1、对象1；相机2：目标2、对象2
     REQUIRE(m.positionCount() == 4);
+    // 20261106 ZJH 现场简化 P5：表里只用一台相机时新行挂它——目标2 自己挂到相机2（原来靠按点号轮换上去）
+    AsmPosition p2 = m.def().vecPositions.at(2);
+    p2.strCamera = QStringLiteral("相机2");
+    m.setPosition(2, p2);
     AsmPosition p3 = m.def().vecPositions.at(3);
     p3.strCamera = QStringLiteral("相机1");   // 20261011 ZJH 对象2 也挂到相机1：相机2 只拍目标
     m.setPosition(3, p3);
@@ -675,6 +710,7 @@ TEST_CASE("Q9b-T3 标定行：只拍目标的相机有标定点就能标（基�
     AsmWizardModel m = freshModel();
     m.setPositionCount(4);   // 20261012 ZJH 相机1：目标1、对象1；相机2：目标2、对象2
     REQUIRE(m.positionCount() == 4);
+    pairTwoOnCamera2(m);     // 20261106 ZJH 现场简化 P5：第 2 对自己挂到相机2
     AsmPosition p3 = m.def().vecPositions.at(3);
     p3.strCamera = QStringLiteral("相机1");   // 20261012 ZJH 对象2 也挂到相机1：相机2 只拍目标
     m.setPosition(3, p3);
@@ -792,6 +828,7 @@ TEST_CASE("Q9b 评审 B-I4 换用途时缺省名字跟着换：目标3 → 标�
 TEST_CASE("Q9b 评审 B-I3 同一台相机既有对象位置又有标定点：对象行写明用标定点标，基准位挂在标定点上") {
     AsmWizardModel m = freshModel();
     m.setPositionCount(5);
+    pairTwoOnCamera2(m);     // 20261106 ZJH 现场简化 P5：第 2 对自己挂到相机2
     AsmPosition c = m.def().vecPositions.at(4);   // 20261013 ZJH 第 5 行改成相机1 的标定点
     c.strName = QStringLiteral("标定1");
     c.strCamera = QStringLiteral("相机1");
@@ -1110,6 +1147,7 @@ TEST_CASE("Q10b-T6 wizard model: mount follows the camera; a row moved to anothe
     AsmWizardModel m = freshModel();
     m.setPositionCount(4);   // 20261014 ZJH 目标1 对象1（相机1）、目标2 对象2（相机2）
     REQUIRE(m.positionCount() == 4);
+    pairTwoOnCamera2(m);     // 20261106 ZJH 现场简化 P5：第 2 对自己挂到相机2
     REQUIRE(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机2"));
     CHECK(m.setCameraMount(0, AsmMount::FollowRot) == 2);   // 20261014 ZJH 相机1 两行都换
     CHECK(m.def().vecPositions.at(1).eMount == AsmMount::FollowRot);
@@ -1681,6 +1719,7 @@ TEST_CASE("P2-g4 wizard model: the feed preset stays valid with pick on, with se
     {
         AsmWizardModel m = freshModel();
         m.setPositionCount(4);   // 20261027 ZJH 目标2 / 对象2 在相机2
+        pairTwoOnCamera2(m);     // 20261106 ZJH 现场简化 P5：第 2 对自己挂到相机2
         for (const QString& strCam : {QStringLiteral("相机1"), QStringLiteral("相机2")}) {
             m.setPositionCount(m.positionCount() + 1);
             AsmPosition c = m.def().vecPositions.last();

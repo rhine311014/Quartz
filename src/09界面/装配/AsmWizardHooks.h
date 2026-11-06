@@ -108,6 +108,9 @@ struct AsmWizardHooks {
     // 20261106 ZJH 现场简化 P4（用户 11-06「软件上只需要做好模板选好单位幂，移动步长等」）：② 页直接改「标定走位」的步长——写方案里这个工位流程节点的一个参数
     // （按参数声明校验 / 修正、审计、热更新进运行时；调机态进撤销栈）。写不进交回假、*pErr 说原因；*pFixed（可空）= 修正后实际写进的值
     std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value, QVariant* pFixed, QString* pErr)> fnSetFlowParam;
+    // 20261106 ZJH 现场简化 P6（AlignSim 实测：产线在跑时点「拍」只能钉最近一帧）：停线——同顶栏「停止」（等在跑的动作做完再停）。
+    // 停稳（或没停成）后在界面线程上经 fnDone 回；交回假 = 发不出去（*pErr 说原因）
+    std::function<bool(std::function<void(bool bOk, const QString& strWhy)> fnDone, QString* pErr)> fnStopLine;
 };
 
 }  // namespace quartz::ui

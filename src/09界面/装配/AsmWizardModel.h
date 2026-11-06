@@ -107,6 +107,10 @@ public:
     void setCyclic(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder);
     // 20261106 ZJH 现场简化 P4：PLC 整数倍率 ×10^n 的 n（钳到 1–4；命令字回复与 PLC 运动共用）
     void setPlcIntExp(int nExp);
+    // 20261106 ZJH 现场简化 P5：超限上下限（mm / 度）、命令字与运动输出的基址——照写，合不合法交给第 1 步的校验（原因行点名）
+    void setLimits(const align::AxisMoveLimit& lim) { m_def.limits = lim; }
+    void setPlcBase(int nBase) { m_def.plc.nBase = nBase; }
+    void setMotionBase(int nBase) { m_def.motion.nBase = nBase; }
     // manual / plc（字读写通道）/ 20261012 ZJH Q9a-T4 robot（文本通道：机器人请求）/ 20261018 ZJH Q13e-T5 io（第二个参数是 IO 设备名）；
     // 一个来源（向导里单选）；其余拒并说出处
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);

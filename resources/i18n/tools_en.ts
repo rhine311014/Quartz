@@ -1856,14 +1856,6 @@
             <translation>Origin</translation>
         </message>
         <message>
-            <source>原点列偏移</source>
-            <translation>Origin column offset</translation>
-        </message>
-        <message>
-            <source>原点行偏移</source>
-            <translation>Origin row offset</translation>
-        </message>
-        <message>
             <source>去噪</source>
             <translation>Denoise</translation>
         </message>
@@ -2646,6 +2638,14 @@
         <message>
             <source>定位</source>
             <translation>Locate</translation>
+        </message>
+        <message>
+            <source>定位点列偏移</source>
+            <translation>Locating point column offset</translation>
+        </message>
+        <message>
+            <source>定位点行偏移</source>
+            <translation>Locating point row offset</translation>
         </message>
         <message>
             <source>实轴 1 增量</source>

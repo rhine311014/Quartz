@@ -1480,7 +1480,16 @@ assembly::AsmPosition AsmWizardModel::newRow(int nIndex) const {
     QString strName = (p.eRole == assembly::AsmRole::Target ? QStringLiteral("目标%1") : QStringLiteral("对象%1")).arg(p.nPoint);   // i18n: skip（位置名是数据）
     for (int k = 1; taken(strName); ++k) strName = QStringLiteral("位置%1").arg(k);   // i18n: skip（位置名是数据）
     p.strName = strName;  // 20261031 ZJH 定下名字
-    // 20261011 ZJH 相机：按点号在方案的相机里轮换（点 1 → 第一台、点 2 → 第二台…）
+    // 20261106 ZJH 现场简化 P5（AlignSim 实测：单相机做双目标，新加的位置挂到了方案里另一台「相机1」上）：表里的行只用了一台相机——新行也挂它
+    QStringList lstUsed;   // 20261106 ZJH 表里用到的相机（去重）
+    for (const assembly::AsmPosition& q : m_def.vecPositions) {
+        if (!q.strCamera.isEmpty() && !lstUsed.contains(q.strCamera)) lstUsed << q.strCamera;
+    }
+    if (lstUsed.size() == 1) {
+        p.strCamera = lstUsed.first();   // 20261106 ZJH 只有这一台
+        return p;
+    }
+    // 20261011 ZJH 相机：按点号在方案的相机里轮换（点 1 → 第一台、点 2 → 第二台…；20261106 ZJH 表里空着或用了几台时）
     if (!m_lstCameras.isEmpty()) p.strCamera = m_lstCameras.at((p.nPoint - 1) % m_lstCameras.size());
     return p;   // 20261011 ZJH 交回
 }

@@ -109,7 +109,20 @@ bool addStationRow(vision::Solution* pSol, const ui::NewStationRow& row, const A
     // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件」）：加工位框这一行的图像来源——检测写进它的图像源，对位写进名下位置工位
     vision::StationDef stInspect = vision::Solution::makeInspectionStation(row.strName, lstCams);   // 20261104 ZJH 检测行要加的工位（对位行不用）
     ui::applyImageSource(&stInspect, row.strImageSource, row.strImageFile);                         // 20261104 ZJH 相机 / 没选不写
-    const bool bOk = row.bAlign ? addAlignStation(pSol, row.strName, ui::newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform), pAsm, hooksNoGate, pErr,
+    assembly::AssemblyDef defAlign;   // 20261106 ZJH 对位行的定义（检测行不用）
+    if (row.bAlign) {
+        defAlign = ui::newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform);   // 20261024 ZJH 缺省定义 + 这一行的拍照位置表
+        // 20261106 ZJH 现场简化 P5（AlignSim 实测：两个工位的 PLC / 运动基址缺省都是 100，撞了不知道）：命令字与运动输出用一个不跟方案里别的装配工位撞的基址
+        QVector<assembly::AssemblyDef> vecOthers;   // 20261106 ZJH 方案里已有的装配工位定义
+        for (const vision::StationDef& st : pSol->stations) {
+            assembly::AssemblyDef d;
+            if (vision::isAssemblyStation(st) && assembly::assemblyDefOf(st, &d, nullptr)) vecOthers << d;
+        }
+        const int nBase = assembly::asmFreePlcBase(defAlign, vecOthers);   // 20261106 ZJH 第一个空着的
+        defAlign.plc.nBase = nBase;
+        defAlign.motion.nBase = nBase;   // 20261106 ZJH 两者同址（接同一台 PLC 时共用一份映射）
+    }
+    const bool bOk = row.bAlign ? addAlignStation(pSol, row.strName, defAlign, pAsm, hooksNoGate, pErr,
                                                   row.strImageSource, row.strImageFile)   // 20261024 ZJH ④ 对位
                                 : addInspectionStation(pSol, stInspect, pAsm, hooksNoGate, pErr);   // 20261024 ZJH ④ 检测
     if (!bOk) {   // 20261024 ZJH 拒了：刚记进去的相机退掉（方案一个字节不动）

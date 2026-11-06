@@ -436,6 +436,9 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
     merged.plc.strChannel = def.plc.strChannel;                // 20261011 ZJH PLC 命令字触发通道
     merged.plc.nIntExp = def.plc.nIntExp;                      // 20261106 ZJH 现场简化 P4：PLC 整数倍率（② 页改）
+    merged.plc.nBase = def.plc.nBase;                          // 20261106 ZJH 现场简化 P5：命令字基址（⑤ 页改）
+    merged.motion.nBase = def.motion.nBase;                    // 20261106 ZJH 现场简化 P5：运动输出基址（⑤ 页改）
+    merged.limits = def.limits;                                // 20261106 ZJH 现场简化 P5：超限上下限（④ 页改；原来只能改方案 JSON）
     // 20261012 ZJH Q9a 评审 B-M3：机器人请求——向导管开关与通道；关键字、回复模板方案现行开着时以方案为准，关着（JSON 里没有）时取向导记忆里那份
     if (cur.robotReq.bEnabled) {
         merged.robotReq.bEnabled = def.robotReq.bEnabled;      // 20261012 ZJH 开关
@@ -491,6 +494,10 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && (a.motion.eKind != AsmMotionKind::Plugin || a.motion.strDevice == b.motion.strDevice)   // 20261014 ZJH Q11b 运动设备只在走运动插件时算
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
            && a.plc.nIntExp == b.plc.nIntExp                                           // 20261106 ZJH 现场简化 P4：只改倍率的提交不能当成没改
+           && a.plc.nBase == b.plc.nBase && a.motion.nBase == b.motion.nBase           // 20261106 ZJH 现场简化 P5：只改基址也算改
+           && a.limits.dMinX == b.limits.dMinX && a.limits.dMaxX == b.limits.dMaxX     // 20261106 ZJH 现场简化 P5：超限上下限
+           && a.limits.dMinY == b.limits.dMinY && a.limits.dMaxY == b.limits.dMaxY
+           && a.limits.dMinD == b.limits.dMinD && a.limits.dMaxD == b.limits.dMaxD
            // 20261013 ZJH Q10a-T4 相机同步；20261014 ZJH Q10a 评审 B-I2：软触发时只比开关（向导草稿留着的同步线不算改动，不然来回切一下就整份重装）
            && a.sync.bIo == b.sync.bIo && (!a.sync.bIo || a.sync == b.sync)
            && a.robotReq.bEnabled == b.robotReq.bEnabled

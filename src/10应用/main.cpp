@@ -2637,6 +2637,14 @@ int main(int argc, char* argv[]) {
             }
             return ps;                                                                   // 20261104 ZJH 交回
         };
+        // 20261106 ZJH 现场简化 P6 ①「停线并拍」：同顶栏「停止」（产线运行时裁决权限与忙；停稳后回）
+        wizHooks.fnStopLine = [&lineRt](std::function<void(bool, const QString&)> fnDone, QString*) {
+            lineRt.submit(quartz::vision::LineCommand::Stop, quartz::vision::LineCaller{quartz::vision::LineSource::Ui, QString()}, quartz::vision::LineArgs{},
+                          [fnDone](const quartz::vision::LineResult& res) {
+                              if (fnDone) fnDone(res.bOk, res.strWhy);   // 20261106 ZJH 停稳 / 没停成
+                          });
+            return true;   // 20261106 ZJH 发出去了（成没成看回调）
+        };
         // 20261106 ZJH 现场简化 P4 ② 走位步长：写方案里这个流程节点的一个参数——setParam 按声明校验 / 修正、记审计、热更新进工位与运行时镜像；
         // 调机态登记成一步撤销（同一个键连着改合一步）；别的窗口（编辑器属性表、节点设置）跟着重读
         wizHooks.fnSetFlowParam = [&solution, &registry, &undoSession, &window, &editor, &setup](const QString& strSt, const QString& strNode, const QString& strKey,

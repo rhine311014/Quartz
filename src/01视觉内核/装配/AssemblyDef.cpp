@@ -1822,6 +1822,61 @@ bool asmCheckMotionAxisClaims(const QVector<QPair<QString, AssemblyDef>>& vecDef
 }
 
 // 20261014 ZJH Q11a 评审 A-M6 / B-m4 映射区占用核对（实现在 checkWordClaims）
+namespace {
+// 20261106 ZJH 现场简化 P5 一个工位的 PLC 通用映射区：通道、[起, 止)、用处（地址用 64 位：没校验过的定义里基址可能接近 INT_MAX）
+struct PlcRange {
+    QString strChannel;   // 20261106 ZJH 通道名（去首尾空白）
+    qint64  nBegin = 0;   // 20261106 ZJH 起始地址
+    qint64  nEnd = 0;     // 20261106 ZJH 结束地址（不含）
+    QString strUse;       // 20261106 ZJH 「命令字触发」「运动输出」
+};
+// 20261106 ZJH bAll 真：不论开没开都算（挑基址用）；假：只算开着的命令字、走 PLC 的运动输出（核重叠用）。同通道同基址的两者算一块
+QVector<PlcRange> plcRangesOf(const AssemblyDef& d, bool bAll) {
+    QVector<PlcRange> vec;   // 20261106 ZJH 交回
+    const qint64 nSpan = align::stageAxisCount(d.stage) == 4 ? plcmap::kSpan4 : plcmap::kSpan;   // 20261106 ZJH 映射占的字数
+    const bool bCmd = bAll || d.plc.bEnabled;                         // 20261106 ZJH 命令字算不算
+    const bool bMot = bAll || d.motion.eKind == AsmMotionKind::Plc;   // 20261106 ZJH 运动输出算不算
+    if (bCmd) vec.append(PlcRange{d.plc.strChannel.trimmed(), d.plc.nBase, d.plc.nBase + nSpan, QCoreApplication::translate("AssemblyDef", "命令字触发")});
+    const bool bShared = bCmd && d.motion.strChannel.trimmed() == d.plc.strChannel.trimmed() && d.motion.nBase == d.plc.nBase;   // 20261106 ZJH 两者共用一份
+    if (bMot && !bShared) {
+        vec.append(PlcRange{d.motion.strChannel.trimmed(), d.motion.nBase, d.motion.nBase + nSpan, QCoreApplication::translate("AssemblyDef", "运动输出")});
+    }
+    return vec;
+}
+}   // namespace
+
+// 20261106 ZJH 现场简化 P5 PLC 通用映射跨工位重叠（见头文件）
+QStringList asmPlcMapClashes(const AssemblyDef& self, const QVector<QPair<QString, AssemblyDef>>& vecOthers) {
+    QStringList lst;   // 20261106 ZJH 交回
+    const QVector<PlcRange> vecSelf = plcRangesOf(self, false);   // 20261106 ZJH 自己开着的映射
+    for (const auto& o : vecOthers) {                             // 20261106 ZJH 逐个别的工位
+        for (const PlcRange& b : plcRangesOf(o.second, false)) {
+            for (const PlcRange& a : vecSelf) {
+                if (a.strChannel.isEmpty() || a.strChannel != b.strChannel) continue;   // 20261106 ZJH 不同通道（空名由别的检查管）
+                if (a.nEnd <= b.nBegin || b.nEnd <= a.nBegin) continue;                 // 20261106 ZJH 不重叠
+                // 20261106 ZJH 叠了：点名自己的用处与地址、对方工位与用处、地址（一次多参数替换：通道名、工位名是用户填的）
+                lst << QCoreApplication::translate("AssemblyDef", "%1（通道「%2」地址 %3–%4）与「%5」的%6（地址 %7–%8）重叠：两边会互相改写对方的字，把基址改开")
+                           .arg(a.strUse, a.strChannel, QString::number(a.nBegin), QString::number(a.nEnd - 1), o.first, b.strUse, QString::number(b.nBegin),
+                                QString::number(b.nEnd - 1));
+            }
+        }
+    }
+    return lst;
+}
+
+// 20261106 ZJH 现场简化 P5 给新建工位挑基址（见头文件）
+int asmFreePlcBase(const AssemblyDef& self, const QVector<AssemblyDef>& vecOthers) {
+    const qint64 nSpan = align::stageAxisCount(self.stage) == 4 ? plcmap::kSpan4 : plcmap::kSpan;   // 20261106 ZJH 自己要占的字数
+    QVector<PlcRange> vecTaken;                                          // 20261106 ZJH 别的工位占着的（不论开没开）
+    for (const AssemblyDef& d : vecOthers) vecTaken += plcRangesOf(d, true);
+    for (qint64 nBase = 100; nBase + nSpan <= 65536; nBase += 100) {     // 20261106 ZJH 100、200、300…（最后一个字不超过 65535）
+        const bool bFree = std::none_of(vecTaken.cbegin(), vecTaken.cend(),
+                                        [nBase, nSpan](const PlcRange& r) { return nBase < r.nEnd && r.nBegin < nBase + nSpan; });   // 20261106 ZJH 跟谁都不交叠
+        if (bFree) return static_cast<int>(nBase);
+    }
+    return 100;   // 20261106 ZJH 挑不到（不会：要六百多个工位才占满）
+}
+
 bool asmCheckWordRangeClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
     QVector<QPair<QString, const AssemblyDef*>> vecPtr;   // 20261014 ZJH 转成指针版（不拷）
     vecPtr.reserve(vecDefs.size());   // 20261014 ZJH 一次分配

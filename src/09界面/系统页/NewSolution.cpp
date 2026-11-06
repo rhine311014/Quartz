@@ -97,13 +97,15 @@ assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras,
     // 20261024 ZJH 评审 A-6：运动输出一律模拟——新方案 / 新工位没有现成的通道可指，传通道名会写出指着不存在通道的 PLC 输出（装配期才报）
     assembly::AssemblyDef def = assembly::defaultAssemblyDef(lstCameras, QStringList());
     def.vecPositions = newAlignPositions(nPositions, lstCameras);   // 20261023 ZJH 换成这一行的拍照位置表
-    if (nPositions == 1) {   // 20261026 ZJH P2-g4 上料定位：开环、不复检（同向导「上料定位」芯片）
+    // 20261106 ZJH 现场简化 P5（AlignSim 实测：加工位选「拾取」、1 个位置建出来的是上料定位）：只拾取不论几个位置都照拾取建（目标 / 对象行收起、加料行）
+    const bool bPick = strTemplate == QLatin1String("pick");
+    if (nPositions == 1 && !bPick) {   // 20261026 ZJH P2-g4 上料定位：开环、不复检（同向导「上料定位」芯片）
         def.sections.bLoop = false;          // 20261031 ZJH 上料定位只拍一次，不走闭环
         def.sections.bRecheck = false;       // 20261031 ZJH 也不做复检
     }
     // 20261103 ZJH P5：模板 / 平台不是缺省的，照向导模型那一套换（行按模板调：只拾取收起目标 / 对象、加料行；平台换构型、轴向回那种平台的口径）。
     // 上料定位（1 个位置）只认引导对位：模板不动
-    const bool bTpl = !strTemplate.isEmpty() && strTemplate != QLatin1String("guide") && nPositions != 1;   // 20261103 ZJH 要换模板
+    const bool bTpl = !strTemplate.isEmpty() && strTemplate != QLatin1String("guide") && (nPositions != 1 || bPick);   // 20261103 ZJH 要换模板（20261106 ZJH 拾取 1 个位置也换）
     const bool bPlat = !strPlatform.isEmpty() && strPlatform != QLatin1String("xyd");                     // 20261103 ZJH 要换平台
     if (bTpl || bPlat) {
         ui::AsmWizardModel m;                       // 20261103 ZJH 借向导模型的换法（与六步页改模板 / 平台同一套规则）
@@ -169,7 +171,16 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
         const QString strImageFile = bRowSource ? row.strImageFile : spec.strImageFile;        // 20261104 ZJH 路径
         if (row.bAlign) {   // 20261023 ZJH 对位行：装配工位（位置工位、主干、卡槽一起生成）
             // 20261024 ZJH 缺省定义 + 这一行的拍照位置表（运动输出模拟）；20261104 ZJH 评审：工艺模板 / 平台照这一行选的（同「加工位」框那一路）
-            const assembly::AssemblyDef def = newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform);
+            assembly::AssemblyDef def = newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform);
+            // 20261106 ZJH 现场简化 P5：基址错开前面几行建的装配工位（同加工位框那一路）
+            QVector<assembly::AssemblyDef> vecOthers;   // 20261106 ZJH 这份新方案里已经建好的装配工位
+            for (const vision::StationDef& st : sol.stations) {
+                assembly::AssemblyDef d;
+                if (vision::isAssemblyStation(st) && assembly::assemblyDefOf(st, &d, nullptr)) vecOthers << d;
+            }
+            const int nBase = assembly::asmFreePlcBase(def, vecOthers);   // 20261106 ZJH 第一个空着的
+            def.plc.nBase = nBase;
+            def.motion.nBase = nBase;
             if (!assembly::createAssemblyStation(&sol, row.strName, def, nullptr, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行
             // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件」）：选了图片文件夹 / 单张图片——名下每个位置工位都读它（原来对位行不受影响，一律相机）
             if (!assembly::setPositionImageSources(&sol, row.strName.trimmed(), strSource, strImageFile, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));

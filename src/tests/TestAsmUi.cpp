@@ -6279,6 +6279,16 @@ int scenarioWizard() {
     }
     expect(pumpUntil([&] { return pStrip->chipState(AsmStep::Loop) == AsmStepState::Done; }, 3000), "step 4 ticked once the PLC computed an alignment",
            pStrip->chipTip(AsmStep::Loop));
+    // 20261106 ZJH 现场简化 P5（AlignSim 实测：超限缺省 ±5 mm、界面改不了）：④ 超限框照方案；放宽到 ±20 停手生效进方案
+    expect(pWiz->limitUi(0, false) == -5.0 && pWiz->limitUi(0, true) == 5.0, "P5: the limit boxes show the solution's limits",
+           QStringLiteral("%1 ~ %2").arg(pWiz->limitUi(0, false)).arg(pWiz->limitUi(0, true)));
+    expect(pWiz->setLimitUi(0, -20.0, 20.0), "P5: widen the X limit");
+    pump(1500);
+    pNew = pRig->sol.station(QStringLiteral("装配2"));
+    expect(pNew && qa::assemblyDefOf(*pNew, &dNew, &strWhy) && dNew.limits.dMinX == -20.0 && dNew.limits.dMaxX == 20.0, "P5: the widened limit reaches the solution",
+           QString::number(dNew.limits.dMaxX));
+    // 20261106 ZJH 现场简化 P5：手动触发、仿真运动时 ⑤ 不露基址框
+    expect(!pWiz->setPlcBaseUi(300) && !pWiz->setMotionBaseUi(300), "P5: no base boxes while the trigger is manual and the motion simulated");
     // 20261103 ZJH ⑩ ⑥ 运行：六步页只占一行（还差什么、精度体检），下面阶段板与追踪；PLC 还是手动 / 仿真：还差 ⑤
     expect(pWiz->pressStep(6), "to step 6");
     pump(300);
@@ -9245,7 +9255,21 @@ int scenarioWizardGrab() {
     wh.fnCameras = [r] { return r->sol.cameras.keys(); };
     wh.fnChannels = [] { return QStringList(); };
     wh.fnBusy = [] { return false; };
-    wh.fnStatus = [](const QString&) { return AsmStatusView(); };   // 20261104 ZJH 没开线
+    auto* pLineUp = new bool(false);   // 20261106 ZJH 现场简化 P6：装作产线在跑（故意不释放）
+    auto* pStopCalls = new int(0);     // 20261106 ZJH 停线钩子被叫了几次
+    wh.fnStatus = [pLineUp](const QString&) {   // 20261104 ZJH 没开线（20261106 ZJH 可装作在跑）
+        AsmStatusView v;
+        v.bLineRunning = *pLineUp;
+        return v;
+    };
+    wh.fnStopLine = [pLineUp, pStopCalls](std::function<void(bool, const QString&)> fnDone, QString*) {
+        ++*pStopCalls;
+        QTimer::singleShot(80, qApp, [pLineUp, fnDone] {   // 20261106 ZJH 停稳要一会儿
+            *pLineUp = false;
+            fnDone(true, QString());
+        });
+        return true;
+    };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
     wh.fnPermit = [] { return true; };
     wh.fnMarkTrained = [](const QString&, const QString&) { return false; };
@@ -9494,6 +9518,10 @@ int scenarioWizardGrab() {
         expect(pMarks->pressGrab(strMarkPos), "P5-4: press 「拍」 after the stroke is gone");
         for (int i = 0; i < 60 && pWiz->grabbing(); ++i) pump(50);
         expect(pGrab->lstCalls == QStringList{strMarkSt}, "P5-4: without a stroke it is shot", pGrab->lstCalls.join(QLatin1Char(',')));
+        // 20261106 ZJH 现场简化 P6（AlignSim 实测：拍完图模板面板收起来了）：拍回来就地模板照样开着、对着这一条
+        pump(300);
+        expect(pTpl->isVisible() && pTpl->embedded() && pCtl->current() && pCtl->current()->strStation == strMarkSt,
+               "P6: after a shot the in-place template stays open on the same entry", pCtl->current() ? pCtl->current()->strStation : QString());
     }
     // 20261104 ZJH P5-5：收起模板，右栏满高回来
     expect(pWiz->pressTrainMark(strMarkPos), "P5-5: fold the in-place template");
@@ -9535,6 +9563,22 @@ int scenarioWizardGrab() {
         expect(pMarks->pickLocator(strMarkPos, QString()), "P6-2: back to shape matching");
         pump(1500);
         expect(pMarks->trainText(strMarkPos) == QStringLiteral("训练"), "P6-2: the card's button says 训练 again", pMarks->trainText(strMarkPos));
+    }
+    // 20261106 ZJH 现场简化 P6（AlignSim 实测：产线在跑时点「拍」只能钉最近一帧）：在跑时 ① 露「停线并拍」——点了先停线，停稳后每个位置现拍；停了按钮收起
+    {
+        expect(pWiz->pressStep(1), "P6: to step 1");
+        pump(300);
+        QPushButton* pStop = pWiz->stopGrabButton();
+        expect(pStop && !pStop->isVisible(), "P6: no stop-and-shoot while the line is stopped");
+        *pLineUp = true;
+        expect(pStop && pumpUntil([pStop] { return pStop->isVisible(); }, 2000), "P6: a running line shows stop-and-shoot");
+        if (!pStop) return 1;
+        pGrab->lstCalls.clear();
+        pStop->click();
+        expect(pumpUntil([&] { return !*pLineUp && pGrab->lstCalls.size() == pWiz->shotCards()->positions().size() && !pWiz->grabbing(); }, 8000),
+               "P6: after the stop every position is shot", pGrab->lstCalls.join(QLatin1Char(',')));
+        expect(*pStopCalls == 1, "P6: the line is stopped once", QString::number(*pStopCalls));
+        expect(pumpUntil([pStop] { return !pStop->isVisible(); }, 2000), "P6: stopped, the button goes away");
     }
     if (g_nFails == 0) std::printf("PASS wizardgrab\n");
     return g_nFails == 0 ? 0 : 1;
@@ -9848,6 +9892,13 @@ int scenarioTplSearchBox() {
     } else {
         expect(!pTest->toolTip().isEmpty(), "P4: a greyed test button says why", pTest->toolTip());
     }
+    // 20261106 ZJH 现场简化 P6（AlignSim 实测：换了一个模板，底下还写着上一个的回测结果）：提示行属于上一条时换条目就清
+    emit pPage->controller()->message(QStringLiteral("回测：上一条的结果"), 1);
+    pump(50);
+    expect(pPage->hintShown().contains(QStringLiteral("回测：上一条的结果")), "P6: the hint shows the message for this entry", pPage->hintShown());
+    expect(pPage->focusEntry(kAsm + QStringLiteral("·对象1"), QStringLiteral("Mark"), TplTool::Box), "P6: switch to another entry");
+    pump(300);
+    expect(!pPage->hintShown().contains(QStringLiteral("回测：上一条的结果")), "P6: another entry does not keep the previous entry's backtest text", pPage->hintShown());
     if (g_nFails == 0) std::printf("PASS tplsearch\n");
     return g_nFails == 0 ? 0 : 1;
 }
