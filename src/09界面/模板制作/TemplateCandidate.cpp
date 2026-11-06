@@ -184,7 +184,7 @@ bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVarian
             // 20261031 ZJH 按候选的模型框与掩模算偏移，算不出来就失败
             if (!originOffset(model.value(strRoiKey).toMap(), bHasMaskNow ? &hoMaskNow : nullptr, draft.dOriginRow, draft.dOriginCol, &dRo, &dCo)) {
                 // 20261031 ZJH 报原点算不出来
-                return fail(QCoreApplication::translate("quartz::ui::TemplateCandidate", "原点算不出来：模型框减掉掩模之后什么都不剩"));
+                return fail(QCoreApplication::translate("quartz::ui::TemplateCandidate", "定位点算不出来：模型框减掉掩模之后什么都不剩"));
             }
             model.insert(QStringLiteral("originRow"), dRo);  // 20261031 ZJH 行偏移进建模键
             model.insert(QStringLiteral("originCol"), dCo);  // 20261031 ZJH 列偏移进建模键

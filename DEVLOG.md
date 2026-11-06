@@ -2,6 +2,30 @@
 
 ## [2026-11-06]
 
+### 13:50 - 六步页卡片打开时不按位置跳
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 检查点闸门红 3 条：六步页从卡片就地训练后被「训好跳下一个」跳走（卡还框着原来那张，后面连锁失败）；六步页就地模板的图被位置条挤矮（P5-5 40% 门槛）；Q3-T6「清单只此工位」与 P3 新设计不符。模板页加 setPositionNavEnabled：六步页卡片打开（就地 / 整页）时关（不摆位置条、不跳），收起与其他入口打开；Q3-T6 断言改成「只列这个装配工位的四个位置」
+- **关联功能**: 模板制作（现场简化 P3）
+
+### 13:05 - 双位置一页做完、画面全显示
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`GridTiles.h/.cpp`、`StationGrid.h/.cpp`、`src/tests/TestTemplatePageController.cpp`、`TestGridTiles.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-06「双位置做模板只能看到当前位置，做完一个又要选其他位置；运行时只有选中的一个位置显示实时抓取，另一个根本不显示」。模板页顶加位置条（同一装配工位的全部位置，按钮写训没训），点一下经宿主换过去（就地做时编辑区跟着换，训练前工位校验对得上）；训练通过后自动跳到组里下一个没训好的；生产态「改模板」按装配工位列全部位置（原来只列格子当前那个）。生产网格的合格格（同一台相机几个位置一格）把别的位置 3 s 内的结果与这一帧一起画，各带位置名（纯函数 mergeTileShots，网格记各位置最近一次）
+- **关联功能**: 模板制作、生产画面（现场简化 P3）
+
+### 12:40 - 原点改名定位点并能放到图形中心
+- **修改文件**: `src/09界面/模板制作/TemplateOrigin.h/.cpp`（新增）、`TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`TemplateCandidate.cpp`、`src/09界面/CMakeLists.txt`、`src/06检测工具/02形状匹配/ShapeMatchParams.cpp`、`src/tests/TestTemplateOrigin.cpp`（新增）、`TestTemplatePageController.cpp`、`TestAsmUi.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-06「把界面上的『原点』改名叫『定位点』，定位点可以手动摆放」。模板页文字与形状匹配两个专家档标签改「定位点」（参数分组名是数据，不动）；图上一直画定位点十字（草稿的，否则线上「重心 + 偏移」），定位点工具下点一下摆过去；新按钮「放到图形中心」：在眼前这张图的模型框里（扣掉掩模）提边缘取外接框中心进草稿；位置工位（对位 / 拾取）的 Mark 第一次训练、没设过定位点时训练前自动放到图形中心（普通工位不动，免得跟随工具的框偏）
+- **关联功能**: 模板制作（现场简化 P2）
+
+### 12:00 - 模板页防错与搜索框
+- **修改文件**: `src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`TemplateEffect.h/.cpp`、`TemplateEffectBar.cpp`、`TrainKinds.h/.cpp`、`TemplateAccess.cpp`、`src/07适配层/BacktestJudge.h`、`TemplateEval.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestTemplatePageController.cpp`、`TestTemplateEval.cpp`
+- **修改类型**: 修改
+- **修改内容**: 现场简化 P1（设计 docs/superpowers/specs/2026-11-06-quartz-field-simplify-design.md）。① 换工位后模板页停在上一个工位的模板：编辑区换工位静默选回同名「Mark」不发信号，换完工位补一次就地对齐；就地做时「训练」前实时比对工作台工位，对不上拒训说原因。② 同一模板图上多处匹配不提醒：找到后后台放宽查找个数多找一次，别处过门限的在效果条接提醒（警告色）、图上画红圈和分数。③ 模板页「搜索框」工具：拖框马上写 searchMode=roi + 框（一步撤销、不出版本），「整幅图」清掉
+- **关联功能**: 模板制作（现场简化 P1）
+
 ### 10:00 - 界面经适配层调裁剪撑大
 - **修改文件**: `src/07适配层/RegionClip.h`（新增）、`src/09界面/运行画面/HalconView.cpp`、`src/09界面/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+#include <functional>   // 20261106 ZJH 现场简化 P3：用例换钟
 
 class QGridLayout;   // 20261031 ZJH 前向声明：摆格子的网格布局
 class QLabel;        // 20260915 ZJH M8-T3 第二刀：翻页条
@@ -109,6 +110,14 @@ private:
     QHash<QString, QString>      m_mapTileStation;         // 20261026 ZJH P2-e2 格子键 → 工位（键就是工位名的不记）
     QHash<QString, QString>      m_mapAlias;               // 20261026 ZJH P2-e2b 别名工位 → 合格格的键
     QHash<QString, QStringList>  m_mapTileAliases;         // 20261026 ZJH P2-e2b 合格格的键 → 别名工位
+    // 20261106 ZJH 现场简化 P3：合格格 → 位置工位 → 最近一次的显示包与到达时刻（同一台相机几个位置的结果一起画，见 mergeTileShots）
+    QHash<QString, QHash<QString, TileShot>> m_mapTileShots;
+    std::function<qint64()>      m_fnClockMs;              // 20261106 ZJH 到达时刻取哪个钟（空 = 系统时钟；用例换）
+public:
+    // 20261106 ZJH 用例：换钟（合并窗口不赌真实时长）
+    void setClockFnForTest(std::function<qint64()> fn) { m_fnClockMs = std::move(fn); }
+    static constexpr qint64 s_nMergeWindowMs = 3000;       // 20261106 ZJH 别的位置的结果多新才一起画（毫秒）
+private:
 };
 
 }

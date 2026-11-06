@@ -5125,7 +5125,7 @@ int scenarioTplCols() {
             if (!p || !pCard || !pCard->isAncestorOf(p) || !p->isVisible()) bAll = false;
             if (p) lstSeen << p->text();
         }
-        expect(bAll && lstSeen == QStringList{QStringLiteral("模型框"), QStringLiteral("掩模"), QStringLiteral("原点"), QStringLiteral("擦边"),
+        expect(bAll && lstSeen == QStringList{QStringLiteral("模型框"), QStringLiteral("掩模"), QStringLiteral("定位点"), QStringLiteral("擦边"),
                                               QStringLiteral("重新框"), QStringLiteral("取样")},
                "all six drawing buttons are in the card", lstSeen.join(QLatin1Char(',')));
         bool bAdd = false, bRemove = false;   // 20261104 ZJH 增删模板露着
@@ -7508,15 +7508,16 @@ int scenarioAFace2() {
     expect(pDash && pDash->geometry().x() >= rcPage.x() + rcPage.width(), "the right column does not cover the page",
            pDash ? QStringLiteral("%1 vs %2").arg(pDash->geometry().x()).arg(rcPage.x() + rcPage.width()) : QString());
     // 20261011 ZJH 清单只有这个工位的条目
+    // 20261106 ZJH 现场简化 P3（用户 11-06：双位置做完一个又要回去选另一个）：位置工位的格子——清单列它所属装配工位的全部位置，别的工位不列
     QStringList lstKeys;
     QTreeWidget* pTree = pPage->listWidget();
     for (int i = 0; pTree && i < pTree->topLevelItemCount(); ++i) {
         QTreeWidgetItem* pTop = pTree->topLevelItem(i);
         for (int k = 0; k < pTop->childCount(); ++k) lstKeys << pTop->child(k)->data(0, Qt::UserRole).toString();
     }
-    bool bOnlyPos = !lstKeys.isEmpty();
-    for (const QString& k : lstKeys) bOnlyPos = bOnlyPos && k.startsWith(strPos + QLatin1Char('/'));
-    expect(bOnlyPos, "list shows only this station's entries", lstKeys.join(QLatin1Char(',')));
+    bool bOnlyAsm = lstKeys.contains(strPos + QStringLiteral("/Mark"));   // 20261106 ZJH 这个位置在
+    for (const QString& k : lstKeys) bOnlyAsm = bOnlyAsm && k.startsWith(kAsm + QStringLiteral("·"));   // 20261106 ZJH 全是这个装配工位的位置
+    expect(bOnlyAsm && lstKeys.size() == 4, "list shows the positions of this station's assembly only", lstKeys.join(QLatin1Char(',')));
     // 20261011 ZJH 图像来源固定当前帧；工具只留模型框；训练按钮改字
     expect(pPage->sourceCombo() && !pPage->sourceCombo()->isEnabled() && pPage->sourceCombo()->currentIndex() == static_cast<int>(TplImageSource::Current),
            "image source locked to the current frame");
@@ -9505,6 +9506,243 @@ int scenarioViewAspect() {
     pump(200);
     expect(fnAspect() < 0.01 && fnWhole(), "P5-5: after fitting again a resize refits", fnPartText());
     if (g_nFails == 0) std::printf("PASS viewaspect\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261106 ZJH 现场简化 P1a（AlignSim 实测 11-05）：调机态在模板页做了「目标1」的 Mark，回生产态在左栏选「对象1」再进调机——
+// 模板页还摆着目标1 的模板（页头已是对象1），这时点「训练」会改错模板。换了工位，模板页要么对准这个工位的 Mark，要么不摆出来
+// 20261106 ZJH 现场简化：给台架接一个模板页（钩子同 tplpage：没有生产图、当前帧给灰图、评估器换假的），交回页面（控制器挂在它上）
+TemplatePage* attachFakeTplPage(AsmUiRig* pRig) {
+    TemplatePageHooks h;
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261106 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261106 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);
+    pump(150);
+    return pPage;
+}
+
+int scenarioTplStaleStation() {
+    auto* pRig = new AsmUiRig(true);   // 20261106 ZJH 故意不释放（_Exit 退出）；true = 按位置表建好四个位置工位
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    TemplatePage* pPage = attachFakeTplPage(pRig);
+    TemplatePageController* pCtl = pPage->controller();
+    const QString strT1 = kAsm + QStringLiteral("·目标1");   // 20261106 ZJH 先做的那个位置
+    const QString strO1 = kAsm + QStringLiteral("·对象1");   // 20261106 ZJH 后选的那个位置
+    // 20261106 ZJH 当前条目落在哪个工位（没选中 = 空）
+    const auto fnCurStation = [pCtl] {
+        const TemplateEntry* p = pCtl->current();
+        return p ? p->strStation : QString();
+    };
+    // 20261106 ZJH ① 调机态打开目标1 的 Mark 模板
+    pRig->selectStation(strT1);
+    pRig->enterSetup();
+    pRig->pWin->showTemplatePage(strT1, QStringLiteral("Mark"), 0);
+    pump(300);
+    expect(fnCurStation() == strT1 && pPage->isVisible(), "the template page shows 目标1's Mark", fnCurStation());
+    // 20261106 ZJH ② 回生产态，左栏选对象1，再进调机
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(300);
+    pRig->selectStation(strO1);
+    pRig->enterSetup();
+    pump(300);
+    std::printf("info after switch: visible=%d station=%s setupPage=%d editor=%s/%s\n", pPage->isVisible() ? 1 : 0, qPrintable(fnCurStation()), pRig->pWin->setupPage(),
+                qPrintable(pRig->pEditor->currentStation()), qPrintable(pRig->pEditor->currentNode()));
+    expect(!pPage->isVisible() || fnCurStation() == strO1, "after switching to 对象1 a visible template page is on 对象1, not 目标1", fnCurStation());
+    // 20261106 ZJH ③ 第二道：硬把模板页选回目标1（模拟以后哪条路又没跟上），编辑区还在对象1——点「训练」拒训、说原因、不开作业
+    expect(pPage->embedded() && pRig->pEditor->currentStation() == strO1, "embedded on the bench with the editor on 对象1", pRig->pEditor->currentStation());
+    pCtl->selectNode(strT1, QStringLiteral("Mark"));
+    pump(100);
+    expect(fnCurStation() == strT1, "template page forced back to 目标1", fnCurStation());
+    pPage->trainButton()->click();
+    pump(200);
+    expect(!pCtl->busy() && pPage->hintShown().contains(QStringLiteral("工作台上选的是")), "training refused while the page and the bench disagree", pPage->hintShown());
+    if (g_nFails == 0) std::printf("PASS tplstale\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261106 ZJH 现场简化 P3（用户 11-06：双位置运行时只有一个位置在显示抓取结果，另一个根本不显示）：同一台相机的两个位置一格——
+// 先后来的两条都画在这一格上（各带位置名）；隔了 3 s 以上的那份不再画
+int scenarioGridMerge() {
+    HalconView::setBufferWindowForTest(true);   // 20261106 ZJH 离屏开内存窗口（同 viewaspect）
+    auto* pGrid = new StationGrid();             // 20261106 ZJH 故意不释放（_Exit 退出）
+    pGrid->resize(800, 600);
+    pGrid->show();
+    pump(100);
+    const QString strT1 = kAsm + QStringLiteral("·目标1");
+    const QString strT2 = kAsm + QStringLiteral("·目标2");
+    GridTile tile;   // 20261106 ZJH 合格格：键 = 目标1，别名 = 目标2
+    tile.strKey = strT1;
+    tile.strStation = strT1;
+    tile.lstAlias = {strT2};
+    tile.strTitle = QStringLiteral("装配1 · 相机1 · 目标1、目标2");
+    tile.mapFrameTitle = {{strT1, QStringLiteral("目标1")}, {strT2, QStringLiteral("目标2")}};
+    pGrid->setTiles({tile});
+    pump(100);
+    qint64 nMs = 1000;   // 20261106 ZJH 假钟
+    pGrid->setClockFnForTest([&nMs] { return nMs; });
+    // 20261106 ZJH 一条记录：900×600 的帧 + 一条折线
+    const auto fnRec = [](double dCol, double dRow) {
+        RecordView v;
+        v.bHasFrame = true;
+        auto pFrame = std::make_shared<quartz::abi::Frame>();
+        pFrame->hoImage.GenImageConst("byte", 900, 600);
+        v.pFrame = pFrame;
+        auto pPack = std::make_shared<qv::DisplayPack>();
+        quartz::abi::OverlayItem it;
+        it.kind = quartz::abi::OverlayKind::Polyline;
+        it.pts = {QPointF(dCol, dRow), QPointF(dCol + 10.0, dRow + 10.0)};
+        pPack->overlays = {it};
+        v.pDisplay = pPack;
+        return v;
+    };
+    // 20261106 ZJH 格上此刻画的：折线几条、位置名有哪些
+    const auto fnShown = [pGrid, strT1](int* pLines, QStringList* pNames) {
+        *pLines = 0;
+        pNames->clear();
+        auto* pView = pGrid->view(strT1) ? qobject_cast<HalconView*>(pGrid->view(strT1)->widget()) : nullptr;
+        if (!pView || !pView->displayPack()) return false;
+        for (const quartz::abi::OverlayItem& it : pView->displayPack()->overlays) {
+            if (it.kind == quartz::abi::OverlayKind::Polyline) ++*pLines;
+            if (it.kind == quartz::abi::OverlayKind::Text) *pNames << it.strText;
+        }
+        return true;
+    };
+    pGrid->showRecord(strT1, fnRec(100.0, 200.0));
+    nMs = 1500;
+    pGrid->showRecord(strT2, fnRec(500.0, 210.0));
+    pump(100);
+    int nLines = 0;
+    QStringList lstNames;
+    expect(fnShown(&nLines, &lstNames), "the tile view is a HalconView with a display pack");
+    expect(nLines == 2 && lstNames == QStringList{QStringLiteral("目标1"), QStringLiteral("目标2")}, "both positions drawn on the merged tile",
+           QString::number(nLines) + QLatin1Char(' ') + lstNames.join(QLatin1Char(',')));
+    nMs = 6000;   // 20261106 ZJH 目标1 那份过了 3 s
+    pGrid->showRecord(strT2, fnRec(510.0, 215.0));
+    pump(100);
+    fnShown(&nLines, &lstNames);
+    expect(nLines == 1 && lstNames == QStringList{QStringLiteral("目标2")}, "a stale position is no longer drawn", QString::number(nLines));
+    if (g_nFails == 0) std::printf("PASS gridmerge\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261106 ZJH 现场简化 P3（用户 11-06：双位置做完一个又要回去选另一个）：模板页顶上一排位置（同一装配工位的四个位置），
+// 点一下模板页与编辑区一起换过去；训练通过后自动跳到下一个没训好的位置
+int scenarioTplPositionStrip() {
+    auto* pRig = new AsmUiRig(true);   // 20261106 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    TemplatePage* pPage = attachFakeTplPage(pRig);
+    TemplatePageController* pCtl = pPage->controller();
+    const QString strT1 = kAsm + QStringLiteral("·目标1");
+    const QString strO1 = kAsm + QStringLiteral("·对象1");
+    pRig->selectStation(strT1);
+    pRig->enterSetup();
+    pRig->pWin->showTemplatePage(strT1, QStringLiteral("Mark"), 0);
+    pump(300);
+    const auto fnCur = [pCtl] {
+        const TemplateEntry* p = pCtl->current();
+        return p ? p->strStation : QString();
+    };
+    auto* pStrip = pPage->findChild<QWidget*>(QStringLiteral("tplPosStrip"));
+    expect(pStrip && pStrip->isVisible(), "position strip shown for an assembly position");
+    int nBtns = 0;   // 20261106 ZJH 条上的位置按钮
+    for (QPushButton* p : pPage->findChildren<QPushButton*>()) {
+        if (p->objectName().startsWith(QStringLiteral("tplPos:")) && p->isVisible()) ++nBtns;
+    }
+    expect(nBtns == 4, "four positions on the strip", QString::number(nBtns));
+    auto* pO1 = pPage->findChild<QPushButton*>(QStringLiteral("tplPos:") + strO1 + QStringLiteral("/Mark"));
+    expect(pO1 != nullptr, "对象1 on the strip");
+    if (!pO1) return 1;
+    pO1->click();
+    pump(400);
+    expect(fnCur() == strO1 && pRig->pEditor->currentStation() == strO1, "picking 对象1 moves the page and the bench", fnCur() + QStringLiteral(" / ") + pRig->pEditor->currentStation());
+    // 20261106 ZJH 回目标1，拖框训练：通过后自动跳到下一个没训好的（对象1）
+    auto* pT1 = pPage->findChild<QPushButton*>(QStringLiteral("tplPos:") + strT1 + QStringLiteral("/Mark"));
+    if (!pT1) return 1;
+    pT1->click();
+    pump(400);
+    expect(fnCur() == strT1, "back on 目标1", fnCur());
+    const bool bO1Trained = [&] {
+        for (const TemplateEntry& e : pCtl->groupEntries()) {
+            if (e.strStation == strO1) return pCtl->entryTrained(e);
+        }
+        return true;
+    }();
+    expect(!bO1Trained, "对象1 not trained yet in the rig");
+    emit pPage->strip()->view()->roiDrawn(QVariantMap{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}});
+    pump(200);
+    QSignalSpy spyDone(pCtl, &TemplatePageController::trainFinished);
+    pPage->trainButton()->click();
+    expect(pumpUntil([&] { return spyDone.count() >= 1; }, 20000), "training finished");
+    pump(600);
+    const bool bOk = !spyDone.isEmpty() && spyDone.first().value(0).toBool();
+    expect(bOk, "training passed", pPage->hintShown());
+    expect(!bOk || (fnCur() == strO1 && pRig->pEditor->currentStation() == strO1), "after training 目标1 the page moves on to 对象1", fnCur());
+    if (g_nFails == 0) std::printf("PASS tplstrip\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261106 ZJH 现场简化 P1c（AlignSim 双目标实测：搜索区只能改 JSON）：模板页「搜索框」——拖一个框马上写进方案（searchMode=roi + 框）、
+// 「整幅图」露出来，点了回 full
+int scenarioTplSearchBox() {
+    auto* pRig = new AsmUiRig(true);   // 20261106 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    TemplatePage* pPage = attachFakeTplPage(pRig);
+    const QString strT1 = kAsm + QStringLiteral("·目标1");
+    pRig->selectStation(strT1);
+    pRig->enterSetup();
+    pRig->pWin->showTemplatePage(strT1, QStringLiteral("Mark"), 0);
+    pump(300);
+    // 20261106 ZJH 节点此刻的搜索方式与框
+    const auto fnMode = [pRig, strT1] {
+        const qv::StationDef* pSt = pRig->sol.station(strT1);
+        const qv::FlowNode* pNode = pSt ? pSt->flow.node(QStringLiteral("Mark")) : nullptr;
+        return pNode ? pNode->params.value(QStringLiteral("searchMode")).toString() : QStringLiteral("<no node>");
+    };
+    const auto fnBox = [pRig, strT1] {
+        const qv::StationDef* pSt = pRig->sol.station(strT1);
+        const qv::FlowNode* pNode = pSt ? pSt->flow.node(QStringLiteral("Mark")) : nullptr;
+        return pNode ? pNode->params.value(QStringLiteral("searchRoi")).toMap() : QVariantMap();
+    };
+    QPushButton* pBtn = pPage->toolButton(TplTool::Search);
+    expect(pBtn && pBtn->isVisible() && pBtn->isEnabled(), "search box tool shown on the template page");
+    if (!pBtn) return 1;
+    pBtn->click();
+    pump(200);
+    emit pPage->strip()->view()->roiDrawn(QVariantMap{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 50.0}, {QStringLiteral("r2"), 400.0}, {QStringLiteral("c2"), 600.0}});
+    pump(300);
+    expect(fnMode() == QStringLiteral("roi") && fnBox().value(QStringLiteral("c2")).toDouble() == 600.0, "a dragged search box goes live", fnMode());
+    auto* pClear = pPage->findChild<QPushButton*>(QStringLiteral("tplSearchClear"));
+    expect(pClear && pClear->isVisible(), "whole-image button shown with a search box");
+    if (!pClear) return 1;
+    pClear->click();
+    pump(300);
+    expect(fnMode() == QStringLiteral("full"), "whole image again after clearing", fnMode());
+    // 20261106 ZJH 现场简化 P2：定位点工具下「放到图形中心」露出；这张图是纯灰（框里没有形状）——点了说原因
+    auto* pCenter = pPage->findChild<QPushButton*>(QStringLiteral("tplOriginCenter"));
+    expect(pCenter && !pCenter->isVisible(), "centre-on-shape hidden outside the locating point tool");
+    QPushButton* pOrigin = pPage->toolButton(TplTool::Origin);
+    expect(pOrigin && pOrigin->text() == QStringLiteral("定位点"), "the origin tool is called 定位点", pOrigin ? pOrigin->text() : QString());
+    if (!pCenter || !pOrigin) return 1;
+    pOrigin->click();
+    pump(200);
+    expect(pCenter->isVisible(), "centre-on-shape shown with the locating point tool");
+    pCenter->click();
+    pump(200);
+    expect(pPage->hintShown().contains(QStringLiteral("没找到形状的边")), "no shape in the box: says why", pPage->hintShown());
+    if (g_nFails == 0) std::printf("PASS tplsearch\n");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -14941,6 +15179,10 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("spccompare")) nRc = scenarioSpcCompare();       // 20261029 ZJH 审核 P3b2：各穴对比表写明基线没有波动
     else if (strScenario == QStringLiteral("viewaspect")) nRc = scenarioViewAspect();       // 20261104 ZJH P5-5：窗口重建前改尺寸，图不被拉扁
     else if (strScenario == QStringLiteral("viewclip")) nRc = scenarioViewClip();           // 20261106 ZJH 换上图时撑大界面线程的区域裁剪范围
+    else if (strScenario == QStringLiteral("tplstale")) nRc = scenarioTplStaleStation();    // 20261106 ZJH 现场简化 P1a：换工位后模板页不停在上一个工位的模板
+    else if (strScenario == QStringLiteral("tplsearch")) nRc = scenarioTplSearchBox();      // 20261106 ZJH 现场简化 P1c：模板页画搜索框
+    else if (strScenario == QStringLiteral("tplstrip")) nRc = scenarioTplPositionStrip();   // 20261106 ZJH 现场简化 P3：位置条与训好跳下一个
+    else if (strScenario == QStringLiteral("gridmerge")) nRc = scenarioGridMerge();         // 20261106 ZJH 现场简化 P3：同相机几个位置一格都画
     else if (strScenario == QStringLiteral("wizardsource")) nRc = scenarioWizardSource();   // 20261104 ZJH P5-5：① 卡上选图像来源
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
@@ -15753,6 +15995,42 @@ TEST_CASE("P5-5 image view: resized while its window is being rebuilt the view k
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS viewaspect")));
+}
+
+// 20261106 ZJH 现场简化 P1a（AlignSim 实测 11-05）：换了工位进调机，模板页不许还摆着上一个工位的模板（点训练会改错）
+TEST_CASE("FieldSimplify P1a template page: after switching from 目标1 to 对象1 in production and entering setup, a visible template page is on 对象1, never 目标1") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplstale"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tplstale")));
+}
+
+// 20261106 ZJH 现场简化 P3：同一台相机的几个位置一格时，各位置的抓取结果都画出来（过期的不画）
+TEST_CASE("FieldSimplify P3 production grid: a merged tile draws every position's fresh result under its name, a stale one drops off") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("gridmerge"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS gridmerge")));
+}
+
+// 20261106 ZJH 现场简化 P3：双位置一页做完——位置条换位置、训好自动跳下一个没训好的
+TEST_CASE("FieldSimplify P3 template page: the position strip lists the assembly's positions, picking one moves page and bench, a passed training moves on to the next untrained one") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplstrip"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tplstrip")));
+}
+
+// 20261106 ZJH 现场简化 P1c：模板页上就能画搜索框（原来只能改 JSON），拖了马上生效，「整幅图」清掉
+TEST_CASE("FieldSimplify P1c template page: the search box tool writes searchMode=roi and the box at once; the whole-image button clears it") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplsearch"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tplsearch")));
 }
 
 // 20261106 ZJH AlignSim 实测 11-06：区域裁剪按线程定格，界面线程在别的线程建的图上涂掩模会被裁成 128×128

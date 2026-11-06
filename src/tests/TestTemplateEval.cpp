@@ -213,6 +213,42 @@ TEST_CASE("P6-2 evaluation of geometric locators: found by the assembly port's r
     }
 }
 
+// 20261106 ZJH 现场简化 P1b：要收集实例时（多处匹配诊断），按 rows / cols / scores 收回各实例、分数从高到低；不要时一个不收
+TEST_CASE("FieldSimplify P1b evaluation collects the instances when asked: two identical parts side by side come back as two, highest score first") {
+    EvalDir d;
+    const QString strA = d.path("形状匹配.ref.png");
+    evalPart().WriteImage("png", 0, strA.toStdString().c_str());
+    // 20261106 ZJH 400×200 的图：左半原样一件，右半平移 200 列再一件
+    HImage twin;
+    twin.GenImageConst("byte", 400, 200);
+    twin = twin.ScaleImage(0.0, 30.0);
+    for (double dOff : {0.0, 200.0}) {
+        HRegion rect;
+        rect.GenRectangle1(80.0, 70.0 + dOff, 119.0, 129.0 + dOff);
+        HRegion dot;
+        dot.GenCircle(70.0, 140.0 + dOff, 8.0);
+        twin = twin.PaintRegion(rect, 220.0, "fill");
+        twin = twin.PaintRegion(dot, 220.0, "fill");
+    }
+    LocalTemplateEvaluator ev(evalReg());
+    EvalTarget t = evalTarget(evalFlow(strA), {{QStringLiteral("numMatches"), 4}});
+    t.nCollectInstances = 4;
+    const EvalOutcome o = ev.evaluate(t, twin);
+    INFO(o.strError.toStdString());
+    REQUIRE(o.bRan);
+    REQUIRE(o.vecInstances.size() == 2);
+    CHECK(o.vecInstances.at(0).dScore >= o.vecInstances.at(1).dScore);   // 20261106 ZJH 高分在前
+    CHECK(o.vecInstances.at(1).dScore > 0.9);                           // 20261106 ZJH 两件一模一样
+    // 20261106 ZJH 两件各在一半（原点 = 训练框重心，列 110 / 310）
+    const double dC0 = o.vecInstances.at(0).dCol, dC1 = o.vecInstances.at(1).dCol;
+    CHECK(std::abs(std::min(dC0, dC1) - 110.0) < 2.0);
+    CHECK(std::abs(std::max(dC0, dC1) - 310.0) < 2.0);
+    // 20261106 ZJH 不要收集：一个不收
+    const EvalOutcome none = ev.evaluate(evalTarget(evalFlow(strA), {{QStringLiteral("numMatches"), 4}}), twin);
+    REQUIRE(none.bRan);
+    CHECK(none.vecInstances.isEmpty());
+}
+
 TEST_CASE("P2-t2 evaluation carries the angle, the count and the node time") {
     EvalDir d;
     const QString strA = d.path("形状匹配.ref.png");

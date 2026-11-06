@@ -2696,6 +2696,17 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
     // 20261011 ZJH Q2c 评审 F18：页面的提示也进底栏——页面藏着时（回测在后台跑完）人也看得见「已生效 / 没生效」
     connect(pPage, &TemplatePage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });
     connect(pPage, &TemplatePage::collapseRequested, this, &RunWindow::closeInPlaceTemplate);   // 20261011 ZJH Q3-T6 精简态「收起」
+    // 20261106 ZJH 现场简化 P3：位置条点了别的位置 / 训好了跳下一个——现场改模板（生产态）在页内换；调机态走打开模板页那条路（就地做时编辑区跟着换）
+    connect(pPage, &TemplatePage::positionPicked, this, [this](const QString& strStation, const QString& strNode) {
+        if (!m_pTemplatePage) return;
+        if (!m_strTplInPlace.isEmpty()) {   // 20261106 ZJH 生产态现场改模板：清单已按装配工位列全，页内选中
+            m_pTemplatePage->focusEntry(strStation, strNode, TplTool::Box);
+            return;
+        }
+        showTemplatePage(strStation, strNode, static_cast<int>(TplTool::Box));
+    });
+    // 20261106 ZJH 现场简化 P1a：就地做时「训练」前问一句工作台上此刻选的是哪个工位（编辑区自己的），对不上就拒训；不就地 = 不限
+    pPage->setContextStationFn([this] { return (m_bTplEmbedded && m_pFlowEditor) ? m_pFlowEditor->currentStation() : QString(); });
     // 20261103 ZJH U4：就地做时点「工具面板」——那一格换回这个工具的工作区（输入图、连线、结果），左上「‹ 模板」回来
     connect(pPage, &TemplatePage::workspaceRequested, this, [this] {
         if (!m_bTplEmbedded) return;   // 20261103 ZJH 不在就地做：不理
@@ -2810,6 +2821,8 @@ void RunWindow::openAlignTemplate(const QString& strStationIn, const QString& st
     const QString strOwner = m_pRail ? m_pRail->currentStation() : QString();   // 20261104 ZJH 此刻选中的对位工位
     const bool bInPlace = AppMode::instance().mode() == AppMode::Mode::Setup && m_nSetupPage == 0 && !setupCoverPage() && !m_bInspectionLayout
                           && m_pTemplatePage && m_pAsmWizard && m_pAsmRail && !strOwner.isEmpty() && m_pAsmWizard->station() == strOwner;
+    // 20261106 ZJH 现场简化 P3：六步页从卡片打开——卡片就是位置导航，模板页不另摆位置条、训好也不自己跳（跳了卡还框着原来那张）
+    if (m_pTemplatePage) m_pTemplatePage->setPositionNavEnabled(false);
     if (!bInPlace) {                            // 20261104 ZJH 整页做（原来那一路）
         m_bTplOpenFromAlign = true;             // 20261103 ZJH 这一次是六步页叫的
         showTemplatePage(strStation, strNode, 0);   // 20261103 ZJH 模型框工具
@@ -2854,6 +2867,7 @@ void RunWindow::closeAlignTemplate() {
     m_strAlignTplNode.clear();
     if (m_pTemplatePage && !m_bTplEmbedded) m_pTemplatePage->setEmbedded(false);   // 20261104 ZJH 模板页回整页的样子（检测工位那一路就地着时不动它）
     if (m_pAsmWizard) m_pAsmWizard->setTemplateOpen(QString(), QString());       // 20261104 ZJH 卡片不框了
+    if (m_pTemplatePage) m_pTemplatePage->setPositionNavEnabled(true);            // 20261106 ZJH 现场简化 P3：卡片不管了，按位置切换回来
 }
 
 // 20261031 ZJH 把编辑器顶栏的「新建装配工位」接到本窗口
@@ -3139,6 +3153,8 @@ void RunWindow::setSetupPage(int nPage) {
 // 20261031 ZJH 打开模板制作页并对准某工位某节点与工具，接不住就回工作台说一句
 void RunWindow::showTemplatePage(const QString& strStation, const QString& strNode, int nTool) {
     if (!m_pTemplatePage) return;  // 20261031 ZJH 没有模板制作页
+    // 20261106 ZJH 现场简化 P3：不是六步页卡片叫的（工作台、整页、位置条换过来的）——按位置切换开着
+    if (!m_bTplOpenFromAlign && m_strAlignTplOwner.isEmpty()) m_pTemplatePage->setPositionNavEnabled(true);
     // 20261011 ZJH 工具编号越界按模型框（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     const TplTool eTool = (nTool >= 0 && nTool <= static_cast<int>(TplTool::Clutter)) ? static_cast<TplTool>(nTool) : TplTool::Box;
     // 20261103 ZJH U4：调机态、不是从向导来的——先试工作台上就地做：回工作台、编辑区选中它（选中会把工作区那一格换成模板页）
@@ -3752,11 +3768,15 @@ void RunWindow::syncFlowEditorStation(bool bForce, const QString& strDropHint) {
         if (m_pFlowEditor->reloadStationForNewSolution(strStation)) {  // 20261031 ZJH 真丢了草稿才说
             m_pFooter->showHint(strHint, 8000);                        // 20261031 ZJH 底栏说明草稿作废
         }
+        syncTemplateEmbed();   // 20261106 ZJH 现场简化 P1a：编辑区换了工位，就地的模板页跟上（同下面）
         return;  // 20261031 ZJH 强制重读完
     }
     // 20260922 ZJH 不传节点名：本窗口的左栏也有节点选择，但"打开编辑器时顺便选中某个节点"
     // 是「编辑流程」那个入口的语义，换工位时不该顺手改用户在画布上的选中
     m_pFlowEditor->openStation(strStation);
+    // 20261106 ZJH 现场简化 P1a（AlignSim 实测 11-05）：编辑区换工位时会静默选回同名工具（几个位置工位的定位节点都叫「Mark」），
+    // 选中名没变就不发 selectedNodeChanged——就地的模板页还对着上一个工位的 Mark，点「训练」改错模板。换完工位这里对齐一次
+    syncTemplateEmbed();
 }
 
 // 20260922 ZJH 见头文件。钳掉超过屏幕的那部分——代价是内容被挤或要滚动，
@@ -7565,6 +7585,7 @@ void RunWindow::openInPlaceTemplate(QString strStation, QString strNode) {
     if (!requireSolutionUnlock(tr("生产态改模板"))) return;       // 20261031 ZJH 方案口令没过就不打开
     foundation::Audit::record(QStringLiteral("生产态改模板/%1").arg(strStation), QString(), strNode);   // 20261011 ZJH 留痕（i18n: skip）
     m_strTplInPlace = strStation;  // 20261031 ZJH 记下现场改模板盖的是哪个工位
+    m_pTemplatePage->setPositionNavEnabled(true);          // 20261106 ZJH 现场简化 P3：现场改模板也能按位置换（清单列同一装配工位的全部位置）
     m_pTemplatePage->setProductionMode(true, strStation);   // 20261011 ZJH 精简态：清单只此工位、只留模型框、固定当前帧
     if (!strNode.isEmpty()) m_pTemplatePage->focusEntry(strStation, strNode, TplTool::Box);   // 20261011 ZJH 双击某一行进来的：选中这一条
     applyPanels();   // 20261011 ZJH 盖住第 0–8 列

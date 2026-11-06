@@ -137,6 +137,20 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
     o.dScore = dScore;                  // 20261031 ZJH 写回分数
     o.dThreshold = target.dThreshold;   // 20261026 ZJH P2-t2 评审 I4：效果条的判定线与这里同一个数
     o.bFound = dScore >= target.dThreshold;  // 20261031 ZJH 分数不低于门限才算找到
+    // 20261106 ZJH 现场简化 P1b：要收集实例时，按 rows / cols / scores 三列逐个收（三列长短不一按最短的），再按分数从高到低、截到上限
+    if (target.nCollectInstances > 0) {
+        const QString strPre = target.strNode + QLatin1Char('.');                          // 20261106 ZJH 结果表键前缀
+        const QVariantList lstRows = res.scalars.value(strPre + QStringLiteral("rows"));   // 20261106 ZJH 各实例的行
+        const QVariantList lstCols = res.scalars.value(strPre + QStringLiteral("cols"));   // 20261106 ZJH 各实例的列
+        const QVariantList lstScores = res.scalars.value(strPre + QStringLiteral("scores"));   // 20261106 ZJH 各实例的分数
+        const qsizetype n = std::min({lstRows.size(), lstCols.size(), lstScores.size()});    // 20261106 ZJH 能配齐的个数
+        for (qsizetype i = 0; i < n; ++i) {
+            o.vecInstances.push_back(EvalOutcome::Instance{lstRows.at(i).toDouble(), lstCols.at(i).toDouble(), lstScores.at(i).toDouble()});
+        }
+        // 20261106 ZJH 分数从高到低（同分保持原顺序）
+        std::stable_sort(o.vecInstances.begin(), o.vecInstances.end(), [](const EvalOutcome::Instance& a, const EvalOutcome::Instance& b) { return a.dScore > b.dScore; });
+        if (o.vecInstances.size() > target.nCollectInstances) o.vecInstances.resize(target.nCollectInstances);   // 20261106 ZJH 截到上限
+    }
     return o;  // 20261031 ZJH 返回跑成的评估结果
 }
 

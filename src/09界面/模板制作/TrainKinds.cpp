@@ -150,11 +150,13 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
         k.strMaskKey = keepOne(specs, QStringLiteral("maskFile"));         // 20261031 ZJH 掩模文件
         k.strClutterKey = keepOne(specs, QStringLiteral("clutterFile"));   // 20261011 ZJH Q2c-T10 负区域（进建模：改了要训练）
         k.bOrigin = true;          // 20261102 ZJH 单模板 = 节点级原点偏移，多模板 = 每份的原点十字（原点进摘要：改了要训练）
+        k.bSearchBox = keep(specs, {QStringLiteral("searchMode"), QStringLiteral("searchRoi")}).size() == 2;   // 20261106 ZJH 现场简化 P1c：两个键都在才有搜索框
         return k;                  // 20261031 ZJH 形状匹配到此为止
     }
     if (strType == QLatin1String("NccMatch")) {  // 20261031 ZJH 灰度匹配
         k.lstLive = keep(specs, {QStringLiteral("minScore"), QStringLiteral("scoreMin")});   // 20261011 ZJH 角度窗是建模输入，不在这里
         k.lstModel = keep(specs, nccModelKeys());  // 20261031 ZJH 建模键含角度窗
+        k.bSearchBox = keep(specs, {QStringLiteral("searchMode"), QStringLiteral("searchRoi")}).size() == 2;   // 20261106 ZJH 现场简化 P1c：同形状匹配
         return k;  // 20261031 ZJH 灰度匹配到此为止
     }
     if (strType == QLatin1String("DeformableMatch")) {  // 20261031 ZJH 形变匹配：角度窗是查找期

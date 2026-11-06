@@ -75,6 +75,10 @@ struct FakeScript {
     std::atomic_bool bCandNaNOnSamples{false};     // 20261102 ZJH Q2c 评审 F12：候选在样本上给 NaN 分（找不到时可能就是 NaN）
     std::atomic_bool bNarrowMiss{false};           // 20261102 ZJH 第 1 刀 A5：线上版本在查找范围里找不到、全角度才找到（件转到 −13.2°）
     std::atomic_int  nWideCalls{0};                // 20261102 ZJH 第 1 刀 A5：全角度评估被叫了几次
+    std::atomic_bool bTwin{false};                 // 20261106 ZJH 现场简化 P1b：图上还有一处一样的（收集实例时交回两个）
+    std::atomic_bool bTwinLow{false};              // 20261106 ZJH 现场简化 P1b：还有一处，但分数在门限下（0.30）
+    std::atomic_bool bMissAll{false};              // 20261106 ZJH 现场简化 P1b：线上版本怎么找都找不到（分数 0）
+    std::atomic_int  nMultiCalls{0};               // 20261106 ZJH 现场简化 P1b：收集实例的评估被叫了几次
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
     QStringList      lstModelFiles;                // 20261011 ZJH Q2c 评审 F6：评估收到的 modelFile 覆盖
     // 20261015 ZJH Q12c 评审 B-I4：每次评估看到了什么（节点、目标里那一份的参考图、是不是候选、图的平均灰度）；mutex 护
@@ -126,7 +130,15 @@ public:
             o.nCount = bWide ? 1 : 0;
             o.dAngleDeg = bWide ? -13.2 : std::numeric_limits<double>::quiet_NaN();
         }
+        if (m_p->bMissAll.load() && !bCand) o.dScore = 0.0;   // 20261106 ZJH 现场简化 P1b：线上版本怎么找都找不到
         o.bFound = o.dScore >= t.dThreshold;
+        // 20261106 ZJH 现场简化 P1b：要收集实例时交回各实例（按分数从高到低）；bTwin = 图上还有一处一样的
+        if (t.nCollectInstances > 0) {
+            ++m_p->nMultiCalls;
+            o.vecInstances = {EvalOutcome::Instance{20.0, 15.0, 0.92}};
+            if (m_p->bTwin.load()) o.vecInstances.push_back(EvalOutcome::Instance{20.0, 45.0, 0.90});
+            if (m_p->bTwinLow.load()) o.vecInstances.push_back(EvalOutcome::Instance{20.0, 45.0, 0.30});
+        }
         return o;
     }
 
@@ -211,6 +223,7 @@ struct CtlRig {
     std::unique_ptr<CtlAuditCapture> pAudit;
     std::unique_ptr<TemplatePageController> pCtl;
     const QString strKey = QStringLiteral("工位1/形状匹配");
+    HImage hoCurrent = grayImage(50);   // 20261106 ZJH 现场简化 P2：当前帧（用例可换成带形状的图）
     CtlRig() {
         REQUIRE(tmp.isValid());
         strRecipes = tmp.path() + QStringLiteral("/recipes");
@@ -245,9 +258,9 @@ struct CtlRig {
             r.strProblem = strSampleProblem;
             return r;
         };
-        h.fnCurrentFrame = [](const QString&) {
+        h.fnCurrentFrame = [this](const QString&) {
             auto p = std::make_shared<abi::Frame>();
-            p->hoImage = grayImage(50);
+            p->hoImage = hoCurrent;   // 20261106 ZJH 现场简化 P2：用例可换（缺省灰 50）
             return p;
         };
         h.fnPermitEdit = [this]() {
@@ -2762,6 +2775,282 @@ TEST_CASE("Cut 1 A5 controller: a miss inside a narrow angle window triggers one
     // 20261102 ZJH 节点参数一个没动（全角度只是评估时的覆盖）
     CHECK(pNode->params.value(QStringLiteral("angleStart")).toDouble() == doctest::Approx(0.0));
     CHECK(pNode->params.value(QStringLiteral("angleExtent")).toDouble() == doctest::Approx(5.0));
+}
+
+namespace {
+// 20261106 ZJH 现场简化 P2：64×64 灰底（50）上一个黑方块，行 15–30、列 20–35——外沿亚像素边缘 14.5 / 30.5、19.5 / 35.5，中心 (22.5, 27.5)；
+// 在模型框 (10,10)-(40,40)（重心 25, 25）里偏了 (−2.5, +2.5)
+HImage squareImage() {
+    HImage img = grayImage(200);
+    HRegion sq;
+    sq.GenRectangle1(15.0, 20.0, 30.0, 35.0);
+    return img.PaintRegion(sq, 0.0, "fill");
+}
+// 20261106 ZJH 节点此刻的定位点偏移（行、列）
+QPointF ctlOriginOffset(const CtlRig& rig) {
+    const FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    return pNode ? QPointF(pNode->params.value(QStringLiteral("originCol")).toDouble(), pNode->params.value(QStringLiteral("originRow")).toDouble()) : QPointF(-999, -999);
+}
+// 20261106 ZJH 把台架的「工位1」变成一个装配工位的位置工位（目标1 / 对象1 一对，目标1 = 工位1 的形状匹配）——
+// 位置工位只随所属装配工位的拍照位置表列进清单，所以要有真的装配工位
+void ctlMakePositionStation(CtlRig& rig) {
+    assembly::AssemblyDef def;   // 20261106 ZJH 最小装配定义
+    def.lstProducts = {QStringLiteral("品种1")};
+    for (bool bTarget : {true, false}) {
+        assembly::AsmPosition pos;
+        pos.strName = bTarget ? QStringLiteral("目标1") : QStringLiteral("对象1");
+        pos.strCamera = QStringLiteral("Cam1");
+        pos.eRole = bTarget ? assembly::AsmRole::Target : assembly::AsmRole::Object;
+        pos.nPoint = 1;
+        pos.strStation = bTarget ? QStringLiteral("工位1") : QStringLiteral("工位1·对象1");
+        pos.strMarkNode = QStringLiteral("形状匹配");
+        def.vecPositions.push_back(pos);
+    }
+    StationDef asmSt;   // 20261106 ZJH 装配工位
+    asmSt.strName = QStringLiteral("装配1");
+    quartz::assembly::storeAssemblyDef(&asmSt, def);   // 20261106 ZJH 同 P6-2 用例的存法
+    rig.sol.stations.push_back(asmSt);
+    rig.sol.station(QStringLiteral("工位1"))->extra.insert(QStringLiteral("assemblyOwner"), QStringLiteral("装配1"));
+}
+// 20261106 ZJH 现场简化 P3：再补上对象1 那个位置工位（也有一个形状匹配，没参考图 = 没训过）
+void ctlAddObjectStation(CtlRig& rig) {
+    StationDef st = *rig.sol.station(QStringLiteral("工位1"));   // 20261106 ZJH 抄一份工位1 的流程
+    st.strName = QStringLiteral("工位1·对象1");
+    st.flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("refImage"), QString());
+    rig.sol.stations.push_back(st);
+}
+}   // namespace
+
+// 20261106 ZJH 现场简化 P3（用户 11-06：双位置做完一个又要回去选另一个）：同一装配工位的位置成一组；生产态按其中一个位置过滤时整组都留；
+// 组里下一个没训过的，都训过为空
+TEST_CASE("FieldSimplify P3 controller: positions of one assembly form a group; the production filter keeps the whole group; next untrained skips trained ones") {
+    CtlRig rig;
+    ctlMakePositionStation(rig);
+    ctlAddObjectStation(rig);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));   // 20261106 ZJH 目标1（工位1，有参考图 = 训过）
+    const QVector<TemplateEntry> vec = rig.pCtl->groupEntries();
+    REQUIRE(vec.size() == 2);
+    CHECK(vec.at(1).strStation == QStringLiteral("工位1·对象1"));
+    CHECK(rig.pCtl->nextUntrainedInGroup() == QStringLiteral("工位1·对象1/形状匹配"));
+    // 20261106 ZJH 生产态按目标1 过滤：对象1 也还在
+    rig.pCtl->setStationFilter(QStringLiteral("工位1"));
+    CHECK(rig.pCtl->select(QStringLiteral("工位1·对象1/形状匹配")));
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    // 20261106 ZJH 对象1 也有了参考图：都训过
+    rig.sol.station(QStringLiteral("工位1·对象1"))->flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/形状匹配.ref.png"));
+    CHECK(rig.pCtl->nextUntrainedInGroup().isEmpty());
+    // 20261106 ZJH 普通检测工位：没有组
+    CtlRig plain;
+    REQUIRE(plain.pCtl->select(plain.strKey));
+    CHECK(plain.pCtl->groupEntries().isEmpty());
+    CHECK(plain.pCtl->nextUntrainedInGroup().isEmpty());
+}
+
+namespace {
+// 20261106 ZJH 让台架那个模板回到「还没训练过」：清掉参考图，当前帧换成带方块的图，图像来源用当前帧，拖一个框
+void ctlUntrainedWithSquare(CtlRig& rig) {
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    pNode->params.set(QStringLiteral("refImage"), QString());
+    rig.hoCurrent = squareImage();
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    rig.pCtl->setImageSource(TplImageSource::Current);
+    rig.pCtl->onRoiDrawn(ctlRoi(10, 10, 40, 40));
+}
+}   // namespace
+
+// 20261106 ZJH 现场简化 P2（AlignSim 单目标实测：定位点 = 框中心，框偏 0.7 mm 位置就偏 0.7 mm）：「放到图形中心」——按眼前这张图在模型框里的形状算中心，
+// 进定位点草稿（点「训练」生效）；框里没有形状说原因、定位点不动
+TEST_CASE("FieldSimplify P2 controller: centre-on-shape puts the draft locating point on the shape centre inside the model box; no edges leaves it alone") {
+    {
+        CtlRig rig;
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->centerOrigin());
+        const TemplateDraft d = rig.pCtl->draft();
+        CHECK(d.bOrigin);
+        CHECK(d.dOriginRow == doctest::Approx(22.5).epsilon(0.01));
+        CHECK(d.dOriginCol == doctest::Approx(27.5).epsilon(0.01));
+        double dR = 0.0, dC = 0.0;   // 20261106 ZJH 图上十字画在这里
+        REQUIRE(rig.pCtl->currentOriginPoint(&dR, &dC));
+        CHECK(dR == doctest::Approx(22.5).epsilon(0.01));
+        CHECK(dC == doctest::Approx(27.5).epsilon(0.01));
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 纯灰图：没有形状
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->centerOrigin());
+        CHECK_FALSE(rig.pCtl->draft().bOrigin);
+    }
+}
+
+// 20261106 ZJH 现场简化 P2（用户 11-06 裁定）：位置工位（对位 / 拾取）的 Mark 第一次训练、没设过定位点——训练前自动放到图形中心；
+// 普通工位照旧（框中心，不动人家的跟随工具）；人自己设了定位点不改
+TEST_CASE("FieldSimplify P2 controller: the first training of a position station's Mark centres the locating point on the shape; a normal station or a set point is left alone") {
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位、第一次训练
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        const QPointF off = ctlOriginOffset(rig);
+        CHECK(off.y() == doctest::Approx(-2.5).epsilon(0.01));
+        CHECK(off.x() == doctest::Approx(2.5).epsilon(0.01));
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 普通工位：框中心（偏移 0）
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-9);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-9);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位，但人自己点了定位点：照人的
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        rig.pCtl->onOriginClicked(25.0, 25.0);   // 20261106 ZJH 点在框中心
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-6);
+    }
+}
+
+// 20261106 ZJH 现场简化 P1c（AlignSim 双目标实测：搜索区只能改 JSON）：模板页画搜索框——写 searchMode=roi 与框（角点规整），改了就生效、一步撤销、不出版本；
+// 清掉回整幅图；撤两步方案逐字节回原样；没权限什么都不动
+TEST_CASE("FieldSimplify P1c controller: a search box drawn on the template page goes live as searchMode=roi plus the box in one undo step; clearing returns to the whole image") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    qint64 nMs = 0;   // 20261106 ZJH 假钟：两次改动隔开，不合并
+    session.setClockFn([&nMs] { return nMs; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    CHECK(rig.pCtl->searchBoxCapable());
+    CHECK(rig.pCtl->searchBox().isEmpty());   // 20261106 ZJH 缺省整幅图
+    const QByteArray ba0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->setSearchBox(ctlRoi(30, 50, 10, 5)));   // 20261106 ZJH 反着拖的框
+    pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    CHECK(pNode->params.value(QStringLiteral("searchMode")).toString() == QStringLiteral("roi"));
+    const QVariantMap sr = pNode->params.value(QStringLiteral("searchRoi")).toMap();
+    CHECK(sr.value(QStringLiteral("r1")).toDouble() == doctest::Approx(10.0));
+    CHECK(sr.value(QStringLiteral("r2")).toDouble() == doctest::Approx(30.0));
+    CHECK(sr.value(QStringLiteral("c1")).toDouble() == doctest::Approx(5.0));
+    CHECK(sr.value(QStringLiteral("c2")).toDouble() == doctest::Approx(50.0));
+    CHECK(rig.pCtl->searchBox().value(QStringLiteral("c2")).toDouble() == doctest::Approx(50.0));
+    CHECK(session.stack()->count() == 1);         // 20261106 ZJH 两个键一步
+    CHECK(rig.pCtl->versionRows().isEmpty());     // 20261106 ZJH 查找期：不出版本
+    nMs = 3000;
+    REQUIRE(rig.pCtl->setSearchBox(QVariantMap()));   // 20261106 ZJH 清掉
+    pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    CHECK(pNode->params.value(QStringLiteral("searchMode")).toString() == QStringLiteral("full"));
+    CHECK(rig.pCtl->searchBox().isEmpty());
+    CHECK(session.stack()->count() == 2);
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == ba0);
+    rig.bPermit = false;   // 20261106 ZJH 没权限：什么都不动
+    CHECK_FALSE(rig.pCtl->setSearchBox(ctlRoi(1, 1, 20, 20)));
+    CHECK(session.currentSnapshot() == ba0);
+}
+
+// 20261106 ZJH 现场简化 P1b（AlignSim 双目标实测：两个一模一样的方框，整图只报一个、报哪个随机）：线上版本找到了、节点只找 1 个——
+// 后台多找一次（查找个数放宽）；除最高那个以外还有过门限的，记在这次结果上，效果条接一句提醒并点名分数；节点参数不动
+TEST_CASE("FieldSimplify P1b controller: a found template with a second instance above the pass line gets one multi-match check and the effect bar warns") {
+    CtlRig rig;
+    rig.pScript->bTwin = true;   // 20261106 ZJH 图上还有一处一样的
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    const QVariant varNum = pNode->params.value(QStringLiteral("numMatches"));   // 20261106 ZJH 节点自己的查找个数（应原样不动）
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261106 ZJH 线上那一次回来：找到，多找一次在排
+    CHECK(rig.pCtl->lastEval().bFound);
+    CHECK(rig.pCtl->lastEval().bMultiPending);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261106 ZJH 多找的那一次回来
+    CHECK(rig.pScript->nMultiCalls.load() == 1);
+    CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+    REQUIRE(rig.pCtl->lastEval().vecOthers.size() == 1);
+    CHECK(rig.pCtl->lastEval().vecOthers.first().dCol == doctest::Approx(45.0));
+    CHECK(rig.pCtl->lastEval().vecOthers.first().dScore == doctest::Approx(0.90));
+    const TemplateEffect e = rig.pCtl->currentEffect();
+    CHECK(e.bMultiMatch);
+    CHECK(e.strVerdict.contains(QStringLiteral("也能匹配")));
+    CHECK(e.strVerdict.contains(QStringLiteral("0.90")));
+    CHECK(pNode->params.value(QStringLiteral("numMatches")) == varNum);   // 20261106 ZJH 多找只是评估时的覆盖
+}
+
+// 20261106 ZJH 现场简化 P1b：只有一处过门限不提醒；节点本来就找好几个（要的就是多个）不多找；没找到不多找（那时补的是全角度）
+TEST_CASE("FieldSimplify P1b controller: no multi-match warning with a single passing instance, no extra check when the node already asks for several or when nothing was found") {
+    {
+        CtlRig rig;   // 20261106 ZJH 只有一处
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK(rig.pScript->nMultiCalls.load() == 1);
+        CHECK(rig.pCtl->lastEval().vecOthers.isEmpty());
+        CHECK_FALSE(rig.pCtl->currentEffect().bMultiMatch);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 还有一处，但分数在门限下：不算
+        rig.pScript->bTwinLow = true;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK(rig.pScript->nMultiCalls.load() == 1);
+        CHECK(rig.pCtl->lastEval().vecOthers.isEmpty());
+        CHECK_FALSE(rig.pCtl->currentEffect().bMultiMatch);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 节点本来就找 2 个
+        rig.pScript->bTwin = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("numMatches"), 2);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+        CHECK_FALSE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady, 600));   // 20261106 ZJH 不再有第二次
+        CHECK(rig.pScript->nMultiCalls.load() == 0);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 没找到：补的是全角度，不多找
+        rig.pScript->bTwin = true;
+        rig.pScript->bNarrowMiss = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("angleStart"), 0.0);
+        pNode->params.set(QStringLiteral("angleExtent"), 5.0);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bFound);
+        CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261106 ZJH 全角度那一次
+        CHECK(rig.pScript->nMultiCalls.load() == 0);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 没找到、角度本来就是整圈（不补全角度）：也不多找
+        rig.pScript->bTwin = true;
+        rig.pScript->bMissAll = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("angleStart"), -180.0);
+        pNode->params.set(QStringLiteral("angleExtent"), 360.0);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bFound);
+        CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+        CHECK_FALSE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady, 600));   // 20261106 ZJH 不再有第二次
+        CHECK(rig.pScript->nMultiCalls.load() == 0);
+    }
 }
 
 // 20261102 ZJH 第 1 刀 A5：找到了不补；查找范围本来就是整圈也不补（再找一次也一样）

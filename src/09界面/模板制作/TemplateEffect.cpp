@@ -2,6 +2,7 @@
 #include "TemplateEffect.h"
 
 #include <QCoreApplication>   // 结论 / 信息翻译
+#include <QStringList>        // 20261106 ZJH 现场简化 P1b：别处分数拼成一串
 #include <algorithm>
 #include <cmath>
 
@@ -95,6 +96,18 @@ void markEffectWorse(TemplateEffect* pE, const QString& strWorse) {
     pE->bWorse = true;                       // 20261031 ZJH 效果条据此把结论标红
     pE->strWorse = strWorse;                 // 20261031 ZJH 记下差在哪
     if (pE->bShown) pE->strVerdict += QCoreApplication::translate("quartz::ui::TemplateEffect", " · 比调之前差：%1").arg(strWorse);   // 20261026 ZJH 接在结论后
+}
+
+// 20261106 ZJH 现场简化 P1b：图上还有别处也过门限——结论后接一句提醒（点名几处与分数），效果条据 bMultiMatch 标警告色
+void markEffectMulti(TemplateEffect* pE, const QVector<double>& vecScores) {
+    if (!pE || vecScores.isEmpty()) return;   // 20261106 ZJH 没有别处
+    pE->bMultiMatch = true;                   // 20261106 ZJH 标警告色
+    QStringList lst;                          // 20261106 ZJH 各处分数（两位小数）
+    for (double d : vecScores) lst << QString::number(d, 'f', 2);
+    if (pE->bShown) {
+        pE->strVerdict += QCoreApplication::translate("quartz::ui::TemplateEffect", " · 图上还有 %1 处也能匹配（%2）：用「搜索框」把它排除，不然会抓错")
+                              .arg(vecScores.size()).arg(lst.join(QStringLiteral("、")));   // 20261106 ZJH 接在结论后
+    }
 }
 
 // 20261031 ZJH 角度换成刻度上的相对位置（0 到 1）

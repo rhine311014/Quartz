@@ -23,7 +23,8 @@ void TemplateEffectBar::setEffect(const TemplateEffect& e) {
     if (e.bShown == m_effect.bShown && e.bRan == m_effect.bRan && e.bFound == m_effect.bFound && e.dScore == m_effect.dScore
         && e.dMinScore == m_effect.dMinScore && e.bHasAngle == m_effect.bHasAngle && e.dAngleDeg == m_effect.dAngleDeg
         && e.dBandLowDeg == m_effect.dBandLowDeg && e.dBandHighDeg == m_effect.dBandHighDeg && e.bHasBand == m_effect.bHasBand && e.strVerdict == m_effect.strVerdict
-        && e.strInfo == m_effect.strInfo && e.bWorse == m_effect.bWorse && e.bAngleOutside == m_effect.bAngleOutside)   // 20261102 ZJH 第 1 刀 A5：越界针变了也要重画
+        && e.strInfo == m_effect.strInfo && e.bWorse == m_effect.bWorse && e.bAngleOutside == m_effect.bAngleOutside   // 20261102 ZJH 第 1 刀 A5：越界针变了也要重画
+        && e.bMultiMatch == m_effect.bMultiMatch)   // 20261106 ZJH 现场简化 P1b：多处匹配换色也要重画
         return;
     m_effect = e;  // 20261031 ZJH 记下新的效果数据
     setToolTip(e.strVerdict + QLatin1Char('\n') + e.strInfo);   // 20261026 ZJH 窄了画不全时悬停看全文
@@ -62,7 +63,9 @@ void TemplateEffectBar::paintEvent(QPaintEvent*) {
         return;                    // 20261031 ZJH 没评估过就只有这一行，不画条
     }
     // ---- 第一行：结论 ----
-    const QColor colVerdict = !m_effect.bRan ? t.colorWarnText : ((m_effect.bFound && !m_effect.bWorse) ? t.colorOkText : t.colorNgText);
+    // 20261106 ZJH 现场简化 P1b：找到了但图上还有别处也能匹配——警告色（不是绿：照这样上线会抓错）
+    const QColor colVerdict = !m_effect.bRan ? t.colorWarnText
+                                             : ((m_effect.bFound && !m_effect.bWorse) ? (m_effect.bMultiMatch ? t.colorWarnText : t.colorOkText) : t.colorNgText);
     p.setPen(colVerdict);  // 20261031 ZJH 按上面选好的结论色写
     // 20261031 ZJH 结论写在第一行左侧，放不下截尾
     p.drawText(QRect(rcRow1.left(), rcRow1.top(), nTextW, nLine), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(m_effect.strVerdict, Qt::ElideRight, nTextW));

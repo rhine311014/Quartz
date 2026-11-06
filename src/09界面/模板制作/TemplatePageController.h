@@ -173,6 +173,21 @@ public:
     bool setLocatorRoi(const QString& strKey);       // 换改哪个框（不在露着的里 = 假）
     QStringList locatorParamKeys() const;            // 右栏就地改的参数键（规格顺序；框不算；按显示条件筛掉不露的）
     bool setLive(const QString& strKey, const QVariant& value);   // 改了就生效
+    // 20261106 ZJH 现场简化 P1c：搜索框（只在框里找）。能不能画 = 选中条目的工具有 searchMode 与 searchRoi 两个查找期键；
+    // 线上那个框（searchMode 不是 roi = 空）；写框 = searchMode=roi + 规整后的框（空 = 回整幅图 full），一步撤销、改了就生效、当场重评
+    // 20261106 ZJH 现场简化 P2：定位点放到图形中心——按眼前这张图（点「训练」时用的就是它）在模型框里（扣掉掩模）的形状算中心，
+    // 写进定位点草稿（一步撤销，点「训练」生效）；框里没有形状 / 这种工具没有定位点交回假并说原因
+    // 20261106 ZJH 现场简化 P3（用户 11-06：双位置做完一个又要回去选另一个）：选中条目所在装配工位的全部位置（按拍照位置表顺序；
+    // 选中的不是装配的位置 = 空）、某一条训没训过、同组里选中那条之后（绕回开头）第一个没训过的（都训过 = 空）
+    QVector<TemplateEntry> groupEntries() const;
+    bool                   entryTrained(const TemplateEntry& e) const;
+    QString                nextUntrainedInGroup() const;
+    bool        centerOrigin();
+    // 20261106 ZJH 现场简化 P2：图上该画的定位点——草稿里设过的，否则线上那份（训练域重心 + 偏移，单份形状匹配）；都没有交回假
+    bool        currentOriginPoint(double* pRow, double* pCol) const;
+    bool        searchBoxCapable() const;
+    QVariantMap searchBox() const;
+    bool        setSearchBox(const QVariantMap& roi);
     QVariantMap onlineModel() const { return m_onlineModel; }      // 线上建模键
 
     // ---- 多模板 / 训练集 ----
@@ -314,6 +329,9 @@ private:
     void startEvalCurrent();                          // 线上版本评估当前图（作业空闲时）
     bool wantsWideRetry(const EvalOutcome& o) const;  // 20261102 ZJH 第 1 刀 A5：这次没找到要不要按全角度再找一次（形状匹配、跑成了、没找到、查找范围不满一圈）
     void startWideRetry();                            // 20261102 ZJH 第 1 刀 A5：按上一次的评估目标、角度窗放到整圈再评一次（作业空闲时；忙就作罢）
+    // 20261106 ZJH 现场简化 P1b：这次找到了要不要多找一次看图上有没有别处也过门限（三种匹配、节点只找 1 个）；多找那一次按上一次的目标放宽查找个数
+    bool wantsMultiCheck(const EvalOutcome& o) const;
+    void startMultiCheck();
     bool permit();                                    // 权限（没有就提示）
     // 20261011 ZJH Q2c 评审 F11：权限（框可能开嵌套事件循环，期间回测回来会重列清单）——调用方框前拷好条目，框后核这一条还在
     bool permitFor(const TemplateEntry& e);
@@ -420,6 +438,8 @@ private:
     std::unique_ptr<EvalTarget>          m_pLastEvalTarget;         // 20261102 ZJH 第 1 刀 A5：最近一次发出的线上评估目标（全角度再找一次照它改角度窗；空 = 没记过）
     int                                  m_nWideToken = 0;          // 20261102 ZJH 第 1 刀 A5：全角度那一次的请求号（0 = 没在跑）
     bool                                 m_bWideWanted = false;     // 20261102 ZJH 第 1 刀 A5：刚回来的那次要补全角度（等排着的作业开完再发）
+    int                                  m_nMultiToken = 0;         // 20261106 ZJH 现场简化 P1b：多找那一次的请求号（0 = 没在跑）
+    bool                                 m_bMultiWanted = false;    // 20261106 ZJH 现场简化 P1b：刚回来的那次要多找一次（等排着的作业开完再发）
     Pending                              m_pending;       // 在途训练
     PendingRevert                        m_revert;        // 在途撤回
     // 20261011 ZJH 作业正在评估当前图时，训练 / 撤回先排着（评估一回来就开跑），不拿「作业忙」拒用户

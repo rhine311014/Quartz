@@ -1,6 +1,8 @@
 // 20261011 ZJH Q2c-T8：模板制作页控制器。一条条目的生命周期见 TemplatePageController.h
 #include "TemplatePageController.h"
 #include "TemplateErase.h"   // 20261026 ZJH P2-t5：点选擦边
+#include "TemplateOrigin.h"  // 20261106 ZJH 现场简化 P2：定位点放到图形中心
+#include "Station.h"         // 20261106 ZJH 现场简化 P2：assemblyOwnerOf（位置工位首训自动居中）
 #include "TemplateArtifacts.h"   // 20261026 ZJH P2-t1：训练摘要主干名与读取（stripLastExtension / readModelJsonOf）
 
 #include "ScopedAuditActor.h"   // 20261011 ZJH Q2c 评审 F14：版本与审计记点「训练」的人
@@ -168,9 +170,18 @@ void TemplatePageController::refresh() {
     m_list = templateEntries(m_solution, m_registry);  // 20261102 ZJH 按方案重列模板清单
     if (!m_strStationFilter.isEmpty()) {   // 20261011 ZJH Q3-T6 现场改模板：只留这个工位的条目
         const QString strKeep = m_strStationFilter;                // 20261031 ZJH 要保留的工位名
-        // 20261031 ZJH 删掉别的工位的条目
+        // 20261106 ZJH 现场简化 P3（用户 11-06：双位置做完一个又要回去选另一个）：这个工位是装配的位置工位时，同一装配工位的位置一起留——
+        // 组键取这个工位条目的分组键；它自己没有条目（给的就是装配工位名）就按组键 = 它本身认
+        QString strGroup = strKeep;                                // 20261106 ZJH 要保留的组
+        for (const TemplateEntry& e : m_list.vecEntries) {
+            if (e.strStation == strKeep) {                         // 20261106 ZJH 这个工位的条目：认它的组
+                strGroup = e.strGroupKey;
+                break;
+            }
+        }
+        // 20261031 ZJH 删掉别的工位的条目（20261106 ZJH 同组的位置留着）
         m_list.vecEntries.erase(std::remove_if(m_list.vecEntries.begin(), m_list.vecEntries.end(),
-                                               [&strKeep](const TemplateEntry& e) { return e.strStation != strKeep; }),
+                                               [&strKeep, &strGroup](const TemplateEntry& e) { return e.strStation != strKeep && e.strGroupKey != strGroup; }),
                                 m_list.vecEntries.end());
     }
     m_mapOnline.clear();  // 20261031 ZJH 各条目线上版本号重算
@@ -601,6 +612,8 @@ void TemplatePageController::startEvalCurrent() {
     m_pLastEvalTarget = std::make_unique<EvalTarget>(t);   // 20261102 ZJH 第 1 刀 A5：记下这份目标（没找到时全角度再找一次照它改）
     m_nWideToken = 0;                 // 20261102 ZJH 第 1 刀 A5：新的一次评估：之前在跑的全角度作废（回来时请求号对不上也会丢）
     m_bWideWanted = false;            // 20261102 ZJH 第 1 刀 A5：欠着的全角度也作废
+    m_nMultiToken = 0;                // 20261106 ZJH 现场简化 P1b：之前在跑的多找一次作废（同全角度）
+    m_bMultiWanted = false;           // 20261106 ZJH 现场简化 P1b：欠着的多找一次也作废
     m_pJob->startEval(t, m_hoImage, ++m_nEvalToken);  // 20261031 ZJH 发评估，请求号加一
 }
 
@@ -634,6 +647,36 @@ void TemplatePageController::startWideRetry() {
     }
 }
 
+// 20261106 ZJH 现场简化 P1b（AlignSim 双目标实测：两个一模一样的方框，整图只报一个、报哪个随机）：线上那一次找到了，
+// 要不要多找一次看图上有没有别处也过门限——三种匹配、节点只找 1 个才多找（找好几个的本来就要多个）
+bool TemplatePageController::wantsMultiCheck(const EvalOutcome& o) const {
+    if (!o.bRan || !o.bFound || !m_pLastEvalTarget) return false;   // 20261106 ZJH 没跑成 / 没找到（那时补全角度）/ 没有可照的目标
+    const TemplateEntry* pE = current();                             // 20261106 ZJH 选中的条目
+    if (!pE) return false;
+    const QString& strType = pE->strToolType;                        // 20261106 ZJH 只看三种匹配
+    if (strType != QLatin1String("ShapeMatch") && strType != QLatin1String("NccMatch") && strType != QLatin1String("DeformableMatch")) return false;
+    const vision::StationDef* pSt = m_solution.station(pE->strStation);                 // 20261106 ZJH 条目所在工位
+    const vision::FlowNode* pNode = pSt ? pSt->flow.node(pE->strNode) : nullptr;        // 20261106 ZJH 节点
+    return pNode && pNode->params.value(QStringLiteral("numMatches"), 1).toInt() <= 1;  // 20261106 ZJH 节点只找 1 个才多找
+}
+
+// 20261106 ZJH 现场简化 P1b：按上一次的目标、查找个数放宽到 4 再评一次并收集实例；作业忙就作罢（只是诊断，不挤人点的训练）。覆盖只在评估的流程拷贝里
+void TemplatePageController::startMultiCheck() {
+    m_bMultiWanted = false;   // 20261106 ZJH 欠着的这一次现在处理
+    if (!m_pJob || m_pJob->busy() || !m_pLastEvalTarget || !m_hoImage.IsInitialized()) {   // 20261106 ZJH 发不了
+        m_lastEval.bMultiPending = false;   // 20261106 ZJH 不再说「正在多找」
+        return;
+    }
+    EvalTarget t = *m_pLastEvalTarget;                          // 20261106 ZJH 照上一次的目标（压低的门限只用来拿低分，判过门限仍按 dThreshold）
+    t.overrides.insert(QStringLiteral("numMatches"), 4);        // 20261106 ZJH 多找几个
+    t.nCollectInstances = 4;                                    // 20261106 ZJH 收回各实例
+    m_nMultiToken = ++m_nEvalToken;                             // 20261106 ZJH 它就是最新的一次（之后有新评估会把它顶掉）
+    if (!m_pJob->startEval(t, m_hoImage, m_nMultiToken)) {      // 20261106 ZJH 发不出
+        m_nMultiToken = 0;
+        m_lastEval.bMultiPending = false;
+    }
+}
+
 // 20261031 ZJH 评估作业回来：撤回那次就写回，最新那次就记下画图，再补排着的作业
 void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
     if (m_revert.bActive && m_nRevertToken != 0 && nToken == m_nRevertToken) {  // 20261031 ZJH 是撤回那次的评估
@@ -662,15 +705,29 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
         m_lastEval.bWideFound = o.bRan && o.bFound;    // 20261102 ZJH 找没找到（同一个门限）
         m_lastEval.dWideAngleDeg = o.dAngleDeg;        // 20261102 ZJH 找到的角度（效果条据此判越界）；叠加图仍是线上那一次的
         emit imageReady();  // 20261102 ZJH 通知页面重画（效果条换结论）
+    } else if (nToken == m_nEvalToken && m_nMultiToken != 0 && nToken == m_nMultiToken) {   // 20261106 ZJH 现场简化 P1b：多找那一次回来了
+        m_nMultiToken = 0;                       // 20261106 ZJH 没在跑了
+        m_lastEval.bMultiPending = false;        // 20261106 ZJH 不再说「正在多找」
+        m_lastEval.vecOthers.clear();
+        // 20261106 ZJH 最高那个是线上那一次报的那一件；其余过门限的（判法同 bFound）记下——叠加图仍是线上那一次的，页面另补标记。
+        // 门限取发出去的那份目标（多找那次照它抄的），不靠评估器回填
+        const double dPass = m_pLastEvalTarget ? m_pLastEvalTarget->dThreshold : o.dThreshold;
+        for (qsizetype i = 1; i < o.vecInstances.size(); ++i) {
+            if (o.vecInstances.at(i).dScore >= dPass) m_lastEval.vecOthers.push_back(o.vecInstances.at(i));
+        }
+        emit imageReady();  // 20261106 ZJH 通知页面重画（效果条接提醒、图上补标记）
     } else if (nToken == m_nEvalToken) {  // 20261031 ZJH 是最新那次评估
         m_lastEval = o;   // 20261011 ZJH 最新那次：画到图上（更早的请求回来就丢）
         m_bPreviewShown = false;   // 20261104 ZJH P5-6b 线上那份的评估：不再是预览
         m_bWideWanted = wantsWideRetry(o);             // 20261102 ZJH 第 1 刀 A5：没找到、范围不满一圈：要补一次全角度
         m_lastEval.bWidePending = m_bWideWanted;       // 20261102 ZJH 效果条先写「正在全角度再找一次」
+        m_bMultiWanted = wantsMultiCheck(o);           // 20261106 ZJH 现场简化 P1b：找到了、节点只找 1 个：多找一次
+        m_lastEval.bMultiPending = m_bMultiWanted;
         emit imageReady();  // 20261031 ZJH 通知页面重画
     }
     startQueued();          // 20261031 ZJH 补上排着的作业
     if (m_bWideWanted) startWideRetry();   // 20261102 ZJH 第 1 刀 A5：排着的作业先开（人点的训练优先），作业还空着才补全角度
+    if (m_bMultiWanted) startMultiCheck();   // 20261106 ZJH 现场简化 P1b：同上（两者互斥：一个只在没找到时、一个只在找到时）
     emit changed();         // 20261031 ZJH 通知页面刷新
 }
 
@@ -858,7 +915,7 @@ void TemplatePageController::onOriginClicked(double dRow, double dCol) {
     d.dOriginRow = dRow;  // 20261031 ZJH 原点行
     d.dOriginCol = dCol;  // 20261031 ZJH 原点列
     // 20261031 ZJH 登记一步草稿撤销
-    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "设模板「%1」的原点").arg(entryTitle(*pE)), m_strSelected, bHad, before);
+    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "设模板「%1」的定位点").arg(entryTitle(*pE)), m_strSelected, bHad, before);
     emit changed();       // 20261031 ZJH 通知页面刷新
 }
 
@@ -1294,7 +1351,7 @@ bool TemplatePageController::train() {
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：先换一张训练图 / 当前帧 / 最近一张 NG 图"), 2);
         return false;  // 20261031 ZJH 不训
     }
-    const TemplateDraft d = draft();  // 20261031 ZJH 点训练这一刻的草稿
+    TemplateDraft d = draft();  // 20261031 ZJH 点训练这一刻的草稿（20261106 ZJH 位置工位首训可能补上定位点，所以不是 const）
     const bool bTrained = isTrained(m_onlineModel);  // 20261031 ZJH 线上有没有模型
     if (!bTrained && !d.bRoi) {                      // 20261031 ZJH 没训练过又没拖模型框
         // 20261031 ZJH 警示级提示：先拖出模型框
@@ -1307,6 +1364,23 @@ bool TemplatePageController::train() {
     const bool bLegacy = bTrained && m_nOnline == 0;
     const int nVersion = bLegacy ? nMax + 2 : nMax + 1;  // 20261031 ZJH 要先登记原有那份时新版本号再往后一个
     const TrainKeys keys = trainKeysOf(e.strToolType, m_registry.paramSpecs(e.strToolType));  // 20261031 ZJH 条目的键集
+    // 20261106 ZJH 现场简化 P2（用户 11-06 裁定）：位置工位（对位 / 拾取）的 Mark 第一次训练、人没设过定位点——训练前把定位点放到框里形状的中心。
+    // 只做第一次：之后重训定位点跳了会把基准带偏；普通工位不做（后面挂着跟随工具）；算不出（框里没有边）就照旧用框中心
+    if (!bTrained && !d.bOrigin && keys.bOrigin && e.nTemplate < 0) {
+        const vision::StationDef* pStOwn = m_solution.station(e.strStation);   // 20261106 ZJH 条目所在工位
+        if (pStOwn && !vision::assemblyOwnerOf(*pStOwn).isEmpty()) {           // 20261106 ZJH 是装配的位置工位
+            HalconCpp::HRegion hoMask;                                         // 20261106 ZJH 掩模（没有就留空）
+            currentMaskRegion(&hoMask);
+            double dRow = 0.0, dCol = 0.0;                                     // 20261106 ZJH 形状中心
+            if (shapeCenterInRoi(m_hoImage, d.bRoi ? d.roi : displayRoi(), hoMask, &dRow, &dCol)) {
+                d.bOrigin = true;        // 20261106 ZJH 这一次训练带上定位点
+                d.dOriginRow = dRow;
+                d.dOriginCol = dCol;
+                emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "第一次训练：定位点自动放到了图形中心（列 %1、行 %2）")
+                                 .arg(dCol, 0, 'f', 1).arg(dRow, 0, 'f', 1), 1);
+            }
+        }
+    }
     const CandidateImage img{m_hoImage, m_strImageFile, m_strImageLabel};                     // 20261031 ZJH 训练图及其来源文件与说法
     // 20261015 ZJH Q12c-T5 ① 界面线程：拍快照、立刻置「训练中」（busy 为真：第二次训练 / 撤回都拒、清单状态字「训练中」），写候选交给 IO 线程
     const auto pWrite = std::make_shared<CandidateWrite>();   // 20261015 ZJH 这次写候选（界面线程与 IO 线程共用）
@@ -1965,6 +2039,135 @@ bool TemplatePageController::setLive(const QString& strKey, const QVariant& valu
     return true;          // 20261031 ZJH 改成了
 }
 
+// 20261106 ZJH 现场简化 P3：选中条目所在装配工位的全部位置（见头文件）
+QVector<TemplateEntry> TemplatePageController::groupEntries() const {
+    const TemplateEntry* pE = current();   // 20261106 ZJH 选中的条目
+    // 20261106 ZJH 组键就是工位自己 = 检测工位（不是装配的位置）：没有位置条
+    if (!pE || pE->strGroupKey.isEmpty() || pE->strGroupKey == pE->strStation) return {};
+    QVector<TemplateEntry> vec;            // 20261106 ZJH 同组、按清单顺序（= 拍照位置表顺序，卡槽排在后面）
+    for (const TemplateEntry& e : m_list.vecEntries) {
+        if (e.strGroupKey != pE->strGroupKey) continue;   // 20261106 ZJH 别的组
+        const vision::StationDef* pSt = m_solution.station(e.strStation);   // 20261106 ZJH 只要位置工位里的（卡槽在记录工位 / 位置工位里也算：它们也要训）
+        if (!pSt) continue;
+        vec.push_back(e);
+    }
+    return vec.size() > 1 ? vec : QVector<TemplateEntry>();   // 20261106 ZJH 只有一个位置：不用条
+}
+
+// 20261106 ZJH 现场简化 P3：某一条训没训过（同清单状态的判法：参考图非空或模型文件读得到）
+bool TemplatePageController::entryTrained(const TemplateEntry& e) const {
+    if (e.eKind != TrainKind::Template) return true;   // 20261106 ZJH 几何定位 / 训练集：不用训，当训过
+    return isModelTrained(readEntryModel(m_solution, m_registry, e), m_hooks.strRecipesDir);
+}
+
+// 20261106 ZJH 现场简化 P3：同组里选中那条之后第一个没训过的（见头文件）
+QString TemplatePageController::nextUntrainedInGroup() const {
+    const QVector<TemplateEntry> vec = groupEntries();   // 20261106 ZJH 同组
+    const TemplateEntry* pE = current();
+    if (vec.isEmpty() || !pE) return QString();
+    qsizetype nAt = 0;                                    // 20261106 ZJH 选中那条在组里的位置
+    for (qsizetype i = 0; i < vec.size(); ++i) {
+        if (vec.at(i).key() == pE->key()) nAt = i;
+    }
+    for (qsizetype k = 1; k < vec.size(); ++k) {          // 20261106 ZJH 从下一条起绕一圈（不含自己）
+        const TemplateEntry& e = vec.at((nAt + k) % vec.size());
+        if (!entryTrained(e)) return e.key();
+    }
+    return QString();   // 20261106 ZJH 都训过
+}
+
+// 20261106 ZJH 现场简化 P2：定位点放到图形中心（见头文件）
+bool TemplatePageController::centerOrigin() {
+    const TemplateEntry* pE = current();   // 20261106 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Template || !currentKeys().bOrigin) return false;   // 20261106 ZJH 这种工具没有定位点
+    if (!m_hoImage.IsInitialized()) {      // 20261106 ZJH 没有图
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：先换一张训练图 / 当前帧"), 2);
+        return false;
+    }
+    HalconCpp::HRegion hoMask;             // 20261106 ZJH 掩模（没有就留空）
+    currentMaskRegion(&hoMask);
+    double dRow = 0.0, dCol = 0.0;         // 20261106 ZJH 形状中心
+    if (!shapeCenterInRoi(m_hoImage, displayRoi(), hoMask, &dRow, &dCol)) {
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框里没找到形状的边：定位点没动（框要把 Mark 框住）"), 2);
+        return false;
+    }
+    onOriginClicked(dRow, dCol);           // 20261106 ZJH 同在图上点一下：进草稿、登记一步撤销
+    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "定位点放到图形中心了（列 %1、行 %2）：点「训练」生效")
+                     .arg(dCol, 0, 'f', 1).arg(dRow, 0, 'f', 1), 1);
+    return true;
+}
+
+// 20261106 ZJH 现场简化 P2：图上该画的定位点（见头文件）
+bool TemplatePageController::currentOriginPoint(double* pRow, double* pCol) const {
+    if (!pRow || !pCol) return false;
+    const TemplateEntry* pE = current();   // 20261106 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Template || !currentKeys().bOrigin) return false;   // 20261106 ZJH 这种工具没有定位点
+    const TemplateDraft& d = draft();      // 20261106 ZJH 草稿里设过：画它
+    if (d.bOrigin) {
+        *pRow = d.dOriginRow;
+        *pCol = d.dOriginCol;
+        return true;
+    }
+    if (pE->nTemplate >= 0) return false;  // 20261106 ZJH 多模板那一份的线上定位点在模板清单里，这里不画
+    const QJsonObject o = currentModelJson();   // 20261106 ZJH 线上训练摘要
+    if (!o.contains(QStringLiteral("domainCentroidRow")) || !o.contains(QStringLiteral("domainCentroidCol"))) return false;   // 20261106 ZJH 没训过 / 老摘要
+    *pRow = o.value(QStringLiteral("domainCentroidRow")).toDouble() + o.value(QStringLiteral("originRow")).toDouble();   // 20261106 ZJH 重心 + 偏移
+    *pCol = o.value(QStringLiteral("domainCentroidCol")).toDouble() + o.value(QStringLiteral("originCol")).toDouble();
+    return std::isfinite(*pRow) && std::isfinite(*pCol);
+}
+
+// 20261106 ZJH 现场简化 P1c：选中条目的工具能不能画搜索框（两个键都是查找期键）
+bool TemplatePageController::searchBoxCapable() const {
+    const TemplateEntry* pE = current();   // 20261106 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Template) return false;   // 20261106 ZJH 只有模板类
+    return trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType)).bSearchBox;   // 20261106 ZJH 两个键都在
+}
+
+// 20261106 ZJH 现场简化 P1c：线上那个搜索框（searchMode 不是 roi = 空）
+QVariantMap TemplatePageController::searchBox() const {
+    const TemplateEntry* pE = current();   // 20261106 ZJH 选中的条目
+    if (!pE) return QVariantMap();
+    const vision::StationDef* pSt = m_solution.station(pE->strStation);                   // 20261106 ZJH 条目所在工位
+    const vision::FlowNode* pNode = pSt ? pSt->flow.node(pE->strNode) : nullptr;          // 20261106 ZJH 节点
+    if (!pNode || pNode->params.value(QStringLiteral("searchMode")).toString() != QLatin1String("roi")) return QVariantMap();   // 20261106 ZJH 整幅图
+    return pNode->params.value(QStringLiteral("searchRoi")).toMap();   // 20261106 ZJH 那个框
+}
+
+// 20261106 ZJH 现场简化 P1c：写搜索框——两个键一步撤销（同 setLive 的事后登记；合并键用 searchRoi），改了就生效、当场重评
+bool TemplatePageController::setSearchBox(const QVariantMap& roi) {
+    const TemplateEntry* pE = current();   // 20261106 ZJH 选中的条目
+    if (!pE || !searchBoxCapable()) return false;   // 20261106 ZJH 没选中 / 这种工具没有搜索框
+    const TemplateEntry e = *pE;                    // 20261106 ZJH 框前拷一份（同 setLive：框里可能重列清单）
+    if (!permitFor(e)) return false;                // 20261106 ZJH 没权限：不改
+    const bool bClear = roi.isEmpty();              // 20261106 ZJH 空 = 回整幅图
+    QVariantMap box;                                // 20261106 ZJH 规整后的框（左上 / 右下）
+    if (!bClear) {
+        const double dR1 = roi.value(QStringLiteral("r1")).toDouble(), dR2 = roi.value(QStringLiteral("r2")).toDouble();   // 20261106 ZJH 两个行
+        const double dC1 = roi.value(QStringLiteral("c1")).toDouble(), dC2 = roi.value(QStringLiteral("c2")).toDouble();   // 20261106 ZJH 两个列
+        box = {{QStringLiteral("r1"), std::min(dR1, dR2)}, {QStringLiteral("c1"), std::min(dC1, dC2)},
+               {QStringLiteral("r2"), std::max(dR1, dR2)}, {QStringLiteral("c2"), std::max(dC1, dC2)}};
+    }
+    const bool bRecord = !undoBegin().isEmpty();    // 20261106 ZJH 先核栈外写入（同 setLive）
+    QString strErr;                                 // 20261106 ZJH 写不进时的原因
+    // 20261106 ZJH 先写框再切方式：回整幅图时框照留（下次再切回来还是那个框）
+    bool bOk = bClear || writeEntryLive(&m_solution, m_registry, e, QStringLiteral("searchRoi"), box, &strErr);
+    if (bOk) bOk = writeEntryLive(&m_solution, m_registry, e, QStringLiteral("searchMode"), bClear ? QStringLiteral("full") : QStringLiteral("roi"), &strErr);
+    if (bRecord) {   // 20261106 ZJH 事后登记一步（写失败也登记：方案没变不压，同 setLive）
+        m_pUndoSession->recordApplied(bClear ? QCoreApplication::translate("quartz::ui::TemplatePageController", "清掉「%1」的搜索框").arg(entryTitle(e))
+                                             : QCoreApplication::translate("quartz::ui::TemplatePageController", "改「%1」的搜索框").arg(entryTitle(e)),
+                                      QStringLiteral("tpl/") + e.key() + QStringLiteral("/searchRoi"), false);
+    }
+    if (!bOk) {
+        emit message(strErr, 3);   // 20261106 ZJH 错误级提示原因
+        return false;
+    }
+    emit paramsWritten(e.strStation, e.strNode);   // 20261106 ZJH 同 setLive
+    loadSelection();      // 20261106 ZJH 重读线上参数
+    startEvalCurrent();   // 20261106 ZJH 搜索范围变了：当场重评（图上画新框与结果）
+    emit changed();       // 20261106 ZJH 通知页面刷新
+    return true;
+}
+
 // ---------------------------------------------------------------- 多模板 / 训练集
 
 // 20261031 ZJH 形状匹配加一份停用的空模板，选中新的那份，返回是否选中
@@ -2173,7 +2376,7 @@ QString TemplatePageController::statusText() const {
     }
     if (draft().dirty()) {  // 20261031 ZJH 草稿里有没训练的改动
         // 20261031 ZJH 说改了什么、线上仍用哪版、点哪个按钮生效
-        return QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。")
+        return QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框、掩模、负区域或定位点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。")
             .arg(strOnline, strTrainWord);
     }
     if (!isTrained(m_onlineModel)) {  // 20261031 ZJH 线上还没训练
@@ -2395,6 +2598,10 @@ TemplateEffect TemplatePageController::currentEffect() const {
     if (m_lastBacktest.value(QStringLiteral("pass")).toBool() && m_lastBacktest.value(QStringLiteral("worse")).toBool()
         && m_lastBacktest.value(QStringLiteral("version")).toInt() == m_nOnline)   // 20261026 ZJH 评审 I2：线上就是那一版才红
         markEffectWorse(&e, m_lastBacktest.value(QStringLiteral("worseText")).toString());
+    // 20261106 ZJH 现场简化 P1b：多找那一次找到别处也过门限——结论接提醒、标警告色
+    QVector<double> vecOtherScores;   // 20261106 ZJH 别处的分数
+    for (const EvalOutcome::Instance& in : m_lastEval.vecOthers) vecOtherScores << in.dScore;
+    markEffectMulti(&e, vecOtherScores);
     return e;  // 20261031 ZJH 交回效果条
 }
 

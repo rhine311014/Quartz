@@ -265,7 +265,9 @@ bool writeEntryLive(vision::Solution* pSol, const vision::ToolRegistry& registry
     // 20261031 ZJH 节点没了：报工位与节点名
     if (!pNode) return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "工位 %1 没有节点 %2").arg(e.strStation, e.strNode));
     const TrainKeys keys = trainKeysOf(pNode->strType, registry.paramSpecs(pNode->strType));  // 20261031 ZJH 这个工具的各类键
-    if (!keys.lstLive.contains(strKey)) {  // 20261031 ZJH 不是查找期键：当场拒
+    // 20261106 ZJH 现场简化 P1c：搜索框的两个键也是查找期（改了就生效），只是不进右栏那几行
+    const bool bSearchKey = keys.bSearchBox && (strKey == QLatin1String("searchMode") || strKey == QLatin1String("searchRoi"));
+    if (!keys.lstLive.contains(strKey) && !bSearchKey) {  // 20261031 ZJH 不是查找期键：当场拒
         // 20261031 ZJH 报哪个键不是查找参数
         return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "「%1」不是改了就生效的查找参数").arg(strKey));
     }

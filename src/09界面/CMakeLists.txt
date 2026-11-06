@@ -130,6 +130,9 @@ add_library(quartz_ui STATIC
     # 20261104 ZJH P5-6 模板掩模的涂抹账目（照 VisionPro 三色：不关注 / 不关注但计分 / 关注；选区复制粘贴，见 TestMaskPaint.cpp）
     模板制作/MaskPaint.h
     模板制作/MaskPaint.cpp
+    # 20261106 ZJH 现场简化 P2：定位点放到图形中心（框里提边缘取外接框中心，见 TestTemplateOrigin.cpp）
+    模板制作/TemplateOrigin.h
+    模板制作/TemplateOrigin.cpp
     模板制作/TemplateEntries.h
     模板制作/TemplateEntries.cpp
     # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）

@@ -40,6 +40,8 @@ struct EvalTarget {
     QString      strScoreKey = QStringLiteral("score");   // 单实例分数字段
     QString      strScoresKey;    // 多实例分数字段（空 = 没有）
     double       dThreshold = 0.5;   // 判「找到」的门限（分数 ≥ 它）
+    // 20261106 ZJH 现场简化 P1b：> 0 时把目标节点的各实例（rows / cols / scores）按分数从高到低收进 EvalOutcome::vecInstances，最多这么多个
+    int          nCollectInstances = 0;
     // 20261105 ZJH P6-2 几何定位（找圆 / 找矩形 / 找顶点 / Blob）：不看分数，按对位端口同一个口径判「找到」——目标节点状态 Ok、
     // x / y 有、ok 不为假、found 不为假、count > 0（键由界面按 assembly::asmLocatorOutputs 给；空 = 这种节点不出）
     bool         bLocator = false;

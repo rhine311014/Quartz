@@ -194,6 +194,8 @@ add_executable(quartz_tests
     TestShapeMatchMask.cpp
     # 20261106 ZJH 区域裁剪按线程定格：工位线程定格 128、帧在别的线程建时搜索区 / ROI 被裁（AlignSim 实测 11-06）
     TestRegionClipThread.cpp
+    # 20261106 ZJH 现场简化 P2：定位点放到图形中心
+    TestTemplateOrigin.cpp
     TestShapeMatchMulti.cpp
     TestShapeMatchTexture.cpp
     TestRegionEdit.cpp

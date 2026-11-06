@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QToolButton>   // 20261011 ZJH Q3-T6：格子上的「改模板」（用例按它）
 #include <QVBoxLayout>
+#include <QDateTime>   // 20261106 ZJH 现场简化 P3：合格格里各位置结果的到达时刻
 #include <QTimer>   // 20260907 ZJH 终审 F1：放大/还原后的重适配要等布局真正重排完才做，靠 singleShot(0) 排到事件循环下一轮，见 applyZoomVisibility 末尾
 #include <algorithm>
 
@@ -67,6 +68,7 @@ void StationGrid::setTiles(const QVector<GridTile>& vecTiles) {
     // 这是唯一销毁格子的地方，调用方（换方案）在此之前已把工位停掉——没有实况在画的视图，销毁是安全的
     qDeleteAll(m_mapTiles);
     m_mapTiles.clear();  // 20261031 ZJH 格子表随之清空
+    m_mapTileShots.clear();   // 20261106 ZJH 现场简化 P3：各位置的最近结果随格子作废
     // 20260907 ZJH 旧选中工位名可能已经不在新表里，清空避免 selected() 报一个查不到 view() 的幽灵工位名；
     // 外层如需保留选中，重建后自己重新调 setSelected
     m_strSelected.clear();
@@ -232,7 +234,27 @@ QStringList StationGrid::currentPageStations() const {
 void StationGrid::showRecord(const QString& strStation, const RecordView& v) {
     // 20260907 ZJH 未知工位静默忽略（简报原话）：桥/节流器给的工位名如果因为时序问题跑到还没建格子之前
     // （或方案已经换掉、这个工位不再存在），不该让界面崩掉，静默丢弃这一条即可
-    if (StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr)) pTile->view()->showRecord(v);   // 20261026 ZJH P2-e2b 别名认合格格
+    const QString strTile = tileOfStation(strStation);              // 20261026 ZJH P2-e2b 别名认合格格
+    StationTile* pTile = m_mapTiles.value(strTile, nullptr);
+    if (!pTile) return;
+    const QStringList lstAlias = m_mapTileAliases.value(strTile);   // 20261106 ZJH 这一格还收哪些位置工位
+    if (lstAlias.isEmpty() || !v.pDisplay) {                        // 20261106 ZJH 普通格 / 只更新计数的那一条：照旧
+        pTile->view()->showRecord(v);
+        return;
+    }
+    // 20261106 ZJH 现场简化 P3（用户 11-06：双位置运行时只有一个位置在显示抓取结果）：合格格把同一台相机别的位置的最近结果一起画
+    const qint64 nNow = m_fnClockMs ? m_fnClockMs() : QDateTime::currentMSecsSinceEpoch();   // 20261106 ZJH 这一条到达的时刻
+    QHash<QString, TileShot>& shots = m_mapTileShots[strTile];      // 20261106 ZJH 这一格各位置的最近结果
+    QVector<QPair<QString, TileShot>> vecOthers;                    // 20261106 ZJH 别的位置（按格子里的顺序）
+    for (const QString& strMember : QStringList{strTile} + lstAlias) {
+        if (strMember == strStation) continue;
+        const auto it = shots.constFind(strMember);
+        if (it != shots.constEnd()) vecOthers.push_back({strMember, it.value()});
+    }
+    shots.insert(strStation, TileShot{v.pDisplay, nNow});           // 20261106 ZJH 记下这一条
+    RecordView vMerged = v;                                         // 20261106 ZJH 帧、计数照这一条，叠加换成合成的
+    vMerged.pDisplay = mergeTileShots(strStation, v.pDisplay, vecOthers, nNow, s_nMergeWindowMs);
+    pTile->view()->showRecord(vMerged);
 }
 
 // 20261031 ZJH 设某一格的迷你判定块，未知工位静默忽略

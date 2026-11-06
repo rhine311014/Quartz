@@ -316,8 +316,8 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // 20261031 ZJH 单帧查找上限：隐藏档，0 到 60000 毫秒，0 为自动 10 秒兜底
         v.push_back(integer("timeoutMs", "单帧查找上限", T::Hidden, "查找", 0, 0, 60000, "毫秒；0 = 自动（10 秒兜底）。超时按「未找到」处理，绝不无限期等待"));
         // 20261031 ZJH 原点行偏移：专家档，相对训练域重心
-        v.push_back(dbl("originRow", "原点行偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0, "相对训练域重心，参考图方向，像素"));
-        v.push_back(dbl("originCol", "原点列偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0));  // 20261031 ZJH 原点列偏移：专家档，相对训练域重心
+        v.push_back(dbl("originRow", "定位点行偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0, "相对训练域重心，参考图方向，像素"));
+        v.push_back(dbl("originCol", "定位点列偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0));  // 20261031 ZJH 原点列偏移：专家档，相对训练域重心
         // 20261031 ZJH 杂波对比度：隐藏档，缺省 0 自动
         v.push_back(integer("clutterContrast", "杂波对比度", T::Hidden, "负区域", 0, 0, 255, "0 = auto；必须 ≥ 最小对比度"));
         // 20260908 ZJH 收尾波 C3：tip 补「仅在负区域文件非空时生效」——这个键在属性表里是**常显**的，
