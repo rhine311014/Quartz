@@ -3040,6 +3040,66 @@ TEST_CASE("FieldSimplify P2 controller: the first training of a position station
     }
 }
 
+// 20261106 ZJH 现场走查（AlignSim 标定点重画了模型框，定位点还按旧框的偏移挂着、离 Mark 中心约 120 px）：位置工位的 Mark 训过之后换了模型框、
+// 没动定位点——重训时定位点放回新框里形状的中心；同一个框重画一遍不动；人这次点了定位点照人的；普通工位不动
+TEST_CASE("Field walk controller: re-boxing a trained position station's Mark puts the locating point back on the shape centre; same box, a clicked point or a normal station is left alone") {
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位：第一次训练放到图形中心（偏移 列 +2.5、行 -2.5），再换个框重训
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(ctlOriginOffset(rig).x() == doctest::Approx(2.5).epsilon(0.01));
+        rig.pCtl->onRoiDrawn(ctlRoi(10, 15, 40, 45));   // 20261106 ZJH 框中心 (25, 30)，方块中心 (22.5, 27.5)
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        const QPointF off = ctlOriginOffset(rig);
+        CHECK(off.y() == doctest::Approx(-2.5).epsilon(0.01));
+        CHECK(off.x() == doctest::Approx(-2.5).epsilon(0.01));   // 20261106 ZJH 旧偏移是 +2.5
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位，第一次训练时人点在框中心；同一个框重画一遍再训：定位点照旧
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        rig.pCtl->onOriginClicked(25.0, 25.0);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        REQUIRE(rig.pCtl->train());                      // 20261106 ZJH 框不动、只重训
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        rig.pCtl->onRoiDrawn(ctlRoi(10, 10, 40, 40));   // 20261106 ZJH 同一个框
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-6);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位，换框的同时人点了定位点：照人的
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        rig.pCtl->onRoiDrawn(ctlRoi(10, 15, 40, 45));
+        rig.pCtl->onOriginClicked(25.0, 30.0);   // 20261106 ZJH 点在新框中心
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-6);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 普通工位换框：照旧不动（偏移 0，后面挂着跟随工具）
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        rig.pCtl->onRoiDrawn(ctlRoi(10, 15, 40, 45));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-9);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-9);
+    }
+}
+
 // 20261106 ZJH 现场简化 P1c（AlignSim 双目标实测：搜索区只能改 JSON）：模板页画搜索框——写 searchMode=roi 与框（角点规整），改了就生效、一步撤销、不出版本；
 // 清掉回整幅图；撤两步方案逐字节回原样；没权限什么都不动
 TEST_CASE("FieldSimplify P1c controller: a search box drawn on the template page goes live as searchMode=roi plus the box in one undo step; clearing returns to the whole image") {

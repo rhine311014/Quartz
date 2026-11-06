@@ -95,6 +95,12 @@ QColor levelColor(int nLevel) {
 }
 
 // 20261011 ZJH 给会让路的状态行写字并上色（悬停看全文）
+// 20261106 ZJH 现场走查（AlignSim：标定模板框歪了、又画了搜索框，走位第一步就「标定点1没有定位成功」）：标定走位拍照 / 定位失败时补一句去哪查
+QString calibFailHint(const assembly::AsmCompletion& c) {
+    if (c.eErr != assembly::AsmErr::CaptureFailed) return QString();   // 20261106 ZJH 别的错误码：原因自己说得清
+    return QCoreApplication::translate("quartz::ui::AsmWizardPage", "——点下面标定模板卡的「训练」，在模板页点「测试」看找不找得到；画了搜索框的，框要罩住整个走位范围");
+}
+
 void setChip(ElidedChip* pChip, const QString& strText, int nLevel) {
     if (!pChip) return;  // 20261031 ZJH 还没建这一行就不写
     pChip->setChipText(strText);  // 20261031 ZJH 写字（放不下中间省略）
@@ -806,12 +812,14 @@ void AsmWizardPage::buildFormPages(QWidget** ppShots, QWidget** ppCalibForm, QWi
     });
     pMotLay->addWidget(m_pMotionBaseLbl);
     pMotLay->addWidget(m_pMotionBase);
-    m_pBaseClash = new ElidedChip(pMot);   // 20261106 ZJH 撞车提示（会让路；悬停看全文）
-    m_pBaseClash->setObjectName(QStringLiteral("baseClash"));
-    m_pBaseClash->hide();                  // 20261106 ZJH 没撞藏着
-    pMotLay->addWidget(m_pBaseClash, 1);
     pMotLay->addStretch(1);                // 20261031 ZJH 靠左
     addRow(tr("运动输出"), pMot);              // 20261031 ZJH 进表单
+    // 20261106 ZJH 现场走查（对位2 把基址改成 100 撞上对位1：提示挤在运动输出那一行末尾、被截成「…」看不全）：撞车提示单占一行（标签列空着，整行宽）
+    m_pBaseClash = new ElidedChip(pPage);  // 20261106 ZJH 撞车提示（会让路；悬停看全文）
+    m_pBaseClash->setObjectName(QStringLiteral("baseClash"));
+    m_pBaseClash->hide();                  // 20261106 ZJH 没撞藏着（整行藏：不留空行）
+    pCur->pGrid->addWidget(m_pBaseClash, pCur->nRow, 1);
+    ++pCur->nRow;                          // 20261106 ZJH 下一行
     // ---- 20261012 ZJH Q9a-T3 机械手协议（只在运动输出走机械手时露）：MOVE 模板、到位方式、恒定的 Z / Rx / Ry ----
     m_pRobotProtoLbl = new QLabel(tr("机械手文本协议"), pPage);   // 20261012 ZJH Q9a 评审 B-M5：同 CONTEXT 的叫法
     m_pRobotProtoLbl->setAlignment(Qt::AlignLeft | Qt::AlignTop);  // 20261031 ZJH 左上对齐
@@ -1355,6 +1363,7 @@ void AsmWizardPage::detach() {
     m_pAutoTuneResult->clear();   // 20261012 ZJH Q5 评审 B-9：上一个工位的一键调优汇总不留
     m_pAutoTuneResult->hide();            // 20261031 ZJH 收起汇总区
     setChip(m_pTeachWhy, QString(), 0);   // 20261013 ZJH Q9c 评审 B-M9：上一个工位的示教提示不留（新工位点示教会回「先记抓取位」）
+    setChip(m_pShotWhy, QString(), 0);    // 20261106 ZJH 现场走查（对位2 / 对位3 的 ① 还写着「对位1-标定点1 拍了一张」）：上一个工位的拍照结果不留
     disarmTemplateChip();                  // 20261013 ZJH Q9c 评审 B-I1：模板切换的待确认作废
     setChip(m_pTplNote, QString(), 0);     // 20261031 ZJH 芯片旁那一句清掉
     m_mapTrained.clear();                  // 20261104 ZJH P5-2 训没训的缓存作废
@@ -1521,8 +1530,14 @@ void AsmWizardPage::computeFacts(bool bHeavy) {
     if (f.bAttached && m_hooks.fnStatus) {
         const AsmStatusView v = m_hooks.fnStatus(strName);       // 20261103 ZJH 此刻的状态
         const assembly::AsmAction eA = v.last.req.eAction;       // 20261103 ZJH 最近一次完成的动作
-        if (v.last.nReqId > 0 && v.last.bOk && (eA == assembly::AsmAction::Compute || eA == assembly::AsmAction::Full || eA == assembly::AsmAction::Pick)) {
+        const bool bAlignAction = eA == assembly::AsmAction::Compute || eA == assembly::AsmAction::Full || eA == assembly::AsmAction::Pick;   // 20261106 ZJH 计算 / 全流程 / 拾取
+        if (v.last.nReqId > 0 && v.last.bOk && bAlignAction) {
             m_setAlignOkSeen.insert(strName);                    // 20261104 ZJH 记下
+        }
+        // 20261106 ZJH 现场走查（AlignSim：精度 0.005 太严、11 次全判 NG，④ 还说「让 PLC 发一次」）：最近一次没成——④ 说错误码与原因
+        if (v.last.nReqId > 0 && !v.last.bOk && bAlignAction) {
+            f.strAlignNg = v.last.strErr.isEmpty() ? tr("错误码 %1 %2").arg(static_cast<int>(v.last.eErr)).arg(assembly::errText(v.last.eErr))
+                                                   : tr("错误码 %1 %2：%3").arg(static_cast<int>(v.last.eErr)).arg(assembly::errText(v.last.eErr), v.last.strErr);
         }
     }
     f.bAlignOkSeen = f.bAttached && m_setAlignOkSeen.contains(strName);   // 20261104 ZJH 这一回成功算过
@@ -3156,20 +3171,27 @@ void AsmWizardPage::refreshCalibGate() {
         strText = tr("PLC 发标定（命令字 6）之前还差：%1").arg(strWhy);
         nLevel = 2;
     } else {   // 20261106 ZJH 就绪：说上次的结果（被拒 / 没成也说），再等 PLC
-        strText = tr("就绪：等 PLC 发标定（命令字 6）");
+        // 20261106 ZJH 现场走查：等谁发按触发来源说（手动触发时命令字进不来：去 ⑥ 阶段板点「标定」）
+        const QString strWait = asmCalibWaitText(defNow);
+        strText = tr("就绪：%1").arg(strWait);
         const assembly::AsmCompletion& c = v.lastCalib;   // 20261106 ZJH 最近一次标定（跑完或被拒）
         if (c.nTsMs > 0) {
             const QString strAt = QDateTime::fromMSecsSinceEpoch(c.nTsMs).toString(QStringLiteral("HH:mm:ss"));   // 20261106 ZJH 时刻
             if (c.bOk) {                    // 20261106 ZJH 上次成了
-                strText = tr("上次标定 %1 成功；就绪：等 PLC 发标定（命令字 6）").arg(strAt);
+                strText = tr("上次标定 %1 成功；就绪：%2").arg(strAt, strWait);
                 nLevel = 1;
             } else if (c.nReqId == 0) {     // 20261106 ZJH 上次被当场拒（没走位）
                 strText = tr("%1 PLC 发的标定没接（错误码 %2 %3）：%4").arg(strAt).arg(static_cast<int>(c.eErr)).arg(assembly::errText(c.eErr), c.strErr);
                 nLevel = 3;
-            } else {                        // 20261106 ZJH 上次走了没成
-                strText = tr("%1 标定没成（错误码 %2 %3）：%4").arg(strAt).arg(static_cast<int>(c.eErr)).arg(assembly::errText(c.eErr), c.strErr);
+            } else {                        // 20261106 ZJH 上次走了没成（20261106 ZJH 现场走查：拍照失败补一句去哪查）
+                strText = tr("%1 标定没成（错误码 %2 %3）：%4").arg(strAt).arg(static_cast<int>(c.eErr)).arg(assembly::errText(c.eErr), c.strErr) + calibFailHint(c);
                 nLevel = 3;
             }
+        }
+        // 20261106 ZJH 现场走查：有外部触发、运动却是仿真——警告色说清（不拦：演示方案就是仿真）
+        if (const QString strSim = asmCalibSimMotionWarn(defNow); m_model.created() && nLevel < 2 && !strSim.isEmpty()) {
+            strText = tr("%1；%2").arg(strText, strSim);
+            nLevel = 2;
         }
         // 20261105 ZJH P6 评审 9：有标定来源用的是几何类（没有标定点时对象位置当来源，它可选找圆等）——不拦（框够大照样能标），
         // 状态行警告色说清可能拍丢、怎么改（20261106 ZJH 接在状态后面）
@@ -3328,6 +3350,11 @@ void AsmWizardPage::pollCalibOutcome(const AsmStatusView& v) {
         m_nCalibSeenTs = nTs;
         return;
     }
+    // 20261106 ZJH 现场走查（AlignSim：停线 / 加工位重装后中枢是新的、没有「上次」）：不算一次结局——原来报「PLC 发的标定没接（错误码 0）：」
+    if (nTs == 0) {
+        m_nCalibSeenTs = 0;                        // 20261106 ZJH 记成「没发过」（之后 PLC 发的照常报）
+        return;
+    }
     if (nTs == m_nCalibSeenTs) return;             // 20261106 ZJH 没变
     m_nCalibSeenTs = nTs;                          // 20261106 ZJH 记下
     const assembly::AsmCompletion& c = v.lastCalib;
@@ -3342,7 +3369,7 @@ void AsmWizardPage::pollCalibOutcome(const AsmStatusView& v) {
         showMessage(tr("PLC 发的标定没接（错误码 %1）：%2").arg(static_cast<int>(c.eErr)).arg(c.strErr), 3);
         return;
     }
-    showMessage(tr("标定没成（错误码 %1）：%2").arg(static_cast<int>(c.eErr)).arg(c.strErr), 3);   // 20261106 ZJH 走了没成
+    showMessage(tr("标定没成（错误码 %1）：%2").arg(static_cast<int>(c.eErr)).arg(c.strErr) + calibFailHint(c), 3);   // 20261106 ZJH 走了没成（20261106 ZJH 现场走查：拍照失败补去哪查）
     syncStep3();   // 20261106 ZJH 标定表照实（旧标定还在）
 }
 

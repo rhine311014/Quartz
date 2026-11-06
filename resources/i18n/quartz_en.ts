@@ -3266,8 +3266,8 @@ This position is a calibration source: during the calibration walk the part move
             <translation>No camera can be calibrated yet: add a calibration point or an object position for the camera</translation>
         </message>
         <message>
-            <source>已标 %1 / %2：先训好标定模板，再「全部开始」</source>
-            <translation>%1 / %2 calibrated: train the calibration templates, then "Start all"</translation>
+            <source>已标 %1 / %2：先训好标定模板，再让 PLC 发标定（命令字 6）</source>
+            <translation>Calibrated %1 / %2: train the calibration templates first, then let the PLC send calibrate (command 6)</translation>
         </message>
         <message>
             <source>训没训看不到（没接上）</source>
@@ -3302,6 +3302,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Computed successfully this session</translation>
         </message>
         <message>
+            <source>PLC 发过了没成（%1）：看右栏「最近一次」哪一步红，改好再让 PLC 发</source>
+            <translation>The PLC sent it but it failed (%1): see which step is red under "Last run" on the right, fix it and let the PLC send again</translation>
+        </message>
+        <message>
             <source>还没试对：让 PLC 发一次「计算」（命令字 3）或「全流程」（5），算成了就打勾</source>
             <translation>Not tried yet: have the PLC send "compute" (command 3) or "full flow" (5) once; the step is ticked when it succeeds</translation>
         </message>
@@ -3324,6 +3328,26 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>还差：%1</source>
             <translation>Still to do: %1</translation>
+        </message>
+        <message>
+            <source>等 PLC 发标定（命令字 6）</source>
+            <translation>waiting for the PLC to send calibrate (command 6)</translation>
+        </message>
+        <message>
+            <source>等机器人请求发标定</source>
+            <translation>waiting for the robot request to send calibrate</translation>
+        </message>
+        <message>
+            <source>等数字 I/O 发标定</source>
+            <translation>waiting for digital I/O to send calibrate</translation>
+        </message>
+        <message>
+            <source>触发来源是手动——到「⑥ 运行」在阶段板上点「标定」（接 PLC 后在「⑤ PLC 指令」选 PLC，由 PLC 发命令字 6）</source>
+            <translation>the trigger source is manual: go to "⑥ Run" and click "Calibration" on the stage board (once a PLC is connected, choose PLC under "⑤ PLC commands" and the PLC sends command 6)</translation>
+        </message>
+        <message>
+            <source>但运动输出是仿真：标定走位不会动真平台——真机先在「⑤ PLC 指令」选运动输出</source>
+            <translation>but the motion output is simulated: the calibration walk will not move the real stage (on a real machine choose the motion output under "⑤ PLC commands" first)</translation>
         </message>
         <message>
             <source>① 拍照位置</source>
@@ -16832,14 +16856,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Still missing before the PLC sends calibrate (command 6): %1</translation>
         </message>
         <message>
-            <source>就绪：等 PLC 发标定（命令字 6）</source>
-            <translation>Ready: waiting for the PLC to send calibrate (command 6)</translation>
-        </message>
-        <message>
-            <source>上次标定 %1 成功；就绪：等 PLC 发标定（命令字 6）</source>
-            <translation>Last calibration at %1 succeeded; ready: waiting for the PLC to send calibrate (command 6)</translation>
-        </message>
-        <message>
             <source>%1 PLC 发的标定没接（错误码 %2 %3）：%4</source>
             <translation>%1 calibrate from the PLC was refused (error %2 %3): %4</translation>
         </message>
@@ -17176,6 +17192,18 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Every shot uses Basic</translation>
         </message>
         <message>
+            <source>就绪：%1</source>
+            <translation>Ready: %1</translation>
+        </message>
+        <message>
+            <source>上次标定 %1 成功；就绪：%2</source>
+            <translation>Last calibration %1 succeeded; ready: %2</translation>
+        </message>
+        <message>
+            <source>%1；%2</source>
+            <translation>%1; %2</translation>
+        </message>
+        <message>
             <source>%1；但 %2 是标定来源：标定走位时件在图里挪动，它的搜索区不跟着走，可能拍丢——换成形状 / 灰度 / 形变匹配，或加一个标定点</source>
             <translation>%1; but %2 is a calibration source: during the calibration walk the part moves in the image while its search area stays put, so it may be lost - switch to shape / gray / deformable matching, or add a calibration point</translation>
         </message>
@@ -17194,6 +17222,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>——点下面标定模板卡的「训练」，在模板页点「测试」看找不找得到；画了搜索框的，框要罩住整个走位范围</source>
+            <translation> (click "Train" on the calibration template card below and press "Test" on the template page to see whether it is found; a search box must cover the whole walk range)</translation>
         </message>
         <message>
             <source>全部位置一起拍</source>
@@ -17262,6 +17294,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>要「编辑流程」权限才能改对位工位</source>
             <translation>Changing alignment stations needs the "Edit Flow" permission</translation>
+        </message>
+        <message>
+            <source>错误码 %1 %2</source>
+            <translation>error %1 %2</translation>
+        </message>
+        <message>
+            <source>错误码 %1 %2：%3</source>
+            <translation>error %1 %2: %3</translation>
         </message>
         <message>
             <source>对位主干（%1 · %2）</source>
@@ -32475,6 +32515,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>第一次训练：定位点自动放到了图形中心（列 %1、行 %2）</source>
             <translation>First training: the locating point was put at the shape center (col %1, row %2)</translation>
+        </message>
+        <message>
+            <source>模型框换了：定位点跟着放回图形中心（列 %1、行 %2）；要放别处，在图上点一下再训练</source>
+            <translation>The model box changed: the locating point was put back at the shape center (col %1, row %2); to put it elsewhere, click on the image and train again</translation>
         </message>
         <message>
             <source>没有生效：%1</source>

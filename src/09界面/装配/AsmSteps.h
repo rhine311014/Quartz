@@ -46,6 +46,9 @@ struct AsmStepFacts {
     // 20261104 ZJH 这一回开软件以来这个工位成功算过一次（计算 / 全流程 / 拾取）：换工位清掉试跑记录后靠它认 ④；
     // 只看「有过」不看「最近一次」（PLC 轮流发拍照与计算，最近一次在两者间跳）。重开软件后两样都没了，④ 要重新试一次
     bool bAlignOkSeen = false;
+    // 20261106 ZJH 现场走查（AlignSim：PLC 发了 11 次全流程都判 NG，④ 还一直说「让 PLC 发一次」，像是 PLC 没发）：
+    // 最近一次完成是计算 / 全流程 / 拾取、但没成——「错误码 N 名称：原因」（空 = 没有）；成功算过之后不看它
+    QString strAlignNg;
     QString strTriggerId;            // 触发来源：manual / plc / robot / io
     QString strMotionId;             // 运动输出：sim / plc / robot / cyclic / plugin
     QString strTriggerText;          // 触发来源的显示名（提示里用）
@@ -58,6 +61,12 @@ AsmStepState asmStepState(AsmStep eStep, const AsmStepFacts& f);
 QString asmStepHint(AsmStep eStep, const AsmStepFacts& f);
 // 20261103 ZJH 步骤签上的字，带圈号（「① 拍照位置」）：圈号是现场与电话那头对齐「点第几个」的凭据
 QString asmStepTitle(AsmStep eStep);
+// 20261106 ZJH 现场走查（加工位缺省触发是手动，② 却说「等 PLC 发标定」）：② 就绪时说等谁发标定——按方案里的触发来源：
+// PLC 命令字 / 机器人请求 / 数字 I/O 说等它发；手动说去「⑥ 运行」阶段板点「标定」
+QString asmCalibWaitText(const assembly::AssemblyDef& def);
+// 20261106 ZJH 现场走查（对位2：触发改了 PLC、运动还是缺省的仿真）：有外部触发、运动却是仿真——标定走位只动虚拟平台，真机上 Mark 不动、九点求不出。
+// 交回要接在状态后面的那句提醒（空 = 不用提醒：手动触发多半是演示方案，仿真是对的）
+QString asmCalibSimMotionWarn(const assembly::AssemblyDef& def);
 // 20261103 ZJH 第一个没做完的一步（全做完交回 Run）：步骤条右边「下一步：…」与打开工位时缺省停在哪一步
 AsmStep asmNextStep(const AsmStepFacts& f);
 

@@ -2,6 +2,12 @@
 
 ## [2026-11-06]
 
+### 22:10 - 照新人卡走查后的修复
+- **修改文件**: `src/09界面/装配/AsmSteps.h/.cpp`、`AsmWizardPage.cpp`；`src/09界面/模板制作/TemplatePageController.cpp`；用例 `TestAsmSteps`、`TestAsmUi`、`TestTemplatePageController`；`resources/i18n/quartz_en.ts`；`docs/现场新人操作卡-对位.md`
+- **修改类型**: 修改
+- **修改内容**: AlignSim 拍屏台照新人卡走查（单相机单目标走到 PLC 全流程 10 轮 OK；双目标、拾取走到建好工位与 ⑤）后修：② 步骤提示不再说「全部开始」；② 就绪按触发来源说等谁发（手动说去 ⑥ 阶段板点「标定」），有外部触发运动却是仿真时黄色提醒；停线 / 重装后中枢 lastCalib 回空不再误报「PLC 发的标定没接（错误码 0）」；标定拍照失败补「去模板页点测试、搜索框要罩住走位范围」；④ 最近一次计算 / 全流程 / 拾取没成时说错误码与原因（原来照旧说「让 PLC 发一次」）；换工位清 ① 拍照结果行；⑤ 撞车提示单占一行（原来挤在运动输出行尾被截断）；位置工位 Mark 换了模型框重训且没点定位点时，定位点放回新框里形状的中心（原来按旧框偏移挂着，实测偏约 120 px）。新人卡按实际顺序重写（⑤ 与启动在 ② 之前），译文补 13 条。变异 18 处全红
+- **关联功能**: 对位六步页、模板制作（现场简化走查）
+
 ### 17:30 - 设置进界面与小摩擦
 - **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`、`AsmCreate.cpp`；`src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`；`src/09界面/系统页/NewSolution.cpp`、`AddStationDialog.cpp`；`src/09界面/模板制作/TemplatePage.h/.cpp`；`src/10应用/StationEdit.cpp`、`main.cpp`；用例 `TestAsmDef`、`TestAsmCreate`、`TestAsmWizardModel`、`TestNewSolution`、`TestStationEdit`、`TestAsmUi`；`docs/现场新人操作卡-对位.md`（新增）
 - **修改类型**: 新增 / 修改

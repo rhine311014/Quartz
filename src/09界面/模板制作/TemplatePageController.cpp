@@ -1468,7 +1468,11 @@ bool TemplatePageController::train() {
     const TrainKeys keys = trainKeysOf(e.strToolType, m_registry.paramSpecs(e.strToolType));  // 20261031 ZJH 条目的键集
     // 20261106 ZJH 现场简化 P2（用户 11-06 裁定）：位置工位（对位 / 拾取）的 Mark 第一次训练、人没设过定位点——训练前把定位点放到框里形状的中心。
     // 只做第一次：之后重训定位点跳了会把基准带偏；普通工位不做（后面挂着跟随工具）；算不出（框里没有边）就照旧用框中心
-    if (!bTrained && !d.bOrigin && keys.bOrigin && e.nTemplate < 0) {
+    // 20261106 ZJH 现场走查（AlignSim 标定点重画了模型框：定位点还按旧框的偏移挂在新框上，离 Mark 中心约 120 px）：训过之后这次换了模型框、
+    // 没动定位点——也放回新框里形状的中心（偏移是相对框的，旧框的偏移搬到新框上没有意义）；同一个框只换图重训照旧不动
+    const bool bFirstTrain = !bTrained;                                                             // 20261106 ZJH 第一次训练
+    const bool bReboxed = bTrained && d.bRoi && d.roi != m_onlineModel.value(keys.strRoiKey).toMap();   // 20261106 ZJH 训过、这次换了模型框
+    if ((bFirstTrain || bReboxed) && !d.bOrigin && keys.bOrigin && e.nTemplate < 0) {
         const vision::StationDef* pStOwn = m_solution.station(e.strStation);   // 20261106 ZJH 条目所在工位
         if (pStOwn && !vision::assemblyOwnerOf(*pStOwn).isEmpty()) {           // 20261106 ZJH 是装配的位置工位
             HalconCpp::HRegion hoMask;                                         // 20261106 ZJH 掩模（没有就留空）
@@ -1478,8 +1482,10 @@ bool TemplatePageController::train() {
                 d.bOrigin = true;        // 20261106 ZJH 这一次训练带上定位点
                 d.dOriginRow = dRow;
                 d.dOriginCol = dCol;
-                emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "第一次训练：定位点自动放到了图形中心（列 %1、行 %2）")
-                                 .arg(dCol, 0, 'f', 1).arg(dRow, 0, 'f', 1), 1);
+                emit message(bFirstTrain ? QCoreApplication::translate("quartz::ui::TemplatePageController", "第一次训练：定位点自动放到了图形中心（列 %1、行 %2）")
+                                               .arg(dCol, 0, 'f', 1).arg(dRow, 0, 'f', 1)
+                                         : QCoreApplication::translate("quartz::ui::TemplatePageController", "模型框换了：定位点跟着放回图形中心（列 %1、行 %2）；要放别处，在图上点一下再训练")
+                                               .arg(dCol, 0, 'f', 1).arg(dRow, 0, 'f', 1), 1);
             }
         }
     }

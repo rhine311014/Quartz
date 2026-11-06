@@ -6112,8 +6112,9 @@ int scenarioWizard() {
     expect(pWiz->step() == 2 && pWiz->calibCards()->cardStatus(QStringLiteral("对象1")) == QStringLiteral("已训练")
                && pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("训练"),
            "P5-2: back on step 2 the card says trained", pWiz->calibCards()->cardStatus(QStringLiteral("对象1")));
-    expect(pumpUntil([&] { return pWiz->calibReady() && pWiz->calibStatusText().contains(QStringLiteral("等 PLC 发标定")); }, 2000),
-           "P4: ready once the line runs and the Mark is trained: waiting for the PLC", pWiz->calibStatusText());
+    // 20261106 ZJH 现场走查：这个工位触发是手动——就绪说去 ⑥ 阶段板点「标定」（PLC 的命令字进不来；等谁发的各分支见 TestAsmSteps）
+    expect(pumpUntil([&] { return pWiz->calibReady() && pWiz->calibStatusText().contains(QStringLiteral("阶段板")) && pWiz->calibStatusText().contains(QStringLiteral("「标定」")); }, 2000),
+           "P4 / walk: ready once the line runs and the Mark is trained; a manual trigger says to use the stage board", pWiz->calibStatusText());
     // 20261106 ZJH 现场简化 P4：PLC 发命令字 6——状态行跟着走位进度；完成了提示行说结果、状态行写上次成功、标定表重读
     expect(wizLineFire(pLine, qa::AsmAction::Calibrate, nullptr, nullptr), "the PLC sends calibrate");
     expect(pumpUntil([&] { return pWiz->calibStatusText().contains(QStringLiteral("走位第 3 / 12 步")); }, 1000), "P4: the status follows the walk", pWiz->calibStatusText());
@@ -6136,6 +6137,43 @@ int scenarioWizard() {
            pWiz->messageText());
     expect(pWiz->calibStatusText().contains(QStringLiteral("错误码 20")) && pWiz->calibStatusText().contains(QStringLiteral("标定模板没训")),
            "P4: the status line names code 20", pWiz->calibStatusText());
+    // 20261106 ZJH 现场走查（AlignSim：停线 / 加工位重装后中枢是新的）：没有「上次」的空结局不算一次——不报「PLC 发的标定没接（错误码 0）：」
+    pLine->lastCalib = qa::AsmCompletion();
+    pump(500);
+    expect(!pWiz->messageText().contains(QStringLiteral("错误码 0")) && !pWiz->calibStatusText().contains(QStringLiteral("错误码")),
+           "walk: an empty last calibration after a reload is not reported", pWiz->messageText() + QStringLiteral(" | ") + pWiz->calibStatusText());
+    // 20261106 ZJH 现场走查：之后 PLC 发的照常报；走位拍照 / 定位失败补一句去模板页「测试」
+    {
+        qa::AsmCompletion cFail;
+        cFail.nReqId = 99;
+        cFail.req.eAction = qa::AsmAction::Calibrate;
+        cFail.eErr = qa::AsmErr::CaptureFailed;
+        cFail.strErr = QStringLiteral("标定点1没有定位成功");
+        cFail.nTsMs = QDateTime::currentMSecsSinceEpoch() + 2;
+        pLine->lastCalib = cFail;
+    }
+    expect(pumpUntil([&] { return pWiz->messageText().contains(QStringLiteral("标定没成（错误码 4）")) && pWiz->messageText().contains(QStringLiteral("「测试」")); }, 1000),
+           "walk: a failed walk after the reload is reported with where to look", pWiz->messageText());
+    expect(pWiz->calibStatusText().contains(QStringLiteral("「测试」")), "walk: the status line says where to look too", pWiz->calibStatusText());
+    // 20261106 ZJH 现场走查（对位2：触发改了 PLC、运动还是仿真）：方案里改成 PLC 触发——状态行说等 PLC 发 6，并黄色提醒运动是仿真；改回手动不提醒
+    {
+        const auto fnSetPlc = [r, &strWhy](bool bOn) {
+            qa::AssemblyDef dSet;   // 20261106 ZJH 方案里那份，只改触发
+            if (!qa::assemblyDefOf(*r->sol.station(QStringLiteral("装配2")), &dSet, &strWhy)) return false;
+            dSet.plc.bEnabled = bOn;
+            dSet.plc.strChannel = bOn ? QStringLiteral("PLC1") : QString();
+            quartz::app::AsmTableApplyHooks h;
+            h.fnAfter = [r] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), QStringLiteral("装配2")); };
+            return quartz::app::applyAssemblyDef(&r->sol, QStringLiteral("装配2"), dSet, nullptr, h, &strWhy);
+        };
+        pLine->lastCalib = qa::AsmCompletion();   // 20261106 ZJH 清掉上面那次没成（没成时状态行红、不接提醒）
+        expect(fnSetPlc(true), "walk: the solution switched to the PLC trigger", strWhy);
+        expect(pumpUntil([&] { return pWiz->calibStatusText().contains(QStringLiteral("等 PLC 发标定")) && pWiz->calibStatusText().contains(QStringLiteral("运动输出是仿真")); }, 2000),
+               "walk: PLC trigger with simulated motion: waiting for the PLC and warned", pWiz->calibStatusText());
+        expect(fnSetPlc(false), "walk: back to the manual trigger", strWhy);
+        expect(pumpUntil([&] { return pWiz->calibStatusText().contains(QStringLiteral("阶段板")) && !pWiz->calibStatusText().contains(QStringLiteral("运动输出是仿真")); }, 2000),
+               "walk: manual trigger is not warned", pWiz->calibStatusText());
+    }
     // 20261011 ZJH ⑧ ③ 产品 Mark：一键调优（20261012 ZJH Q5-T7：可用，按了调钩子、汇总写在按钮下面）；「去训练 Mark」跳模板制作页并选中这一条
     expect(pWiz->pressStep(3), "to step 3");
     pump(300);
@@ -6273,6 +6311,19 @@ int scenarioWizard() {
     }
     expect(pStrip->chipState(AsmStep::Loop) == AsmStepState::Todo, "step 4 open before an alignment is computed");
     expect(pStrip->chipTip(AsmStep::Loop).contains(QStringLiteral("命令字 3")), "P4: step 4 says to let the PLC send compute", pStrip->chipTip(AsmStep::Loop));
+    // 20261106 ZJH 现场走查（AlignSim：11 次全流程都判 NG，④ 还说「让 PLC 发一次」）：最近一次全流程没成——④ 说错误码与原因、不打勾
+    {
+        qa::AsmCompletion cNg;
+        cNg.nReqId = 98;
+        cNg.req.eAction = qa::AsmAction::Full;
+        cNg.eErr = qa::AsmErr::RecheckOutOfTol;
+        cNg.strErr = QStringLiteral("残差超出容差");
+        cNg.nTsMs = QDateTime::currentMSecsSinceEpoch();
+        pLine->last = cNg;
+    }
+    expect(pumpUntil([&] { return pStrip->chipTip(AsmStep::Loop).contains(QStringLiteral("错误码 11")); }, 2000), "walk: step 4 names the last NG",
+           pStrip->chipTip(AsmStep::Loop));
+    expect(pStrip->chipState(AsmStep::Loop) == AsmStepState::Todo, "walk: an NG does not tick step 4");
     for (qa::AsmAction eA : {qa::AsmAction::Target, qa::AsmAction::Object, qa::AsmAction::Compute}) {   // 20261106 ZJH PLC 依次发三发，各等完成
         expect(pumpUntil([&] { return !pLine->bBusy; }, 2000), "the line is free");
         expect(wizLineFire(pLine, eA, nullptr, nullptr), "the PLC sends an action", QString::number(static_cast<int>(eA)));
@@ -9579,6 +9630,15 @@ int scenarioWizardGrab() {
                "P6: after the stop every position is shot", pGrab->lstCalls.join(QLatin1Char(',')));
         expect(*pStopCalls == 1, "P6: the line is stopped once", QString::number(*pStopCalls));
         expect(pumpUntil([pStop] { return !pStop->isVisible(); }, 2000), "P6: stopped, the button goes away");
+    }
+    // 20261106 ZJH 现场走查（对位2 / 对位3 的 ① 还写着上一个工位「对位1-标定点1 拍了一张」）：换工位后 ① 拍照那一行不留上一个工位的结果
+    {
+        expect(!pWiz->shotNote().isEmpty(), "walk: the shot row has the stop-and-shoot result", pWiz->shotNote());
+        const QString strOpen = pWiz->station();   // 20261106 ZJH 此刻对着的工位
+        pWiz->openStation(QString());             // 20261106 ZJH 放开（同换到别的工位：先复位）
+        pWiz->openStation(strOpen);               // 20261106 ZJH 再对回来
+        pump(200);
+        expect(pWiz->station() == strOpen && pWiz->shotNote().isEmpty(), "walk: after switching stations the shot row is empty", pWiz->shotNote());
     }
     if (g_nFails == 0) std::printf("PASS wizardgrab\n");
     return g_nFails == 0 ? 0 : 1;
