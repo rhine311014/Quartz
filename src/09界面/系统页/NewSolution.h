@@ -6,6 +6,7 @@
 // 运行窗口随后 rescan（配方号扫描时写死，ADR 0028）+ openPath 切过去；本模块不碰运行时、不重装。
 // 20261024 ZJH 从 10应用 挪到这里：「新建方案」框（NewSolutionDialog）要调它，界面层调不到可执行程序里的代码。
 // ============================================================================
+#include "AsmCreate.h"     // 20261107 ZJH S1 assembly::AsmAlignMode：对位行的对位方式
 #include "AssemblyDef.h"   // assembly::AsmPosition（对位行的拍照位置表）
 #include "RecipeDoc.h"     // vision::RecipeDoc（writeNewSolutionWith 的配方写法）
 #include "Solution.h"      // vision::Solution
@@ -24,7 +25,10 @@ struct NewStationRow {
     bool bAlign = false;        // 真 = 对位工位（装配工位），假 = 检测工位
     QString strName;            // 工位名
     QStringList lstCameras;     // 相机（至少一台；检测：20261026 ZJH P2-c1 起每台都拍、一次触发凑齐每台一帧；对位：拍照位置按点轮流分给它们）
-    int nPositions = 4;         // 对位：拍照位置数（2–16 的偶数：一个点 = 目标 + 对象两个位置）
+    // 20261107 ZJH S1（用户 11-07「我的产品上有两个 mark 这样都做不了」）：对位的「对位方式 + Mark 数」替代原来的拍照位置数——
+    // 缺省（主控 11-07 定）对治具上的固定 Mark、2 个 Mark（原缺省 4 个位置 = 两点目标 / 对象，同一张表）；对基准 + 1 = 原来的上料定位
+    assembly::AsmAlignMode eAlignMode = assembly::AsmAlignMode::Fixture;
+    int nMarks = 2;             // 对位：Mark 数（1–asmAlignMaxMarks；一个 Mark = 一个点）
     // 20261103 ZJH P5（原型 stationDialog）：对位的工艺模板（guide 引导对位 / place 贴装 / pick 只拾取；空 = 引导对位）与运控平台（xyd / uvw / dxy / robot；空 = XYθ）
     QString strTemplate;
     QString strPlatform;
@@ -57,12 +61,12 @@ void applyImageSource(vision::StationDef* pStation, const QString& strSource, co
 // 20261026 ZJH P2-c4：新建方案 / 加工位的相机格里一次填多台——按顿号、逗号、分号（中英文）切开，再按 cleanCameraNames 清。
 // 评审 I4：整格（去首尾空白）正好是目录里的一个名字时不切（手改 / 导入的方案里相机名可能带这些字符：切开会静默变成两台模拟相机）
 QStringList splitCameraNames(const QString& strText, const QStringList& lstKnown = {});
-QString newStationRowProblem(const NewStationRow& row);         // 20261024 ZJH 一行的问题（名字带「/」、没相机、对位位置数不是 2–16 的偶数）；没有交回空（空名、重名由方案查）
-// 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟；20261103 ZJH P5 再按工艺模板与运控平台换（空 = 缺省；上料定位只认引导对位）
-assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras, const QString& strTemplate = QString(), const QString& strPlatform = QString());
-
-// 20261023 ZJH 对位行的拍照位置表：n 个位置，第 k 个（0 起）点号 k/2 + 1、偶数是目标奇数是对象，相机按点轮流（点 1 第一台、点 2 第二台……）
-QVector<assembly::AsmPosition> newAlignPositions(int nPositions, const QStringList& lstCameras);
+QString newStationRowProblem(const NewStationRow& row);         // 20261024 ZJH 一行的问题（名字带「/」、没相机、对位方式没选 / Mark 数越界）；没有交回空（空名、重名由方案查）
+// 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟；20261103 ZJH P5 再按工艺模板与运控平台换（空 = 缺省；上料定位只认引导对位）。
+// 20261107 ZJH S1：位置表按「对位方式 + Mark 数」生成（assembly::asmAlignPositions：点按 lstCameras 轮流分）——对基准建成上料定位那一套（引导对位、开环、不复检）；
+// 工艺模板照旧：只拾取不论方式都照拾取建（目标 / 对象行收起、加料行），贴装对对治具 / 对另一件生效；方式 / N 不合规矩时位置表空（调用方先过 newStationRowProblem）
+assembly::AssemblyDef newAlignDef(assembly::AsmAlignMode eMode, int nMarks, const QStringList& lstCameras, const QString& strTemplate = QString(),
+                                  const QString& strPlatform = QString());
 
 // 20261023 ZJH 落盘：<配方目录>/flows/<方案名>.flow.json + <配方目录>/<配方名>.recipe.json。配方目录要已经在；两份都不许覆盖已有文件（先都查过再写），
 // 配方那份写不成就把刚写的流程文件删掉（不留半套）。成功记一条审计「新建方案/<方案名>」，*pRecipePath 交回配方文件路径

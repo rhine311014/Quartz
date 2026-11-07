@@ -24,6 +24,49 @@ struct AsmChoice {
     QString strWhyNot;        // 不能选的原因（哪一段提供 / 缺什么）
 };
 
+// 20261107 ZJH 对位方式（S1，用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」
+// 「现场会有情况是将产品对位到固定 mark 上，也有可能是将产品对到另一件上」）：新建方案框、加工位框、① 拍照位置页按「对位方式 + Mark 数」生成位置表。
+// 只在界面与生成里用，不进方案文件（方案里存的是生成出来的位置表；反查 asmAlignLayoutOf 从位置表认回来）
+enum class AsmAlignMode : int {
+    Custom = 0,      // 20261107 ZJH 自定义：位置表是逐行手改的，认不出是下面三种之一
+    Reference = 1,   // 20261107 ZJH 对基准：产品 N 个 Mark 对事先设好的图像位置（没有实物目标 Mark）——N 行「目标+对象」，只许固定安装
+    Fixture = 2,     // 20261107 ZJH 对治具上的固定 Mark：N 行目标（拍一次留着）+ N 行对象
+    Other = 3,       // 20261107 ZJH 对另一件：N 行目标（每次拍）+ N 行对象
+};
+// 20261107 ZJH 一张位置表认出来的样子：哪种方式、几个 Mark（认不出 = Custom、0）
+struct AsmAlignLayout {
+    AsmAlignMode eMode = AsmAlignMode::Custom;   // 20261107 ZJH 对位方式
+    int nMarks = 0;                              // 20261107 ZJH Mark 数（= 点数）
+};
+// 20261107 ZJH 对位方式的选项目录（ref / fixture / other；不含自定义——自定义只认不选）
+QVector<AsmChoice> asmAlignModeChoices();
+// 20261107 ZJH 对位方式的显示名（已过翻译；Custom = 「自定义」）与悬停说明（含「一台相机看几个 Mark 时每个 Mark 框自己的搜索区」）
+QString asmAlignModeText(AsmAlignMode eMode);
+QString asmAlignModeTip(AsmAlignMode eMode);
+// 20261107 ZJH 选项键（ref / fixture / other / custom）与反查（认不得交回假、不写输出）
+QString asmAlignModeKey(AsmAlignMode eMode);
+bool asmAlignModeFromKey(const QString& strKey, AsmAlignMode* pOut);
+// 20261107 ZJH 这种方式最多几个 Mark：点数上限 kAsmMaxPoints 与「每个 Mark 占几行 × N ≤ kAsmMaxPositions」取小（对基准 1 行、另两种 2 行）；Custom = 0
+int asmAlignMaxMarks(AsmAlignMode eMode);
+// 20261107 ZJH 方式与 Mark 数合不合规矩：交回空 = 合，否则一句原因（Custom 拒「选一种」；N 越界拒并说上限与现在的数）
+QString asmAlignMarksProblem(AsmAlignMode eMode, int nMarks);
+// 20261107 ZJH 按「对位方式 + Mark 数 + 相机表」生成位置表（只有目标 / 对象 / 目标+对象行；标定点照旧由 addMissingCalibPoints 补）：
+// 点 k（1…N）的相机 = lstCameras[(k−1) % 台数]（单相机 = 全在它上面）；对基准每个点一行「上料k」（目标+对象、固定安装）；
+// 另两种每个点「目标k」「对象k」两行挨着（对另一件的目标每次拍）；位置工位名留空（建工位时按「装配名·位置名」各起一个，两个位置不共用位置工位）。
+// 方式 / N 不合规矩、没有相机：交回假、*pErr 说原因、*pOut 不动
+bool asmAlignPositions(AsmAlignMode eMode, int nMarks, const QStringList& lstCameras, QVector<AsmPosition>* pOut, QString* pErr);
+// 20261107 ZJH 反查：一张位置表像哪种方式、几个 Mark——只看目标 / 对象 / 目标+对象行（标定点、料不算）：全是目标+对象、点号正好 1…N 各一行 = 对基准；
+// 全是目标 / 对象、点 1…N 各恰好一个目标一个对象、目标全拍一次留着 = 对治具上的固定 Mark、全每次拍 = 对另一件；别的（混着、缺伴、点号跳号、没有这些行）= 自定义
+AsmAlignLayout asmAlignLayoutOf(const QVector<AsmPosition>& vecPositions);
+// 20261107 ZJH ① 页改对位方式 / Mark 数：按新方式重排 def 的位置表，交回新表（*pOut）。尽量保留：
+//   · 同一个点同一种用途的行整行留着（位置工位、训好的 Mark、相机、安装、看哪个 Mark、定位方式、标定基准位）；对象 ↔ 目标+对象在同一个点上就地换用途（位置工位与产品 Mark 留着，
+//     缺省名 对象k ↔ 上料k 跟着换，起过的名字不动）；对治具 ↔ 对另一件只换「目标从哪来」；
+//   · 新加的行（新点、对基准换回来补的目标）挂这个点原来的相机，新点按表里用到的相机轮流分（单相机 = 全在它上面）；
+//   · 标定点、料行原样留着（只有生产行都没了的相机，它的标定点跟着去掉）；用到目标+对象的相机整台改固定安装（目标+对象只许固定）。
+// 丢的：点号大于新 N 的行、改成对基准时的目标行（它们的位置工位连训好的 Mark 与卡槽一起删）。strAsm = 装配工位名（新行的位置工位名不撞留下的行）。
+// 只拾取（没有核心段）、方式 / N 不合规矩、表放不下（超过 kAsmMaxPositions）：交回假、*pErr 说原因
+bool asmRelayoutPositions(const AssemblyDef& def, const QString& strAsm, AsmAlignMode eMode, int nMarks, QVector<AsmPosition>* pOut, QString* pErr);
+
 // 20261011 ZJH 缺省工位名：「装配1」「装配2」…（不撞方案里任何工位名）
 QString nextAssemblyName(const vision::Solution& sol);
 // 20261011 ZJH Q2e-T5 同上，只给工位名（界面的向导手上没有方案对象）

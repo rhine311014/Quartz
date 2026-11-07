@@ -91,6 +91,14 @@ public:
     int step() const { return static_cast<int>(m_eStep) + 1; }   // 20261103 ZJH P5：第几步（1–6，与圈号一致）
     bool pressStep(int nStep);                             // 点步骤条第几步（1–6；越界 = 假）
     bool setPositionCountUi(int n);                        // 拖位置数滑块
+    // 20261107 ZJH S1 ① 对位方式一行的用例口子（与用户点控件同一条路；改方式推到下一拍做，调完 pump 再看）
+    bool pickAlignModeUi(assembly::AsmAlignMode eMode);    // 选对位方式下拉的一项（灰着 / 自定义 / 没有这一项 = 假）
+    bool setMarkCountUi(int n);                            // 改 Mark 数（灰着 / 越界 = 假）
+    QString alignModeText() const;                         // 下拉此刻显示的方式（认不出写「自定义」）
+    int markCountUi() const;                               // Mark 数框此刻的值
+    QString alignNoteText() const;                         // 方式旁那一句（上膛时点名要删的位置工位）
+    QComboBox* alignModeCombo() const { return m_pAlignMode; }   // 20261107 ZJH 对位方式下拉（用例核灰没灰、悬停）
+    QSpinBox* markCountSpin() const { return m_pMarkCount; }     // 20261107 ZJH Mark 数框
     bool setLoopUi(bool bOn);                              // 第 ④ 步「闭环对位」勾选
     bool setRecheckUi(bool bOn);                           // 20261103 ZJH P5 第 ④ 步「复检」勾选（与 ① 的复检芯片同一处）
     QString problemText() const;                           // 改动没生效的原因行（草稿不合法时露）
@@ -235,6 +243,10 @@ private:
     void computeFacts(bool bHeavy);          // 20261103 ZJH P5 重算事实（bHeavy = 训没训、标没标也重问；轮询只算轻的）
     void syncStep1();                        // 表单三页的控件（表格只在行数 / 方案那份变了时重摆）
     void rebuildPositionTable();             // 拍照位置表按模型重摆
+    void syncAlignRow();                     // 20261107 ZJH S1 ① 对位方式一行按草稿摆（认出的方式与 Mark 数、灰不灰、悬停；不发改动）
+    // 20261107 ZJH S1 选了 / 改了对位方式与 Mark 数（下一拍才进来）：权限、产线忙、停手里的改动先核；会丢训好的 Mark / 卡槽先上膛说一句，
+    // 再选一次才改；改 = 按新方式重排位置表、当场写进方案（一步撤销）
+    void onAlignLayoutPicked(assembly::AsmAlignMode eMode, int nMarks);
     void syncSignButtons();                  // 三颗轴向按钮的字
     void syncPlatform();                     // 20261011 ZJH Q4-T6 平台按钮的按下态、轴向按钮的轴名与显隐、UVW 参数区（只改字与值，不重摆）
     void onPlatformClicked(const QString& strId);   // 20261011 ZJH Q4-T6 点了某个平台按钮
@@ -375,6 +387,12 @@ private:
     QDoubleSpinBox* m_pRobotBaseY = nullptr;  // 20261012 ZJH 基座 Y（mm）
     QDoubleSpinBox* m_pRobotRMin = nullptr;  // 20261012 ZJH 内半径（mm）
     QDoubleSpinBox* m_pRobotRMax = nullptr;  // 20261012 ZJH 外半径（mm）
+    // ---- 20261107 ZJH S1 ① 对位方式一行 ----
+    QComboBox* m_pAlignMode = nullptr;       // 20261107 ZJH 对位方式（三种 + 灰着的「自定义」：认不出时显示它）
+    QSpinBox* m_pMarkCount = nullptr;        // 20261107 ZJH Mark 数
+    ElidedChip* m_pAlignNote = nullptr;      // 20261107 ZJH 方式旁一句（上膛时点名要删的位置工位）
+    QString m_strLayoutArmed;                // 20261107 ZJH 上膛的改法（「方式:Mark 数」；空 = 没上膛）
+    QTimer* m_pLayoutDisarm = nullptr;       // 20261107 ZJH 上膛 3 s 自清
     QSlider* m_pCount = nullptr;             // 位置数
     QLabel* m_pCountLbl = nullptr;           // 「4 个」
     QTableWidget* m_pTable = nullptr;        // 拍照位置表

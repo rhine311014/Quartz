@@ -1757,3 +1757,45 @@ TEST_CASE("P2-g4 wizard model: the feed preset stays valid with pick on, with se
         CHECK(m.def().positionNamed(QStringLiteral("对象X")) != nullptr);   // 20261027 ZJH 记忆里的那一对回来（不是缺省一对）
     }
 }
+
+// 20261107 ZJH S1 ① 页「对位方式 + Mark 数」的模型：认出的方式；改成对基准 = 上料定位那一套（引导对位、闭环 / 复检关、贴装换回引导对位）；
+// 从上料定位换出来闭环 / 复检开回来；单相机新点挂它；只拾取 / 越界拒、草稿一个字段不动
+TEST_CASE("S1 wizard model: the align layout reads the draft; reference is the feed preset; leaving it turns loop and recheck back on; pick-only and bad Marks are refused untouched") {
+    AsmWizardModel m = freshModel();   // 20261107 ZJH 缺省「目标1 + 对象1」（相机1）
+    CHECK(m.alignLayout().eMode == AsmAlignMode::Fixture);
+    CHECK(m.alignLayout().nMarks == 1);
+    QString strWhy;
+    REQUIRE_MESSAGE(m.setAlignLayout(AsmAlignMode::Fixture, 2, &strWhy), strWhy.toStdString());
+    REQUIRE(m.positionCount() == 4);
+    for (const AsmPosition& p : m.def().vecPositions) CHECK(p.strCamera == QStringLiteral("相机1"));   // 20261107 ZJH 表里只用一台：新点挂它（方案里的相机2 不碰）
+    CHECK(m.def().sections.bLoop);
+    REQUIRE_MESSAGE(m.setTemplate(QStringLiteral("place"), &strWhy), strWhy.toStdString());   // 20261107 ZJH 贴装
+    REQUIRE_MESSAGE(m.setAlignLayout(AsmAlignMode::Reference, 2, &strWhy), strWhy.toStdString());
+    CHECK(m.isFeed());                                   // 20261107 ZJH 对基准 = 上料定位（引导对位 + 只有目标+对象）
+    CHECK(m.def().strTemplate == kAsmTemplateGuide);     // 20261107 ZJH 贴装换回引导对位（同上料定位芯片）
+    CHECK_FALSE(m.def().sections.bLoop);
+    CHECK_FALSE(m.def().sections.bRecheck);
+    CHECK(m.alignLayout().eMode == AsmAlignMode::Reference);
+    CHECK(m.alignLayout().nMarks == 2);
+    CHECK_MESSAGE(m.draftValid(&strWhy), strWhy.toStdString());
+    REQUIRE_MESSAGE(m.setAlignLayout(AsmAlignMode::Other, 2, &strWhy), strWhy.toStdString());   // 20261107 ZJH 从上料定位换出来
+    CHECK(m.def().sections.bLoop);                       // 20261107 ZJH 闭环 / 复检开回来（同上料定位芯片弹起）
+    CHECK(m.def().sections.bRecheck);
+    CHECK(m.alignLayout().eMode == AsmAlignMode::Other);
+    CHECK_MESSAGE(m.draftValid(&strWhy), strWhy.toStdString());
+    m.setLoop(false);                                    // 20261107 ZJH 用户关了闭环
+    REQUIRE(m.setAlignLayout(AsmAlignMode::Fixture, 3, &strWhy));   // 20261107 ZJH 不是从上料定位换出来：工段不动
+    CHECK_FALSE(m.def().sections.bLoop);
+    // 20261107 ZJH 拒：越界、自定义、只拾取——草稿一个字段不动
+    const AssemblyDef dBefore = m.def();
+    strWhy.clear();
+    CHECK_FALSE(m.setAlignLayout(AsmAlignMode::Fixture, asmAlignMaxMarks(AsmAlignMode::Fixture) + 1, &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK_FALSE(m.setAlignLayout(AsmAlignMode::Custom, 2, &strWhy));
+    CHECK(sameAssemblySettings(m.def(), dBefore));
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), &strWhy));   // 20261107 ZJH 只拾取
+    strWhy.clear();
+    CHECK_FALSE(m.setAlignLayout(AsmAlignMode::Fixture, 1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("拾取")));
+    CHECK(m.alignLayout().eMode == AsmAlignMode::Custom);   // 20261107 ZJH 只拾取没有对位的点：认不出
+}

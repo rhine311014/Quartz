@@ -8,7 +8,7 @@
 #include "AsmCreate.h"       // assembly::defaultAssemblyDef
 #include "Audit.h"
 #include "Logger.h"          // 审计收进内存
-#include "NewSolution.h"     // newAlignPositions：对位工位的拍照位置表
+#include "NewSolution.h"     // NewStationRow：加工位那一行（20261107 ZJH S1 对位方式 + Mark 数）
 #include "RecipeDoc.h"       // RecipeDoc：配方文件
 #include "Station.h"         // isAssemblyStation / assemblyOwnerOf
 #include "StationEdit.h"     // 被测
@@ -163,7 +163,8 @@ TEST_CASE("P5-5 addStationRow: an align row's image source reaches every positio
     row.bAlign = true;
     row.strName = QStringLiteral("对位1");
     row.lstCameras = {QStringLiteral("C1")};
-    row.nPositions = 2;
+    row.eAlignMode = assembly::AsmAlignMode::Fixture;   // 20261107 ZJH S1 对治具 1 个 Mark（= 原来 2 个位置）
+    row.nMarks = 1;
     row.strImageSource = QStringLiteral("folder");
     row.strImageFile = QStringLiteral("D:/样图/对位");
     QString strErr;
@@ -185,7 +186,8 @@ TEST_CASE("P5-5 addStationRow: an align row's image source reaches every positio
     rowCam.bAlign = true;
     rowCam.strName = QStringLiteral("对位2");
     rowCam.lstCameras = {QStringLiteral("C2")};
-    rowCam.nPositions = 2;
+    rowCam.eAlignMode = assembly::AsmAlignMode::Fixture;   // 20261107 ZJH S1 对治具 1 个 Mark
+    rowCam.nMarks = 1;
     rowCam.strImageSource = QStringLiteral("camera");
     rowCam.strImageFile = QStringLiteral("D:/样图/对位");
     REQUIRE_MESSAGE(app::addStationRow(&sol, rowCam, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
@@ -201,6 +203,45 @@ TEST_CASE("P5-5 addStationRow: an align row's image source reaches every positio
     CHECK(nCamSources >= 2);
 }
 
+// 20261107 ZJH S1（用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」）：加工位框那一路按对位方式 + Mark 数建——
+// 对基准 + 2 + 单相机 → 两行目标+对象点 1、2 都挂它；对另一件 + 2 → 目标每次拍
+TEST_CASE("S1 addStationRow by align mode: reference with 2 Marks on one camera builds two target+object rows; other makes the targets shot every time") {
+    Solution sol = twoStations();
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    ui::NewStationRow row;   // 20261107 ZJH 对基准、2 个 Mark、单相机
+    row.bAlign = true;
+    row.strName = QStringLiteral("对位1");
+    row.lstCameras = {QStringLiteral("CA1")};
+    row.eAlignMode = assembly::AsmAlignMode::Reference;
+    row.nMarks = 2;
+    REQUIRE_MESSAGE(app::addStationRow(&sol, row, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    assembly::AssemblyDef d1;
+    REQUIRE(assembly::assemblyDefOf(*sol.station(QStringLiteral("对位1")), &d1, &strErr));
+    QStringList lstRows;   // 20261107 ZJH 生产行「名@相机/用途/点/每次拍」
+    for (const assembly::AsmPosition& p : d1.vecPositions) {
+        if (p.eRole != assembly::AsmRole::Calib) lstRows << QStringLiteral("%1@%2/%3/%4/%5").arg(p.strName, p.strCamera).arg(static_cast<int>(p.eRole)).arg(p.nPoint).arg(p.bTargetEvery ? 1 : 0);
+    }
+    const QString strR = QString::number(static_cast<int>(assembly::AsmRole::TargetRef));
+    CHECK(lstRows.join(QLatin1Char(',')).toStdString() == QStringLiteral("上料1@CA1/%1/1/0,上料2@CA1/%1/2/0").arg(strR).toStdString());
+    CHECK_FALSE(d1.sections.bLoop);   // 20261107 ZJH 对基准 = 上料定位：开环
+    row.strName = QStringLiteral("对位2");   // 20261107 ZJH 对另一件、2 个 Mark
+    row.lstCameras = {QStringLiteral("CA2")};
+    row.eAlignMode = assembly::AsmAlignMode::Other;
+    REQUIRE_MESSAGE(app::addStationRow(&sol, row, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    assembly::AssemblyDef d2;
+    REQUIRE(assembly::assemblyDefOf(*sol.station(QStringLiteral("对位2")), &d2, &strErr));
+    int nTargets = 0;   // 20261107 ZJH 目标行（都要每次拍）
+    for (const assembly::AsmPosition& p : d2.vecPositions) {
+        if (p.eRole != assembly::AsmRole::Target) continue;
+        ++nTargets;
+        CHECK(p.bTargetEvery);
+        CHECK(p.strCamera == QStringLiteral("CA2"));
+    }
+    CHECK(nTargets == 2);
+    CHECK(assembly::asmAlignLayoutOf(d2.vecPositions).eMode == assembly::AsmAlignMode::Other);
+}
+
 // 20261106 ZJH 现场简化 P5（AlignSim 实测：两个工位的基址缺省都是 100）：加第二个对位工位时基址挑一个不跟第一个撞的
 TEST_CASE("FieldSimplify P5 addStationRow: a second align station picks a base that does not clash with the first") {
     Solution sol = twoStations();
@@ -211,7 +252,8 @@ TEST_CASE("FieldSimplify P5 addStationRow: a second align station picks a base t
         row.bAlign = true;
         row.strName = QStringLiteral("对位%1").arg(i + 1);
         row.lstCameras = {QStringLiteral("CA%1").arg(i + 1)};
-        row.nPositions = 2;
+        row.eAlignMode = assembly::AsmAlignMode::Fixture;   // 20261107 ZJH S1 对治具 1 个 Mark
+        row.nMarks = 1;
         REQUIRE_MESSAGE(app::addStationRow(&sol, row, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
     }
     assembly::AssemblyDef d1, d2;
@@ -236,13 +278,14 @@ TEST_CASE("P2-a3 addStationRow: row checks like the new-solution dialog, unknown
     row.strName = QStringLiteral("A/B");   // 20261024 ZJH 评审 A-2：名字带「/」（配方键用它分隔工位与节点）
     CHECK_FALSE(app::addStationRow(&sol, row, nullptr, hooksOf(pLog), &strErr));
     CHECK(strErr.contains(QStringLiteral("/")));
-    row.strName = QStringLiteral("对位1");   // 20261024 ZJH 对位行、奇数位置
+    row.strName = QStringLiteral("对位1");   // 20261024 ZJH 对位行、Mark 数越界（20261107 ZJH S1：原来是奇数位置）
     row.bAlign = true;
-    row.nPositions = 3;
+    row.eAlignMode = assembly::AsmAlignMode::Fixture;
+    row.nMarks = 0;
     CHECK_FALSE(app::addStationRow(&sol, row, nullptr, hooksOf(pLog), &strErr));
-    CHECK(strErr.contains(QStringLiteral("偶数")));
+    CHECK(strErr.contains(QStringLiteral("Mark 数")));
     row.lstCameras = {QStringLiteral("  ")};   // 20261024 ZJH 只有空白
-    row.nPositions = 2;
+    row.nMarks = 1;
     CHECK_FALSE(app::addStationRow(&sol, row, nullptr, hooksOf(pLog), &strErr));
     CHECK(strErr.contains(QStringLiteral("相机")));
     CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);
@@ -357,7 +400,7 @@ TEST_CASE("P2-a3 alignment station: added through createAssembly behind the gate
     auto pLog = std::make_shared<HookLog>();
     QString strErr;
     assembly::AssemblyDef def = assembly::defaultAssemblyDef({QStringLiteral("C3")}, QStringList());   // 20261024 ZJH 同新建方案的对位行
-    def.vecPositions = ui::newAlignPositions(2, {QStringLiteral("C3")});
+    REQUIRE(assembly::asmAlignPositions(assembly::AsmAlignMode::Fixture, 1, {QStringLiteral("C3")}, &def.vecPositions, nullptr));   // 20261107 ZJH S1 对治具 1 个 Mark（= 原来 2 个位置）
     pLog->bGateOk = false;
     CHECK_FALSE(app::addAlignStation(&sol, QStringLiteral("对位1"), def, nullptr, hooksOf(pLog), &strErr));
     CHECK(sol.station(QStringLiteral("对位1")) == nullptr);

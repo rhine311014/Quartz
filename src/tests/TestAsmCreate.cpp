@@ -1507,3 +1507,350 @@ TEST_CASE("P2-g3 sameAssemblySettings sees look-at and target-from; the template
     CHECK_FALSE(sameAssemblySettings(a, b));
     CHECK(choiceOf(asmTemplateChoices(), QStringLiteral("feed")).bAvailable);
 }
+
+// ============================================================================
+// 20261107 ZJH S1 对位方式（用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」）：
+// 按「对位方式 + Mark 数 + 相机表」生成位置表、反查、上限、① 页重排保留什么丢什么
+// ============================================================================
+namespace {
+
+// 20261107 ZJH 位置表补上位置工位名（同 applyPositionTable 的补法）再校验：交回空 = 过校验，否则原因
+QString validateAsCreated(AssemblyDef d, const QString& strAsm = QStringLiteral("装配1")) {
+    for (AsmPosition& p : d.vecPositions) {
+        if (p.strStation.trimmed().isEmpty()) p.strStation = positionStationName(strAsm, p.strName);   // 20261107 ZJH 没写的按「装配名·位置名」补
+    }
+    QString strErr;                                  // 20261107 ZJH 校验的原因
+    return d.validate(&strErr) ? QString() : (strErr.isEmpty() ? QStringLiteral("?") : strErr);   // 20261107 ZJH 过 = 空
+}
+
+// 20261107 ZJH 一行的「名/用途/点/每次拍/相机」（逐行比对用）
+QString rowSig(const AsmPosition& p) {
+    return QStringLiteral("%1/%2/%3/%4/%5").arg(p.strName).arg(static_cast<int>(p.eRole)).arg(p.nPoint).arg(p.bTargetEvery ? 1 : 0).arg(p.strCamera);
+}
+
+// 20261107 ZJH 一张表全部行的签名（换行隔开）
+QString tableSig(const QVector<AsmPosition>& vec) {
+    QStringList lst;   // 20261107 ZJH 逐行
+    for (const AsmPosition& p : vec) lst << rowSig(p);
+    return lst.join(QLatin1Char('\n'));
+}
+
+// 20261107 ZJH 装作已建好的工位：位置表的每一行都写上位置工位名（读回方案的样子）
+AssemblyDef createdDef(QVector<AsmPosition> vec, const QString& strAsm = QStringLiteral("装配1")) {
+    AssemblyDef d = defaultAssemblyDef({QStringLiteral("相机1")}, {});   // 20261107 ZJH 其余字段取缺省（引导对位、仿真）
+    for (AsmPosition& p : vec) {
+        if (p.strStation.isEmpty()) p.strStation = positionStationName(strAsm, p.strName);   // 20261107 ZJH 位置工位名
+    }
+    d.vecPositions = vec;
+    return d;
+}
+
+}   // namespace
+
+TEST_CASE("S1 align positions: three modes x 1/2/3 Marks x one / two cameras give the right roles, points, target-from, cameras and names, and pass the definition check") {
+    const QVector<QStringList> vecCams = {{QStringLiteral("相机1")}, {QStringLiteral("相机1"), QStringLiteral("相机2")}};   // 20261107 ZJH 单相机 / 双相机
+    for (const AsmAlignMode eMode : {AsmAlignMode::Reference, AsmAlignMode::Fixture, AsmAlignMode::Other}) {
+        for (int n = 1; n <= 3; ++n) {
+            for (const QStringList& lstCams : vecCams) {
+                INFO("mode " << static_cast<int>(eMode) << " marks " << n << " cams " << lstCams.size());
+                QVector<AsmPosition> vec;   // 20261107 ZJH 生成的表
+                QString strErr;
+                REQUIRE_MESSAGE(asmAlignPositions(eMode, n, lstCams, &vec, &strErr), strErr.toStdString());
+                QStringList lstWant;   // 20261107 ZJH 应有的逐行签名
+                for (int k = 1; k <= n; ++k) {
+                    const QString strCam = lstCams.at((k - 1) % lstCams.size());   // 20261107 ZJH 点按相机轮流分
+                    if (eMode == AsmAlignMode::Reference) {
+                        lstWant << QStringLiteral("上料%1/%2/%1/0/%3").arg(k).arg(static_cast<int>(AsmRole::TargetRef)).arg(strCam);
+                    } else {
+                        const int nEvery = eMode == AsmAlignMode::Other ? 1 : 0;   // 20261107 ZJH 对另一件：目标每次拍
+                        lstWant << QStringLiteral("目标%1/%2/%1/%3/%4").arg(k).arg(static_cast<int>(AsmRole::Target)).arg(nEvery).arg(strCam);
+                        lstWant << QStringLiteral("对象%1/%2/%1/0/%3").arg(k).arg(static_cast<int>(AsmRole::Object)).arg(strCam);
+                    }
+                }
+                CHECK(tableSig(vec).toStdString() == lstWant.join(QLatin1Char('\n')).toStdString());
+                for (const AsmPosition& p : vec) {
+                    CHECK(p.eMount == AsmMount::Fixed);         // 20261107 ZJH 缺省固定（目标+对象只许固定）
+                    CHECK(p.strStation.isEmpty());              // 20261107 ZJH 位置工位名留空：建工位时各起一个
+                }
+                AssemblyDef d = defaultAssemblyDef(lstCams, {});   // 20261107 ZJH 同新建：缺省定义换上这张表、补标定点
+                d.vecPositions = vec;
+                if (eMode == AsmAlignMode::Reference) {
+                    d.sections.bLoop = false;      // 20261107 ZJH 同上料定位：开环、不复检
+                    d.sections.bRecheck = false;
+                }
+                addMissingCalibPoints(&d);
+                CHECK(validateAsCreated(d).toStdString() == std::string());
+                const AsmAlignLayout lay = asmAlignLayoutOf(d.vecPositions);   // 20261107 ZJH 反查认回同一种（标定点不算）
+                CHECK(lay.eMode == eMode);
+                CHECK(lay.nMarks == n);
+            }
+        }
+    }
+}
+
+TEST_CASE("S1 align layout lookup: generated tables (with calib and part rows) are recognised; mixed, unpaired, gapped, mixed target-from and empty tables are custom") {
+    QVector<AsmPosition> vec;   // 20261107 ZJH 对治具 2 个 Mark、单相机
+    REQUIRE(asmAlignPositions(AsmAlignMode::Fixture, 2, {QStringLiteral("相机1")}, &vec, nullptr));
+    AsmPosition c;   // 20261107 ZJH 标定点
+    c.strName = QStringLiteral("标定点1");
+    c.strCamera = QStringLiteral("相机1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    AsmPosition part;   // 20261107 ZJH 料（点号是 Mark 序号）
+    part.strName = QStringLiteral("料1");
+    part.strCamera = QStringLiteral("相机2");
+    part.eRole = AsmRole::Part;
+    part.nPoint = 1;
+    const QVector<AsmPosition> vecFix2 = vec;
+    vec << c << part;
+    CHECK(asmAlignLayoutOf(vec).eMode == AsmAlignMode::Fixture);   // 20261107 ZJH 标定点、料不算
+    CHECK(asmAlignLayoutOf(vec).nMarks == 2);
+    QVector<AsmPosition> vecShuffled = {vecFix2[3], vecFix2[0], vecFix2[2], vecFix2[1]};   // 20261107 ZJH 行序乱了照认
+    CHECK(asmAlignLayoutOf(vecShuffled).eMode == AsmAlignMode::Fixture);
+    QVector<AsmPosition> vecOther = vecFix2;
+    for (AsmPosition& p : vecOther) {
+        if (p.eRole == AsmRole::Target) p.bTargetEvery = true;   // 20261107 ZJH 目标都每次拍
+    }
+    CHECK(asmAlignLayoutOf(vecOther).eMode == AsmAlignMode::Other);
+    CHECK(asmAlignLayoutOf(vecOther).nMarks == 2);
+    // 20261107 ZJH 认不出 = 自定义（Mark 数 0）
+    const auto fnCustom = [](const QVector<AsmPosition>& v) {
+        const AsmAlignLayout lay = asmAlignLayoutOf(v);
+        return lay.eMode == AsmAlignMode::Custom && lay.nMarks == 0;
+    };
+    QVector<AsmPosition> vecMixEvery = vecFix2;   // 20261107 ZJH 一个目标拍一次、一个每次拍
+    vecMixEvery[0].bTargetEvery = true;
+    CHECK(fnCustom(vecMixEvery));
+    QVector<AsmPosition> vecUnpaired = vecFix2;   // 20261107 ZJH 点 2 的对象改成目标：点 2 两个目标、没有对象
+    vecUnpaired[3].eRole = AsmRole::Target;
+    CHECK(fnCustom(vecUnpaired));
+    QVector<AsmPosition> vecGap = vecFix2;        // 20261107 ZJH 点号跳号（1、3）
+    vecGap[2].nPoint = 3;
+    vecGap[3].nPoint = 3;
+    CHECK(fnCustom(vecGap));
+    QVector<AsmPosition> vecRef;                  // 20261107 ZJH 对基准 2 个 Mark
+    REQUIRE(asmAlignPositions(AsmAlignMode::Reference, 2, {QStringLiteral("相机1")}, &vecRef, nullptr));
+    CHECK(asmAlignLayoutOf(vecRef).eMode == AsmAlignMode::Reference);
+    CHECK(asmAlignLayoutOf(vecRef).nMarks == 2);
+    QVector<AsmPosition> vecRefGap = vecRef;      // 20261107 ZJH 目标+对象点号跳号
+    vecRefGap[1].nPoint = 3;
+    CHECK(fnCustom(vecRefGap));
+    QVector<AsmPosition> vecRefDup = vecRef;      // 20261107 ZJH 两行目标+对象同一个点
+    vecRefDup[1].nPoint = 1;
+    CHECK(fnCustom(vecRefDup));
+    QVector<AsmPosition> vecMixed = vecRef;       // 20261107 ZJH 目标+对象混着目标 / 对象
+    vecMixed << vecFix2[2] << vecFix2[3];
+    CHECK(fnCustom(vecMixed));
+    CHECK(fnCustom({}));                          // 20261107 ZJH 空表
+    CHECK(fnCustom({c}));                         // 20261107 ZJH 只有标定点
+    CHECK(fnCustom({part}));                      // 20261107 ZJH 只有料（只拾取）
+    QVector<AsmPosition> vecOneSided = {vecFix2[0], vecFix2[2]};   // 20261107 ZJH 只有目标
+    CHECK(fnCustom(vecOneSided));
+}
+
+TEST_CASE("S1 align limits: max Marks per mode from the point and position caps; out of range, custom and no camera are refused with a reason and leave the output alone") {
+    // 20261107 ZJH 上限：点数上限与「每个 Mark 占的行数 × N ≤ 位置上限」取小
+    CHECK(asmAlignMaxMarks(AsmAlignMode::Reference) == std::min(kAsmMaxPoints, kAsmMaxPositions));
+    CHECK(asmAlignMaxMarks(AsmAlignMode::Fixture) == std::min(kAsmMaxPoints, kAsmMaxPositions / 2));
+    CHECK(asmAlignMaxMarks(AsmAlignMode::Other) == std::min(kAsmMaxPoints, kAsmMaxPositions / 2));
+    CHECK(asmAlignMaxMarks(AsmAlignMode::Custom) == 0);
+    const int nMax = asmAlignMaxMarks(AsmAlignMode::Fixture);   // 20261107 ZJH 对治具的上限
+    CHECK(asmAlignMarksProblem(AsmAlignMode::Fixture, 1).isEmpty());
+    CHECK(asmAlignMarksProblem(AsmAlignMode::Fixture, nMax).isEmpty());
+    const QString strHigh = asmAlignMarksProblem(AsmAlignMode::Fixture, nMax + 1);   // 20261107 ZJH 超上限：说上限与现在的数
+    CHECK(strHigh.contains(QString::number(nMax)));
+    CHECK(strHigh.contains(QString::number(nMax + 1)));
+    CHECK_FALSE(asmAlignMarksProblem(AsmAlignMode::Reference, 0).isEmpty());
+    CHECK_FALSE(asmAlignMarksProblem(AsmAlignMode::Custom, 2).isEmpty());
+    QVector<AsmPosition> vec = {AsmPosition()};   // 20261107 ZJH 拒了不动输出
+    QString strErr;
+    CHECK_FALSE(asmAlignPositions(AsmAlignMode::Fixture, nMax + 1, {QStringLiteral("相机1")}, &vec, &strErr));
+    CHECK(strErr == strHigh);
+    CHECK(vec.size() == 1);
+    strErr.clear();
+    CHECK_FALSE(asmAlignPositions(AsmAlignMode::Reference, 0, {QStringLiteral("相机1")}, &vec, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    strErr.clear();
+    CHECK_FALSE(asmAlignPositions(AsmAlignMode::Custom, 1, {QStringLiteral("相机1")}, &vec, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    strErr.clear();
+    CHECK_FALSE(asmAlignPositions(AsmAlignMode::Fixture, 1, {}, &vec, &strErr));   // 20261107 ZJH 没相机
+    CHECK(strErr.contains(QStringLiteral("相机")));
+    CHECK(vec.size() == 1);
+    // 20261107 ZJH 上限那一档照样生成、过校验（对治具 8 个 Mark = 16 行，表满不补标定点）
+    REQUIRE(asmAlignPositions(AsmAlignMode::Fixture, nMax, {QStringLiteral("相机1"), QStringLiteral("相机2")}, &vec, &strErr));
+    CHECK(vec.size() == 2 * nMax);
+    AssemblyDef d = defaultAssemblyDef({QStringLiteral("相机1")}, {});
+    d.vecPositions = vec;
+    addMissingCalibPoints(&d);
+    CHECK(validateAsCreated(d).toStdString() == std::string());
+}
+
+TEST_CASE("S1 align mode catalogue: ref / fixture / other all selectable with labels and tips; keys round-trip; unknown keys are refused") {
+    const QVector<AsmChoice> vec = asmAlignModeChoices();   // 20261107 ZJH 目录
+    REQUIRE(vec.size() == 3);
+    CHECK(vec[0].strId == QStringLiteral("ref"));
+    CHECK(vec[1].strId == QStringLiteral("fixture"));
+    CHECK(vec[2].strId == QStringLiteral("other"));
+    for (const AsmChoice& c : vec) {
+        CHECK(c.bAvailable);
+        AsmAlignMode e = AsmAlignMode::Custom;
+        REQUIRE(asmAlignModeFromKey(c.strId, &e));
+        CHECK(asmAlignModeKey(e) == c.strId);             // 20261107 ZJH 键来回一致
+        CHECK(c.strLabel == asmAlignModeText(e));         // 20261107 ZJH 目录的名字 = 显示名
+        CHECK_FALSE(asmAlignModeTip(e).isEmpty());
+    }
+    CHECK(asmAlignModeText(AsmAlignMode::Custom) == QStringLiteral("自定义"));
+    CHECK(asmAlignModeText(AsmAlignMode::Fixture) == QStringLiteral("对治具上的固定 Mark"));
+    CHECK(asmAlignModeTip(AsmAlignMode::Fixture).contains(QStringLiteral("搜索区")));   // 20261107 ZJH 一张图里几个 Mark：每个框自己的搜索区
+    AsmAlignMode e = AsmAlignMode::Fixture;
+    CHECK(asmAlignModeFromKey(QStringLiteral("custom"), &e));
+    CHECK(e == AsmAlignMode::Custom);
+    e = AsmAlignMode::Fixture;
+    CHECK_FALSE(asmAlignModeFromKey(QStringLiteral("feed"), &e));
+    CHECK(e == AsmAlignMode::Fixture);
+}
+
+TEST_CASE("S1 relayout: same point and role keep the whole row; object and target+object swap in place keeping the position station; new rows take the point's camera") {
+    // 20261107 ZJH ① 已建好的「目标1 + 对象1」（相机1）+ 相机1 的标定点 → 对基准 2 个 Mark：对象1 就地换成上料1（位置工位留着）、目标1 丢、上料2 挂相机1
+    QVector<AsmPosition> vec1;
+    REQUIRE(asmAlignPositions(AsmAlignMode::Fixture, 1, {QStringLiteral("相机1")}, &vec1, nullptr));
+    AssemblyDef d1 = createdDef(vec1);
+    addMissingCalibPoints(&d1);
+    d1.vecPositions.last().strStation = positionStationName(QStringLiteral("装配1"), d1.vecPositions.last().strName);
+    d1.vecPositions[1].strLocator = QLatin1String(kAsmLocatorNcc);   // 20261107 ZJH 对象1 换过定位方式：整行留着
+    QVector<AsmPosition> out;
+    QString strErr;
+    REQUIRE_MESSAGE(asmRelayoutPositions(d1, QStringLiteral("装配1"), AsmAlignMode::Reference, 2, &out, &strErr), strErr.toStdString());
+    REQUIRE(out.size() == 3);
+    CHECK(rowSig(out[0]) == QStringLiteral("上料1/%1/1/0/相机1").arg(static_cast<int>(AsmRole::TargetRef)));
+    CHECK(out[0].strStation == QStringLiteral("装配1·对象1"));    // 20261107 ZJH 位置工位（训好的产品 Mark）留着
+    CHECK(out[0].strLocator == QLatin1String(kAsmLocatorNcc));
+    CHECK(rowSig(out[1]) == QStringLiteral("上料2/%1/2/0/相机1").arg(static_cast<int>(AsmRole::TargetRef)));
+    CHECK(out[1].strStation.isEmpty());                            // 20261107 ZJH 新行：建时起名
+    CHECK(out[2].eRole == AsmRole::Calib);                         // 20261107 ZJH 标定点留着
+    CHECK(out[2].strStation == d1.vecPositions.last().strStation);
+    AssemblyDef dOut = d1;
+    dOut.vecPositions = out;
+    CHECK(validateAsCreated(dOut).toStdString() == std::string());
+    CHECK(asmAlignLayoutOf(out).eMode == AsmAlignMode::Reference);
+    CHECK(asmAlignLayoutOf(out).nMarks == 2);
+    // 20261107 ZJH ② 再换回对治具 2 个 Mark：上料k 就地换回对象k（位置工位留着），目标k 新补、挂这个点的相机
+    AssemblyDef d2 = createdDef(out);
+    REQUIRE_MESSAGE(asmRelayoutPositions(d2, QStringLiteral("装配1"), AsmAlignMode::Fixture, 2, &out, &strErr), strErr.toStdString());
+    QStringList lstSig;   // 20261107 ZJH 逐行签名
+    for (const AsmPosition& p : out) lstSig << rowSig(p);
+    CHECK(lstSig.mid(0, 4).join(QLatin1Char('|')) == QStringLiteral("目标1/0/1/0/相机1|对象1/1/1/0/相机1|目标2/0/2/0/相机1|对象2/1/2/0/相机1"));
+    CHECK(out[1].strStation == QStringLiteral("装配1·对象1"));
+    CHECK(out[3].strStation == QStringLiteral("装配1·上料2"));
+    CHECK(out[0].strStation.isEmpty());
+    // 20261107 ZJH ③ 对治具 ↔ 对另一件：只换「目标从哪来」，位置工位、相机一个不变
+    QVector<AsmPosition> vecTwoCams;
+    REQUIRE(asmAlignPositions(AsmAlignMode::Fixture, 2, {QStringLiteral("相机1"), QStringLiteral("相机2")}, &vecTwoCams, nullptr));
+    AssemblyDef d3 = createdDef(vecTwoCams);
+    REQUIRE(asmRelayoutPositions(d3, QStringLiteral("装配1"), AsmAlignMode::Other, 2, &out, &strErr));
+    REQUIRE(out.size() == 4);
+    for (int i = 0; i < 4; ++i) {
+        CHECK(out[i].strStation == d3.vecPositions[i].strStation);
+        CHECK(out[i].strCamera == d3.vecPositions[i].strCamera);
+        CHECK(out[i].bTargetEvery == (out[i].eRole == AsmRole::Target));
+    }
+    CHECK(asmAlignLayoutOf(out).eMode == AsmAlignMode::Other);
+}
+
+TEST_CASE("S1 relayout: fewer Marks drop the extra points and the calib point of a camera left without production rows; more Marks put new points on the table's cameras (one camera = all on it)") {
+    QVector<AsmPosition> vec3;   // 20261107 ZJH 3 个 Mark：点 1 相机1、点 2 相机2、点 3 相机1
+    REQUIRE(asmAlignPositions(AsmAlignMode::Fixture, 3, {QStringLiteral("相机1"), QStringLiteral("相机2")}, &vec3, nullptr));
+    AssemblyDef d = createdDef(vec3);
+    addMissingCalibPoints(&d);   // 20261107 ZJH 两台相机各一个标定点
+    REQUIRE(d.vecPositions.size() == 8);
+    QVector<AsmPosition> out;
+    QString strErr;
+    REQUIRE_MESSAGE(asmRelayoutPositions(d, QStringLiteral("装配1"), AsmAlignMode::Fixture, 1, &out, &strErr), strErr.toStdString());
+    QStringList lstNames;   // 20261107 ZJH 「名@相机」
+    for (const AsmPosition& p : out) lstNames << p.strName + QLatin1Char('@') + p.strCamera;
+    CHECK(lstNames.join(QLatin1Char(',')) == QStringLiteral("目标1@相机1,对象1@相机1,标定点1@相机1"));   // 20261107 ZJH 相机2 只剩标定点：跟着去掉
+    // 20261107 ZJH 单相机的表加到 3 个 Mark：新点都挂相机1（方案里别的相机不碰）
+    QVector<AsmPosition> vec1;
+    REQUIRE(asmAlignPositions(AsmAlignMode::Fixture, 1, {QStringLiteral("相机1")}, &vec1, nullptr));
+    AssemblyDef dOne = createdDef(vec1);
+    REQUIRE(asmRelayoutPositions(dOne, QStringLiteral("装配1"), AsmAlignMode::Fixture, 3, &out, &strErr));
+    REQUIRE(out.size() == 6);
+    for (const AsmPosition& p : out) CHECK(p.strCamera == QStringLiteral("相机1"));
+    CHECK(out[0].strStation == QStringLiteral("装配1·目标1"));   // 20261107 ZJH 原来的点 1 两行整行留着
+    CHECK(out[1].strStation == QStringLiteral("装配1·对象1"));
+    // 20261107 ZJH 两台相机的表加点：新点按表里用到的相机轮流（点 3 → 相机1，点 4 → 相机2）
+    QVector<AsmPosition> vec2;
+    REQUIRE(asmAlignPositions(AsmAlignMode::Fixture, 2, {QStringLiteral("相机1"), QStringLiteral("相机2")}, &vec2, nullptr));
+    REQUIRE(asmRelayoutPositions(createdDef(vec2), QStringLiteral("装配1"), AsmAlignMode::Fixture, 4, &out, &strErr));
+    REQUIRE(out.size() == 8);
+    CHECK(out[4].strCamera == QStringLiteral("相机1"));
+    CHECK(out[6].strCamera == QStringLiteral("相机2"));
+    // 20261107 ZJH 点 1、2 在相机1、点 3 在相机2（手改过）：换对治具，补的目标挂各自点原来的相机（点 2 → 相机1，不按轮流给相机2）
+    QVector<AsmPosition> vecRef3;
+    REQUIRE(asmAlignPositions(AsmAlignMode::Reference, 3, {QStringLiteral("相机1")}, &vecRef3, nullptr));
+    vecRef3[2].strCamera = QStringLiteral("相机2");
+    REQUIRE(asmRelayoutPositions(createdDef(vecRef3), QStringLiteral("装配1"), AsmAlignMode::Fixture, 3, &out, &strErr));
+    REQUIRE(out.size() == 6);
+    CHECK(out[2].strName == QStringLiteral("目标2"));
+    CHECK(out[2].strCamera == QStringLiteral("相机1"));
+    CHECK(out[4].strCamera == QStringLiteral("相机2"));
+    // 20261107 ZJH 点 1 的目标、对象在两台相机上（上看 / 下看）：换对基准，上料1 挂对象那台
+    QVector<AsmPosition> vecUpDown = vec1;
+    vecUpDown[0].strCamera = QStringLiteral("相机2");
+    REQUIRE(asmRelayoutPositions(createdDef(vecUpDown), QStringLiteral("装配1"), AsmAlignMode::Reference, 1, &out, &strErr));
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].strCamera == QStringLiteral("相机1"));
+}
+
+TEST_CASE("S1 relayout: custom names stay; target+object forces the camera to fixed mount; a new row's position station never clashes with a kept one; pick-only, bad Marks and an overfull table are refused") {
+    QVector<AsmPosition> vec1;
+    REQUIRE(asmAlignPositions(AsmAlignMode::Fixture, 1, {QStringLiteral("相机1")}, &vec1, nullptr));
+    vec1[1].strName = QStringLiteral("左Mark");                  // 20261107 ZJH 用户起过名的对象
+    for (AsmPosition& p : vec1) p.eMount = AsmMount::FollowRot;  // 20261107 ZJH 眼在手上
+    AssemblyDef d = createdDef(vec1);
+    AsmPosition c;   // 20261107 ZJH 同一台相机的标定点（跟着改固定）
+    c.strName = QStringLiteral("标定点1");
+    c.strCamera = QStringLiteral("相机1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    c.eMount = AsmMount::FollowRot;
+    c.strStation = QStringLiteral("装配1·标定点1");
+    d.vecPositions << c;
+    QVector<AsmPosition> out;
+    QString strErr;
+    REQUIRE_MESSAGE(asmRelayoutPositions(d, QStringLiteral("装配1"), AsmAlignMode::Reference, 1, &out, &strErr), strErr.toStdString());
+    REQUIRE(out.size() == 2);
+    CHECK(out[0].strName == QStringLiteral("左Mark"));          // 20261107 ZJH 起过的名字不动
+    CHECK(out[0].eRole == AsmRole::TargetRef);
+    for (const AsmPosition& p : out) CHECK(p.eMount == AsmMount::Fixed);   // 20261107 ZJH 整台相机改固定
+    // 20261107 ZJH 留下的行占着「装配1·上料2」这个位置工位名（历史改过名）：新补的点 2 不能起成「上料2」撞它
+    QVector<AsmPosition> vecClash = vec1;
+    for (AsmPosition& p : vecClash) p.eMount = AsmMount::Fixed;
+    vecClash[1].strName = QStringLiteral("对象1");
+    vecClash[1].strStation = QStringLiteral("装配1·上料2");
+    REQUIRE(asmRelayoutPositions(createdDef(vecClash), QStringLiteral("装配1"), AsmAlignMode::Reference, 2, &out, &strErr));
+    REQUIRE(out.size() == 2);
+    CHECK(out[0].strStation == QStringLiteral("装配1·上料2"));
+    CHECK(out[1].strName != QStringLiteral("上料2"));
+    AssemblyDef dClash = createdDef(vecClash);
+    dClash.vecPositions = out;
+    CHECK(validateAsCreated(dClash).toStdString() == std::string());
+    // 20261107 ZJH 拒：只拾取（没有对位方式）、Mark 数越界、表放不下（16 行生产位置 + 标定点）
+    AssemblyDef dPick = d;
+    dPick.strTemplate = kAsmTemplatePick;
+    strErr.clear();
+    CHECK_FALSE(asmRelayoutPositions(dPick, QStringLiteral("装配1"), AsmAlignMode::Fixture, 1, &out, &strErr));
+    CHECK(strErr.contains(QStringLiteral("拾取")));
+    strErr.clear();
+    CHECK_FALSE(asmRelayoutPositions(d, QStringLiteral("装配1"), AsmAlignMode::Fixture, 0, &out, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    strErr.clear();
+    CHECK_FALSE(asmRelayoutPositions(d, QStringLiteral("装配1"), AsmAlignMode::Custom, 1, &out, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    strErr.clear();
+    const QVector<AsmPosition> vecKeep = out;   // 20261107 ZJH 拒了不动输出
+    CHECK_FALSE(asmRelayoutPositions(d, QStringLiteral("装配1"), AsmAlignMode::Fixture, asmAlignMaxMarks(AsmAlignMode::Fixture), &out, &strErr));
+    CHECK(strErr.contains(QString::number(kAsmMaxPositions)));
+    CHECK(tableSig(out) == tableSig(vecKeep));
+}

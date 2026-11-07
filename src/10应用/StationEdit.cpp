@@ -95,7 +95,7 @@ bool addAlignStation(vision::Solution* pSol, const QString& strName, const assem
 bool addStationRow(vision::Solution* pSol, const ui::NewStationRow& row, const AssemblyAssembler* pAsm, const StationEditHooks& hooks, QString* pErr) {
     if (pErr) pErr->clear();                       // 20261024 ZJH 成功时 *pErr 只装告警
     if (!lineGateOk(hooks, pErr)) return false;    // 20261024 ZJH ① 产线闸（先于动相机段）
-    if (const QString strWhy = ui::newStationRowProblem(row); !strWhy.isEmpty()) return fail(pErr, strWhy);   // 20261024 ZJH ② 行检查：没相机、位置数不对
+    if (const QString strWhy = ui::newStationRowProblem(row); !strWhy.isEmpty()) return fail(pErr, strWhy);   // 20261024 ZJH ② 行检查：没相机、方式 / Mark 数不对（20261107 ZJH S1）
     const QStringList lstCams = ui::cleanCameraNames(row.lstCameras);   // 20261024 ZJH 这一行的相机（去空白、去重）
     QStringList lstNewCams;                                              // 20261024 ZJH 这次才记进方案的相机（拒了要退掉）
     for (const QString& strCam : lstCams) {                              // 20261024 ZJH ③ 方案里没有的：记成模拟相机（装配工位要求相机在 cameras 段里）
@@ -111,7 +111,7 @@ bool addStationRow(vision::Solution* pSol, const ui::NewStationRow& row, const A
     ui::applyImageSource(&stInspect, row.strImageSource, row.strImageFile);                         // 20261104 ZJH 相机 / 没选不写
     assembly::AssemblyDef defAlign;   // 20261106 ZJH 对位行的定义（检测行不用）
     if (row.bAlign) {
-        defAlign = ui::newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform);   // 20261024 ZJH 缺省定义 + 这一行的拍照位置表
+        defAlign = ui::newAlignDef(row.eAlignMode, row.nMarks, lstCams, row.strTemplate, row.strPlatform);   // 20261024 ZJH 缺省定义 + 这一行的拍照位置表（20261107 ZJH S1 按对位方式 + Mark 数）
         // 20261106 ZJH 现场简化 P5（AlignSim 实测：两个工位的 PLC / 运动基址缺省都是 100，撞了不知道）：命令字与运动输出用一个不跟方案里别的装配工位撞的基址
         QVector<assembly::AssemblyDef> vecOthers;   // 20261106 ZJH 方案里已有的装配工位定义
         for (const vision::StationDef& st : pSol->stations) {

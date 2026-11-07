@@ -5549,7 +5549,9 @@ int scenarioNewSolution(const QString& strRoot) {
     expect(pDlg->rowKind(0)->currentIndex() == 0 && pDlg->rowName(0)->text() == QStringLiteral("工位1"), "row 1: inspection 工位1", pDlg->rowName(0)->text());
     // 20261104 ZJH 调机界面重排 P4：相机格换成小签 +「＋ 加相机 ▾」（rowCamera / rowCameraCount 撤了）
     expect(pDlg->rowChipCameras(0) == QStringList{QStringLiteral("C1")}, "row 1 takes the first catalog camera", pDlg->rowChipCameras(0).join(QLatin1Char(',')));
-    expect(pDlg->rowAddCamera(0)->isVisible() && !pDlg->rowPositions(0)->isVisible(), "inspection row: camera shown, positions hidden");
+    // 20261107 ZJH S1：对位行的拍照位置数换成对位方式 + Mark 数 + 相机台数——检测行三样都藏
+    expect(pDlg->rowAddCamera(0)->isVisible() && !pDlg->rowAlignMode(0)->isVisible() && !pDlg->rowMarks(0)->isVisible() && !pDlg->rowAlignCameraCount(0)->isVisible(),
+           "inspection row: camera shown, align mode / Mark count / camera count hidden");
     expect(!pDlg->rowRemove(0)->isEnabled(), "a single row cannot be removed");
     // 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条）：「图像来源」三选一——没枚举到真相机时缺省图片文件夹；选文件夹 / 单张图片当场弹选择框（口子注入），路径写在框里；
     // 用户亲手选过之后开框的人再报「找到真相机」不改它
@@ -5585,13 +5587,16 @@ int scenarioNewSolution(const QString& strRoot) {
     pDlg->rowKind(1)->setCurrentIndex(1);   // 20261024 ZJH 第 2 行改成对位
     pump(50);
     expect(pDlg->rowName(1)->text() == QStringLiteral("对位1"), "an untouched default name follows the kind", pDlg->rowName(1)->text());
-    expect(!pDlg->rowAddCamera(1)->isVisible() && pDlg->rowPositions(1)->isVisible() && pDlg->rowAlignCameras(1)->isVisible(), "alignment row: positions and assigned cameras shown");
-    expect(pDlg->rowPositions(1)->value() == 4 && pDlg->rowPositions(1)->singleStep() == 2, "positions default 4, step 2");
-    // 20261024 ZJH 两个点：C1 被检测行占了 → C2、再起新名字「相机1」
+    expect(!pDlg->rowAddCamera(1)->isVisible() && pDlg->rowAlignMode(1)->isVisible() && pDlg->rowMarks(1)->isVisible() && pDlg->rowAlignCameraCount(1)->isVisible()
+               && pDlg->rowAlignCameras(1)->isVisible(), "alignment row: align mode, Mark count, camera count and assigned cameras shown");
+    // 20261107 ZJH S1 缺省（主控定）：对治具上的固定 Mark、2 个 Mark；相机台数跟着 Mark 数（一个点一台，同原来 4 个位置两台）
+    expect(pDlg->rowAlignMode(1)->currentData().toString() == QStringLiteral("fixture") && pDlg->rowMarks(1)->value() == 2 && pDlg->rowAlignCameraCount(1)->value() == 2,
+           "defaults: fixture mark, 2 Marks, 2 cameras", pDlg->rowAlignMode(1)->currentData().toString());
+    // 20261024 ZJH 两台：C1 被检测行占了 → C2、再起新名字「相机1」
     expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C2、相机1")), "alignment cameras: free catalog camera first, then a new name", pDlg->rowAlignCameras(1)->text());
-    pDlg->rowPositions(1)->setValue(6);
+    pDlg->rowMarks(1)->setValue(3);   // 20261107 ZJH 3 个 Mark：没改过的相机台数跟到 3
     pump(50);
-    expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C2、相机1、相机2")), "six positions: three cameras", pDlg->rowAlignCameras(1)->text());
+    expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C2、相机1、相机2")), "three Marks: three cameras", pDlg->rowAlignCameras(1)->text());
     {   // 20261024 ZJH 检测行改用 C2：对位行重分（20261104 ZJH P4：小签上加 C2、去掉 C1）
         QComboBox* pAdd0 = pDlg->rowAddCamera(0);                  // 20261104 ZJH 第 1 行的下拉
         const int nC2 = pAdd0->findData(QStringLiteral("C2"));     // 20261104 ZJH 列表里的 C2
@@ -5615,18 +5620,27 @@ int scenarioNewSolution(const QString& strRoot) {
     expect(pDlg->isVisible() && pDlg->errorLabel()->isVisible() && pDlg->errorLabel()->text().contains(QStringLiteral("第 2 行")),
            "duplicate name: red text naming row 2, the dialog stays", pDlg->errorLabel()->text());
     pDlg->rowName(1)->setText(QStringLiteral("贴合"));
-    // 20261027 ZJH P2-g4：1 = 上料定位能选；落到奇数（1 以外）往离开的方向补齐成偶数（原来键入奇数红字拒）
-    pDlg->rowPositions(1)->setValue(1);
+    // 20261107 ZJH S1（原 P2-g4 的「1 = 上料定位、奇数补齐成偶数」）：对基准 + 1 个 Mark = 原来的上料定位；Mark 数钳在这种方式的上限；
+    // 相机台数改过就不再跟 Mark 数、上限 = Mark 数
+    pDlg->rowAlignMode(1)->setCurrentIndex(pDlg->rowAlignMode(1)->findData(QStringLiteral("ref")));
+    pDlg->rowMarks(1)->setValue(1);
     pump(20);
-    expect(pDlg->rowPositions(1)->value() == 1, "one position (feed locating) is allowed", QString::number(pDlg->rowPositions(1)->value()));
-    pDlg->rowPositions(1)->setValue(3);
+    expect(pDlg->rowMarks(1)->value() == 1 && pDlg->rowAlignCameraCount(1)->value() == 1 && pDlg->rowAlignCameraCount(1)->maximum() == 1,
+           "reference + 1 Mark (the old feed locating) is allowed; the camera count follows to 1", QString::number(pDlg->rowMarks(1)->value()));
+    pDlg->rowMarks(1)->setValue(99);
     pump(20);
-    expect(pDlg->rowPositions(1)->value() == 2, "going up from 1 to 3 snaps back to 2", QString::number(pDlg->rowPositions(1)->value()));
-    pDlg->rowPositions(1)->setValue(5);
+    expect(pDlg->rowMarks(1)->value() == quartz::assembly::asmAlignMaxMarks(quartz::assembly::AsmAlignMode::Reference), "the Mark count is clamped at the mode's maximum",
+           QString::number(pDlg->rowMarks(1)->value()));
+    pDlg->rowAlignCameraCount(1)->setValue(1);   // 20261107 ZJH 用户亲手改成 1 台
+    pDlg->rowMarks(1)->setValue(3);
     pump(20);
-    expect(pDlg->rowPositions(1)->value() == 4, "an odd count going up snaps to the even below", QString::number(pDlg->rowPositions(1)->value()));
+    expect(pDlg->rowAlignCameraCount(1)->value() == 1 && pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("相机：C1（")),
+           "a camera count the user set stays when the Mark count changes", pDlg->rowAlignCameras(1)->text());
     expect(!QFileInfo::exists(qv::flowDirOf(strDirA) + QStringLiteral("/方案2.flow.json")), "refusals write nothing");
-    pDlg->rowPositions(1)->setValue(4);   // 20261024 ZJH 先改回能建成的样子——下面回车要是真等于「新建」就会建成、关框（变异 U23 才抓得到）
+    // 20261024 ZJH 先改回能建成的样子——下面回车要是真等于「新建」就会建成、关框（变异 U23 才抓得到）；20261107 ZJH S1 对治具 2 个 Mark、2 台相机（同原来 4 个位置）
+    pDlg->rowAlignMode(1)->setCurrentIndex(pDlg->rowAlignMode(1)->findData(QStringLiteral("fixture")));
+    pDlg->rowMarks(1)->setValue(2);
+    pDlg->rowAlignCameraCount(1)->setValue(2);
     {   // 20261024 ZJH 评审次要：回车不等于「新建」（名字格里敲回车不写盘、不关框）；相机下拉键入新名字回车不塞进列表
         QKeyEvent evEnter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
         QApplication::sendEvent(pDlg->solutionEdit(), &evEnter);
@@ -6277,7 +6291,7 @@ int scenarioStationList(const QString& strRoot) {
         const bool bHiddenForInspection = pDlg->templateCombo()->isHidden() && pDlg->platformCombo()->isHidden();   // 20261103 ZJH 检测时藏着
         pDlg->kindCombo()->setCurrentIndex(1);
         *pbTplRows = bHiddenForInspection && pDlg->templateCombo()->isVisible() && pDlg->platformCombo()->isVisible();   // 20261103 ZJH 对位时露
-        pDlg->positionsSpin()->setValue(2);
+        pDlg->marksSpin()->setValue(1);   // 20261107 ZJH S1：对治具 1 个 Mark（= 原来 2 个拍照位置：目标1 + 对象1）
         pDlg->templateCombo()->setCurrentIndex(pDlg->templateCombo()->findData(QStringLiteral("place")));   // 20261103 ZJH 贴装
         pDlg->platformCombo()->setCurrentIndex(pDlg->platformCombo()->findData(QStringLiteral("uvw")));     // 20261103 ZJH UVW 模组
         pDlg->createButton()->click();
@@ -8997,7 +9011,10 @@ int scenarioNewSolutionChips(const QString& strRoot) {
     pump(50);
     expect(pDlg->rowAddCamera(2) && !pDlg->rowAddCamera(2)->isVisible() && pDlg->rowChipRemove(2, 0) && !pDlg->rowChipRemove(2, 0)->isVisible(),
            "alignment row: no chips and no drop-down");
-    expect(pDlg->rowPositions(2)->isVisible() && pDlg->rowPositions(2)->value() == 4 && pDlg->rowPositions(2)->singleStep() == 2, "alignment row: positions as before (4, step 2)");
+    // 20261107 ZJH S1：拍照位置数换成对位方式 + Mark 数 + 相机台数（缺省对治具、2 个 Mark、2 台 = 原来 4 个位置）
+    expect(pDlg->rowAlignMode(2)->isVisible() && pDlg->rowAlignMode(2)->currentData().toString() == QStringLiteral("fixture") && pDlg->rowMarks(2)->value() == 2
+               && pDlg->rowAlignCameraCount(2)->value() == 2,
+           "alignment row: fixture mark, 2 Marks, 2 cameras (the old 4 positions)");
     expect(pDlg->rowAlignCameras(2)->isVisible() && pDlg->rowAlignCameras(2)->text().contains(QStringLiteral("Sim1、相机2")), "alignment cameras skip the inspection rows' cameras",
            pDlg->rowAlignCameras(2)->text());
     pDlg->createButton()->click();   // 20261104 ZJH 新建
@@ -9091,6 +9108,131 @@ int scenarioNewSolutionChips(const QString& strRoot) {
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
 
+// ============================================================================
+// 20261107 ZJH S1 场景 newsolmarks（用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」）：
+// 新建方案框 / 加工位框的对位行「拍照位置数」换成「对位方式 + Mark 数 + 相机台数」——
+//   缺省对治具上的固定 Mark、2 个 Mark、2 台相机（同原来 4 个位置）；相机台数没改过跟着 Mark 数、改过不跟；Mark 数上限按方式；
+//   新建方案框：对基准 + 2 → 两行目标+对象点 1、2；对治具 + 2 → 目标1/2（拍一次）+ 对象1/2；对另一件 + 2 → 目标每次拍；单相机全挂它；
+//   加工位框：对基准 + 3 + 1 台相机 → 交出去的那一行就是它，生成的表三行目标+对象挂同一台
+// ============================================================================
+int scenarioNewSolutionMarks(const QString& strRoot) {
+    QJsonObject oCatalog;    // 20261107 ZJH 相机目录：C1、C2
+    oCatalog.insert(QStringLiteral("C1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+    oCatalog.insert(QStringLiteral("C2"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+    const QString strT = QString::number(static_cast<int>(quartz::assembly::AsmRole::Target));      // 20261107 ZJH 用途的整数写法
+    const QString strO = QString::number(static_cast<int>(quartz::assembly::AsmRole::Object));
+    const QString strR = QString::number(static_cast<int>(quartz::assembly::AsmRole::TargetRef));
+    // 20261107 ZJH 三种方式各建一份方案：对位行、单相机、2 个 Mark——读回流程文件核位置表（标定点不列）
+    struct Case {
+        const char* szMode;    // 20261107 ZJH 下拉的键
+        int nMarks;            // 20261107 ZJH Mark 数
+        QString strWant;       // 20261107 ZJH 应有的生产行「名@相机/用途/点/每次拍」
+    };
+    const QVector<Case> vecCases = {
+        {"ref", 2, QStringLiteral("上料1@C1/%1/1/0,上料2@C1/%1/2/0").arg(strR)},
+        {"fixture", 2, QStringLiteral("目标1@C1/%1/1/0,对象1@C1/%2/1/0,目标2@C1/%1/2/0,对象2@C1/%2/2/0").arg(strT, strO)},
+        {"other", 2, QStringLiteral("目标1@C1/%1/1/1,对象1@C1/%2/1/0,目标2@C1/%1/2/1,对象2@C1/%2/2/0").arg(strT, strO)},
+        {"fixture", 1, QStringLiteral("目标1@C1/%1/1/0,对象1@C1/%2/1/0").arg(strT, strO)},   // 20261107 ZJH 1 个 Mark = 原来 2 个位置（Mark 数照框里的交出去）
+    };
+    bool bDefaultsChecked = false;   // 20261107 ZJH 缺省与联动只在第一份框里核
+    for (const Case& c : vecCases) {
+        const QString strDir = strRoot + QStringLiteral("/recipesMarks_") + QLatin1String(c.szMode) + QString::number(c.nMarks);   // 20261107 ZJH 每份一个配方目录
+        QDir().mkpath(strDir);
+        auto* pDlg = new NewSolutionDialog(oCatalog, strDir);   // 20261107 ZJH 不释放（_Exit 收尾）
+        pDlg->show();
+        pump(80);
+        pDlg->rowKind(0)->setCurrentIndex(1);   // 20261107 ZJH 第 1 行改成对位
+        pump(50);
+        QComboBox* pMode = pDlg->rowAlignMode(0);
+        QSpinBox* pMarks = pDlg->rowMarks(0);
+        QSpinBox* pCams = pDlg->rowAlignCameraCount(0);
+        expect(pMode && pMarks && pCams && pMode->isVisible() && pMarks->isVisible() && pCams->isVisible(), "alignment row: mode, Mark count and camera count shown");
+        if (!pMode || !pMarks || !pCams) return g_nFails;
+        if (!bDefaultsChecked) {   // 20261107 ZJH 缺省与联动
+            bDefaultsChecked = true;
+            expect(pMode->currentData().toString() == QStringLiteral("fixture") && pMarks->value() == 2 && pCams->value() == 2,
+                   "defaults: fixture mark, 2 Marks, 2 cameras (the old 4 positions)", pMode->currentData().toString());
+            expect(pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("C1、C2")), "two cameras assigned: C1、C2", pDlg->rowAlignCameras(0)->text());
+            expect(pMode->count() == 3 && pMode->toolTip().contains(QStringLiteral("搜索区")), "three modes; the tip says each Mark frames its own search area", pMode->toolTip());
+            expect(pMarks->maximum() == quartz::assembly::asmAlignMaxMarks(quartz::assembly::AsmAlignMode::Fixture), "the Mark count stops at the mode's maximum",
+                   QString::number(pMarks->maximum()));
+            pMarks->setValue(3);   // 20261107 ZJH 相机台数没改过：跟着
+            pump(30);
+            expect(pCams->value() == 3 && pCams->maximum() == 3, "an untouched camera count follows the Mark count", QString::number(pCams->value()));
+            pCams->setValue(1);    // 20261107 ZJH 用户改过：之后不跟
+            pump(30);
+            pMarks->setValue(4);
+            pump(30);
+            expect(pCams->value() == 1 && pCams->maximum() == 4, "a camera count the user set stays when the Mark count changes", QString::number(pCams->value()));
+            expect(pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("相机：C1（")), "one camera assigned", pDlg->rowAlignCameras(0)->text());
+            pMarks->setValue(pMarks->maximum() + 1);   // 20261107 ZJH 超上限：框自己钳住
+            pump(30);
+            expect(pMarks->value() == pMarks->maximum(), "the Mark count is clamped at the maximum", QString::number(pMarks->value()));
+        }
+        pMode->setCurrentIndex(pMode->findData(QLatin1String(c.szMode)));   // 20261107 ZJH 选这种方式
+        pMarks->setValue(c.nMarks);   // 20261107 ZJH 这一份的 Mark 数
+        pCams->setValue(1);    // 20261107 ZJH 单相机
+        pump(30);
+        expect(pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("相机：C1（")), "single camera: C1", pDlg->rowAlignCameras(0)->text());
+        pDlg->createButton()->click();   // 20261107 ZJH 新建
+        pump(80);
+        expect(!pDlg->isVisible() && pDlg->result() == QDialog::Accepted, "created: the dialog closes accepted", pDlg->errorLabel()->text());
+        qv::Solution flowBack;   // 20261107 ZJH 读回流程文件
+        QString strErr;
+        expect(flowBack.load(qv::flowDirOf(strDir) + QStringLiteral("/方案1.flow.json"), &strErr), "the flow file loads", strErr);
+        const qv::StationDef* pAsm = flowBack.station(QStringLiteral("对位1"));
+        quartz::assembly::AssemblyDef def;
+        const bool bAsm = pAsm && qv::isAssemblyStation(*pAsm) && quartz::assembly::assemblyDefOf(*pAsm, &def, &strErr);
+        QStringList lstRows;   // 20261107 ZJH 生产行（标定点不列）
+        int nCalib = 0;        // 20261107 ZJH 标定点
+        for (const quartz::assembly::AsmPosition& p : def.vecPositions) {
+            if (p.eRole == quartz::assembly::AsmRole::Calib) {
+                ++nCalib;
+                continue;
+            }
+            lstRows << QStringLiteral("%1@%2/%3/%4/%5").arg(p.strName, p.strCamera).arg(static_cast<int>(p.eRole)).arg(p.nPoint).arg(p.bTargetEvery ? 1 : 0);
+        }
+        std::printf("info %s rows=%s calib=%d\n", c.szMode, qPrintable(lstRows.join(QLatin1Char(','))), nCalib);
+        expect(bAsm && lstRows.join(QLatin1Char(',')) == c.strWant, "the built position table matches the mode", QLatin1String(c.szMode) + QStringLiteral(": ") + lstRows.join(QLatin1Char(',')));
+        expect(nCalib == 1, "one calib point for the single camera", QString::number(nCalib));
+        if (QLatin1String(c.szMode) == QLatin1String("ref")) {
+            expect(!def.sections.bLoop && !def.sections.bRecheck, "reference: loop and recheck off (the feed preset)");
+        }
+    }
+    // ---- 加工位框：对基准 + 3 + 1 台相机 → 交出去的那一行（Mark 数不用缺省的 2：核得出框里的数交出去了） ----
+    auto pRow = std::make_shared<NewStationRow>();   // 20261107 ZJH 框交出去的那一行
+    auto* pAdd = new AddStationDialog(oCatalog, {}, {QStringLiteral("C1")}, [pRow](const NewStationRow& row, QString*) {
+        *pRow = row;    // 20261107 ZJH 记下
+        return true;    // 20261107 ZJH 装作加成了
+    });
+    pAdd->show();
+    pump(80);
+    pAdd->kindCombo()->setCurrentIndex(1);   // 20261107 ZJH 对位
+    pump(30);
+    expect(pAdd->alignModeCombo()->isVisible() && pAdd->marksSpin()->isVisible() && pAdd->alignCameraCountSpin()->isVisible(), "add station: mode, Mark count and camera count shown");
+    expect(pAdd->alignModeCombo()->currentData().toString() == QStringLiteral("fixture") && pAdd->marksSpin()->value() == 2 && pAdd->alignCameraCountSpin()->value() == 2,
+           "add station defaults: fixture mark, 2 Marks, 2 cameras");
+    pAdd->alignModeCombo()->setCurrentIndex(pAdd->alignModeCombo()->findData(QStringLiteral("ref")));
+    pAdd->marksSpin()->setValue(3);
+    pump(30);
+    expect(pAdd->alignCameraCountSpin()->value() == 3, "add station: an untouched camera count follows the Mark count", QString::number(pAdd->alignCameraCountSpin()->value()));
+    pAdd->alignCameraCountSpin()->setValue(1);
+    pump(30);
+    expect(pAdd->alignCamerasLabel()->text().contains(QStringLiteral("相机：C2（")), "the taken C1 is skipped: C2", pAdd->alignCamerasLabel()->text());
+    pAdd->createButton()->click();
+    pump(50);
+    expect(pRow->bAlign && pRow->eAlignMode == quartz::assembly::AsmAlignMode::Reference && pRow->nMarks == 3 && pRow->lstCameras == QStringList{QStringLiteral("C2")},
+           "the row handed over: reference, 3 Marks, camera C2", pRow->lstCameras.join(QLatin1Char(',')));
+    const quartz::assembly::AssemblyDef defAdd = newAlignDef(pRow->eAlignMode, pRow->nMarks, pRow->lstCameras, pRow->strTemplate, pRow->strPlatform);
+    QStringList lstAdd;   // 20261107 ZJH 生产行
+    for (const quartz::assembly::AsmPosition& p : defAdd.vecPositions) {
+        if (p.eRole != quartz::assembly::AsmRole::Calib) lstAdd << QStringLiteral("%1@%2/%3/%4").arg(p.strName, p.strCamera).arg(static_cast<int>(p.eRole)).arg(p.nPoint);
+    }
+    expect(lstAdd.join(QLatin1Char(',')) == QStringLiteral("上料1@C2/%1/1,上料2@C2/%1/2,上料3@C2/%1/3").arg(strR), "add station builds three target+object rows on the one camera",
+           lstAdd.join(QLatin1Char(',')));
+    return g_nFails;
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -9154,6 +9296,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("judgerecent")) nRc = scenarioJudgeRecent(strRoot);     // 20261104 ZJH P3d：按最近 20 件定上下限、一步撤销、突出工具
     else if (strScenario == QStringLiteral("p4prod")) nRc = scenarioP4Production(strRoot);         // 20261104 ZJH P4：生产出厂去掉左栏、多工位并排；老布局不动；「界面」能加回
     else if (strScenario == QStringLiteral("newsolchips")) nRc = scenarioNewSolutionChips(strRoot);   // 20261104 ZJH P4：新建方案框相机小签
+    else if (strScenario == QStringLiteral("newsolmarks")) nRc = scenarioNewSolutionMarks(strRoot);   // 20261107 ZJH S1：对位行按对位方式 + Mark 数
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -9436,4 +9579,13 @@ TEST_CASE("P4 newsolchips: inspection rows pick cameras as chips from a + add ca
     INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261104 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS newsolchips")));   // 20261104 ZJH 结论行
+}
+
+// 20261107 ZJH S1（用户 11-07「我的产品上有两个 mark 这样都做不了」）：新建方案框 / 加工位框的对位行按「对位方式 + Mark 数 + 相机台数」生成位置表
+TEST_CASE("S1 newsolmarks: alignment rows pick an align mode, a Mark count and a camera count; reference / fixture / other with 2 Marks on one camera build the matching table; the add-station dialog hands over the same") {
+    QString strOut;   // 20261107 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("newsolmarks"), &strOut);   // 20261107 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261107 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261107 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS newsolmarks")));   // 20261107 ZJH 结论行
 }

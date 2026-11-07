@@ -872,6 +872,62 @@
             <translation>No PLC channel in the solution yet: pick “New PLC channel…” at the end of the dropdown to create one</translation>
         </message>
         <message>
+            <source>对基准</source>
+            <translation>To a reference</translation>
+        </message>
+        <message>
+            <source>对治具上的固定 Mark</source>
+            <translation>To fixed Marks on the fixture</translation>
+        </message>
+        <message>
+            <source>对另一件</source>
+            <translation>To another part</translation>
+        </message>
+        <message>
+            <source>自定义</source>
+            <translation>Custom</translation>
+        </message>
+        <message>
+            <source>产品上的 Mark 对到事先设好的图像位置（没有实物目标 Mark，基准在「③ 产品 Mark」里设）：每个 Mark 一行「目标+对象」、一次拍完，相机只许固定安装；1 个 Mark 就是原来的上料定位</source>
+            <translation>The product's Marks go to image positions set beforehand (no physical target Mark; set the reference in "③ Product Mark"): one target+object row per Mark, all shot at once, fixed cameras only; 1 Mark is the old feed locating</translation>
+        </message>
+        <message>
+            <source>产品上的 Mark 对到治具 / 机台上的固定 Mark：每个 Mark 一行目标 + 一行对象，目标拍一次留着（换件不重拍），对象每件都拍</source>
+            <translation>The product's Marks go to fixed Marks on the fixture / machine: one target row and one object row per Mark; the target is shot once and kept (not re-shot for each part), the object is shot for every part</translation>
+        </message>
+        <message>
+            <source>产品对到另一件工件上（两件都会换）：每个 Mark 一行目标 + 一行对象，目标、对象每件都拍</source>
+            <translation>The product goes onto another part (both change): one target row and one object row per Mark; target and object are shot for every part</translation>
+        </message>
+        <message>
+            <source>位置表是逐行手改的，不是三种对位方式之一：用途、点号照旧在表里改；选一种方式会按它重排位置表</source>
+            <translation>The position table was edited row by row and is none of the three align modes: change roles and points in the table as before; picking a mode rebuilds the position table for it</translation>
+        </message>
+        <message>
+            <source>。一台相机看几个 Mark 时，每个 Mark 在模板里框自己的搜索区（几个一模一样的 Mark 整图搜只会随机报其中一个）</source>
+            <translation>. When one camera sees several Marks, each Mark frames its own search area in its template (several identical Marks searched over the whole image report just one of them at random)</translation>
+        </message>
+        <message>
+            <source>对位方式要选一种：对基准 / 对治具上的固定 Mark / 对另一件</source>
+            <translation>Pick an align mode: to a reference / to fixed Marks on the fixture / to another part</translation>
+        </message>
+        <message>
+            <source>%1的 Mark 数要在 1–%2（现在 %3）</source>
+            <translation>%1: the Mark count must be 1–%2 (now %3)</translation>
+        </message>
+        <message>
+            <source>没有相机：先给这个对位工位选相机</source>
+            <translation>No camera: pick cameras for this alignment station first</translation>
+        </message>
+        <message>
+            <source>只拾取的工位没有对位方式（拾取照旧）：要对位先在「工艺模板」里按下引导对位或贴装</source>
+            <translation>A pick-only station has no align mode (pick stays as it is): to align, press Guided alignment or Place under "Process template" first</translation>
+        </message>
+        <message>
+            <source>位置表放不下：%1 个 Mark 要 %2 行，加上标定点 / 料共 %3 行，超过 %4 行——少几个 Mark，或删掉用不着的标定点 / 料</source>
+            <translation>The position table cannot hold it: %1 Marks need %2 rows, %3 rows with the calibration points / parts, more than %4 rows - use fewer Marks or remove calibration points / parts you do not need</translation>
+        </message>
+        <message>
             <source>图像来源只能是相机 / 图片文件夹 / 单张图片：%1</source>
             <translation>Image source must be camera / image folder / single image: %1</translation>
         </message>
@@ -9495,10 +9551,6 @@ This position is a calibration source: during the calibration walk the part move
             <translation>The solution name "%1" cannot be used as a file name: it must not contain slashes, colons, asterisks, question marks, quotes, angle brackets, vertical bars or control characters, and must not be a device name such as CON, NUL or COM1</translation>
         </message>
         <message>
-            <source>拍照位置数要是 1（上料定位）或 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）</source>
-            <translation>The number of shot positions must be 1 (feed locating) or an even number 2-16 (a point = a target and an object position; now %1)</translation>
-        </message>
-        <message>
             <source>第一个配方名不能为空</source>
             <translation>The first recipe name cannot be empty</translation>
         </message>
@@ -15292,10 +15344,6 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Camera</translation>
         </message>
         <message>
-            <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
-            <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
-        </message>
-        <message>
             <source>新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。方案里没有的相机名先记成模拟相机。</source>
             <translation>A new inspection station gets one "Image Source" per camera (continuous acquisition); add tools in the tool flow. An alignment station is created with its trunk and position stations. Camera names not in the solution become simulated cameras.</translation>
         </message>
@@ -15312,12 +15360,32 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>How many cameras this station uses: each trigger takes one shot per camera, one image source per camera; extra cameras take free ones in the solution first, then new names (simulated at first; connect real cameras under Devices in the top bar)</translation>
         </message>
         <message>
-            <source>拍照位置</source>
-            <translation>Capture positions</translation>
+            <source>对位方式</source>
+            <translation>Align mode</translation>
         </message>
         <message>
-            <source> 个拍照位置</source>
-            <translation> shot positions</translation>
+            <source> 个 Mark</source>
+            <translation> Marks</translation>
+        </message>
+        <message>
+            <source>产品上有几个 Mark：一个 Mark 一个点（对基准一行「目标+对象」，另两种一行目标 + 一行对象）</source>
+            <translation>How many Marks the product has: one point per Mark (one target+object row for a reference, a target row and an object row for the other two)</translation>
+        </message>
+        <message>
+            <source> 台相机</source>
+            <translation> cameras</translation>
+        </message>
+        <message>
+            <source>这个工位用几台相机：Mark 按相机轮流分（1 台 = 几个 Mark 一次拍完）；先挑方案里空着的，不够起新名字（先记成模拟相机）</source>
+            <translation>How many cameras this station uses: Marks are spread over the cameras in turn (1 camera = several Marks in one shot); free cameras in the solution go first, then new names (simulated cameras for now)</translation>
+        </message>
+        <message>
+            <source>Mark 数</source>
+            <translation>Marks</translation>
+        </message>
+        <message>
+            <source>引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿（对位方式不生效，建成一个料位置）。对位方式选对基准时照上料定位建（引导对位、开环）</source>
+            <translation>Guided alignment: shoot target -&gt; shoot object -&gt; compute offset -&gt; move the stage (closed loop and recheck possible); Place: the up-looking camera cannot see it after placing (open loop); Pick only: shoot the part and compute the grip pose (the align mode does not apply; builds one part position). With the align mode "to a reference" it is built like feed locating (guided alignment, open loop)</translation>
         </message>
         <message>
             <source>工艺模板</source>
@@ -15364,8 +15432,8 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Alignment</translation>
         </message>
         <message>
-            <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
-            <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
+            <source>相机：%1（Mark 按相机轮流分；建好后在「① 拍照位置」表里逐行改）</source>
+            <translation>Cameras: %1 (Marks spread over the cameras in turn; change row by row in the "① Capture positions" table once built)</translation>
         </message>
         <message>
             <source>（还没选：点「选…」）</source>
@@ -15386,10 +15454,6 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>、</source>
             <translation>, </translation>
-        </message>
-        <message>
-            <source>引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿。1 个拍照位置：引导对位建成上料定位，只拾取建成一个料位置</source>
-            <translation>Guided alignment: shoot target -&gt; shoot object -&gt; compute offset -&gt; move the stage (closed loop and recheck optional); Place: the up-looking camera cannot see the part after placement (open loop); Pick only: shoot the part and solve the grip pose. With 1 shot position: guided alignment builds the feed preset, pick only builds one part position</translation>
         </message>
         <message>
             <source>加不了这个工位</source>
@@ -16892,6 +16956,54 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>An assembly station action is running: tune after it finishes</translation>
         </message>
         <message>
+            <source>只拾取的工位没有对位方式（拾取照旧）：要对位先在「工艺模板」里按下引导对位或贴装</source>
+            <translation>A pick-only station has no align mode (pick stays as it is): to align, press Guided alignment or Place under "Process template" first</translation>
+        </message>
+        <message>
+            <source>位置表是自定义的：先选一种对位方式，再改 Mark 数</source>
+            <translation>The position table is custom: pick an align mode first, then change the Mark count</translation>
+        </message>
+        <message>
+            <source>产品上有几个 Mark（一个 Mark 一个点）：改了就按这种方式重排位置表——同一个点上的位置与训好的 Mark 留着，减掉的点连模板一起删（会删训好的 Mark 时先在旁边说一句、再改一次才删）</source>
+            <translation>How many Marks the product has (one point per Mark): changing it rebuilds the position table for this mode - positions on the same point keep their trained Marks, removed points go with their templates (when trained Marks would go, a note comes first and a second change removes them)</translation>
+        </message>
+        <message>
+            <source>要「编辑流程」权限才能改对位方式</source>
+            <translation>Changing the align mode needs the "Edit Flow" permission</translation>
+        </message>
+        <message>
+            <source>装配工位动作进行中：跑完再改对位方式</source>
+            <translation>An assembly action is running: change the align mode when it is done</translation>
+        </message>
+        <message>
+            <source>还有没生效的改动（%1）：先处理它再改对位方式</source>
+            <translation>There is a change not in effect yet (%1): deal with it before changing the align mode</translation>
+        </message>
+        <message>
+            <source>改不了对位方式：%1</source>
+            <translation>Cannot change the align mode: %1</translation>
+        </message>
+        <message>
+            <source>3 秒内再选一次确认：会删掉 %1 的位置工位（训好的 Mark 与挂在上面的 %2 个卡槽一起没了；改了能 Ctrl+Z 撤回）</source>
+            <translation>Pick again within 3 s to confirm: the position stations of %1 will be removed (their trained Marks and the %2 slots on them go too; Ctrl+Z undoes it)</translation>
+        </message>
+        <message>
+            <source>对位方式改成「%1」、%2 个 Mark</source>
+            <translation>Align mode changed to "%1", %2 Marks</translation>
+        </message>
+        <message>
+            <source>；删了 %1 的位置工位</source>
+            <translation>; removed the position stations of %1</translation>
+        </message>
+        <message>
+            <source>；新加 %1（去「③ 产品 Mark」训）</source>
+            <translation>; added %1 (train them in "③ Product Mark")</translation>
+        </message>
+        <message>
+            <source>（Ctrl+Z 撤回）</source>
+            <translation> (Ctrl+Z undoes it)</translation>
+        </message>
+        <message>
             <source>引导对位：平台带着对象对到目标（拍目标 / 拍对象 / 计算，可闭环）；与贴装二选一</source>
             <translation>Guided alignment: the platform carries the object onto the target (snap target / snap object / calculate, closed loop possible); either this or Place</translation>
         </message>
@@ -17250,6 +17362,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>——点下面标定模板卡的「训练」，在模板页点「测试」看找不找得到；画了搜索框的，框要罩住整个走位范围</source>
             <translation> (click "Train" on the calibration template card below and press "Test" on the template page to see whether it is found; a search box must cover the whole walk range)</translation>
+        </message>
+        <message>
+            <source> 个 Mark</source>
+            <translation> Marks</translation>
+        </message>
+        <message>
+            <source>对位方式</source>
+            <translation>Align mode</translation>
         </message>
         <message>
             <source>全部位置一起拍</source>
@@ -25414,10 +25534,6 @@ This is not a fault and usually needs no action</translation>
             <translation>Name</translation>
         </message>
         <message>
-            <source>相机 / 拍照位置</source>
-            <translation>Camera / shot positions</translation>
-        </message>
-        <message>
             <source>工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。建好后检测在图像源里、对位在「① 拍照位置」的卡上随时改</source>
             <translation>Where the stations get their images first: a camera, or an image folder / single image to set up with (no camera needed). Afterwards change it in the image source (inspection) or on the “① Shot positions” cards (align)</translation>
         </message>
@@ -25466,6 +25582,10 @@ This is not a fault and usually needs no action</translation>
             <translation>Recipe = all parameters and templates for one product size; for a new size click “New recipe…” in the recipe drop-down on the top bar</translation>
         </message>
         <message>
+            <source>相机 / 对位方式</source>
+            <translation>Cameras / align mode</translation>
+        </message>
+        <message>
             <source>图片文件夹</source>
             <translation>Image folder</translation>
         </message>
@@ -25506,12 +25626,20 @@ This is not a fault and usually needs no action</translation>
             <translation>Empty (connect later)</translation>
         </message>
         <message>
-            <source> 个拍照位置</source>
-            <translation> shot positions</translation>
+            <source> 个 Mark</source>
+            <translation> Marks</translation>
         </message>
         <message>
-            <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
-            <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
+            <source>产品上有几个 Mark：一个 Mark 一个点（对基准一行「目标+对象」，另两种一行目标 + 一行对象）</source>
+            <translation>How many Marks the product has: one point per Mark (one target+object row for a reference, a target row and an object row for the other two)</translation>
+        </message>
+        <message>
+            <source> 台相机</source>
+            <translation> cameras</translation>
+        </message>
+        <message>
+            <source>这个工位用几台相机：Mark 按相机轮流分（1 台 = 几个 Mark 一次拍完）；先挑目录里空着的，不够起新名字（先记成模拟相机）</source>
+            <translation>How many cameras this station uses: Marks are spread over the cameras in turn (1 camera = several Marks in one shot); free catalog cameras go first, then new names (simulated cameras for now)</translation>
         </message>
         <message>
             <source>去掉这个工位</source>
@@ -25522,12 +25650,12 @@ This is not a fault and usually needs no action</translation>
             <translation>Stations (%1; decided on site, can be added or removed later)</translation>
         </message>
         <message>
-            <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
-            <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
-        </message>
-        <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>相机：%1（Mark 按相机轮流分；建好后在「① 拍照位置」表里逐行改）</source>
+            <translation>Cameras: %1 (Marks spread over the cameras in turn; change row by row in the "① Capture positions" table once built)</translation>
         </message>
         <message>
             <source>%1（空着）</source>

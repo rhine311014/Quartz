@@ -2,6 +2,12 @@
 
 ## [2026-11-07]
 
+### 17:30 - 对位按「对位方式 + Mark 数」建位置表
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`、`AddStationDialog.h/.cpp`、`src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`src/10应用/StationEdit.cpp`、`src/tests/TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestNewSolution.cpp`、`TestStationEdit.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」——原来按「位置数」两两配成目标 / 对象，2 个位置只成 1 个点。改成三种对位方式：对基准（每个 Mark 一行目标+对象，目标是设好的位置）、对治具上的固定 Mark（每个 Mark 一对目标 / 对象，目标拍一次留着）、对另一件（目标每次拍）+ Mark 数（1–8）。新建方案框、加工位框的对位行改成「对位方式 + Mark 数 + 相机台数」（缺省对治具、2 个 Mark、单相机也能建）；对位 ① 页加同样两个控件，认出当前表的方式（认不出写「自定义」），改了按新方式重排、当场生效、一步撤销，会删掉训好的 Mark 时先在页上点名、再选一次才改
+- **关联功能**: 对位工位建工位与 ① 拍照位置
+
 ### 14:45 - 编辑器建通道后六步页当场跟上
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/装配/AsmWizardPage.h/.cpp`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

@@ -191,6 +191,26 @@ void AsmWizardModel::setPositionCount(int n) {
     }
 }
 
+// 20261107 ZJH S1 按对位方式 + Mark 数重排草稿的位置表（见头文件）
+bool AsmWizardModel::setAlignLayout(assembly::AsmAlignMode eMode, int nMarks, QString* pWhy) {
+    QVector<assembly::AsmPosition> vec;   // 20261107 ZJH 重排后的表
+    // 20261107 ZJH 位置工位名不撞留下的行：用对着的工位名（没对着用草稿名）
+    if (!assembly::asmRelayoutPositions(m_def, created() ? m_strCreated : m_strName, eMode, nMarks, &vec, pWhy)) return false;
+    const bool bWasFeed = isFeed();       // 20261107 ZJH 换之前是不是上料定位（换出来要开回闭环 / 复检）
+    m_def.vecPositions = vec;             // 20261107 ZJH 换上新表
+    m_vecCoreMemo.clear();                // 20261107 ZJH 收起的目标 / 对象行作废（表按方式重排了，再还回来会叠成两份）
+    if (eMode == assembly::AsmAlignMode::Reference) {   // 20261107 ZJH 对基准：同上料定位预设（引导对位核心、一次拍、开环、不复检）
+        m_def.strTemplate = assembly::kAsmTemplateGuide;   // 20261107 ZJH 目标+对象只在引导对位上（贴装换回引导对位，同上料定位芯片）
+        m_def.sections.bLoop = false;                      // 20261107 ZJH 开环
+        m_def.sections.bRecheck = false;                   // 20261107 ZJH 不复检
+    } else if (bWasFeed) {                                 // 20261107 ZJH 从上料定位换成目标 / 对象：引导对位缺省两段都开（同 setFeed(false)）
+        m_def.sections.bLoop = true;
+        m_def.sections.bRecheck = true;
+    }
+    fitIoAction();   // 20261107 ZJH 数字 I/O 的动作跟着工段（关了闭环：全流程发不了）
+    return true;     // 20261107 ZJH 重排了
+}
+
 // 20261031 ZJH 改第 nRow 行（越界忽略），换相机时安装方式与标定点跟着调
 void AsmWizardModel::setPosition(int nRow, const assembly::AsmPosition& pos) {
     if (nRow < 0 || nRow >= positionCount()) return;   // 20261011 ZJH 越界忽略

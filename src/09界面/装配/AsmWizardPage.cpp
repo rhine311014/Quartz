@@ -161,6 +161,13 @@ AsmWizardPage::AsmWizardPage(QWidget* pParent) : QWidget(pParent) {
         disarmTemplateChip();                // 20261031 ZJH 清上膛的键并停定时器
         setChip(m_pTplNote, QString(), 0);   // 20261013 ZJH 「再点一次」作废
     });
+    m_pLayoutDisarm = new QTimer(this);   // 20261107 ZJH S1 对位方式上膛自清（同模板芯片：3 秒没再选就作废）
+    m_pLayoutDisarm->setSingleShot(true);     // 20261107 ZJH 只跑一次
+    m_pLayoutDisarm->setInterval(kDisarmMs);  // 20261107 ZJH 3 秒
+    connect(m_pLayoutDisarm, &QTimer::timeout, this, [this] {   // 20261107 ZJH 到点退出上膛
+        m_strLayoutArmed.clear();             // 20261107 ZJH 没上膛
+        setChip(m_pAlignNote, QString(), 0);  // 20261107 ZJH 「再选一次」作废
+    });
     m_pPoll = new QTimer(this);   // 20261011 ZJH 轮询（上屏时才跑）
     m_pPoll->setInterval(kPollMs);           // 20261031 ZJH 200 ms 一次
     connect(m_pPoll, &QTimer::timeout, this, &AsmWizardPage::onPoll);  // 20261031 ZJH 每跳等完成或刷门
@@ -502,6 +509,49 @@ void AsmWizardPage::buildFormPages(QWidget** ppShots, QWidget** ppCalibForm, QWi
     pCur->pGrid->addWidget(m_pRobotBox, pCur->nRow, 1);  // 20261031 ZJH 第 1 列：参数区
     ++pCur->nRow;  // 20261031 ZJH 行号下移，后面的行排在它下面
     pCur = &fShots;   // 20261103 ZJH P5：拍照位置、相机同步、采集序列回 ① 拍照位置
+    // ---- 20261107 ZJH S1 对位方式（用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」
+    //      「现场会有情况是将产品对位到固定 mark 上，也有可能是将产品对到另一件上」）：方式下拉 + Mark 数 + 一句说明——
+    //      显示位置表认出来的方式（认不出写「自定义」）；改了 = 按新方式重排位置表、当场生效、一步撤销；位置表的用途照旧能逐行手改 ----
+    QHBoxLayout* pModeLay = nullptr;
+    QWidget* pModeRow = hbox(&pModeLay);   // 20261107 ZJH 这一行的容器
+    m_pAlignMode = new QComboBox(pModeRow);   // 20261107 ZJH 对位方式
+    m_pAlignMode->setObjectName(QStringLiteral("asmAlignMode"));   // 20261107 ZJH 用例 / 截图按名字找
+    for (const assembly::AsmChoice& c : assembly::asmAlignModeChoices()) {   // 20261107 ZJH 三种方式（数据 = 方式的整数值）
+        assembly::AsmAlignMode e = assembly::AsmAlignMode::Custom;          // 20261107 ZJH 这一项的方式
+        assembly::asmAlignModeFromKey(c.strId, &e);                         // 20261107 ZJH 键 → 方式
+        m_pAlignMode->addItem(c.strLabel, static_cast<int>(e));             // 20261107 ZJH 显示名 + 方式
+        m_pAlignMode->setItemData(m_pAlignMode->count() - 1, assembly::asmAlignModeTip(e), Qt::ToolTipRole);   // 20261107 ZJH 展开时悬停看各自生成什么
+    }
+    // 20261107 ZJH 末项「自定义」：只认不选（认不出时显示它），灰着
+    m_pAlignMode->addItem(assembly::asmAlignModeText(assembly::AsmAlignMode::Custom), static_cast<int>(assembly::AsmAlignMode::Custom));
+    m_pAlignMode->setItemData(m_pAlignMode->count() - 1, assembly::asmAlignModeTip(assembly::AsmAlignMode::Custom), Qt::ToolTipRole);
+    if (auto* pModel = qobject_cast<QStandardItemModel*>(m_pAlignMode->model())) pModel->item(m_pAlignMode->count() - 1)->setEnabled(false);   // 20261107 ZJH 灰着
+    guardWheel(m_pAlignMode);   // 20261107 ZJH 没焦点不吃滚轮（翻页时指针扫过不能重排位置表）
+    connect(m_pAlignMode, &QComboBox::currentIndexChanged, this, [this](int) {   // 20261107 ZJH 选了一种方式
+        if (m_bSyncing) return;                                                  // 20261107 ZJH 程序化摆时不算
+        const auto eMode = static_cast<assembly::AsmAlignMode>(m_pAlignMode->currentData().toInt());   // 20261107 ZJH 选的方式
+        const int nMarks = m_pMarkCount->value();                                // 20261107 ZJH 照此刻的 Mark 数
+        // 20261107 ZJH 推到下一拍：改完要重摆整页（下拉自己的信号里不重摆自己）
+        QTimer::singleShot(0, this, [this, eMode, nMarks] { onAlignLayoutPicked(eMode, nMarks); });
+    });
+    m_pMarkCount = new QSpinBox(pModeRow);   // 20261107 ZJH Mark 数
+    m_pMarkCount->setObjectName(QStringLiteral("asmMarkCount"));   // 20261107 ZJH 用例按名字找
+    m_pMarkCount->setRange(1, assembly::asmAlignMaxMarks(assembly::AsmAlignMode::Fixture));   // 20261107 ZJH 1–上限（按方式在 syncAlignRow 里改）
+    m_pMarkCount->setSuffix(tr(" 个 Mark"));   // 20261107 ZJH 数字后面带单位
+    m_pMarkCount->setKeyboardTracking(false);  // 20261107 ZJH 敲完回车 / 离焦才算（边敲边改会按半截数重排位置表）
+    guardWheel(m_pMarkCount);                  // 20261107 ZJH 没焦点不吃滚轮
+    connect(m_pMarkCount, &QSpinBox::valueChanged, this, [this](int n) {   // 20261107 ZJH 改了 Mark 数
+        if (m_bSyncing) return;                                            // 20261107 ZJH 程序化摆时不算
+        const auto eMode = static_cast<assembly::AsmAlignMode>(m_pAlignMode->currentData().toInt());   // 20261107 ZJH 照此刻的方式
+        if (eMode == assembly::AsmAlignMode::Custom) return;               // 20261107 ZJH 自定义没有方式可按（框也灰着）
+        QTimer::singleShot(0, this, [this, eMode, n] { onAlignLayoutPicked(eMode, n); });   // 20261107 ZJH 推到下一拍
+    });
+    m_pAlignNote = new ElidedChip(pModeRow);   // 20261107 ZJH 方式旁一句（会删训好的 Mark 时先在这里说、等第二下；会让路，不撑宽）
+    m_pAlignNote->setObjectName(QStringLiteral("asmAlignNote"));
+    pModeLay->addWidget(m_pAlignMode);         // 20261107 ZJH 方式
+    pModeLay->addWidget(m_pMarkCount);         // 20261107 ZJH Mark 数
+    pModeLay->addWidget(m_pAlignNote, 1);      // 20261107 ZJH 说明吃满余下的宽
+    addRow(tr("对位方式"), pModeRow);           // 20261107 ZJH 进表单（在拍照位置表上面）
     // ---- 拍照位置：滑块 + 表 ----
     auto* pPos = new QWidget(pPage);
     auto* pPosV = new QVBoxLayout(pPos);  // 20261031 ZJH 竖排：滑块一行、表
@@ -1630,6 +1680,7 @@ void AsmWizardPage::syncStrip() {
 void AsmWizardPage::syncStep1() {
     // 20261103 ZJH P5：工位名不在这一页了（「加工位」框里起名，建好不改）
     syncTemplateChips();   // 20261013 ZJH Q9c-T6 四个模板芯片
+    syncAlignRow();        // 20261107 ZJH S1 对位方式一行（认出的方式与 Mark 数）
     syncPlatform();   // 20261011 ZJH Q4-T6 平台按钮、轴向按钮、UVW 参数区
     // 20261011 ZJH 位置数与表
     {
@@ -3084,6 +3135,7 @@ void AsmWizardPage::requestTemplateFor(const QString& strPosition) {
 
 void AsmWizardPage::onDraftChanged() {
     syncStep1Problem();   // 20261011 ZJH 原因行跟上
+    syncAlignRow();       // 20261107 ZJH S1 表里逐行手改了用途 / 点号：方式跟着认（认不出写「自定义」；只摆下拉与数框，不重摆表）
     computeFacts(false);  // 20261103 ZJH P5 触发 / 运动输出这类轻的事实跟草稿（步骤条 ⑤ 跟着变）
     syncStrip();          // 20261103 ZJH 步骤条、主干卡跟上
     if (!m_model.created()) return;   // 20261011 ZJH 没对着工位：只是草稿
@@ -3602,6 +3654,159 @@ void AsmWizardPage::disarmTemplateChip() {
 }
 
 QString AsmWizardPage::templateNoteText() const { return m_pTplNote ? m_pTplNote->chipText() : QString(); }  // 20261031 ZJH 芯片旁那一句（上膛时点名要删的位置工位）
+
+// ============================================================================
+// 20261107 ZJH S1 ① 对位方式一行
+// ============================================================================
+
+// 20261107 ZJH 按草稿摆：认出的方式与 Mark 数（认不出 = 「自定义」、数框灰）、只拾取 / 没对着工位整行灰、悬停说明（程序化摆，不发改动）
+void AsmWizardPage::syncAlignRow() {
+    if (!m_pAlignMode || !m_pMarkCount) return;                  // 20261107 ZJH 还没建好
+    const assembly::AsmAlignLayout lay = m_model.alignLayout();   // 20261107 ZJH 草稿位置表认出来的样子
+    const bool bCustom = lay.eMode == assembly::AsmAlignMode::Custom;   // 20261107 ZJH 认不出
+    const bool bCore = m_model.def().hasCore();                  // 20261107 ZJH 有对位的点（只拾取没有：方式不生效）
+    const bool bCan = bCore && m_model.created();                // 20261107 ZJH 能改：对着工位、不是只拾取
+    const QSignalBlocker blkMode(m_pAlignMode);                  // 20261107 ZJH 程序化摆：挡住信号
+    const QSignalBlocker blkCount(m_pMarkCount);
+    m_pAlignMode->setCurrentIndex(m_pAlignMode->findData(static_cast<int>(lay.eMode)));   // 20261107 ZJH 显示认出的方式（自定义 = 末项）
+    m_pAlignMode->setEnabled(bCan);                              // 20261107 ZJH 只拾取 / 没对着工位：灰
+    // 20261107 ZJH 悬停：只拾取说为什么灰；否则说这种方式生成什么（自定义说怎么来的、选了会怎样）
+    m_pAlignMode->setToolTip(!bCore ? tr("只拾取的工位没有对位方式（拾取照旧）：要对位先在「工艺模板」里按下引导对位或贴装") : assembly::asmAlignModeTip(lay.eMode));
+    // 20261107 ZJH Mark 数：上限按方式（自定义按对治具的上限摆着）；自定义显示用到几个点（至少 1），灰着等先选方式
+    const assembly::AsmAlignMode eForMax = bCustom ? assembly::AsmAlignMode::Fixture : lay.eMode;   // 20261107 ZJH 按哪种方式定上限
+    const int nMax = std::max(1, assembly::asmAlignMaxMarks(eForMax));                            // 20261107 ZJH 上限
+    m_pMarkCount->setMaximum(nMax);
+    int nShown = lay.nMarks;                                     // 20261107 ZJH 显示的数
+    if (bCustom) {                                               // 20261107 ZJH 自定义：数一数目标 / 对象 / 目标+对象用到几个点
+        QSet<int> setPoints;                                     // 20261107 ZJH 用到的点号
+        for (const assembly::AsmPosition& p : m_model.def().vecPositions) {
+            const bool bAlign = p.eRole == assembly::AsmRole::Target || p.eRole == assembly::AsmRole::Object || p.eRole == assembly::AsmRole::TargetRef;   // 20261107 ZJH 对位的点上的行
+            if (bAlign) setPoints.insert(p.nPoint);
+        }
+        nShown = std::clamp(static_cast<int>(setPoints.size()), 1, nMax);   // 20261107 ZJH 夹进框的范围
+    }
+    m_pMarkCount->setValue(nShown);                              // 20261107 ZJH 摆上
+    m_pMarkCount->setEnabled(bCan && !bCustom);                  // 20261107 ZJH 自定义：先选方式
+    // 20261107 ZJH 悬停：自定义说先选方式；否则说改了会怎样（同一个点的位置与训好的 Mark 留着，多出来的点连模板一起删）
+    m_pMarkCount->setToolTip(bCustom ? tr("位置表是自定义的：先选一种对位方式，再改 Mark 数")
+                                     : tr("产品上有几个 Mark（一个 Mark 一个点）：改了就按这种方式重排位置表——同一个点上的位置与训好的 Mark 留着，减掉的点连模板一起删（会删训好的 Mark 时先在旁边说一句、再改一次才删）"));
+}
+
+// 20261107 ZJH 选了 / 改了对位方式与 Mark 数（见头文件；下一拍才进来）
+void AsmWizardPage::onAlignLayoutPicked(assembly::AsmAlignMode eMode, int nMarks) {
+    if (eMode == assembly::AsmAlignMode::Custom) {   // 20261107 ZJH 自定义只认不选（灰项选不上；防御）
+        syncAlignRow();
+        return;
+    }
+    if (!m_model.created()) {                        // 20261107 ZJH 没对着工位：没有表可改
+        showMessage(tr("先在左栏选一个对位工位"), 3);
+        syncAlignRow();
+        return;
+    }
+    // 20261107 ZJH 没「编辑流程」权限（页开着时可能注销 / 降权了）：拒、说缺哪项
+    if (m_hooks.fnPermit && !m_hooks.fnPermit()) {
+        showMessage(tr("要「编辑流程」权限才能改对位方式"), 3);
+        syncAlignRow();   // 20261107 ZJH 下拉 / 数框回到原来那样
+        return;
+    }
+    // 20261107 ZJH 装配工位动作进行中：重排要整份重装，必被拒——当场拒（同新建 PLC 通道）
+    if (m_hooks.fnBusy && m_hooks.fnBusy()) {
+        showMessage(tr("装配工位动作进行中：跑完再改对位方式"), 3);
+        syncAlignRow();
+        return;
+    }
+    const assembly::AsmAlignLayout layNow = m_model.alignLayout();   // 20261107 ZJH 此刻的
+    if (layNow.eMode == eMode && layNow.nMarks == nMarks) {          // 20261107 ZJH 没变：什么都不做
+        syncAlignRow();
+        return;
+    }
+    // 20261107 ZJH 停手里的改动先生效（它自己一步，不并进这一步；也不被这一步的整份重装冲掉）
+    if (m_bApplyPending) {
+        m_pDebounce->stop();   // 20261107 ZJH 停手定时器别再到点生效第二次
+        applyDraft();          // 20261107 ZJH 当场生效
+    }
+    if (m_bApplyPending) {     // 20261107 ZJH 还挂着 = 生效不了：先处理它
+        showMessage(tr("还有没生效的改动（%1）：先处理它再改对位方式").arg(m_strApplyWhy), 3);
+        syncAlignRow();
+        return;
+    }
+    AsmWizardModel probe = m_model;   // 20261107 ZJH 照着改一份，看会少哪些位置、能不能改
+    QString strWhy;                   // 20261107 ZJH 改不了的原因
+    if (!probe.setAlignLayout(eMode, nMarks, &strWhy)) {
+        showMessage(tr("改不了对位方式：%1").arg(strWhy), 3);   // 20261107 ZJH 只拾取 / 放不下等：说原因
+        syncAlignRow();
+        return;
+    }
+    // 20261107 ZJH 方案里有、改完没了的位置工位（按位置工位名比：对象 ↔ 目标+对象就地换的那一行改了名也是同一个位置工位）
+    QSet<QString> setAfter;           // 20261107 ZJH 改完的表用到的位置工位
+    for (const assembly::AsmPosition& p : probe.def().vecPositions) setAfter.insert(positionStationOf(p));
+    QSet<QString> setBefore;          // 20261107 ZJH 方案里现有的位置工位
+    QStringList lstGone;              // 20261107 ZJH 会删的位置（名字）
+    bool bTrainedLoss = false;        // 20261107 ZJH 会丢训好的 Mark（训过或看不到训没训都算：宁可多问一下）
+    for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {
+        setBefore.insert(positionStationOf(p));                         // 20261107 ZJH 记下现有的
+        if (setAfter.contains(positionStationOf(p))) continue;          // 20261107 ZJH 留着
+        lstGone << p.strName;                                           // 20261107 ZJH 会删
+        if (assembly::asmLocatorTrained(p.strLocator) && trainedOf(p) != 0) bTrainedLoss = true;   // 20261107 ZJH 要训的定位方式、没确认没训过
+    }
+    int nSlots = 0;                   // 20261107 ZJH 挂在会删的位置上的卡槽
+    for (const assembly::AsmSlot& s : m_defApplied.vecSlots) {
+        if (lstGone.contains(s.strPosition)) ++nSlots;
+    }
+    QStringList lstAdded;             // 20261107 ZJH 新加的位置（要去 ③ 训 Mark）
+    for (const assembly::AsmPosition& p : probe.def().vecPositions) {
+        if (!setBefore.contains(positionStationOf(p))) lstAdded << p.strName;
+    }
+    // 20261107 ZJH 会丢训好的 Mark / 卡槽：先在页上说一句、等第二下（不弹第三级窗口；同模板芯片上膛）
+    const QString strKey = QStringLiteral("%1:%2").arg(static_cast<int>(eMode)).arg(nMarks);   // i18n: skip（内部键）
+    if ((bTrainedLoss || nSlots > 0) && m_strLayoutArmed != strKey) {
+        m_strLayoutArmed = strKey;    // 20261107 ZJH 上膛
+        m_pLayoutDisarm->start();     // 20261107 ZJH 3 秒没再选就作废
+        setChip(m_pAlignNote, tr("3 秒内再选一次确认：会删掉 %1 的位置工位（训好的 Mark 与挂在上面的 %2 个卡槽一起没了；改了能 Ctrl+Z 撤回）")
+                                  .arg(lstGone.join(tr("、")), QString::number(nSlots)), 2);   // 20261107 ZJH 警告级点名删哪些、带走几个卡槽
+        syncAlignRow();               // 20261107 ZJH 下拉 / 数框回到原来那样（草稿没改）
+        return;
+    }
+    m_strLayoutArmed.clear();         // 20261107 ZJH 真改了：退出上膛
+    m_pLayoutDisarm->stop();
+    setChip(m_pAlignNote, QString(), 0);
+    m_model = probe;                  // 20261107 ZJH 换上重排好的草稿
+    m_bApplyPending = true;           // 20261107 ZJH 当场写进方案（不等停手 0.8 s：一个改法一步撤销，不跟别的改动并成一步）
+    applyDraft();                     // 20261107 ZJH 生效、登记一步撤销、读回、整页重摆（步骤条与卡片跟上）
+    if (m_bApplyPending) {            // 20261107 ZJH 没生效（原因 applyDraft 已说）：草稿留着，原因行跟上
+        syncStep1();
+        return;
+    }
+    // 20261107 ZJH 生效了：说改成了什么、删了哪些、新加的去哪训；applyDraft 带的告警（重装没成、平台改了）接在后面
+    const QString strApplied = messageText();   // 20261107 ZJH applyDraft 刚说的那句（干净生效 = 「已生效」）
+    const bool bWarn = strApplied != tr("已生效");   // 20261107 ZJH 带告警
+    QString strMsg = tr("对位方式改成「%1」、%2 个 Mark").arg(assembly::asmAlignModeText(eMode), QString::number(nMarks));
+    if (!lstGone.isEmpty()) strMsg += tr("；删了 %1 的位置工位").arg(lstGone.join(tr("、")));
+    if (!lstAdded.isEmpty()) strMsg += tr("；新加 %1（去「③ 产品 Mark」训）").arg(lstAdded.join(tr("、")));
+    strMsg += tr("（Ctrl+Z 撤回）");
+    if (bWarn) strMsg += tr("；") + strApplied;   // 20261107 ZJH 告警照原话
+    showMessage(strMsg, bWarn ? 2 : 1);           // 20261107 ZJH 干净成功 / 带告警
+}
+
+// 20261107 ZJH 用例口子：选对位方式下拉的一项（同用户点；灰着 / 自定义 / 没有 = 假）
+bool AsmWizardPage::pickAlignModeUi(assembly::AsmAlignMode eMode) {
+    if (!m_pAlignMode->isEnabled() || eMode == assembly::AsmAlignMode::Custom) return false;   // 20261107 ZJH 灰着 / 自定义选不上
+    const int nIdx = m_pAlignMode->findData(static_cast<int>(eMode));   // 20261107 ZJH 那一项
+    if (nIdx < 0) return false;                                         // 20261107 ZJH 没有
+    m_pAlignMode->setCurrentIndex(nIdx);   // 20261107 ZJH 同用户选（下一拍才改）
+    return true;
+}
+
+// 20261107 ZJH 用例口子：改 Mark 数（同用户敲完离开；灰着 / 越界 = 假）
+bool AsmWizardPage::setMarkCountUi(int n) {
+    if (!m_pMarkCount->isEnabled() || n < m_pMarkCount->minimum() || n > m_pMarkCount->maximum()) return false;   // 20261107 ZJH 灰着 / 越界
+    m_pMarkCount->setValue(n);   // 20261107 ZJH 同用户改（下一拍才改）
+    return true;
+}
+
+QString AsmWizardPage::alignModeText() const { return m_pAlignMode ? m_pAlignMode->currentText() : QString(); }   // 20261107 ZJH 下拉此刻显示的
+int AsmWizardPage::markCountUi() const { return m_pMarkCount ? m_pMarkCount->value() : 0; }                       // 20261107 ZJH 数框此刻的值
+QString AsmWizardPage::alignNoteText() const { return m_pAlignNote ? m_pAlignNote->chipText() : QString(); }      // 20261107 ZJH 方式旁那一句
 
 // 20261031 ZJH 模板芯片按草稿摆：按下态、能不能点、悬停说明（程序化摆，不发 toggled）
 void AsmWizardPage::syncTemplateChips() {

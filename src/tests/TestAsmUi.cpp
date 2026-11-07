@@ -563,12 +563,16 @@ struct AsmUiRig {
 
 // 20261103 ZJH P5：建一个对位工位，口径同左栏「加工位」框的对位行（newAlignDef：拍照位置按点轮流分给 lstCameras、运动输出模拟、
 // 每台相机补一个标定点；工艺模板 / 平台照选的）——再经组合根同一个新建函数（createAssembly：方案里建、重铺并留在新工位上）
+// 20261107 ZJH S1：「加工位」框改成「对位方式 + Mark 数」——这里仍按原来的位置数写（1 = 上料定位、2N = N 个点的目标 / 对象），换成同一张表：
+// 1 → 对基准 1 个 Mark（上料1），2N → 对治具上的固定 Mark N 个（目标k / 对象k 挨着、目标拍一次留着），与原来按位置数生成的逐行一样
 bool createAlignStation(AsmUiRig* r, const QString& strName, int nPositions, const QStringList& lstCameras,
                         const QString& strTemplate = QString(), const QString& strPlatform = QString()) {
     quartz::app::AsmTableApplyHooks h;
     h.fnAfter = [r, strName] { r->pWin->reloadStations(QStringLiteral("加了对位工位"), strName); };
     QString strErr;
-    const bool bOk = quartz::app::createAssembly(&r->sol, strName, newAlignDef(nPositions, lstCameras, strTemplate, strPlatform), nullptr, h, &strErr);
+    const qa::AsmAlignMode eMode = nPositions == 1 ? qa::AsmAlignMode::Reference : qa::AsmAlignMode::Fixture;   // 20261107 ZJH 1 = 对基准
+    const int nMarks = nPositions == 1 ? 1 : nPositions / 2;                                                       // 20261107 ZJH 两个位置一个 Mark
+    const bool bOk = quartz::app::createAssembly(&r->sol, strName, newAlignDef(eMode, nMarks, lstCameras, strTemplate, strPlatform), nullptr, h, &strErr);
     if (!bOk) std::printf("FAIL create %s: %s\n", qPrintable(strName), qPrintable(strErr));
     pump(300);
     return bOk;
@@ -12138,6 +12142,198 @@ int scenarioWizUndo() {
     return g_nFails;
 }
 
+// 20261107 ZJH S1 场景 alignmode（用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」
+// 「现场会有情况是将产品对位到固定 mark 上，也有可能是将产品对到另一件上」）——① 拍照位置页的「对位方式 + Mark 数」：
+// ① 单相机「目标1 + 对象1」的工位：认出「对治具上的固定 Mark」、1 个 Mark
+// ② Mark 数改 2：多出目标2 / 对象2、都挂唯一那台相机（方案里别的相机不碰）；原来两行的位置工位留着；一步；拍照位置卡与步骤条跟上
+// ③ 换「对基准」：会删目标1 / 目标2（训没训看不到）——先在方式旁说一句、方案与撤销栈不动、下拉回原样；再选一次才改
+// ④ 改成两行目标+对象（点 1、2），位置工位是原来对象的；闭环 / 复检关；一步；卡片与步骤条跟上
+// ⑤ Ctrl+Z 一步回到改之前那张表（对治具 2 个 Mark），再撤回到最初；重做回来
+// ⑥ 表里逐行手改（目标1 改成每次拍）：方式显示「自定义」、Mark 数框灰；再选「对治具上的固定 Mark」按 2 个 Mark 重排（没东西可丢：不上膛、当场改）
+// ⑦ 产线忙、没「编辑流程」权限：拒并说原因，方案与撤销栈不动
+int scenarioAlignMode() {
+    auto* pRig = new AsmUiRig();   // 20261107 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    auto* pBusy = new bool(false);   // 20261107 ZJH 装作装配工位动作进行中；故意不释放
+    AsmWizardHooks wh;   // 20261107 ZJH 向导钩子（同 wizundo：方案里改、重铺；不重装）
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [pBusy] { return *pBusy; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return PermGuard::instance().can(Capability::EditFlow); };   // 20261107 ZJH 同组合根
+    auto* pWiz = new AsmWizardPage();   // 20261107 ZJH 运行窗口认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261107 ZJH 故意不释放
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pSession->setAfterRestoreFn([pRig](bool bStructural, QString*) {   // 20261107 ZJH 同组合根：结构变了重铺
+        if (bStructural) pRig->pWin->reloadStations(QStringLiteral("撤销"), QString());
+        return true;
+    });
+    pump(150);
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    const QString strSt = QStringLiteral("装配2");   // 20261107 ZJH 新建的对位工位：单相机「目标1 + 对象1」
+    expect(createAlignStation(pRig, strSt, 2, {QStringLiteral("相机1")}), "align station added (target 1 + object 1 on camera 1)");
+    expect(openAlignSteps(pRig, pWiz, strSt, 1), "six-step page at step 1 (shots)");
+    // 20261107 ZJH 方案里这个工位此刻的位置表：「名@相机/用途/点/每次拍」逐行
+    const auto fnRows = [pRig, strSt] {
+        qa::AssemblyDef d;
+        solutionDef(pRig, strSt, &d);
+        QStringList lst;
+        for (const qa::AsmPosition& p : d.vecPositions) {
+            lst << QStringLiteral("%1@%2/%3/%4/%5").arg(p.strName, p.strCamera).arg(static_cast<int>(p.eRole)).arg(p.nPoint).arg(p.bTargetEvery ? 1 : 0);
+        }
+        return lst.join(QLatin1Char(','));
+    };
+    // 20261107 ZJH 方案里某个位置的位置工位名（没有 = 空）
+    const auto fnStationOf = [pRig, strSt](const QString& strPos) {
+        qa::AssemblyDef d;
+        solutionDef(pRig, strSt, &d);
+        const qa::AsmPosition* p = d.positionNamed(strPos);
+        return p ? p->strStation : QString();
+    };
+    const QString strT = QString::number(static_cast<int>(qa::AsmRole::Target));      // 20261107 ZJH 用途的整数写法
+    const QString strO = QString::number(static_cast<int>(qa::AsmRole::Object));
+    const QString strR = QString::number(static_cast<int>(qa::AsmRole::TargetRef));
+    const QString strC = QString::number(static_cast<int>(qa::AsmRole::Calib));
+    bool bOk = false;
+    QString strMsg;
+    // ---- ① 认出对治具 1 个 Mark ----
+    const QString strRows0 = fnRows();
+    std::printf("info rows0=%s\n", qPrintable(strRows0));
+    expect(strRows0 == QStringLiteral("目标1@相机1/%1/1/0,对象1@相机1/%2/1/0,标定点1@相机1/%3/0/0").arg(strT, strO, strC), "the station is target 1 + object 1 + a calib point on camera 1", strRows0);
+    expect(pWiz->alignModeText() == QStringLiteral("对治具上的固定 Mark") && pWiz->markCountUi() == 1, "step 1 shows fixture mark, 1 Mark",
+           pWiz->alignModeText() + QStringLiteral(" / ") + QString::number(pWiz->markCountUi()));
+    expect(pWiz->alignModeCombo()->isEnabled() && pWiz->markCountSpin()->isEnabled(), "both controls are editable");
+    expect(pWiz->alignModeCombo()->toolTip().contains(QStringLiteral("搜索区")), "the mode tip says each Mark frames its own search area", pWiz->alignModeCombo()->toolTip());
+    const QString strTarget1St = fnStationOf(QStringLiteral("目标1"));   // 20261107 ZJH 原来两行的位置工位
+    const QString strObject1St = fnStationOf(QStringLiteral("对象1"));
+    const QByteArray ba0 = pSession->currentSnapshot();
+    const int nIdx0 = pSession->stack()->index();
+    // ---- ② Mark 数改 2：都挂相机1、原来两行的位置工位留着、一步 ----
+    expect(pWiz->setMarkCountUi(2), "set Mark count 2");
+    pump(500);
+    const QString strRows1 = fnRows();
+    std::printf("info rows1=%s msg=%s\n", qPrintable(strRows1), qPrintable(pWiz->messageText()));
+    expect(strRows1 == QStringLiteral("目标1@相机1/%1/1/0,对象1@相机1/%2/1/0,目标2@相机1/%1/2/0,对象2@相机1/%2/2/0,标定点1@相机1/%3/0/0").arg(strT, strO, strC),
+           "two Marks: target / object 1 and 2, all on the only camera (camera 2 / 3 in the solution are not touched)", strRows1);
+    expect(fnStationOf(QStringLiteral("目标1")) == strTarget1St && fnStationOf(QStringLiteral("对象1")) == strObject1St, "the first point keeps its position stations");
+    expect(pSession->stack()->index() == nIdx0 + 1, "changing the Mark count is one undo step", QString::number(pSession->stack()->index() - nIdx0));
+    expect(pWiz->alignModeText() == QStringLiteral("对治具上的固定 Mark") && pWiz->markCountUi() == 2, "the row shows fixture, 2 Marks", QString::number(pWiz->markCountUi()));
+    expect(pWiz->messageText().contains(QStringLiteral("目标2")) && pWiz->messageText().contains(QStringLiteral("③")), "the message names the new positions and where to train them",
+           pWiz->messageText());
+    expect(pWiz->shotCards()->positions().contains(QStringLiteral("对象2")), "the shot cards follow (object 2 has a card)", pWiz->shotCards()->positions().join(QLatin1Char(',')));
+    expect(pWiz->stepFacts().nPoints == 2 && pWiz->stepFacts().nShots == 4, "the step facts follow (2 points, 4 shots)",
+           QStringLiteral("%1 / %2").arg(pWiz->stepFacts().nPoints).arg(pWiz->stepFacts().nShots));
+    const QByteArray ba1 = pSession->currentSnapshot();
+    const int nIdx1 = pSession->stack()->index();
+    // ---- ③ 换对基准：会删目标1 / 目标2——先说一句，方案与栈不动、下拉回原样 ----
+    expect(pWiz->pickAlignModeUi(qa::AsmAlignMode::Reference), "pick reference");
+    pump(300);
+    std::printf("info armed note=%s\n", qPrintable(pWiz->alignNoteText()));
+    expect(pWiz->alignNoteText().contains(QStringLiteral("再选一次")) && pWiz->alignNoteText().contains(QStringLiteral("目标1"))
+               && pWiz->alignNoteText().contains(QStringLiteral("目标2")),
+           "losing marks: the note names the target positions and asks for a second pick", pWiz->alignNoteText());
+    expect(pSession->currentSnapshot() == ba1 && pSession->stack()->index() == nIdx1, "the first pick changes nothing");
+    expect(pWiz->alignModeText() == QStringLiteral("对治具上的固定 Mark"), "the dropdown goes back to fixture", pWiz->alignModeText());
+    // ---- ④ 再选一次：两行目标+对象（点 1、2），位置工位是原来对象的；闭环 / 复检关；一步 ----
+    expect(pWiz->pickAlignModeUi(qa::AsmAlignMode::Reference), "pick reference again");
+    pump(500);
+    const QString strRows2 = fnRows();
+    std::printf("info rows2=%s msg=%s\n", qPrintable(strRows2), qPrintable(pWiz->messageText()));
+    expect(strRows2 == QStringLiteral("上料1@相机1/%1/1/0,上料2@相机1/%1/2/0,标定点1@相机1/%2/0/0").arg(strR, strC), "reference + 2: two target+object rows on points 1 and 2", strRows2);
+    expect(fnStationOf(QStringLiteral("上料1")) == strObject1St, "target+object 1 is object 1's position station (its trained product Mark stays)", fnStationOf(QStringLiteral("上料1")));
+    {
+        qa::AssemblyDef d;
+        solutionDef(pRig, strSt, &d);
+        expect(!d.sections.bLoop && !d.sections.bRecheck && d.strTemplate == qa::kAsmTemplateGuide, "reference: guide, loop and recheck off (the feed preset)");
+        expect(pRig->sol.station(strTarget1St) == nullptr, "target 1's position station is gone");
+    }
+    expect(pSession->stack()->index() == nIdx1 + 1, "the mode change is one undo step", QString::number(pSession->stack()->index() - nIdx1));
+    expect(pWiz->alignModeText() == QStringLiteral("对基准") && pWiz->markCountUi() == 2 && pWiz->alignNoteText().isEmpty(), "the row shows reference, 2 Marks, the note is cleared",
+           pWiz->alignModeText());
+    expect(pWiz->messageText().contains(QStringLiteral("删了")) && pWiz->messageText().contains(QStringLiteral("Ctrl+Z")), "the message says what was removed and how to undo", pWiz->messageText());
+    expect(pWiz->shotCards()->positions().contains(QStringLiteral("上料2")) && !pWiz->shotCards()->positions().contains(QStringLiteral("目标1")), "the shot cards follow",
+           pWiz->shotCards()->positions().join(QLatin1Char(',')));
+    expect(pWiz->stepFacts().nPoints == 2 && pWiz->stepFacts().nShots == 2, "the step facts follow (2 points, 2 shots)",
+           QStringLiteral("%1 / %2").arg(pWiz->stepFacts().nPoints).arg(pWiz->stepFacts().nShots));
+    const QByteArray ba2 = pSession->currentSnapshot();
+    // ---- ⑤ Ctrl+Z 一步回到改之前那张表；再撤回到最初；重做回来 ----
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba1 && fnRows() == strRows1, "one undo puts the fixture 2-Mark table back byte for byte", strMsg);
+    expect(pWiz->alignModeText() == QStringLiteral("对治具上的固定 Mark") && pWiz->markCountUi() == 2, "the page follows the undo", pWiz->alignModeText());
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba0 && fnRows() == strRows0 && pWiz->markCountUi() == 1, "a second undo is back to target 1 + object 1", strMsg);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(400);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba2 && pWiz->alignModeText() == QStringLiteral("对基准"), "redo twice brings reference + 2 back", strMsg);
+    strMsg = pRig->pWin->undoRedo(true, &bOk);   // 20261107 ZJH 回到对治具 2 个 Mark 接着走
+    pump(400);
+    expect(bOk && pSession->currentSnapshot() == ba1, "back on fixture + 2", strMsg);
+    // ---- ⑥ 表里逐行手改：方式显示「自定义」、数框灰；再选对治具按 2 个 Mark 重排（不丢东西：不上膛） ----
+    expect(pWiz->setTargetEveryUi(0, true), "target 1 set to every-time in the table");
+    pump(100);
+    expect(pWiz->alignModeText() == QStringLiteral("自定义") && !pWiz->markCountSpin()->isEnabled() && pWiz->markCountUi() == 2,
+           "a hand edit shows custom; the Mark count waits for a mode", pWiz->alignModeText());
+    expect(applyNowUi(pWiz).isEmpty(), "the hand edit applies");
+    const int nIdx3 = pSession->stack()->index();
+    expect(pWiz->pickAlignModeUi(qa::AsmAlignMode::Fixture), "pick fixture from custom");
+    pump(500);
+    expect(pWiz->alignNoteText().isEmpty() && fnRows() == strRows1, "nothing to lose: applied at once, back to the fixture table", fnRows());
+    expect(pSession->stack()->index() == nIdx3 + 1 && pWiz->alignModeText() == QStringLiteral("对治具上的固定 Mark"), "one undo step, the row shows fixture",
+           QString::number(pSession->stack()->index() - nIdx3));
+    // ---- ⑦ 产线忙、没权限：拒并说原因，方案与栈不动 ----
+    const QByteArray ba4 = pSession->currentSnapshot();
+    const int nIdx4 = pSession->stack()->index();
+    *pBusy = true;
+    expect(pWiz->pickAlignModeUi(qa::AsmAlignMode::Other), "pick other while busy");
+    pump(300);
+    expect(pSession->currentSnapshot() == ba4 && pSession->stack()->index() == nIdx4, "busy: nothing changes");
+    expect(pWiz->messageText().contains(QStringLiteral("动作进行中")) && pWiz->alignModeText() == QStringLiteral("对治具上的固定 Mark"), "busy is refused naming why, the dropdown goes back",
+           pWiz->messageText());
+    expect(pWiz->setMarkCountUi(3), "Mark count 3 while busy");
+    pump(300);
+    expect(pSession->currentSnapshot() == ba4 && pWiz->markCountUi() == 2, "busy: the Mark count goes back", QString::number(pWiz->markCountUi()));
+    *pBusy = false;
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(300);
+    if (pWiz->pickAlignModeUi(qa::AsmAlignMode::Other)) pump(300);   // 20261107 ZJH 下拉还开着就点（页面整页只读时本来就点不了）
+    expect(pSession->currentSnapshot() == ba4 && pSession->stack()->index() == nIdx4, "no edit-flow permission: nothing changes");
+    expect(pWiz->messageText().contains(QStringLiteral("编辑流程")) || !pWiz->alignModeCombo()->isEnabled(), "no permission is refused naming the capability", pWiz->messageText());
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(300);
+    expect(openAlignSteps(pRig, pWiz, strSt, 1), "back on step 1 as an engineer");
+    expect(pWiz->pickAlignModeUi(qa::AsmAlignMode::Other), "pick other as an engineer");
+    pump(500);
+    expect(fnRows() == QStringLiteral("目标1@相机1/%1/1/1,对象1@相机1/%2/1/0,目标2@相机1/%1/2/1,对象2@相机1/%2/2/0,标定点1@相机1/%3/0/0").arg(strT, strO, strC),
+           "other: the targets are shot every time, nothing else changes", fnRows());
+    expect(pWiz->alignModeText() == QStringLiteral("对另一件"), "the row shows other", pWiz->alignModeText());
+    return g_nFails;
+}
+
 // 20261107 ZJH 场景 alignplc（用户 11-07 试用截图「这里改不了」：⑤ PLC 指令页方案里一条通道都没有，触发来源 / 运动输出只剩手动、仿真能选，
 // 灰项的原因只在悬停里、界面上又没地方配）——
 // ① 没通道：两个下拉下面露一行说明（PLC / 周期交换选不了 + 「新建 PLC 通道…」），没有文本通道、IO 设备也各说一句；说明行与基址撞车提示各占一行
@@ -15637,6 +15833,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("asmundo")) nRc = scenarioAsmUndo();             // 20261025 ZJH P2-b5a
     else if (strScenario == QStringLiteral("wizundo")) nRc = scenarioWizUndo();             // 20261025 ZJH P2-b5a
     else if (strScenario == QStringLiteral("alignplc")) nRc = scenarioAlignPlc();           // 20261107 ZJH ⑤ 页就地新建 PLC 通道
+    else if (strScenario == QStringLiteral("alignmode")) nRc = scenarioAlignMode();         // 20261107 ZJH S1 ① 页对位方式 + Mark 数
     else if (strScenario == QStringLiteral("varsundo")) nRc = scenarioVarsUndo();           // 20261025 ZJH P2-b5c
     else if (strScenario == QStringLiteral("wizardcyclic")) nRc = scenarioWizardCyclic();   // 20261014 ZJH Q11a-T5
     else if (strScenario == QStringLiteral("wizardplugin")) nRc = scenarioWizardPlugin();   // 20261014 ZJH Q11b-T4
@@ -16314,6 +16511,15 @@ TEST_CASE("alignplc step 5: with no channel a note and a new-PLC-channel entry s
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS alignplc")));
+}
+
+// 20261107 ZJH S1 ① 页对位方式 + Mark 数（用户 11-07「我的产品上有两个 mark 这样都做不了」）
+TEST_CASE("alignmode step 1: the align mode and Mark count rebuild the position table in one undo step; losing trained Marks asks first; hand edits show custom; busy and no permission are refused") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("alignmode"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS alignmode")));
 }
 
 // 20261025 ZJH P2-b4c 老节点设置窗口开窗到关窗一步

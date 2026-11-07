@@ -67,6 +67,12 @@ public:
     void setDef(const assembly::AssemblyDef& def);   // 建过之后宿主从方案读回来那份
     int positionCount() const { return static_cast<int>(m_def.vecPositions.size()); }  // 20261031 ZJH 位置表行数
     void setPositionCount(int n);                                     // 夹到 1–16；加的行按点号起名，减的从尾部减，已填的保留
+    // 20261107 ZJH S1 对位方式（① 页「对位方式 + Mark 数」）：草稿位置表认出来的方式与 Mark 数（认不出 = 自定义、0）
+    assembly::AsmAlignLayout alignLayout() const { return assembly::asmAlignLayoutOf(m_def.vecPositions); }
+    // 20261107 ZJH S1 按新方式 + Mark 数重排草稿的位置表（assembly::asmRelayoutPositions：同点同用途整行留着、对象 ↔ 目标+对象就地换、新行挂这个点原来的相机、
+    // 生产行都没了的相机连标定点去掉）。对基准 = 上料定位那一套（引导对位、闭环 / 复检关）；从上料定位换出来闭环 / 复检开回来（同「上料定位」芯片弹起）。
+    // 只拾取、方式 / Mark 数不合规矩、表放不下：交回假、*pWhy 说原因、草稿一个字段不动
+    bool setAlignLayout(assembly::AsmAlignMode eMode, int nMarks, QString* pWhy);
     void setPosition(int nRow, const assembly::AsmPosition& pos);     // 改一行（下标越界忽略；20261014 ZJH Q10b-T6 换了相机就跟那台相机的安装方式）
     // 20261014 ZJH Q10b-T6 第 nRow 行那台相机的全部位置换成这种安装方式（一台相机只能一种）；交回改了几行（越界 0）
     int setCameraMount(int nRow, assembly::AsmMount eMount);

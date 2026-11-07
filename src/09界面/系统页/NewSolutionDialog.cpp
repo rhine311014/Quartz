@@ -2,6 +2,7 @@
 #include "NewSolutionDialog.h"
 
 #include "NewSolution.h"   // buildNewSolution / writeNewSolution / nextFreeName / autoAlignCameras
+#include "AsmCreate.h"     // 20261107 ZJH S1 对位方式的目录、上限、悬停说明
 #include "RecipeDoc.h"     // vision::flowDirOf：缺省方案名避开已有的流程
 #include "Solution.h"      // vision::Solution：搭出来的方案
 #include "Theme.h"         // 红字、次要色、提醒色
@@ -57,13 +58,32 @@ QLabel* makeNote(const QString& strText, const QColor& color, QWidget* pParent) 
     return pLabel;   // 20261024 ZJH 交回
 }
 
+// 20261107 ZJH S1 对位行的方式下拉：三种方式（数据 = 键、悬停 = 各自生成什么），缺省对治具上的固定 Mark（主控 11-07 定）
+void fillAlignModeCombo(QComboBox* pCombo) {
+    for (const assembly::AsmChoice& c : assembly::asmAlignModeChoices()) {   // 20261107 ZJH 目录里的三种
+        assembly::AsmAlignMode e = assembly::AsmAlignMode::Custom;          // 20261107 ZJH 这一项的方式
+        assembly::asmAlignModeFromKey(c.strId, &e);                         // 20261107 ZJH 键 → 方式
+        pCombo->addItem(c.strLabel, c.strId);                               // 20261107 ZJH 显示名 + 键
+        pCombo->setItemData(pCombo->count() - 1, assembly::asmAlignModeTip(e), Qt::ToolTipRole);   // 20261107 ZJH 展开时悬停看各自生成什么
+    }
+    pCombo->setCurrentIndex(pCombo->findData(QStringLiteral("fixture")));   // 20261107 ZJH 缺省对治具上的固定 Mark
+    pCombo->setToolTip(pCombo->currentData(Qt::ToolTipRole).toString());   // 20261107 ZJH 收着时悬停看当前这种
+}
+
+// 20261107 ZJH 下拉此刻选的对位方式（认不得按自定义：newStationRowProblem 会拒）
+assembly::AsmAlignMode alignModeOf(const QComboBox* pCombo) {
+    assembly::AsmAlignMode e = assembly::AsmAlignMode::Custom;           // 20261107 ZJH 缺省自定义
+    assembly::asmAlignModeFromKey(pCombo->currentData().toString(), &e);   // 20261107 ZJH 键 → 方式
+    return e;   // 20261107 ZJH 交回
+}
+
 }  // namespace
 
 // 20261031 ZJH 构造：方案名与配方名表单、工位表（标题、表头、滚动行区）、提醒与红字、按钮行，起始带一行检测工位
 NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QString& strRecipeDir, CreateFn fnCreate, QWidget* pParent)
     : QDialog(pParent), m_oCameraCatalog(oCameraCatalog), m_lstKnownCameras(oCameraCatalog.keys()), m_strRecipeDir(strRecipeDir), m_fnCreate(std::move(fnCreate)) {
     setWindowTitle(tr("新建方案"));                       // 20261024 ZJH 标题
-    resize(760, 500);                                      // 20261024 ZJH 工位表要宽一点（类型 + 名字 + 相机 / 拍照位置）
+    resize(760, 500);                                      // 20261024 ZJH 工位表要宽一点（类型 + 名字 + 相机 / 对位方式）
     const ThemeTokens& t = Theme::instance().tokens();     // 20261024 ZJH 红字、次要色、提醒色
     auto* pOuter = new QVBoxLayout(this);                  // 20261024 ZJH 自上而下：名字 → 工位表 → 说明 → 按钮
 
@@ -98,7 +118,7 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
     pHeadName->setFixedWidth(kNameWidth);                // 20261031 ZJH 定宽，与各行的名字列对齐
     pHead->addWidget(pHeadKind);  // 20261031 ZJH 表头第 1 列
     pHead->addWidget(pHeadName);  // 20261031 ZJH 表头第 2 列
-    pHead->addWidget(new QLabel(tr("相机 / 拍照位置"), this), 1);   // 20261024 ZJH 第 3 列（占余下的宽）
+    pHead->addWidget(new QLabel(tr("相机 / 对位方式"), this), 1);   // 20261024 ZJH 第 3 列（占余下的宽；20261107 ZJH S1 对位行是对位方式 + Mark 数）
     pOuter->addLayout(pHead);     // 20261031 ZJH 表头放进外层竖排
     m_pScroll = new QScrollArea(this);                     // 20261024 ZJH 行多了滚动（setWidget 只调这一次）
     m_pScroll->setWidgetResizable(true);                   // 20261024 ZJH 行区随框宽
@@ -249,7 +269,11 @@ QToolButton* NewSolutionDialog::rowChipRemove(int nRow, int nChip) const {
     return (nChip >= 0 && nChip < vec.size()) ? vec.at(nChip).pRemove : nullptr;    // 20261104 ZJH ×
 }
 // 20261031 ZJH 用例入口：越界交回空指针
-QSpinBox* NewSolutionDialog::rowPositions(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pPositions : nullptr; }
+QComboBox* NewSolutionDialog::rowAlignMode(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pAlignMode : nullptr; }   // 20261107 ZJH S1
+// 20261107 ZJH S1 用例入口：越界交回空指针
+QSpinBox* NewSolutionDialog::rowMarks(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pMarks : nullptr; }
+// 20261107 ZJH S1 用例入口：越界交回空指针
+QSpinBox* NewSolutionDialog::rowAlignCameraCount(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pAlignCamCount : nullptr; }
 // 20261031 ZJH 用例入口：越界交回空指针
 QLabel* NewSolutionDialog::rowAlignCameras(int nRow) const { return (nRow >= 0 && nRow < m_vecRows.size()) ? m_vecRows.at(nRow).pAlignCams : nullptr; }
 // 20261031 ZJH 用例入口：越界交回空指针
@@ -291,23 +315,45 @@ void NewSolutionDialog::addRow() {
     resetAddBox(row.pAddCam);                                  // 20261104 ZJH 起始不选中任何一项（显示提示字）
     pWrap->addWidget(row.pAddCam);                             // 20261104 ZJH 下拉排在各小签后面（小签插在它前面）
     pLay->addWidget(row.pCams, 1);                             // 20261104 ZJH 相机区占掉本行余下的宽
-    row.pPositions = new QSpinBox(row.pRow);         // 20261024 ZJH 对位：拍照位置数（一个点 = 目标 + 对象，所以步进 2）
-    row.pPositions->setRange(1, 16);   // 20261027 ZJH P2-g4：1 = 上料定位（一行目标+对象）                 // 20261024 ZJH 2–16（奇数能键入，「新建」时红字拒）
-    row.pPositions->setSingleStep(2);                // 20261031 ZJH 一个点两个位置，所以每次加减 2
-    row.pPositions->setValue(4);                     // 20261024 ZJH 缺省两个点
-    row.pPositions->setSuffix(tr(" 个拍照位置"));         // 20261031 ZJH 数字后面带单位说明
-    row.pPositions->setToolTip(tr("1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置"));  // 20261031 ZJH 悬停说明 1 与偶数两种取值各是什么
-    {   // 20261027 ZJH P2-g4：步进 2 从 1 往上会到 3（奇数）——落到奇数（1 以外）时往离开的方向补齐成偶数
-        QSpinBox* pSpin = row.pPositions;                        // 20261031 ZJH 拷一份指针给槽里用，不捕获整行
-        pSpin->setProperty("prev", pSpin->value());              // 20261031 ZJH 记下起始值，第一次变化时才有上一次可比
-        // 20261031 ZJH 值变了：落到 1 以外的奇数就往离开的方向补成偶数
-        connect(pSpin, qOverload<int>(&QSpinBox::valueChanged), pSpin, [pSpin](int n) {
-            const int nPrev = pSpin->property("prev").toInt();   // 20261027 ZJH 上一次的值
-            pSpin->setProperty("prev", n);                       // 20261031 ZJH 记下这次的值，供下次判断方向
-            if (n > 1 && n % 2 != 0) pSpin->setValue(n > nPrev ? n - 1 : n + 1);  // 20261031 ZJH 往上走就退一，往下走就进一，补成偶数
+    // 20261107 ZJH S1（用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」）：对位行把「拍照位置数」
+    // 换成「对位方式」下拉 +「Mark 数」+ 相机台数。缺省对治具上的固定 Mark、2 个 Mark（主控定）；相机台数缺省跟着 Mark 数（一个点一台，同原来按点分），
+    // 用户改过就不再跟（1 台 = 几个 Mark 一次拍完：现场相机数现场选）
+    row.pAlignMode = new QComboBox(row.pRow);        // 20261107 ZJH 对位方式
+    fillAlignModeCombo(row.pAlignMode);              // 20261107 ZJH 三种方式、缺省对治具
+    pLay->addWidget(row.pAlignMode);                 // 20261107 ZJH 放在名字右边（与相机二选一显示）
+    row.pMarks = new QSpinBox(row.pRow);             // 20261107 ZJH Mark 数
+    row.pMarks->setRange(1, assembly::asmAlignMaxMarks(assembly::AsmAlignMode::Fixture));   // 20261107 ZJH 1–这种方式的上限
+    row.pMarks->setValue(2);                         // 20261107 ZJH 缺省 2 个 Mark（用户的产品就是两个 Mark）
+    row.pMarks->setSuffix(tr(" 个 Mark"));           // 20261107 ZJH 数字后面带单位
+    row.pMarks->setToolTip(tr("产品上有几个 Mark：一个 Mark 一个点（对基准一行「目标+对象」，另两种一行目标 + 一行对象）"));   // 20261107 ZJH 悬停说一个 Mark 生成几行
+    pLay->addWidget(row.pMarks);                     // 20261107 ZJH Mark 数
+    row.pAlignCamCount = new QSpinBox(row.pRow);     // 20261107 ZJH 相机台数
+    row.pAlignCamCount->setRange(1, row.pMarks->value());   // 20261107 ZJH 1–Mark 数（多了用不上）
+    row.pAlignCamCount->setValue(row.pMarks->value());      // 20261107 ZJH 缺省一个点一台（同原来按点分）
+    row.pAlignCamCount->setSuffix(tr(" 台相机"));    // 20261107 ZJH 数字后面带单位
+    row.pAlignCamCount->setToolTip(tr("这个工位用几台相机：Mark 按相机轮流分（1 台 = 几个 Mark 一次拍完）；先挑目录里空着的，不够起新名字（先记成模拟相机）"));   // 20261107 ZJH 悬停说怎么分、从哪挑
+    pLay->addWidget(row.pAlignCamCount);             // 20261107 ZJH 相机台数
+    {   // 20261107 ZJH 三个控件的联动：方式换了 Mark 数上限跟着；Mark 数换了相机台数上限跟着、没改过的台数也跟着
+        QComboBox* pMode = row.pAlignMode;           // 20261107 ZJH 拷指针给槽里用（不捕获整行：行会删、下标会变）
+        QSpinBox* pMarks = row.pMarks;
+        QSpinBox* pCams = row.pAlignCamCount;
+        connect(pMode, &QComboBox::currentIndexChanged, this, [this, pMode, pMarks] {   // 20261107 ZJH 换了方式
+            pMode->setToolTip(pMode->currentData(Qt::ToolTipRole).toString());           // 20261107 ZJH 悬停换成这一种的说明
+            pMarks->setMaximum(std::max(1, assembly::asmAlignMaxMarks(alignModeOf(pMode))));   // 20261107 ZJH 上限跟着方式（超了 QSpinBox 自己钳）
+            syncRows();                                                                  // 20261107 ZJH 重分相机
+        });
+        connect(pMarks, &QSpinBox::valueChanged, this, [this, pCams](int n) {           // 20261107 ZJH 换了 Mark 数
+            pCams->setProperty("syncing", true);                                         // 20261107 ZJH 下面是程序化改台数：不算用户改过
+            pCams->setMaximum(n);                                                        // 20261107 ZJH 台数上限 = Mark 数
+            if (!pCams->property("camTouched").toBool()) pCams->setValue(n);             // 20261107 ZJH 没改过：跟着（一个点一台）
+            pCams->setProperty("syncing", false);
+            syncRows();                                                                  // 20261107 ZJH 重分相机
+        });
+        connect(pCams, &QSpinBox::valueChanged, this, [this, pCams] {                   // 20261107 ZJH 换了台数
+            if (!pCams->property("syncing").toBool()) pCams->setProperty("camTouched", true);   // 20261107 ZJH 用户亲手改的：之后不再跟 Mark 数
+            syncRows();                                                                  // 20261107 ZJH 重分相机
         });
     }
-    pLay->addWidget(row.pPositions);  // 20261031 ZJH 拍照位置数放在名字右边（与相机二选一显示）
     row.pAlignCams = makeNote(QString(), QColor(), row.pRow);   // 20261024 ZJH 对位：按点分到的相机（syncRows 填）
     pLay->addWidget(row.pAlignCams, 1);  // 20261031 ZJH 按点分到的相机占掉本行余下的宽
     row.pRemove = new QPushButton(row.pRow);                         // 20261028 ZJH P3-b：只有图标（原 ✕ 字）
@@ -323,7 +369,6 @@ void NewSolutionDialog::addRow() {
     // 20261104 ZJH P4：「＋ 加相机 ▾」里点了一项 / 打了名字回车（Qt 自己的回车处理先接：打的字正好是列表里一项时它先发 activated，到这里字已清空）
     connect(row.pAddCam, &QComboBox::activated, this, [this, pRowWidget](int nIndex) { onAddPicked(pRowWidget, nIndex); });
     connect(row.pAddCam->lineEdit(), &QLineEdit::returnPressed, this, [this, pRowWidget] { onAddTyped(pRowWidget); });
-    connect(row.pPositions, &QSpinBox::valueChanged, this, [this] { syncRows(); });       // 20261024 ZJH 位置数变了：重分
     connect(row.pRemove, &QPushButton::clicked, this, [this, pRowWidget] { removeRow(pRowWidget); });   // 20261024 ZJH 去掉这一行
     // 20261104 ZJH P4：缺省一个小签——目录里还没被检测行占的第一台（同原来缺省相机的挑法）；都占了（或目录是空的）就「空着」，名字 syncRows 起（同原来起的新名字）
     QString strCam;                                       // 20261024 ZJH 缺省相机（空 = 空着）
@@ -376,9 +421,11 @@ void NewSolutionDialog::syncRows() {
         const Row& row = m_vecRows.at(i);                    // 20261024 ZJH 第 i 行
         const bool bAlign = row.pKind->currentIndex() == 1;  // 20261024 ZJH 对位行
         row.pCams->setVisible(!bAlign);         // 20261104 ZJH P4 检测：相机小签 +「＋ 加相机 ▾」（对位行的小签藏着留着：换回检测时还在）
-        row.pPositions->setVisible(bAlign);     // 20261024 ZJH 对位：拍照位置数
+        row.pAlignMode->setVisible(bAlign);     // 20261107 ZJH S1 对位：对位方式
+        row.pMarks->setVisible(bAlign);         // 20261107 ZJH S1 对位：Mark 数
+        row.pAlignCamCount->setVisible(bAlign); // 20261107 ZJH S1 对位：相机台数
         row.pAlignCams->setVisible(bAlign);     // 20261024 ZJH 对位：分到的相机（20261104 ZJH P4：检测多台不再列这一句，小签就是那几台）
-        if (bAlign) row.pAlignCams->setText(tr("相机按点分：%1（建好后在拍照位置表里逐行改）").arg(alignCamerasOf(i).join(tr("、"))));   // 20261024 ZJH 分隔符也译（英文用逗号）
+        if (bAlign) row.pAlignCams->setText(tr("相机：%1（Mark 按相机轮流分；建好后在「① 拍照位置」表里逐行改）").arg(alignCamerasOf(i).join(tr("、"))));   // 20261024 ZJH 分隔符也译（英文用逗号）
         if (!bAlign) {   // 20261104 ZJH P4：检测行——小签上的字、× 与下拉能不能点
             const QStringList lstCams = inspectionCamerasOfRow(i);   // 20261104 ZJH 各小签此刻代表的相机（空着的已起好名字；与小签一一对应）
             const bool bCanRemove = row.vecChips.size() > kMinCameras;   // 20261104 ZJH 不止一台才能去掉
@@ -419,7 +466,7 @@ void NewSolutionDialog::syncRows() {
         row.pRemove->setEnabled(m_vecRows.size() > 1);   // 20261024 ZJH 只剩一行不能去掉
         // 20261024 ZJH 本行按从左到右；20261103 ZJH 检测行的台数接在相机格后面（对位行没有这一格）
         QList<QWidget*> lstTab{row.pKind, row.pName};   // 20261103 ZJH 类型、名字
-        if (bAlign) lstTab << row.pPositions;           // 20261103 ZJH 对位：拍照位置数
+        if (bAlign) lstTab << row.pAlignMode << row.pMarks << row.pAlignCamCount;   // 20261107 ZJH S1 对位：方式、Mark 数、相机台数
         else {                                          // 20261104 ZJH P4 检测：各小签的 ×、「＋ 加相机 ▾」
             for (const Chip& chip : row.vecChips) lstTab << chip.pRemove;   // 20261104 ZJH 从左到右
             lstTab << row.pAddCam;                                           // 20261104 ZJH 最后是下拉
@@ -633,7 +680,7 @@ QStringList NewSolutionDialog::alignCamerasOf(int nRow) const {
     for (int j = 0; j < m_vecRows.size() && j <= nRow; ++j) {   // 20261024 ZJH 按界面顺序给对位行分（前面的先挑）
         const Row& row = m_vecRows.at(j);                       // 20261024 ZJH 第 j 行
         if (row.pKind->currentIndex() != 1) continue;           // 20261024 ZJH 检测行跳过
-        const QStringList lstCams = autoAlignCameras(std::max(1, row.pPositions->value() / 2), m_lstKnownCameras, lstTaken, tr("相机"));   // 20261024 ZJH 一个点一台（20261027 ZJH 上料定位也要一台）
+        const QStringList lstCams = autoAlignCameras(row.pAlignCamCount->value(), m_lstKnownCameras, lstTaken, tr("相机"));   // 20261107 ZJH S1 按相机台数挑（先挑空着的，不够起新名字）
         if (j == nRow) return lstCams;   // 20261024 ZJH 就是要的那一行
         lstTaken += lstCams;             // 20261024 ZJH 后面的避开
     }
@@ -663,9 +710,10 @@ void NewSolutionDialog::onCreate() {
         NewStationRow rowSpec;                     // 20261024 ZJH 这一行交给内核的样子
         rowSpec.bAlign = row.pKind->currentIndex() == 1;  // 20261031 ZJH 类型下拉第 2 项是对位
         rowSpec.strName = row.pName->text();       // 20261031 ZJH 名字原样交出，内核去空白、查重
-        if (rowSpec.bAlign) {                      // 20261024 ZJH 对位：位置数 + 按点分的相机
-            rowSpec.nPositions = row.pPositions->value();  // 20261031 ZJH 拍照位置数
-            rowSpec.lstCameras = alignCamerasOf(i);        // 20261031 ZJH 按点分到的相机
+        if (rowSpec.bAlign) {                      // 20261024 ZJH 对位：方式 + Mark 数 + 分到的相机（20261107 ZJH S1）
+            rowSpec.eAlignMode = alignModeOf(row.pAlignMode);   // 20261107 ZJH 对位方式
+            rowSpec.nMarks = row.pMarks->value();               // 20261107 ZJH Mark 数
+            rowSpec.lstCameras = alignCamerasOf(i);        // 20261031 ZJH 分到的相机（Mark 按它们轮流分）
         } else {                                   // 20261024 ZJH 检测：填的那几台（20261026 ZJH P2-c4：顿号隔开）
             rowSpec.lstCameras = inspectionCamerasOfRow(i);   // 20261026 ZJH 填的那几台（目录名不切；20261102 ZJH P4-2：标签换回名字；20261103 ZJH 按台数补齐）
         }
