@@ -111,6 +111,14 @@
 #include "CommConfig.h"        // 20261101 ZJH P2-2：用例里的 comm 段校验 = 组合根注入的 CommConfig::fromJson
 #include "TrialCommAdapter.h"  // 20261101 ZJH P2-4：试跑通信校验件（同组合根注入的那一份）
 #include "PathExpand.h"        // 20261102 ZJH 钉图 P2：参考图路径按配方目录展开（resolveRecipePath）
+#include "CalibWizard.h"       // 20261107 ZJH 场景 calibgrab：标定向导「从相机采一张」
+#include "CalibWizardLogic.h"  // 20261107 ZJH 场景 calibgrab：相机候选（calibGrabSources）
+#include "AsmCreate.h"         // 20261107 ZJH 场景 calibgrab：建一个两台相机的对位工位
+#include "AsmTrunk.h"          // 20261107 ZJH 场景 calibgrab：位置工位名
+#include <QListWidget>         // 20261107 ZJH 场景 calibgrab：板图缩略图条
+#include <QRadioButton>        // 20261107 ZJH 场景 calibgrab：选模式
+#include <QDir>                // 20261107 ZJH 场景 calibgrab：数标定图文件夹里的文件
+#include <QFileInfo>           // 20261107 ZJH 场景 calibgrab：找编码板实拍图
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -6590,6 +6598,342 @@ int scenarioSidePick(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261107 ZJH 场景 calibgrab（用户 11-07「这个内参标定不能直接相机采图做标定，alignsim 已经写好了标定板」）：标定向导第 ② 步两种板「从相机采一张」——
+// 假取帧喂板图 / 空白图：每点一次进一张、存进 recipes/<工位>.calibimages（文件名不覆盖）、当场找板并在列表与图上标；能用的不足 3 张「下一步」拦下并说差几张；
+// 删一张：采来的连文件删、选目录来的只去掉；选目录与采来的合并去重；产线在跑的最近一帧提示行说明、同一帧不收两次；
+// 对位工位多相机时下拉列出位置表用到的相机、交给宿主的是选中那台与它的位置工位；一台藏起；没交钩子没有这一行；编码棋盘格同样
+int scenarioCalibGrab(const QString& strRoot) {
+    Q_UNUSED(strRoot);   // 20261107 ZJH 根目录已由子进程入口设成 Paths 根（recipes 就在它下面）
+    HalconView::setBufferWindowForTest(true);   // 20261107 ZJH 离屏开内存窗口（右侧图要真画得上）
+    // 20261107 ZJH 读一张图（读不了交回未初始化的图，下面核）
+    auto fnRead = [](const QString& strPath) {
+        HalconCpp::HImage ho;   // 20261107 ZJH 读进来的图
+        try { ho.ReadImage(strPath.toUtf8().constData()); } catch (HalconCpp::HException&) {}
+        return ho;
+    };
+    const QString strExamples = quartz::abi::expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/calib"));   // 20261107 ZJH HALCON 例图目录
+    QVector<HalconCpp::HImage> vecBoard;   // 20261107 ZJH 6 张畸变板图（caltab_100mm）
+    for (int i = 1; i <= 6; ++i) vecBoard << fnRead(strExamples + QStringLiteral("/calib_distorted_%1.png").arg(i, 2, 10, QLatin1Char('0')));
+    bool bRead = true;   // 20261107 ZJH 6 张都读到了
+    for (const HalconCpp::HImage& ho : vecBoard) if (!ho.IsInitialized()) bRead = false;
+    expect(bRead, "the HALCON example board images are there", strExamples);
+    if (!bRead) return g_nFails;
+    const HalconCpp::HImage hoBlank = vecBoard[0].ScaleImage(0.0, 128.0);   // 20261107 ZJH 空白图（没有板）
+    // 20261107 ZJH 假取帧：按队列一张张交、下一拍回（宿主那条路是异步的）；记下每次交给宿主的「相机@工位」
+    struct FakeGrab {
+        QVector<HalconCpp::HImage> queue;   // 20261107 ZJH 待交的帧
+        bool    bFromLine = false;          // 20261107 ZJH 当成产线最近一帧交
+        bool    bRepeatId = false;          // 20261107 ZJH 帧号不变（产线还没拍新的一帧）
+        quint64 nFrameId = 100;             // 20261107 ZJH 帧号
+        QStringList lstCalls;               // 20261107 ZJH 交给宿主的「相机@工位」
+    };
+    auto* pFake = new FakeGrab;   // 20261107 ZJH 故意不释放（子进程直接终止）
+    auto fnFakeGrab = [pFake](const CalibGrabSource& src, std::function<void(const quartz::abi::FramePtr&, const QString&, bool)> fnDone, QString* pErr) -> bool {
+        pFake->lstCalls << src.strCamera + QLatin1Char('@') + src.strStation;   // 20261107 ZJH 记下
+        if (pFake->queue.isEmpty()) {                                        // 20261107 ZJH 没帧可交：当成宿主拍不了
+            if (pErr) *pErr = QStringLiteral("fake camera offline");
+            return false;
+        }
+        auto p = std::make_shared<quartz::abi::Frame>();                     // 20261107 ZJH 一帧
+        p->hoImage = pFake->queue.takeFirst();                               // 20261107 ZJH 像素
+        p->strCamera = src.strCamera;                                        // 20261107 ZJH 哪台相机
+        p->nFrameId = pFake->bRepeatId ? pFake->nFrameId : ++pFake->nFrameId;   // 20261107 ZJH 帧号（重复 = 同一帧）
+        const bool bLine = pFake->bFromLine;                                 // 20261107 ZJH 是不是产线最近一帧
+        QTimer::singleShot(0, [p, fnDone, bLine] { fnDone(p, QString(), bLine); });   // 20261107 ZJH 下一拍回
+        return true;
+    };
+    // 20261107 ZJH 换进一批待交的帧：用 swap，不用初始化列表赋值——Qt 6.10.1 的 QList 被 takeFirst 摘空过（前面留着空位）时，
+    // 对不是 nothrow 构造的元素（HImage）做初始化列表赋值会断言 truncate(0)（qarraydataops.h「newSize < size」）
+    auto fnFeed = [pFake](QVector<HalconCpp::HImage> vec) { pFake->queue.swap(vec); };
+    CalibGrabHooks hooks;   // 20261107 ZJH 普通工位：一台相机
+    hooks.vecSources = {CalibGrabSource{QStringLiteral("相机1"), QStringLiteral("工位1")}};
+    hooks.fnGrab = fnFakeGrab;
+    auto* pDlg = new CalibWizard(QStringLiteral("工位1"), quartz::abi::FramePtr(), QString());   // 20261107 ZJH 故意不释放
+    pDlg->setGrabHooks(hooks);
+    pDlg->resize(1180, 720);
+    pDlg->show();
+    pump(150);
+    // 20261107 ZJH 按对象名找部件
+    auto fnFind = [](QWidget* pW, const char* szName) { return pW->findChild<QWidget*>(QString::fromLatin1(szName)); };
+    auto* pHint = qobject_cast<QLabel*>(fnFind(pDlg, "calibHint"));
+    auto* pTitle = qobject_cast<QLabel*>(fnFind(pDlg, "calibStepTitle"));
+    auto* pCount = qobject_cast<QLabel*>(fnFind(pDlg, "calibImageCount"));
+    auto* pList = qobject_cast<QListWidget*>(fnFind(pDlg, "calibShots"));
+    auto* pCam = qobject_cast<QComboBox*>(fnFind(pDlg, "calibGrabCamera"));
+    auto* pGrab = qobject_cast<QPushButton*>(fnFind(pDlg, "calibGrab"));
+    auto* pNext = qobject_cast<QPushButton*>(fnFind(pDlg, "calibNext"));
+    auto* pPrev = qobject_cast<QPushButton*>(fnFind(pDlg, "calibPrev"));
+    auto* pDel = qobject_cast<QPushButton*>(fnFind(pDlg, "calibShotDelete"));
+    auto* pRadPlate = qobject_cast<QRadioButton*>(fnFind(pDlg, "calibModePlate"));
+    auto* pRadCoded = qobject_cast<QRadioButton*>(fnFind(pDlg, "calibModeCoded"));
+    auto* pType = qobject_cast<QComboBox*>(fnFind(pDlg, "calibCamType"));
+    auto* pFocus = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibFocus"));
+    auto* pPix = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibPixelUm"));
+    HalconView* pView = pDlg->findChild<HalconView*>();
+    const bool bWidgets = pHint && pTitle && pCount && pList && pCam && pGrab && pNext && pPrev && pDel && pRadPlate && pRadCoded && pType && pFocus && pPix && pView;
+    expect(bWidgets, "calib wizard widgets found by object name");
+    if (!bWidgets) return g_nFails;
+    // 20261107 ZJH 等宿主回帧并处理完（按钮在等帧时灰着）
+    auto fnWaitGrab = [pGrab] {
+        QElapsedTimer t;   // 20261107 ZJH 上限 10 s
+        t.start();
+        pump(30);
+        while (!pGrab->isEnabled() && t.elapsed() < 10000) pump(30);
+        pump(50);
+    };
+    // 20261107 ZJH 列表第 i 张的标记：0 未检、1 找到、2 没找到（-1 = 没这一张）
+    auto fnState = [pList](int i) { return pList->item(i) ? pList->item(i)->data(Qt::UserRole + 1).toInt() : -1; };
+    // 20261107 ZJH 叠加里的折线数、某色文字是否含某串
+    auto fnPolys = [pView] {
+        int n = 0;
+        for (const quartz::abi::OverlayItem& it : pView->staticOverlays()) if (it.kind == quartz::abi::OverlayKind::Polyline) ++n;
+        return n;
+    };
+    auto fnText = [pView](quartz::abi::OverlayColor c, const QString& s) {
+        for (const quartz::abi::OverlayItem& it : pView->staticOverlays()) if (it.kind == quartz::abi::OverlayKind::Text && it.color == c && it.strText.contains(s)) return true;
+        return false;
+    };
+    pType->setCurrentText(QStringLiteral("area_scan_polynomial"));   // 20261107 ZJH 例图配的镜头起始参数（同 TestCalibWizardLogic）
+    pFocus->setValue(5.0);
+    pPix->setValue(9.3);
+
+    // 20261107 ZJH ① 标定板模式进第 ② 步：采图那一行在、一台相机下拉藏起、还没图时缩略图条不露
+    pRadPlate->setChecked(true);
+    pNext->click();
+    pump(100);
+    expect(pTitle->text().contains(QStringLiteral("第 2 步")), "on the input step", pTitle->text());
+    expect(pGrab->isVisible() && pGrab->isEnabled(), "plate input step: the grab button is there");
+    expect(!pCam->isVisible(), "one camera: the camera drop-down is hidden");
+    expect(!pList->isVisible(), "no shots yet: the strip is hidden");
+
+    // 20261107 ZJH ② 采三张：板、空白、板——三张进列表、三个文件在标定图文件夹、标记对
+    fnFeed({vecBoard[0], hoBlank, vecBoard[1]});
+    for (int i = 0; i < 3; ++i) {
+        pGrab->click();
+        fnWaitGrab();
+    }
+    const QString strDir = pDlg->calibImageDir();   // 20261107 ZJH 标定图文件夹
+    expect(strDir == quartz::foundation::Paths::recipes() + QStringLiteral("/工位1.calibimages"), "the calib image folder sits next to the calib file, per station", strDir);
+    const QStringList lstFiles3 = QDir(strDir).entryList({QStringLiteral("*.png")}, QDir::Files, QDir::Name);
+    expect(lstFiles3.size() == 3, "three grabs, three files in the folder", lstFiles3.join(QLatin1Char(',')));
+    expect(pDlg->imagePaths().size() == 3 && pList->count() == 3, "three shots in the list", pDlg->imagePaths().join(QLatin1Char(',')));
+    bool bInDir = true;   // 20261107 ZJH 列表里的路径都在标定图文件夹
+    for (const QString& s : pDlg->imagePaths()) if (!s.startsWith(strDir + QLatin1Char('/'))) bInDir = false;
+    expect(bInDir, "the grabbed paths are in the folder", pDlg->imagePaths().join(QLatin1Char(',')));
+    expect(pCount->text().startsWith(QStringLiteral("3 张")), "the count follows", pCount->text());
+    expect(fnState(0) == 1 && fnState(1) == 2 && fnState(2) == 1, "the list marks found / not found / found",
+           QStringLiteral("%1 %2 %3").arg(fnState(0)).arg(fnState(1)).arg(fnState(2)));
+    expect(pList->item(1) && pList->item(1)->text().contains(QStringLiteral("没找到")), "the blank shot reads not found", pList->item(1) ? pList->item(1)->text() : QString());
+    expect(pList->isVisible(), "with shots the strip shows under the image");
+    // 20261107 ZJH 右侧显示刚采的那张（第 3 张），叠着 49 条标志点轮廓与绿字点数
+    expect(pView->staticImage() && fnPolys() == 49 && fnText(quartz::abi::OverlayColor::Ok, QStringLiteral("49")), "the view shows the last grab with its marks and point count",
+           QString::number(fnPolys()));
+
+    // 20261107 ZJH ③ 能用的只有 2 张：下一步拦下、说差 1 张
+    pNext->click();
+    pump(100);
+    expect(pTitle->text().contains(QStringLiteral("第 2 步")), "short of found boards: next does not go on", pTitle->text());
+    expect(pHint->text().contains(QStringLiteral("还差 1 张")), "and says how many more", pHint->text());
+    // 20261107 ZJH 点空白那张：右侧换成它、一行红字写原因
+    pList->setCurrentRow(1);
+    pump(100);
+    expect(fnPolys() == 0 && fnText(quartz::abi::OverlayColor::Ng, QStringLiteral("HALCON #")), "clicking the blank shot shows why in red");
+
+    // 20261107 ZJH ④ 删空白那张：张数减一、采来的文件被删
+    const QString strBlankFile = pDlg->imagePaths().value(1);
+    pList->setCurrentRow(1);
+    pDel->click();
+    pump(100);
+    expect(pDlg->imagePaths().size() == 2 && !pDlg->imagePaths().contains(strBlankFile), "deleting drops the shot", pDlg->imagePaths().join(QLatin1Char(',')));
+    expect(!QFile::exists(strBlankFile) && QDir(strDir).entryList({QStringLiteral("*.png")}, QDir::Files).size() == 2, "and its grabbed file", strBlankFile);
+    expect(pCount->text().startsWith(QStringLiteral("2 张")), "the count follows the delete", pCount->text());
+
+    // 20261107 ZJH ⑤ 产线在跑：给的是最近一帧，提示行说明；序号接着往下排、不覆盖
+    pFake->bFromLine = true;
+    fnFeed({vecBoard[2]});
+    pGrab->click();
+    fnWaitGrab();
+    expect(pDlg->imagePaths().size() == 3 && pHint->text().contains(QStringLiteral("产线在跑")), "a line frame is taken and the hint says it is the line's latest frame", pHint->text());
+    const QStringList lstFiles4 = QDir(strDir).entryList({QStringLiteral("*.png")}, QDir::Files, QDir::Name);
+    expect(lstFiles4.size() == 3 && lstFiles4.last().startsWith(QStringLiteral("calib_004_")), "the sequence goes on past the deleted one, nothing overwritten", lstFiles4.join(QLatin1Char(',')));
+    // 20261107 ZJH 产线还没拍新的一帧（帧号没变）：不收第二次
+    pFake->bRepeatId = true;
+    fnFeed({vecBoard[3]});
+    pGrab->click();
+    fnWaitGrab();
+    expect(pDlg->imagePaths().size() == 3 && pHint->text().contains(QStringLiteral("同一帧")), "the same line frame is not taken twice", pHint->text());
+    pFake->bRepeatId = false;
+    pFake->bFromLine = false;
+    // 20261107 ZJH 当工件平面的那张已知没找到板：够 3 张也拦下、点名第几张；改回第 1 张、删掉空白那张
+    auto* pRefPose = qobject_cast<QSpinBox*>(fnFind(pDlg, "calibRefPose"));
+    expect(pRefPose != nullptr, "the work plane index box found by object name");
+    if (pRefPose) {
+        fnFeed({hoBlank});
+        pGrab->click();
+        fnWaitGrab();
+        expect(pDlg->imagePaths().size() == 4 && fnState(3) == 2, "a fourth, blank grab", QString::number(fnState(3)));
+        pRefPose->setValue(4);
+        pNext->click();
+        pump(100);
+        expect(pTitle->text().contains(QStringLiteral("第 2 步")) && pHint->text().contains(QStringLiteral("第 4 张没找到板")),
+               "a work plane image without a board is refused by name", pHint->text());
+        pRefPose->setValue(1);
+        pList->setCurrentRow(3);
+        pDel->click();
+        pump(100);
+        expect(pDlg->imagePaths().size() == 3, "the blank one deleted again", pDlg->imagePaths().join(QLatin1Char(',')));
+    }
+
+    // 20261107 ZJH ⑥ 能用的够 3 张：下一步走得过去，离开输入页缩略图条藏起
+    pNext->click();
+    pump(100);
+    expect(pTitle->text().contains(QStringLiteral("第 3 步")), "three found boards: next goes on", pTitle->text() + QStringLiteral(" | ") + pHint->text());
+    expect(!pList->isVisible(), "off the input step the strip hides");
+    pPrev->click();
+    pump(100);
+
+    // 20261107 ZJH ⑦ 选目录：并进来（未检）、再选一次不重复；点开当场找；删选目录来的只去掉、不删用户的文件
+    QTemporaryDir tmpPick;   // 20261107 ZJH 用户自己的图集目录
+    vecBoard[4].WriteImage("png", 0, tmpPick.filePath(QStringLiteral("pick_a.png")).toUtf8().constData());
+    vecBoard[5].WriteImage("png", 0, tmpPick.filePath(QStringLiteral("pick_b.png")).toUtf8().constData());
+    QString strErr;
+    expect(pDlg->addImageDirectory(tmpPick.path(), &strErr) && pDlg->imagePaths().size() == 5, "picking a folder merges its images", strErr);
+    expect(fnState(3) == 0 && fnState(4) == 0, "picked images are unchecked until opened", QStringLiteral("%1 %2").arg(fnState(3)).arg(fnState(4)));
+    expect(pDlg->addImageDirectory(tmpPick.path(), &strErr) && pDlg->imagePaths().size() == 5, "picking the same folder again adds nothing");
+    pList->setCurrentRow(3);
+    pump(150);
+    expect(fnState(3) == 1, "opening a picked image finds the board on the spot", QString::number(fnState(3)));
+    const QString strPicked = pDlg->imagePaths().value(4);
+    pList->setCurrentRow(4);
+    pDel->click();
+    pump(100);
+    expect(pDlg->imagePaths().size() == 4 && QFile::exists(strPicked), "removing a picked image keeps the user's file", strPicked);
+    // 20261107 ZJH ⑧ 找板参数变了：标记退回未检；改回去标记回来
+    pPix->setValue(9.0);
+    pump(50);
+    expect(fnState(0) == 0, "changing the board parameters marks the shots unchecked", QString::number(fnState(0)));
+    pPix->setValue(9.3);
+    pump(50);
+    expect(fnState(0) == 1, "the same parameters again: the marks come back", QString::number(fnState(0)));
+    // 20261107 ZJH ⑨ 宿主拍不了（交回假）：提示行说原因、按钮不卡在「在采」
+    pFake->queue.clear();
+    pGrab->click();
+    pump(100);
+    expect(pHint->text().contains(QStringLiteral("fake camera offline")) && pGrab->isEnabled(), "a refused grab says why and leaves the button usable", pHint->text());
+
+    // 20261107 ZJH ⑩ 编码棋盘格：同一行、同一条列表；实拍板图找到（角点画成小圆）、空白图没找到
+    QString strCoded;   // 20261107 ZJH 编码板实拍图（同 TestCalibWizardLogic，从 exe 目录往上找 tests_data）
+    {
+        QDir dir(QCoreApplication::applicationDirPath());
+        for (int i = 0; i < 6 && strCoded.isEmpty(); ++i) {
+            const QString strTry = dir.absoluteFilePath(QStringLiteral("tests_data/calib/coded_board_01.png"));
+            if (QFileInfo::exists(strTry)) strCoded = strTry;
+            if (!dir.cdUp()) break;
+        }
+    }
+    const HalconCpp::HImage hoCoded = fnRead(strCoded);
+    expect(hoCoded.IsInitialized(), "the coded board image is there", strCoded);
+    auto* pDlg2 = new CalibWizard(QStringLiteral("工位2"), quartz::abi::FramePtr(), QString());   // 20261107 ZJH 故意不释放
+    pDlg2->setGrabHooks(hooks);
+    pDlg2->resize(1180, 720);
+    pDlg2->show();
+    pump(150);
+    auto* pRadCoded2 = qobject_cast<QRadioButton*>(fnFind(pDlg2, "calibModeCoded"));
+    auto* pPitch2 = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg2, "calibCellPitch"));
+    auto* pNext2 = qobject_cast<QPushButton*>(fnFind(pDlg2, "calibNext"));
+    auto* pGrab2 = qobject_cast<QPushButton*>(fnFind(pDlg2, "calibGrab"));
+    auto* pList2 = qobject_cast<QListWidget*>(fnFind(pDlg2, "calibShots"));
+    HalconView* pView2 = pDlg2->findChild<HalconView*>();
+    if (pRadCoded2 && pPitch2 && pNext2 && pGrab2 && pList2 && pView2 && hoCoded.IsInitialized()) {
+        pRadCoded2->setChecked(true);
+        pPitch2->setValue(1.0);   // 20261107 ZJH 这块板是 1 mm
+        pNext2->click();
+        pump(100);
+        expect(pGrab2->isVisible(), "coded board input step: the grab button is there too");
+        fnFeed({hoCoded, hoCoded.ScaleImage(0.0, 128.0)});
+        for (int i = 0; i < 2; ++i) {
+            pGrab2->click();
+            QElapsedTimer t;   // 20261107 ZJH 等它回（编码板检测慢一些）
+            t.start();
+            pump(30);
+            while (!pGrab2->isEnabled() && t.elapsed() < 20000) pump(30);
+            pump(50);
+        }
+        const int nS0 = pList2->item(0) ? pList2->item(0)->data(Qt::UserRole + 1).toInt() : -1;
+        const int nS1 = pList2->item(1) ? pList2->item(1)->data(Qt::UserRole + 1).toInt() : -1;
+        expect(pList2->count() == 2 && nS0 == 1 && nS1 == 2, "coded board: found / not found", QStringLiteral("%1 %2 %3").arg(pList2->count()).arg(nS0).arg(nS1));
+        expect(QDir(pDlg2->calibImageDir()).entryList({QStringLiteral("*.png")}, QDir::Files).size() == 2 && pDlg2->calibImageDir().endsWith(QStringLiteral("/工位2.calibimages")),
+               "coded board grabs go to their own station's folder", pDlg2->calibImageDir());
+        pList2->setCurrentRow(0);
+        pump(100);
+        int nCircles = 0;   // 20261107 ZJH 角点小圆
+        for (const quartz::abi::OverlayItem& it : pView2->staticOverlays()) if (it.kind == quartz::abi::OverlayKind::Circle) ++nCircles;
+        expect(nCircles >= 4, "the coded board's corners are drawn as small circles", QString::number(nCircles));
+    } else {
+        expect(false, "coded board wizard widgets found");
+    }
+
+    // 20261107 ZJH ⑪ 对位工位：相机候选按位置表算，两台时下拉列出来；选第二台采，交给宿主的是第二台与它的位置工位
+    qv::Solution sol = qv::Solution::makeEmpty(QStringLiteral("采图"));
+    sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
+    sol.cameras.insert(QStringLiteral("相机2"), QJsonObject());
+    quartz::assembly::AssemblyDef def = quartz::assembly::defaultAssemblyDef({QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    if (def.vecPositions.size() >= 2) def.vecPositions[1].strCamera = QStringLiteral("相机2");   // 20261107 ZJH 对象1 换到相机2
+    quartz::assembly::addMissingCalibPoints(&def);   // 20261107 ZJH 同新建方案框：每台相机补一个标定点（一台相机挂两个位置，下拉仍只列一次）
+    quartz::assembly::AsmTableChange chg;
+    expect(def.vecPositions.size() >= 2 && quartz::assembly::createAssemblyStation(&sol, QStringLiteral("对位1"), def, &chg, &strErr), "an alignment station on two cameras", strErr);
+    CalibGrabHooks hooksAsm;   // 20261107 ZJH 对位工位的钩子（候选同组合根：calibGrabSources）
+    hooksAsm.vecSources = calibGrabSources(sol, QStringLiteral("对位1"));
+    hooksAsm.fnGrab = fnFakeGrab;
+    auto* pDlg3 = new CalibWizard(QStringLiteral("对位1"), quartz::abi::FramePtr(), QString());   // 20261107 ZJH 故意不释放
+    pDlg3->setGrabHooks(hooksAsm);
+    pDlg3->resize(1180, 720);
+    pDlg3->show();
+    pump(150);
+    auto* pRad3 = qobject_cast<QRadioButton*>(fnFind(pDlg3, "calibModePlate"));
+    auto* pNext3 = qobject_cast<QPushButton*>(fnFind(pDlg3, "calibNext"));
+    auto* pCam3 = qobject_cast<QComboBox*>(fnFind(pDlg3, "calibGrabCamera"));
+    auto* pGrab3 = qobject_cast<QPushButton*>(fnFind(pDlg3, "calibGrab"));
+    if (pRad3 && pNext3 && pCam3 && pGrab3) {
+        pRad3->setChecked(true);
+        pNext3->click();
+        pump(100);
+        expect(pCam3->isVisible() && pCam3->count() == 2 && pCam3->itemText(0) == QStringLiteral("相机1") && pCam3->itemText(1) == QStringLiteral("相机2"),
+               "alignment station: the drop-down lists the cameras its positions use", QString::number(pCam3->count()));
+        pCam3->setCurrentIndex(1);
+        pFake->lstCalls.clear();
+        fnFeed({vecBoard[0]});
+        pGrab3->click();
+        QElapsedTimer t;   // 20261107 ZJH 等它回
+        t.start();
+        pump(30);
+        while (!pGrab3->isEnabled() && t.elapsed() < 10000) pump(30);
+        pump(50);
+        const QString strPosSt = quartz::assembly::positionStationName(QStringLiteral("对位1"), def.vecPositions.value(1).strName);   // 20261107 ZJH 对象1 的位置工位
+        expect(pFake->lstCalls == QStringList{QStringLiteral("相机2@") + strPosSt}, "the grab goes to the picked camera through its position station", pFake->lstCalls.join(QLatin1Char(',')));
+    } else {
+        expect(false, "alignment wizard widgets found");
+    }
+
+    // 20261107 ZJH ⑫ 没交钩子（旧调用）：采图那一行藏起
+    auto* pDlg4 = new CalibWizard(QStringLiteral("工位9"), quartz::abi::FramePtr(), QString());   // 20261107 ZJH 故意不释放
+    pDlg4->resize(1180, 720);
+    pDlg4->show();
+    pump(150);
+    auto* pRad4 = qobject_cast<QRadioButton*>(fnFind(pDlg4, "calibModePlate"));
+    auto* pNext4 = qobject_cast<QPushButton*>(fnFind(pDlg4, "calibNext"));
+    auto* pGrab4 = qobject_cast<QPushButton*>(fnFind(pDlg4, "calibGrab"));
+    if (pRad4 && pNext4 && pGrab4) {
+        pRad4->setChecked(true);
+        pNext4->click();
+        pump(100);
+        expect(!pGrab4->isVisible(), "no hooks: no grab row (old callers unchanged)");
+    } else {
+        expect(false, "hookless wizard widgets found");
+    }
+    return g_nFails;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -6665,6 +7009,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wavelock")) nRc = scenarioWaveLock(strRoot);           // 20261103 ZJH 卡尺波形图单击峰锁边
     else if (strScenario == QStringLiteral("wavefield")) nRc = scenarioWaveField(strRoot);         // 20261104 ZJH P3c 检测排法的卡尺页：1:2 分高、标题行、读数、锁边
     else if (strScenario == QStringLiteral("calfollow")) nRc = scenarioCalFollow(strRoot);         // 20261104 ZJH P3c 卡尺读数说明项（跟随谁）与按量测模式出读数
+    else if (strScenario == QStringLiteral("calibgrab")) nRc = scenarioCalibGrab(strRoot);         // 20261107 ZJH 标定向导「从相机采一张」
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -7103,4 +7448,13 @@ TEST_CASE("P3c caliper readouts: the position note says which locating tool it f
     INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261104 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS calfollow")));   // 20261104 ZJH 结论行
+}
+
+// 20261107 ZJH 标定向导「从相机采一张」（用户 11-07「这个内参标定不能直接相机采图做标定」）
+TEST_CASE("calibgrab ui: the calib wizard grabs board images from the camera into the station's calib image folder without overwriting, finds the board on the spot and marks it, blocks next below 3 usable, deletes grabbed files but not picked ones, explains line frames, lists the alignment station's cameras") {
+    QString strOut;   // 20261107 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("calibgrab"), &strOut);   // 20261107 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261107 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261107 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS calibgrab")));   // 20261107 ZJH 结论行
 }

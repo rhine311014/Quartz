@@ -9,8 +9,19 @@
 #include "Theme.h"
 #include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-h：模式说明收进 ⓘ（withInfoTip）
+#include "Thumbnail.h"       // 20261107 ZJH 板图缩略图（HImage → 小 QImage 的唯一换算口子）
 
 #include <QApplication>
+#include <QDateTime>         // 20261107 ZJH 采来的板图文件名带时刻
+#include <QDir>              // 20261107 ZJH 标定图文件夹
+#include <QFile>             // 20261107 ZJH 删采来的板图文件
+#include <QFileInfo>         // 20261107 ZJH 路径规整、文件在不在
+#include <QIcon>             // 20261107 ZJH 缩略图项的图标
+#include <QListWidget>       // 20261107 ZJH 板图缩略图条
+#include <QPointer>          // 20261107 ZJH 取帧回来时向导可能已关
+#include <QSignalBlocker>    // 20261107 ZJH 重排缩略图不发「换了选中」
+#include <QStyle>            // 20261107 ZJH 横向滚动条的高度（缩略图条定高）
+#include <algorithm>         // 20261107 ZJH std::sort / std::unique / std::min / std::max
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -36,6 +47,7 @@ namespace quartz::ui {
 
 namespace {
 constexpr int kSteps = 5;  // 20261031 ZJH 向导一共五步
+constexpr int kThumbSide = 96;   // 20261107 ZJH 板图缩略图的长边（逻辑像素）
 // 20260930 ZJH P6f：只给 lupdate 打标记、存的仍是中文原文；显示处 tr() 按当时的界面语言译（上下文同本类）
 const char* kStepTitles[kSteps] = {QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "选模式"), QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "输入"),
                                    QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "计算"), QT_TRANSLATE_NOOP("quartz::ui::CalibWizard", "校验"),
@@ -94,6 +106,7 @@ CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame,
     resize(1180, 720);  // 20261031 ZJH 初始窗口大小，左右两栏都放得下
     auto* pRoot = new QVBoxLayout(this);               // 20261031 ZJH 自上而下的总布局
     m_pStepTitle = new QLabel(this);                   // 20261031 ZJH 顶部步骤标题
+    m_pStepTitle->setObjectName(QStringLiteral("calibStepTitle"));   // 20261107 ZJH 对象名（用例按名找）
     applyFontRole(m_pStepTitle, FontRole::Subtitle);   // 20261028 ZJH P3-a（审核 V1）：原来正文 +2 磅加粗，改报角色「小标题」（11 pt 粗）
     pRoot->addWidget(m_pStepTitle);                    // 20261031 ZJH 标题放最上面
 
@@ -106,18 +119,26 @@ CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame,
     m_pSteps->addWidget(buildSavePage());              // 20261031 ZJH 下标 4：保存
     pBody->addWidget(m_pSteps, 3);                     // 20261031 ZJH 步骤页占 3 份宽
     // 20260915 ZJH 右侧常驻一张图：点两点/点九点/实物校验都在它上面点。没有帧就显示一句话
+    // 20261107 ZJH 右侧改成一列：图在上（吃掉余高），两种板的第 ② 步图下面多一条板图缩略图
+    auto* pRight = new QVBoxLayout;                    // 20261107 ZJH 右侧一列（部件父仍是本对话框：HalconView 不换父）
     m_pView = new HalconView(this);
     m_pView->setMinimumWidth(420);                     // 20261031 ZJH 图至少 420 宽，点像素才看得清
     connect(m_pView, &HalconView::pixelClicked, this, &CalibWizard::onPixelClicked);  // 20261031 ZJH 图上点一下，交给点选处理（行、列像素坐标）
-    pBody->addWidget(m_pView, 4);                      // 20261031 ZJH 图像占 4 份宽
+    pRight->addWidget(m_pView, 1);                     // 20261107 ZJH 图吃掉右侧余高
+    m_pShotStrip = buildShotStrip();                   // 20261107 ZJH 板图缩略图条（缺省藏着）
+    pRight->addWidget(m_pShotStrip);                   // 20261107 ZJH 摆在图下面
+    pBody->addLayout(pRight, 4);                       // 20261031 ZJH 图像占 4 份宽
     pRoot->addLayout(pBody, 1);                        // 20261031 ZJH 中间这一行吃掉多余的高度
 
     m_pHint = new QLabel(this);                        // 20261031 ZJH 底部提示行
+    m_pHint->setObjectName(QStringLiteral("calibHint"));   // 20261107 ZJH 对象名（用例按名找）
     m_pHint->setWordWrap(true);                        // 20261031 ZJH 长提示自动折行
     pRoot->addWidget(m_pHint);  // 20261031 ZJH 提示行摆在中间区下方
     auto* pNav = new QHBoxLayout;                      // 20261031 ZJH 底部导航按钮一行
     m_pPrev = new QPushButton(tr("上一步"), this);        // 20261031 ZJH 回上一步
     m_pNext = new QPushButton(tr("下一步"), this);        // 20261031 ZJH 去下一步（最后一步变成保存）
+    m_pPrev->setObjectName(QStringLiteral("calibPrev"));   // 20261107 ZJH 对象名（用例按名找）
+    m_pNext->setObjectName(QStringLiteral("calibNext"));   // 20261107 ZJH 对象名（用例按名找）
     auto* pCancel = new QPushButton(tr("取消"), this);   // 20261031 ZJH 取消：关掉对话框，不保存
     pNav->addStretch(1);  // 20261031 ZJH 弹簧把按钮推到右边
     pNav->addWidget(m_pPrev); pNav->addWidget(m_pNext); pNav->addWidget(pCancel);  // 20261031 ZJH 三颗按钮依次排
@@ -134,6 +155,7 @@ CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame,
         goTo(n + 1);  // 20261031 ZJH 检查都过了，去下一页
     });
     connect(pCancel, &QPushButton::clicked, this, &QDialog::reject);  // 20261031 ZJH 取消按钮 = 拒绝关闭
+    updateGrabRow();  // 20261107 ZJH 还没交钩子：采图那一行先藏起（旧调用方不交就一直藏着）
     goTo(0);          // 20261031 ZJH 打开时停在第 ① 步
 }
 
@@ -188,6 +210,8 @@ QWidget* CalibWizard::buildModePage() {
             tr("DataMatrix 编码棋盘格（如 BH-CF240）：每个码自带格坐标，板可以拍不全、不要板描述文件，填格距即可。"
                            "其余与标定板标定相同，同样纠正畸变。"));
     m_pRadScale->setChecked(true);  // 20261031 ZJH 缺省选比例
+    m_pRadPlate->setObjectName(QStringLiteral("calibModePlate"));   // 20261107 ZJH 对象名（用例按名找）
+    m_pRadCoded->setObjectName(QStringLiteral("calibModeCoded"));   // 20261107 ZJH 对象名（用例按名找）
     // 20261031 ZJH 工位已有标定：提示做完本向导会覆盖
     if (!m_strExisting.isEmpty()) {
         // 20261031 ZJH 已有的标定文件名写进提示
@@ -269,21 +293,33 @@ QWidget* CalibWizard::buildInputPage() {
         m_pImageDir = new QLineEdit(pW); m_pImageDir->setReadOnly(true);  // 20261031 ZJH 路径框只读，只能经「选目录」填
         auto* pPickDir = new QPushButton(tr("选目录…"), pW);                 // 20261031 ZJH 弹出选目录框
         m_pImageCount = new QLabel(tr("0 张"), pW);                        // 20261031 ZJH 扫到几张图
+        m_pImageCount->setObjectName(QStringLiteral("calibImageCount"));   // 20261107 ZJH 对象名（用例按名找）
         // 20261031 ZJH 路径框吃掉余宽，按钮与张数靠右
         pDirRow->addWidget(m_pImageDir, 1); pDirRow->addWidget(pPickDir); pDirRow->addWidget(m_pImageCount);
         // 20261031 ZJH 选目录：扫出图集，填路径并记下每张图的路径
+        // 20261107 ZJH 改成并进板图列表（与采来的混用、按路径去重），扫与并都在 addImageDirectory 里
         connect(pPickDir, &QPushButton::clicked, this, [this] {
-            // 20261031 ZJH 弹系统选目录框，从当前路径起
-            const QString strDir = QFileDialog::getExistingDirectory(this, tr("选标定板图集目录"), m_pImageDir->text());
+            // 20261107 ZJH 从哪起：选过目录从它起，没选过而本工位采过图从标定图文件夹起，都没有从 recipes 起
+            QString strStart = m_pImageDir->text();
+            if (strStart.isEmpty()) strStart = QFileInfo::exists(calibImageDir()) ? calibImageDir() : foundation::Paths::recipes();
+            // 20261031 ZJH 弹系统选目录框
+            const QString strDir = QFileDialog::getExistingDirectory(this, tr("选标定板图集目录"), strStart);
             if (strDir.isEmpty()) return;  // 20261031 ZJH 取消了就什么都不改
-            ImageSet set; QString strErr;  // 20261031 ZJH 扫出来的图集与失败原因
-            if (!scanImageSet(strDir, &set, &strErr)) { m_pHint->setText(strErr); return; }  // 20261031 ZJH 扫不出来：提示原因并停住
-            m_pImageDir->setText(set.strDir);  // 20261031 ZJH 回显扫到的目录
-            m_input.lstImagePaths.clear();     // 20261031 ZJH 换目录先清掉旧的图路径
-            for (const ImageSetEntry& e : set.vecEntries) m_input.lstImagePaths << e.strPath;  // 20261031 ZJH 每张图的路径记进输入
-            m_pImageCount->setText(tr("%1 张").arg(set.vecEntries.size()));                     // 20261031 ZJH 回显张数
+            QString strErr;  // 20261031 ZJH 扫不出图的原因
+            if (!addImageDirectory(strDir, &strErr)) m_pHint->setText(strErr);  // 20261031 ZJH 扫不出来：提示原因
         });
         pForm->addRow(tr("多姿态板图"), pDirRow);  // 20261031 ZJH 图集目录这一行
+        // 20261107 ZJH 从相机采一张：下拉选相机（一台时藏起）+ 按钮；宿主没交钩子时整行藏起（updateGrabRow）
+        auto* pGrabRow = new QHBoxLayout;                  // 20261107 ZJH 采图一行
+        m_pGrabCamera = new QComboBox(pW);                 // 20261107 ZJH 从哪台相机采
+        m_pGrabCamera->setObjectName(QStringLiteral("calibGrabCamera"));   // 20261107 ZJH 对象名（用例按名找）
+        m_pGrabCamera->setToolTip(tr("从哪台相机采（对位工位列出位置表里用到的相机）"));   // 20261107 ZJH 悬停说明候选从哪来
+        m_pGrab = new QPushButton(tr("从相机采一张"), pW);   // 20261107 ZJH 抓一帧、存盘、当场找板
+        m_pGrab->setObjectName(QStringLiteral("calibGrab"));   // 20261107 ZJH 对象名（用例按名找）
+        connect(m_pGrab, &QPushButton::clicked, this, &CalibWizard::onGrabClicked);   // 20261107 ZJH 点了交宿主抓一帧
+        pGrabRow->addWidget(m_pGrabCamera); pGrabRow->addWidget(m_pGrab); pGrabRow->addStretch(1);   // 20261107 ZJH 下拉、按钮靠左，余宽留空
+        pForm->addRow(tr("从相机采"), pGrabRow);           // 20261107 ZJH 紧跟在「多姿态板图」下面
+        m_pGrabRow = pGrabRow;                             // 20261107 ZJH 记下这一行（按有没有钩子藏）
         auto* pDescrRow = new QHBoxLayout;    // 20261031 ZJH 板描述文件一行：路径框加浏览
         m_pDescr = new QLineEdit(QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr"), pW);  // 20261031 ZJH 缺省填 HALCON 自带的 100 mm 板描述文件
         auto* pPickDescr = new QPushButton(tr("浏览…"), pW);  // 20261031 ZJH 弹出选文件框
@@ -334,6 +370,20 @@ QWidget* CalibWizard::buildInputPage() {
         pForm->addRow(tr("标定板厚度"), m_pPlateThick);  // 20261031 ZJH 板厚一行
         pForm->addRow(tr("工件被测面高度"), m_pPartHeight);  // 20261031 ZJH 被测面高度一行
         m_pInputStack->addWidget(pW);                 // 20261031 ZJH 板输入页放进叠放（下标 2）
+        // 20261107 ZJH 对象名（用例按名找）
+        m_pDescr->setObjectName(QStringLiteral("calibDescr"));            // 20261107 ZJH 板描述文件框
+        m_pCellPitch->setObjectName(QStringLiteral("calibCellPitch"));    // 20261107 ZJH 格距框
+        m_pCamType->setObjectName(QStringLiteral("calibCamType"));        // 20261107 ZJH 镜头型号下拉
+        m_pFocus->setObjectName(QStringLiteral("calibFocus"));            // 20261107 ZJH 焦距框
+        m_pPixelUm->setObjectName(QStringLiteral("calibPixelUm"));        // 20261107 ZJH 像元尺寸框
+        m_pRefPose->setObjectName(QStringLiteral("calibRefPose"));        // 20261107 ZJH 哪一张当工件平面
+        // 20261107 ZJH 找板参数一变，缩略图的标记跟着变（按旧参数找的算「未检」，改回去标记回来）——改了就生效，不要「重找」按钮
+        connect(m_pDescr, &QLineEdit::textChanged, this, [this] { refreshShotList(); });                 // 20261107 ZJH 换板描述文件
+        connect(m_pCellPitch, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });       // 20261107 ZJH 改格距
+        connect(m_pCamType, &QComboBox::currentIndexChanged, this, [this] { refreshShotList(); });       // 20261107 ZJH 换镜头型号
+        connect(m_pFocus, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });           // 20261107 ZJH 改焦距
+        connect(m_pMagnification, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });   // 20261107 ZJH 改放大倍率
+        connect(m_pPixelUm, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });         // 20261107 ZJH 改像元尺寸
     }
     pLayout->addWidget(m_pInputStack, 1);             // 20261031 ZJH 叠放吃掉整页高度
     return pPage;  // 20261031 ZJH 交回输入页
@@ -412,6 +462,20 @@ void CalibWizard::goTo(int nStep) {
     m_pStepTitle->setText(tr("第 %1 步 / %2：%3").arg(nStep + 1).arg(kSteps).arg(tr(kStepTitles[nStep])));
     m_pPrev->setEnabled(nStep > 0);    // 20261031 ZJH 第 ① 步没有上一步
     m_pNext->setText(nStep == kSteps - 1 ? tr("保存并应用") : tr("下一步"));  // 20261031 ZJH 最后一步按钮变「保存并应用」
+    // 20261107 ZJH 两种板的输入页：缩略图标记按当前模式重排、右侧换回选中的那张板图；别的页：缩略图条藏起、右侧换回工位底图
+    const bool bBoardInput = (nStep == 1 && isBoardMode());
+    if (bBoardInput) {
+        refreshShotList();   // 20261107 ZJH 标记跟当前模式与参数（换过模式的按新口径算未检）
+        // 20261107 ZJH 有板图：右侧显示选中的那张（没选中显示最后一张）
+        if (!m_vecShots.isEmpty()) showShot(m_pShotList->currentRow() >= 0 ? m_pShotList->currentRow() : static_cast<int>(m_vecShots.size()) - 1);
+    } else {
+        updateShotStrip();   // 20261107 ZJH 藏缩略图条、换回工位底图
+    }
+    // 20261107 ZJH 两种板的输入页：没图时说怎么采，有图时说还差几张（够了不说）
+    if (bBoardInput) {
+        m_pHint->setText(m_vecShots.isEmpty() ? tr("板每换一个姿态采一张（或「选目录…」），找到板的至少要 3 张") : shotsShortfall());
+        return;   // 20261107 ZJH 板图输入不用点像素，下面那句不适用
+    }
     // 20261031 ZJH 输入页且工位没有画面：提示像素只能手填，其余清空提示
     m_pHint->setText(nStep == 1 && !(m_pFrame && m_pFrame->hoImage.IsInitialized())
                          ? tr("这个工位现在没有画面，像素点只能手填（先让工位出一帧再开向导可在图上点）")
@@ -447,23 +511,26 @@ bool CalibWizard::collectInput(QString* pErr) {
         break;
     }
     case CalibWizardMode::Plate:       // 20261031 ZJH 标定板：与下一行的编码棋盘格走同一段
-    case CalibWizardMode::CodedBoard:  // 20260929 ZJH 两种板共用这一组输入；各自专用的那一项两个都收，求解时各取所需
-        m_input.strPlateDescr = m_pDescr->text().trimmed();  // 20261031 ZJH 板描述文件路径（去掉首尾空白）
-        m_input.dCellPitchMm = m_pCellPitch->value();        // 20261031 ZJH 格距（只编码棋盘格用）
-        m_input.dPlateThicknessMm = m_pPlateThick->value();  // 20261031 ZJH 板厚（测量面补偿）
-        m_input.dPartHeightMm = m_pPartHeight->value();      // 20261031 ZJH 工件被测面高度（测量面补偿）
-        m_input.setup.strCameraType = m_pCamType->currentText();  // 20261031 ZJH 镜头型号
-        m_input.setup.dFocusMm = m_pFocus->value();               // 20261031 ZJH 焦距（mm）
-        m_input.setup.dMagnification = m_pMagnification->value();  // 20261031 ZJH 放大倍率
-        m_input.setup.dPixelSizeUm = m_pPixelUm->value();          // 20261031 ZJH 像元尺寸（µm）
+    case CalibWizardMode::CodedBoard: {  // 20260929 ZJH 两种板共用这一组输入；各自专用的那一项两个都收，求解时各取所需
+        fillBoardInput(&m_input);        // 20261107 ZJH 板描述 / 格距 / 板厚 / 工件高 / 镜头起始参数（与单张找板同一组，抽成一处）
         m_input.nRefPose = m_pRefPose->value() - 1;                // 20261031 ZJH 界面从 1 数，求解用下标，减 1
         m_input.dOriginDxMm = m_pOriginDx->value();                // 20261031 ZJH 原点 X 平移
         m_input.dOriginDyMm = m_pOriginDy->value();                // 20261031 ZJH 原点 Y 平移
+        syncImagePaths();                // 20261107 ZJH 板图列表（采来的 + 选目录来的）→ 求解用的路径
         // 20261031 ZJH 图少于 3 张：不够求解下限
         if (m_input.lstImagePaths.size() < 3) { if (pErr) *pErr = tr("标定板至少要 3 张图（现在 %1 张）").arg(m_input.lstImagePaths.size()); return false; }
+        // 20261107 ZJH 能用的（找到板的 + 还没找过的）不够 3 张：说还差几张（已知没找到板的不算）
+        const QString strShort = shotsShortfall();
+        if (!strShort.isEmpty()) { if (pErr) *pErr = strShort; return false; }
         // 20261031 ZJH 参考姿态超出图的张数
         if (m_input.nRefPose >= m_input.lstImagePaths.size()) { if (pErr) *pErr = tr("「哪一张当工件平面」超出了图的张数"); return false; }
+        // 20261107 ZJH 当工件平面的那张已知没找到板：求解必失败，当场说
+        if (m_input.nRefPose >= 0 && shotState(m_vecShots.at(m_input.nRefPose)) == 2) {
+            if (pErr) *pErr = tr("第 %1 张没找到板，当不了工件平面：「哪一张当工件平面」换一张").arg(m_input.nRefPose + 1);
+            return false;   // 20261107 ZJH 拦下
+        }
         break;
+    }
     }
     m_bSolved = false;  // 20261031 ZJH 输入可能变了，旧的求解结果作废
     return true;        // 20261031 ZJH 收集成功
@@ -567,6 +634,407 @@ void CalibWizard::doSave() {
     // 20261031 ZJH 记一行日志：工位、文件与模式
     QZ_LOGI("CalibWizard", QStringLiteral("工位 %1 标定已保存：%2（%3）").arg(m_strStation, strRel, calibWizardModeName(m_input.mode)));
     accept();                 // 20261031 ZJH 以接受关闭，宿主据此写方案并重装工位
+}
+
+// ============================================================================ ② 板图：从相机采 / 选目录 / 缩略图
+// 20261107 ZJH 用户 11-07「这个内参标定不能直接相机采图做标定」：两种板的第 ② 步加「从相机采一张」
+
+// 20261107 ZJH 建右侧图下面那条板图缩略图：横排一行缩略图（每张标找到 / 没找到 / 未检）+ 右边「删所选」
+QWidget* CalibWizard::buildShotStrip() {
+    auto* pStrip = new QWidget(this);                  // 20261107 ZJH 缩略图条本体
+    auto* pRow = new QHBoxLayout(pStrip);              // 20261107 ZJH 左列表、右按钮
+    pRow->setContentsMargins(0, 0, 0, 0);              // 20261107 ZJH 贴着图，不另留边
+    m_pShotList = new QListWidget(pStrip);             // 20261107 ZJH 缩略图列表
+    m_pShotList->setObjectName(QStringLiteral("calibShots"));   // 20261107 ZJH 对象名（用例按名找）
+    m_pShotList->setViewMode(QListView::IconMode);     // 20261107 ZJH 图标模式：缩略图在上、字在下
+    m_pShotList->setFlow(QListView::LeftToRight);      // 20261107 ZJH 从左往右排
+    m_pShotList->setWrapping(false);                   // 20261107 ZJH 只排一行，多了横向滚
+    m_pShotList->setMovement(QListView::Static);       // 20261107 ZJH 不许拖动换序（序号就是「第几张」）
+    m_pShotList->setSelectionMode(QAbstractItemView::ExtendedSelection);   // 20261107 ZJH 可多选一起删
+    m_pShotList->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);       // 20261107 ZJH 一行不用竖向滚动条
+    const QSize szIcon(kThumbSide, kThumbSide * 3 / 4);                    // 20261107 ZJH 缩略图 4:3
+    m_pShotList->setIconSize(szIcon);                  // 20261107 ZJH 图标尺寸
+    const int nLineH = m_pShotList->fontMetrics().height();   // 20261107 ZJH 一行字高
+    const QSize szGrid(kThumbSide + uiTokens().nSpace4, szIcon.height() + nLineH * 2 + uiTokens().nSpace3);   // 20261107 ZJH 每格：图 + 两行字 + 间隙
+    m_pShotList->setGridSize(szGrid);                  // 20261107 ZJH 格子尺寸（两行字放得下）
+    // 20261107 ZJH 高度刚好一行格子 + 横向滚动条 + 边框
+    m_pShotList->setFixedHeight(szGrid.height() + m_pShotList->style()->pixelMetric(QStyle::PM_ScrollBarExtent) + m_pShotList->frameWidth() * 2);
+    pRow->addWidget(m_pShotList, 1);                   // 20261107 ZJH 列表吃掉余宽
+    m_pShotDelete = new QPushButton(tr("删所选"), pStrip);   // 20261107 ZJH 删选中的板图
+    m_pShotDelete->setObjectName(QStringLiteral("calibShotDelete"));   // 20261107 ZJH 对象名（用例按名找）
+    m_pShotDelete->setToolTip(tr("从列表去掉选中的图：采来的连文件一起删；选目录来的不删你的文件"));   // 20261107 ZJH 悬停说清删的是什么
+    pRow->addWidget(m_pShotDelete, 0, Qt::AlignTop);   // 20261107 ZJH 按钮靠上
+    // 20261107 ZJH 点一张缩略图：右侧显示它（参数变过就当场重找）
+    connect(m_pShotList, &QListWidget::currentRowChanged, this, [this](int nRow) { if (nRow >= 0) showShot(nRow); });
+    connect(m_pShotDelete, &QPushButton::clicked, this, &CalibWizard::deleteSelectedShots);   // 20261107 ZJH 删所选
+    pStrip->setVisible(false);                         // 20261107 ZJH 缺省藏着（只在两种板的第 ② 步、有图时露）
+    return pStrip;                                     // 20261107 ZJH 交回缩略图条
+}
+
+// 20261107 ZJH 宿主交候选相机与取帧函数
+void CalibWizard::setGrabHooks(const CalibGrabHooks& hooks) {
+    m_grabHooks = hooks;                               // 20261107 ZJH 记下
+    QSignalBlocker block(m_pGrabCamera);               // 20261107 ZJH 填下拉不发信号
+    m_pGrabCamera->clear();                            // 20261107 ZJH 先清空
+    for (const CalibGrabSource& src : m_grabHooks.vecSources) m_pGrabCamera->addItem(src.strCamera);   // 20261107 ZJH 每台候选相机一项（与 vecSources 同序）
+    updateGrabRow();                                   // 20261107 ZJH 采图那一行跟上（露不露、下拉藏不藏、按钮灰不灰）
+}
+
+// 20261107 ZJH 采图那一行：有没有钩子、几台相机、在不在采
+void CalibWizard::updateGrabRow() {
+    const bool bHooks = static_cast<bool>(m_grabHooks.fnGrab);       // 20261107 ZJH 宿主接没接取帧
+    const bool bAny = !m_grabHooks.vecSources.isEmpty();             // 20261107 ZJH 有没有能采图的相机
+    m_pBoardForm->setRowVisible(m_pGrabRow, bHooks);                 // 20261107 ZJH 没接（旧调用方）：整行藏起
+    m_pGrabCamera->setVisible(m_grabHooks.vecSources.size() > 1);    // 20261107 ZJH 一台相机：下拉藏起、直接用它
+    m_pGrab->setEnabled(bAny && !m_bGrabbing);                       // 20261107 ZJH 没相机或在等帧：灰着
+    m_pGrab->setText(m_bGrabbing ? tr("在采…") : tr("从相机采一张"));   // 20261107 ZJH 在等帧时字换掉
+    // 20261107 ZJH 悬停说明：有相机说存到哪、当场找板；没有说为什么、怎么办
+    m_pGrab->setToolTip(bAny ? tr("抓一帧存进 recipes/%1，当场找一遍板").arg(calibImageDirFor(m_strStation))
+                             : tr("这个工位没有能采图的相机（没配相机，或图像源读的是图片文件）：用「选目录…」"));
+}
+
+// 20261107 ZJH 当前是两种板之一
+bool CalibWizard::isBoardMode() const {
+    const CalibWizardMode m = mode();   // 20261107 ZJH 当前模式
+    return m == CalibWizardMode::Plate || m == CalibWizardMode::CodedBoard;   // 20261107 ZJH 标定板或编码棋盘格
+}
+
+// 20261107 ZJH 当前找板参数的口径：一张图按哪套参数找的板，对得上才作数
+QString CalibWizard::boardCheckKey() const {
+    // 20261107 ZJH 编码棋盘格只看格距
+    if (mode() == CalibWizardMode::CodedBoard) return QStringLiteral("coded|%1").arg(m_pCellPitch->value(), 0, 'g', 12);
+    // 20261107 ZJH 标定板：板描述文件 + 镜头起始参数（findPlateOne 用的就是这几项）
+    return QStringLiteral("plate|%1|%2|%3|%4|%5")
+        .arg(m_pDescr->text().trimmed(), m_pCamType->currentText())
+        .arg(m_pFocus->value(), 0, 'g', 12)
+        .arg(m_pMagnification->value(), 0, 'g', 12)
+        .arg(m_pPixelUm->value(), 0, 'g', 12);   // 20261107 ZJH 交回口径串
+}
+
+// 20261107 ZJH 从表单收两种板共用的那组输入（求解 collectInput 与单张找板 checkShot 同一组）
+void CalibWizard::fillBoardInput(CalibWizardInput* pIn) const {
+    pIn->mode = mode();                                    // 20261107 ZJH 当前模式（两种板之一）
+    pIn->strPlateDescr = m_pDescr->text().trimmed();       // 20261031 ZJH 板描述文件路径（去掉首尾空白）
+    pIn->dCellPitchMm = m_pCellPitch->value();             // 20261031 ZJH 格距（只编码棋盘格用）
+    pIn->dPlateThicknessMm = m_pPlateThick->value();       // 20261031 ZJH 板厚（测量面补偿）
+    pIn->dPartHeightMm = m_pPartHeight->value();           // 20261031 ZJH 工件被测面高度（测量面补偿）
+    pIn->setup.strCameraType = m_pCamType->currentText();  // 20261031 ZJH 镜头型号
+    pIn->setup.dFocusMm = m_pFocus->value();               // 20261031 ZJH 焦距（mm）
+    pIn->setup.dMagnification = m_pMagnification->value(); // 20261031 ZJH 放大倍率
+    pIn->setup.dPixelSizeUm = m_pPixelUm->value();         // 20261031 ZJH 像元尺寸（µm）
+}
+
+// 20261107 ZJH 一张板图此刻的标记
+int CalibWizard::shotState(const BoardShot& s) const {
+    if (s.strCheckKey.isEmpty() || s.strCheckKey != boardCheckKey()) return 0;   // 20261107 ZJH 没找过 / 参数变了：未检
+    return s.bFound ? 1 : 2;   // 20261107 ZJH 找到 1、没找到 2
+}
+
+// 20261107 ZJH 按当前参数找一遍板，结果写进第 nIdx 张
+void CalibWizard::checkShot(int nIdx, const HalconCpp::HImage& hoImage) {
+    if (nIdx < 0 || nIdx >= m_vecShots.size()) return;   // 20261107 ZJH 越界：不做
+    CalibWizardInput in;                                  // 20261107 ZJH 找板用的输入
+    fillBoardInput(&in);                                  // 20261107 ZJH 与求解同一组参数
+    QApplication::setOverrideCursor(Qt::WaitCursor);      // 20261107 ZJH 找板要一会儿（编码板大图几秒）
+    const vision::CalibBoardFindResult r = calibFindBoardOne(in, hoImage);   // 20261107 ZJH 找板（与求解同一段）
+    QApplication::restoreOverrideCursor();                // 20261107 ZJH 恢复光标
+    int nWidth = 0;                                       // 20261107 ZJH 图宽（点的小圆按它放大）
+    try { nWidth = static_cast<int>(hoImage.Width().L()); } catch (HalconCpp::HException&) {}   // 20261107 ZJH 读不了按 0（最小半径）
+    BoardShot& s = m_vecShots[nIdx];                      // 20261107 ZJH 这一张
+    s.strCheckKey = boardCheckKey();                      // 20261107 ZJH 记下按哪套参数找的
+    s.bFound = r.bOk;                                     // 20261107 ZJH 找没找到
+    s.strNote = calibFindNote(r, in.mode);                // 20261107 ZJH 一句话（找到 N 点 / 没找到：原因）
+    s.vecOverlays = calibFindOverlays(r, in.mode, nWidth);   // 20261107 ZJH 画在图上的结果
+}
+
+// 20261107 ZJH 能用的板图不够 3 张时那句话
+QString CalibWizard::shotsShortfall() const {
+    constexpr int kNeed = 3;   // 20261107 ZJH 求解下限（CalibSolver 的 kMinPoses）
+    int nNotFound = 0;         // 20261107 ZJH 已知没找到板的张数
+    for (const BoardShot& s : m_vecShots) if (shotState(s) == 2) ++nNotFound;   // 20261107 ZJH 逐张数
+    const int nUsable = static_cast<int>(m_vecShots.size()) - nNotFound;        // 20261107 ZJH 能用的：找到的 + 还没找过的
+    if (nUsable >= kNeed) return QString();   // 20261107 ZJH 够了：不说
+    // 20261107 ZJH 说能用几张、几张不算、还差几张
+    return tr("能用的板图只有 %1 张（没找到板的 %2 张不算），还差 %3 张：把板换个姿态再采").arg(nUsable).arg(nNotFound).arg(kNeed - nUsable);
+}
+
+// 20261107 ZJH 板图列表 → 求解输入的路径（同序）
+void CalibWizard::syncImagePaths() {
+    m_input.lstImagePaths.clear();                                         // 20261107 ZJH 重来
+    for (const BoardShot& s : m_vecShots) m_input.lstImagePaths << s.strPath;   // 20261107 ZJH 逐张收路径
+}
+
+// 20261107 ZJH 这个路径已在列表里（按绝对路径比，Windows 不分大小写）
+bool CalibWizard::hasShotPath(const QString& strPath) const {
+    const QString strAbs = QDir::cleanPath(QFileInfo(strPath).absoluteFilePath());   // 20261107 ZJH 规整成绝对路径
+#ifdef Q_OS_WIN
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;   // 20261107 ZJH Windows 文件名不分大小写
+#else
+    const Qt::CaseSensitivity cs = Qt::CaseSensitive;     // 20261107 ZJH 其它系统分大小写
+#endif
+    // 20261107 ZJH 逐张比
+    for (const BoardShot& s : m_vecShots) {
+        if (QDir::cleanPath(QFileInfo(s.strPath).absoluteFilePath()).compare(strAbs, cs) == 0) return true;   // 20261107 ZJH 同一个文件
+    }
+    return false;   // 20261107 ZJH 不在列表里
+}
+
+// 20261107 ZJH 重排缩略图：标记按当前参数、张数、求解用的路径
+void CalibWizard::refreshShotList() {
+    if (!m_pShotList) return;   // 20261107 ZJH 构造途中（缩略图条还没建）：不做
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261107 ZJH 标记圆点的颜色取主题令牌
+    const int nCur = m_pShotList->currentRow();           // 20261107 ZJH 记下选中的那张
+    QList<int> lstSel;                                    // 20261107 ZJH 记下多选的几张
+    for (const QListWidgetItem* pItem : m_pShotList->selectedItems()) lstSel << m_pShotList->row(pItem);   // 20261107 ZJH 逐个选中项的行号
+    QSignalBlocker block(m_pShotList);                    // 20261107 ZJH 重排不发「换了选中」（不触发找板）
+    m_pShotList->clear();                                 // 20261107 ZJH 清空重来（几十张以内，重排很快）
+    int nFound = 0, nNotFound = 0;                        // 20261107 ZJH 找到 / 没找到的张数
+    // 20261107 ZJH 逐张建一项
+    for (int i = 0; i < m_vecShots.size(); ++i) {
+        const BoardShot& s = m_vecShots.at(i);            // 20261107 ZJH 这一张
+        const int nState = shotState(s);                  // 20261107 ZJH 它此刻的标记
+        if (nState == 1) ++nFound;                        // 20261107 ZJH 找到
+        if (nState == 2) ++nNotFound;                     // 20261107 ZJH 没找到
+        // 20261107 ZJH 字：第几张 + 标记（两行）；选中行忽略字色，所以标记写成字、再在缩略图角上画圆点
+        const QString strText = nState == 1 ? tr("第 %1 张\n找到").arg(i + 1) : nState == 2 ? tr("第 %1 张\n没找到").arg(i + 1) : tr("第 %1 张\n未检").arg(i + 1);
+        // 20261107 ZJH 缩略图：有就用，没有（选目录来的还没点开）铺一块凹陷底色
+        QPixmap pm = s.imgThumb.isNull() ? QPixmap() : QPixmap::fromImage(s.imgThumb.scaled(m_pShotList->iconSize(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        if (pm.isNull()) { pm = QPixmap(m_pShotList->iconSize()); pm.fill(t.colorSunken); }   // 20261107 ZJH 占位
+        {
+            QPainter p(&pm);                              // 20261107 ZJH 在缩略图右上角画标记圆点
+            p.setRenderHint(QPainter::Antialiasing, true);   // 20261107 ZJH 圆点不起毛
+            const int nR = std::max(4, pm.width() / 12);  // 20261107 ZJH 圆点半径
+            p.setPen(QPen(t.colorBg, 1.0));               // 20261107 ZJH 底色描一圈，压在亮图上也分得开
+            p.setBrush(nState == 1 ? t.colorOkText : nState == 2 ? t.colorNgText : t.colorTextDim);   // 20261107 ZJH 找到绿、没找到红、未检灰
+            p.drawEllipse(QPoint(pm.width() - nR - 2, nR + 2), nR, nR);   // 20261107 ZJH 右上角
+        }
+        auto* pItem = new QListWidgetItem(QIcon(pm), strText, m_pShotList);   // 20261107 ZJH 一项
+        pItem->setData(Qt::UserRole, s.strPath);          // 20261107 ZJH 路径（用例读）
+        pItem->setData(Qt::UserRole + 1, nState);         // 20261107 ZJH 标记（用例读）
+        // 20261107 ZJH 悬停：路径 + 结果（没找过说点开就找）
+        pItem->setToolTip(s.strPath + QLatin1Char('\n') + (nState == 0 ? tr("还没按当前参数找过板：点开这张当场找") : s.strNote));
+    }
+    // 20261107 ZJH 选中照旧（行号越界的丢掉）
+    for (int nRow : lstSel) if (QListWidgetItem* pItem = m_pShotList->item(nRow)) pItem->setSelected(true);
+    if (nCur >= 0 && nCur < m_pShotList->count()) m_pShotList->setCurrentRow(nCur, QItemSelectionModel::NoUpdate);   // 20261107 ZJH 当前行照旧（不改选中）
+    // 20261107 ZJH 张数：找过板的带上找到几张
+    m_pImageCount->setText(nFound + nNotFound == 0 ? tr("%1 张").arg(m_vecShots.size()) : tr("%1 张（找到板 %2 张）").arg(m_vecShots.size()).arg(nFound));
+    // 20261107 ZJH 右侧正显示的那张按旧参数找的：撤掉图上的旧结果（点它一下按新参数重找）
+    if (m_nShownShot >= 0 && m_nShownShot < m_vecShots.size() && shotState(m_vecShots.at(m_nShownShot)) == 0) m_pView->setStaticOverlays({});
+    syncImagePaths();    // 20261107 ZJH 求解用的路径跟上
+    updateShotStrip();   // 20261107 ZJH 缩略图条露不露
+}
+
+// 20261107 ZJH 缩略图条只在两种板的第 ② 步、有图时露；不露且右侧显示的是板图时换回工位底图
+void CalibWizard::updateShotStrip() {
+    const bool bShow = m_pSteps->currentIndex() == 1 && isBoardMode() && !m_vecShots.isEmpty();   // 20261107 ZJH 该不该露
+    m_pShotStrip->setVisible(bShow);                   // 20261107 ZJH 露 / 藏
+    if (!bShow && m_nShownShot >= 0) restoreStationFrame();   // 20261107 ZJH 离开板图输入：右侧换回工位那一帧（点像素、实物校验在它上面）
+}
+
+// 20261107 ZJH 点了缩略图：读盘、右侧显示（参数变过就当场重找）
+void CalibWizard::showShot(int nIdx) {
+    if (nIdx < 0 || nIdx >= m_vecShots.size()) return;   // 20261107 ZJH 越界：不做
+    const QString strPath = m_vecShots.at(nIdx).strPath;   // 20261107 ZJH 这一张的路径
+    HalconCpp::HImage ho;                                // 20261107 ZJH 读进来的图
+    try {
+        ho.ReadImage(abi::expandEnv(strPath).toUtf8().constData());   // 20261107 ZJH 读图（HALCON 文件名按 UTF-8）
+    } catch (HalconCpp::HException& e) {                 // 20261107 ZJH 读不了（文件被挪走、坏了）
+        m_pHint->setText(tr("读图失败：%1（%2）").arg(strPath, QString::fromUtf8(e.ErrorMessage().Text())));   // 20261107 ZJH 说哪张、为什么
+        return;   // 20261107 ZJH 不换右侧
+    }
+    displayShot(nIdx, ho);   // 20261107 ZJH 右侧显示
+}
+
+// 20261107 ZJH 右侧显示第 nIdx 张与它的找板结果（参数变过 / 没找过就当场找）
+void CalibWizard::displayShot(int nIdx, const HalconCpp::HImage& hoImage) {
+    if (nIdx < 0 || nIdx >= m_vecShots.size()) return;   // 20261107 ZJH 越界：不做
+    bool bRefresh = false;                               // 20261107 ZJH 列表要不要重排（标记或缩略图变了）
+    if (shotState(m_vecShots.at(nIdx)) == 0) {           // 20261107 ZJH 没找过 / 参数变了：按当前参数找一遍
+        checkShot(nIdx, hoImage);                        // 20261107 ZJH 找板
+        bRefresh = true;                                 // 20261107 ZJH 标记变了
+    }
+    if (m_vecShots.at(nIdx).imgThumb.isNull()) {         // 20261107 ZJH 还没有缩略图（选目录来的第一次点开）
+        m_vecShots[nIdx].imgThumb = thumbnailOf(hoImage, kThumbSide);   // 20261107 ZJH 顺手做一张
+        bRefresh = true;                                 // 20261107 ZJH 缩略图变了
+    }
+    if (bRefresh) refreshShotList();                     // 20261107 ZJH 重排（选中照旧）
+    // 20261107 ZJH 帧晚到、人已经翻过第 ② 步了：只进列表，不换右侧（别的步在工位底图上点像素）
+    if (m_pSteps->currentIndex() != 1 || !isBoardMode()) return;
+    m_nShownShot = nIdx;                                 // 20261107 ZJH 右侧显示的是这一张（refreshShotList 据此撤旧结果）
+    m_pView->beginStaticImage(hoImage);                  // 20261107 ZJH 右侧换成这一张
+    m_pView->setStaticOverlays(m_vecShots.at(nIdx).vecOverlays);   // 20261107 ZJH 叠上找板结果
+    m_pHint->setText(tr("第 %1 张：%2").arg(nIdx + 1).arg(m_vecShots.at(nIdx).strNote));   // 20261107 ZJH 提示行写结果
+}
+
+// 20261107 ZJH 右侧换回工位那一帧
+void CalibWizard::restoreStationFrame() {
+    m_nShownShot = -1;                                   // 20261107 ZJH 不再显示板图
+    if (m_pFrame && m_pFrame->hoImage.IsInitialized()) m_pView->beginStaticImage(m_pFrame->hoImage);   // 20261107 ZJH 有工位帧：换回它
+    m_pView->setStaticOverlays({});                      // 20261107 ZJH 撤掉找板结果
+}
+
+// 20261107 ZJH 选目录：并进板图列表（保序、去重）
+bool CalibWizard::addImageDirectory(const QString& strDir, QString* pErr) {
+    ImageSet set;     // 20261031 ZJH 扫出来的图集
+    QString strErr;   // 20261031 ZJH 扫不出来的原因
+    if (!scanImageSet(strDir, &set, &strErr)) {   // 20261031 ZJH 扫不出来：交回原因
+        if (pErr) *pErr = strErr;
+        return false;
+    }
+    m_pImageDir->setText(set.strDir);   // 20261031 ZJH 回显扫到的目录
+    int nAdded = 0;                     // 20261107 ZJH 新并进几张
+    // 20261107 ZJH 逐张：已在列表里的跳过
+    for (const ImageSetEntry& e : set.vecEntries) {
+        if (hasShotPath(e.strPath)) continue;   // 20261107 ZJH 去重
+        BoardShot s;                    // 20261107 ZJH 选目录来的一张（还没找板、没缩略图）
+        s.strPath = e.strPath;          // 20261107 ZJH 绝对路径
+        m_vecShots.push_back(s);        // 20261107 ZJH 接在末尾（序号就是「第几张」）
+        ++nAdded;                       // 20261107 ZJH 计数
+    }
+    refreshShotList();   // 20261107 ZJH 缩略图、张数、求解路径跟上
+    // 20261107 ZJH 提示：并进几张、怎么看结果
+    m_pHint->setText(tr("从目录并进 %1 张（已在列表里的不重复加）；点缩略图当场找板").arg(nAdded));
+    return true;   // 20261107 ZJH 并进了
+}
+
+// 20261107 ZJH 板图列表（求解按这个顺序）
+QStringList CalibWizard::imagePaths() const {
+    QStringList lst;   // 20261107 ZJH 交回的路径
+    for (const BoardShot& s : m_vecShots) lst << s.strPath;   // 20261107 ZJH 逐张收
+    return lst;        // 20261107 ZJH 交回
+}
+
+// 20261107 ZJH 采来的图放哪：recipes/<工位>.calibimages（与 recipes/<工位>.calib.json 同目录）
+QString CalibWizard::calibImageDir() const {
+    return foundation::Paths::recipes() + QLatin1Char('/') + calibImageDirFor(m_strStation);   // 20261107 ZJH 绝对路径
+}
+
+// 20261107 ZJH 「从相机采一张」：交宿主抓一帧（异步，回 onGrabbed）
+void CalibWizard::onGrabClicked() {
+    if (m_bGrabbing || !m_grabHooks.fnGrab) return;   // 20261107 ZJH 在等帧 / 没接取帧：不叠
+    const int nSrc = m_pGrabCamera->currentIndex();    // 20261107 ZJH 选的哪台（一台时下拉藏着，选的就是它）
+    if (nSrc < 0 || nSrc >= m_grabHooks.vecSources.size()) {   // 20261107 ZJH 没有候选
+        m_pHint->setText(tr("这个工位没有能采图的相机（没配相机，或图像源读的是图片文件）：用「选目录…」"));
+        return;   // 20261107 ZJH 不采
+    }
+    const CalibGrabSource src = m_grabHooks.vecSources.at(nSrc);   // 20261107 ZJH 这台相机与替它取图的工位
+    m_bGrabbing = true;                                // 20261107 ZJH 在等帧
+    updateGrabRow();                                   // 20261107 ZJH 按钮灰掉、字换成「在采…」
+    const QPointer<CalibWizard> pSelf(this);           // 20261107 ZJH 帧晚于本次调用回来：向导先关了就不回
+    QString strErr;                                    // 20261107 ZJH 宿主拍不了的原因
+    const bool bStarted = m_grabHooks.fnGrab(src, [pSelf, src](const abi::FramePtr& pFrame, const QString& strWhyNot, bool bFromLine) {
+        if (pSelf) pSelf->onGrabbed(src, pFrame, strWhyNot, bFromLine);   // 20261107 ZJH 向导还在才处理
+    }, &strErr);
+    if (!bStarted) {                                   // 20261107 ZJH 宿主拍不了：说原因、按钮恢复
+        m_bGrabbing = false;                           // 20261107 ZJH 不等了
+        updateGrabRow();                               // 20261107 ZJH 按钮恢复
+        m_pHint->setText(strErr.isEmpty() ? tr("相机「%1」拍不了").arg(src.strCamera) : strErr);   // 20261107 ZJH 说原因
+        return;   // 20261107 ZJH 收完
+    }
+    // 20261107 ZJH 还在等（宿主没在调用里就回帧）：提示正在采
+    if (m_bGrabbing) m_pHint->setText(tr("正在从相机「%1」采一张…").arg(src.strCamera));
+}
+
+// 20261107 ZJH 宿主回帧：存盘、当场找板、进列表、右侧显示
+void CalibWizard::onGrabbed(const CalibGrabSource& src, const abi::FramePtr& pFrame, const QString& strWhyNot, bool bFromLine) {
+    m_bGrabbing = false;   // 20261107 ZJH 不再等帧
+    updateGrabRow();       // 20261107 ZJH 按钮恢复
+    if (!pFrame || !pFrame->hoImage.IsInitialized()) {   // 20261107 ZJH 没出图（预览兜底到点）
+        m_pHint->setText(strWhyNot.isEmpty() ? tr("相机「%1」没出图").arg(src.strCamera) : strWhyNot);   // 20261107 ZJH 说原因（宿主给的优先）
+        return;   // 20261107 ZJH 收完
+    }
+    // 20261107 ZJH 产线在跑时宿主给最近一帧：产线还没拍新的一帧就是上次那张，同一姿态收两次对标定没用（只会加重那个姿态）
+    const QString strFrameKey = QStringLiteral("%1|%2|%3").arg(pFrame->strCamera).arg(pFrame->nFrameId).arg(pFrame->nTsUs);   // 20261107 ZJH 帧身份
+    if (bFromLine && strFrameKey == m_strLastLineFrame) {
+        m_pHint->setText(tr("产线在跑：「%1」最近一帧还是上一张（同一帧不收两次）——板换个姿态、等产线拍到下一帧再采").arg(src.strCamera));
+        return;   // 20261107 ZJH 不收
+    }
+    // 20261107 ZJH 深拷贝：帧像素可能在相机池块里，留到列表里要自己的一份；多帧采集的帧组取第一帧
+    HalconCpp::HImage ho;   // 20261107 ZJH 要存的图
+    try {
+        ho = pFrame->hoImage.CopyImage();                    // 20261107 ZJH 深拷贝
+        const Hlong nCh = ho.CountChannels().L();            // 20261107 ZJH 通道数
+        if (nCh != 1 && nCh != 3) ho = ho.AccessChannel(1);  // 20261107 ZJH 帧组（N 通道）取第一帧；灰度与彩色原样
+    } catch (HalconCpp::HException& e) {                     // 20261107 ZJH 拷不下来
+        m_pHint->setText(tr("板图拷不下来：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));   // 20261107 ZJH 说原因
+        return;   // 20261107 ZJH 不收
+    }
+    // 20261107 ZJH 存进本工位的标定图文件夹（PNG 无损：标定不能用有损格式，同 calibLossyImageAdvice）
+    const QString strDir = calibImageDir();   // 20261107 ZJH 标定图文件夹
+    QString strDirErr;                        // 20261107 ZJH 建不了的原因
+    if (!foundation::Paths::ensureDir(strDir, &strDirErr)) {   // 20261107 ZJH 建不了文件夹
+        m_pHint->setText(tr("建不了标定图文件夹：%1").arg(strDirErr));   // 20261107 ZJH 说原因
+        return;   // 20261107 ZJH 不收
+    }
+    const QString strName = nextCalibImageName(strDir, QDateTime::currentDateTime());   // 20261107 ZJH 下一个文件名（序号 + 时刻，不覆盖）
+    const QString strAbs = QDir(strDir).filePath(strName);   // 20261107 ZJH 绝对路径
+    try {
+        ho.WriteImage("png", 0, strAbs.toUtf8().constData());   // 20261107 ZJH 写 PNG（HALCON 文件名按 UTF-8：路径里有中文工位名）
+    } catch (HalconCpp::HException& e) {      // 20261107 ZJH 写不下（盘满、没权限）
+        m_pHint->setText(tr("板图没存下来：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));   // 20261107 ZJH 说原因
+        return;   // 20261107 ZJH 不收
+    }
+    if (bFromLine) m_strLastLineFrame = strFrameKey;   // 20261107 ZJH 记下收过的产线帧
+    BoardShot s;                         // 20261107 ZJH 采来的一张
+    s.strPath = strAbs;                  // 20261107 ZJH 存在哪
+    s.bGrabbed = true;                   // 20261107 ZJH 采来的（删时连文件删）
+    s.imgThumb = thumbnailOf(ho, kThumbSide);   // 20261107 ZJH 缩略图当场做
+    m_vecShots.push_back(s);             // 20261107 ZJH 接在末尾
+    const int nIdx = static_cast<int>(m_vecShots.size()) - 1;   // 20261107 ZJH 它的序号
+    checkShot(nIdx, ho);                 // 20261107 ZJH 当场找一遍板
+    refreshShotList();                   // 20261107 ZJH 缩略图、张数、求解路径跟上
+    {
+        QSignalBlocker block(m_pShotList);   // 20261107 ZJH 选中它不触发读盘重显（下面直接用内存里这张）
+        m_pShotList->setCurrentRow(nIdx);    // 20261107 ZJH 选中刚采的
+    }
+    displayShot(nIdx, ho);               // 20261107 ZJH 右侧显示刚采的那张与找板结果
+    // 20261107 ZJH 提示行：产线帧先说明、再说这张的结果、不够 3 张说还差几张
+    QString strHint = bFromLine ? tr("产线在跑：采的是「%1」最近一帧（不是现拍）。").arg(src.strCamera) : QString();
+    strHint += tr("已采第 %1 张，存在 recipes/%2：%3").arg(nIdx + 1).arg(calibImageDirFor(m_strStation), m_vecShots.at(nIdx).strNote);
+    const QString strShort = shotsShortfall();   // 20261107 ZJH 还差几张
+    if (!strShort.isEmpty()) strHint += QLatin1Char('\n') + strShort;   // 20261107 ZJH 不够就接一行
+    m_pHint->setText(strHint);           // 20261107 ZJH 写上
+}
+
+// 20261107 ZJH 删所选：从列表去掉；采来的连文件一起删，选目录来的不删用户的文件
+void CalibWizard::deleteSelectedShots() {
+    QList<int> lstRows;   // 20261107 ZJH 要删的行
+    for (const QListWidgetItem* pItem : m_pShotList->selectedItems()) lstRows << m_pShotList->row(pItem);   // 20261107 ZJH 选中的
+    if (lstRows.isEmpty() && m_pShotList->currentRow() >= 0) lstRows << m_pShotList->currentRow();   // 20261107 ZJH 没多选：删当前那张
+    if (lstRows.isEmpty()) { m_pHint->setText(tr("先在缩略图里选要删的图")); return; }   // 20261107 ZJH 什么都没选
+    std::sort(lstRows.begin(), lstRows.end(), std::greater<int>());   // 20261107 ZJH 从后往前删（前面的行号不变）
+    lstRows.erase(std::unique(lstRows.begin(), lstRows.end()), lstRows.end());   // 20261107 ZJH 去重
+    int nRemoved = 0;          // 20261107 ZJH 删掉几张
+    QStringList lstStuck;      // 20261107 ZJH 文件删不掉的（被占用）：留在列表里
+    // 20261107 ZJH 逐行删
+    for (int nRow : lstRows) {
+        if (nRow < 0 || nRow >= m_vecShots.size()) continue;   // 20261107 ZJH 越界：跳过
+        const BoardShot& s = m_vecShots.at(nRow);              // 20261107 ZJH 这一张
+        // 20261107 ZJH 采来的：先删文件，删不掉就留着这一项（不让列表与盘上对不上）
+        if (s.bGrabbed && QFile::exists(s.strPath) && !QFile::remove(s.strPath)) { lstStuck << s.strPath; continue; }
+        m_vecShots.removeAt(nRow);   // 20261107 ZJH 从列表去掉
+        ++nRemoved;                  // 20261107 ZJH 计数
+    }
+    m_nShownShot = -1;               // 20261107 ZJH 右侧那张可能刚被删
+    m_pShotList->clearSelection();   // 20261107 ZJH 旧的选中行号已对不上（重排时不照旧）
+    refreshShotList();               // 20261107 ZJH 重排
+    if (!m_vecShots.isEmpty()) {     // 20261107 ZJH 还有图：选中删掉的那一格的位置（越界取最后一张），右侧跟着换
+        const int nRow = std::min(lstRows.last(), static_cast<int>(m_vecShots.size()) - 1);   // 20261107 ZJH 要选中的行
+        {
+            QSignalBlocker block(m_pShotList);   // 20261107 ZJH 行号可能没变（不发信号），下面直接显示
+            m_pShotList->setCurrentRow(nRow);    // 20261107 ZJH 选中它
+        }
+        showShot(nRow);              // 20261107 ZJH 右侧显示它
+    } else {
+        restoreStationFrame();       // 20261107 ZJH 删光了：右侧换回工位底图
+    }
+    // 20261107 ZJH 提示：删了几张、删不掉的、还差几张
+    QString strHint = tr("删了 %1 张（采来的连文件一起删；选目录来的只从列表去掉）").arg(nRemoved);
+    if (!lstStuck.isEmpty()) strHint += QLatin1Char('\n') + tr("这几张的文件删不掉（被占用？），留在列表里：%1").arg(lstStuck.join(tr("、")));
+    const QString strShort = shotsShortfall();   // 20261107 ZJH 还差几张
+    if (!strShort.isEmpty()) strHint += QLatin1Char('\n') + strShort;   // 20261107 ZJH 不够就接一行
+    m_pHint->setText(strHint);       // 20261107 ZJH 写上
 }
 
 }

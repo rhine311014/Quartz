@@ -2,6 +2,12 @@
 
 ## [2026-11-07]
 
+### 21:15 - 标定向导多姿态板图能从相机采
+- **修改文件**: `src/01视觉内核/CalibSolver.h/.cpp`、`src/09界面/标定页/CalibWizard.h/.cpp`、`CalibWizardLogic.h/.cpp`、`src/09界面/运行画面/HalconView.h`、`src/10应用/main.cpp`、`src/tests/TestCalibWizardLogic.cpp`、`TestToolFlowUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-07「这个内参标定不能直接相机采图做标定，alignsim 已经写好了标定板」——标定向导第 ② 步（标定板 / 编码棋盘格）原来只能「选目录」导入。加「从相机采一张」：每点一次抓一帧（走对位 ① 页「拍」同一条取帧路，产线在跑用最近一帧并说明），存进 `recipes/<工位>.calibimages/`（序号接着最大号、不覆盖），当场找一遍板并在图上画出标志点 / 写原因；图下缩略图条标「找到 / 没找到 / 未检」，可删（采来的连文件删，选目录来的只去掉）；能用的不足 3 张或当工件平面那张没找到板不让下一步。对位工位从各位置用到的相机里选。单张找板复用求解的放宽重试（抽出 findPlateOne / findCodedBoardOne 与 initPlateCalibData），选目录照旧
+- **关联功能**: 标定页向导
+
 ### 18:50 - 对位 ① 页一拍多 Mark
 - **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`src/10应用/main.cpp`、`src/tests/TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

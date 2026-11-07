@@ -2017,6 +2017,15 @@ int main(int argc, char* argv[]) {
         // 20261101 ZJH P1-1：底图改取工位的调机当前图（与模板页同一口径：编辑器预览帧 / 运行格子帧取新的，都没有且图像源读盘时读它的图）——原来只取运行格子，没开线就没图
         const quartz::abi::FramePtr pCalibFrame = quartz::ui::setupImageOf(*pDef, editor.currentStation(), editor.previewFrame(), window.currentFrame(strStation)).pFrame;
         quartz::ui::CalibWizard dlg(strStation, pCalibFrame, pDef->strCalibration, &window);               // 20261031 ZJH 标定向导，底图取这个工位的调机当前图
+        // 20261107 ZJH 用户 11-07「这个内参标定不能直接相机采图做标定」：第 ② 步两种板「从相机采一张」——候选相机按方案算（普通工位 = 自己的相机，
+        // 对位工位 = 位置表用到的相机、各配替它取图的位置工位），取帧走六步页「拍」同一条路（产线在跑给该工位最近一帧，停着开预览单抓一帧）
+        quartz::ui::CalibGrabHooks grabHooks;                                                    // 20261107 ZJH 交给向导的钩子
+        grabHooks.vecSources = quartz::ui::calibGrabSources(solution, strStation);              // 20261107 ZJH 候选相机
+        grabHooks.fnGrab = [fnGrabCameraFrame](const quartz::ui::CalibGrabSource& src,
+                                               std::function<void(const quartz::abi::FramePtr&, const QString&, bool)> fnDone, QString* pErr) -> bool {
+            return fnGrabCameraFrame(src.strStation, src.strCamera, std::move(fnDone), pErr);   // 20261107 ZJH 交回开没开始（帧回 fnDone，界面线程）
+        };
+        dlg.setGrabHooks(grabHooks);                  // 20261107 ZJH 交给向导
         if (dlg.exec() != QDialog::Accepted) return;  // 20261031 ZJH 没保存：什么都不做
         // 20260929 ZJH ③ 修复（P4-2）：向导「保存」写完盘（固定文件名原子替换）才 Accepted——从这一刻起这个工位的标定就换了，
         // 不管下面方案路径写不写得进去。图集批跑在向导的嵌套事件循环里照样往前走：还在跑的这一批前半按旧标定、后半按新标定

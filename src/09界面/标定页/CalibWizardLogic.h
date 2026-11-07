@@ -4,10 +4,14 @@
 // 不含 QWidget：TestCalibWizardLogic.cpp 用 HALCON 自带资产把三种模式各走一遍（"一次性驱动走通三种模式"的验收就是它）
 #include "CalibSolver.h"
 #include "CalibTable.h"
+#include "Overlay.h"   // 20261107 ZJH 单张找板结果画在图上的图元（calibFindOverlays）
 
+#include <QDateTime>   // 20261107 ZJH 采来的板图文件名带时刻（nextCalibImageName）
 #include <QString>
 #include <QStringList>
 #include <QVector>
+
+namespace quartz::vision { class Solution; }   // 20261107 ZJH 前置声明：calibGrabSources 只读方案
 
 namespace quartz::ui {
 
@@ -54,5 +58,34 @@ double  pixelDistance(double dRow1, double dCol1, double dRow2, double dCol2);  
 CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable* pOut);
 // 20260915 ZJH 摘要文案（也给「校验」页与已有标定的回显用）。pReport 可空（比例/九点没有求解报告）
 QStringList calibSummaryLines(const vision::CalibTable& table, const vision::CalibSolveReport* pReport);
+
+// ============================================================================
+// 20261107 ZJH 标定向导「从相机采一张」（用户 11-07「这个内参标定不能直接相机采图做标定」）：采来的板图放哪、叫什么、当场找一遍板、能从哪几台相机采
+// ============================================================================
+
+// 20261107 ZJH 标定图文件夹（相对 recipes/）：<工位>.calibimages——与 calibFileFor 同目录、工位名同一套换写（斜杠换下划线），按工位分开
+QString calibImageDirFor(const QString& strStation);
+// 20261107 ZJH 采来的板图在文件夹 strAbsDir 里的下一个文件名（只给文件名）：calib_<三位序号>_<yyyyMMdd-HHmmss-zzz>.png。
+// 序号 = 文件夹里已有 calib_<数字>_ 开头文件的最大号 + 1（删过的号不复用）——算出的名字一定还不在，绝不覆盖
+QString nextCalibImageName(const QString& strAbsDir, const QDateTime& dtNow);
+// 20261107 ZJH 单张找板：按 input.mode 分派——标定板走 CalibSolver::findPlateOne（板描述文件 + 镜头起始参数），
+// 编码棋盘格走 CalibSolver::findCodedBoardOne（格距）；比例 / 九点不找板（bOk=false 并说明）
+vision::CalibBoardFindResult calibFindBoardOne(const CalibWizardInput& input, const HalconCpp::HImage& hoImage);
+// 20261107 ZJH 找板结果的一句话（缩略图悬停、提示行用）：找到 = 「找到 N 个标志点」（编码板说角点），没找到 = 「没找到板：原因」
+QString calibFindNote(const vision::CalibBoardFindResult& r, CalibWizardMode mode);
+// 20261107 ZJH 找板结果画在图上的图元：找到 = 标志点轮廓（没有轮廓时画点）+ 一行绿字写点数；没找到 = 一行红字写原因。
+// nImageWidth：这张图的宽（点的小圆半径随图幅放大，大图上也看得见）
+QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& r, CalibWizardMode mode, int nImageWidth);
+
+// 20261107 ZJH 能从哪台相机采：相机名 + 替它取图的工位（产线在跑时宿主拿这个工位的最近一帧）
+struct CalibGrabSource {
+    QString strCamera;   // 20261107 ZJH 相机名（方案 cameras 段的键）
+    QString strStation;  // 20261107 ZJH 替它取图的工位：普通工位 = 自己；对位（装配）工位 = 用这台相机的位置工位
+    bool operator==(const CalibGrabSource& o) const { return strCamera == o.strCamera && strStation == o.strStation; }   // 20261107 ZJH 用例比对
+};
+// 20261107 ZJH 一个工位的标定向导能从哪几台相机采图：
+//   普通工位 = 它自己的相机（去空、去重、保序）；对位（装配）工位 = 位置表里用到的相机（按表序去重，各配第一个用它的位置工位）；
+//   图像源读图片文件 / 文件夹的工位（或位置工位）不算——它不开相机，宿主取不到相机帧。工位不在方案里交回空
+QVector<CalibGrabSource> calibGrabSources(const vision::Solution& sol, const QString& strStation);
 
 }

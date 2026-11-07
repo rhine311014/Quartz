@@ -6,11 +6,16 @@
 //   ④ 校验（标定板：留出法；所有模式：实物校验——在图上点一段已知长度看偏差）
 //   ⑤ 保存（<工位>.calib.json 相对 recipes/，宿主再把路径写进方案并重装工位）
 // 非界面部分在 CalibWizardLogic（有用例）。像素点选走 HalconView 的 pixelClicked（本轮加的信号）
+// 20261107 ZJH 第 ② 步两种板加「从相机采一张」（用户 11-07「这个内参标定不能直接相机采图做标定」）：宿主经 setGrabHooks 交候选相机与取帧函数，
+// 每点一次抓一帧存进 recipes/<工位>.calibimages/、当场找一遍板；右侧显示刚采的那张（带找板结果），下面一条缩略图标「找到 / 没找到」、可删
 #include "CalibWizardLogic.h"
 #include "Frame.h"
 
 #include <QDialog>
+#include <QImage>      // 20261107 ZJH 板图的缩略图（BoardShot::imgThumb）
 #include <QString>
+#include <QVector>     // 20261107 ZJH 板图列表、候选相机
+#include <functional>  // 20261107 ZJH 取帧钩子
 
 class QComboBox;  // 20261031 ZJH 前置声明：镜头型号下拉
 class QDoubleSpinBox;  // 20261031 ZJH 前置声明：长度、焦距等小数框
@@ -25,13 +30,25 @@ class QStackedWidget;  // 20261031 ZJH 前置声明：五步页与输入页的�
 class QTableWidget;    // 20261031 ZJH 前置声明：九点的点对表
 class QCheckBox;       // 20261031 ZJH 前置声明：投影模式勾选框
 class QPlainTextEdit;  // 20261031 ZJH 前置声明：计算与校验结果的文本区
+class QListWidget;     // 20261107 ZJH 前置声明：板图缩略图条
 
 class QPixmap;   // 20261028 ZJH P3-z：calibModeSketch 的返回类型
+
+namespace HalconCpp { class HImage; }   // 20261107 ZJH 前置声明：采来 / 读进来的板图
 
 namespace quartz::ui {
 
 class HalconView;     // 20261031 ZJH 右侧点选像素用的图像视图（前置声明）
 struct ThemeTokens;   // 20261028 ZJH P3-z：calibModeSketch 的形参
+
+// 20261107 ZJH 标定向导「从相机采一张」的钩子：宿主（组合根）交进来；不交 = 没有这一行（同旧样子）
+struct CalibGrabHooks {
+    QVector<CalibGrabSource> vecSources;   // 20261107 ZJH 候选相机（calibGrabSources 算：普通工位 = 自己的相机，对位工位 = 位置表用到的相机）；一台时下拉藏起
+    // 20261107 ZJH 抓一帧：src = 哪台相机与替它取图的工位；fnDone(帧, 没出图的原因, 是不是产线最近一帧) 在界面线程上回（可能在本次调用之后）；
+    // 交回假 = 没开始，*pErr 说原因。宿主走 fnGrabCameraFrame 那条路：产线在跑给该工位最近一帧，停着开预览单抓一帧
+    std::function<bool(const CalibGrabSource& src, std::function<void(const abi::FramePtr& pFrame, const QString& strWhyNot, bool bFromLine)> fnDone,
+                       QString* pErr)> fnGrab;
+};
 
 // 20261028 ZJH P3-z（设计 §2，审核 V15）：「选模式」页每种模式的示意图（逻辑 160×90），按 dDpr 建物理像素位图并记下缩放比——高分屏不糊。
 // 纯绘制函数（只读令牌），用例直接调
@@ -44,11 +61,46 @@ public:
     // 20260915 ZJH pFrame：在图上点点用的底图（工位当前那一帧，可空 = 只能手填）；strExisting：方案里已有的标定文件（可空）
     CalibWizard(const QString& strStation, const abi::FramePtr& pFrame, const QString& strExistingCalib, QWidget* pParent = nullptr);
     QString savedRelativePath() const { return m_strSavedPath; }   // accept() 之后：写进方案的相对路径
+    // 20261107 ZJH 交「从相机采一张」的候选相机与取帧函数（exec 之前调；不调 = 没有这一行）
+    void setGrabHooks(const CalibGrabHooks& hooks);
+    // 20261107 ZJH 选目录：把目录里的图并进板图列表（保序、按路径去重；「选目录…」按钮与用例都走它）。交回假 = 目录扫不出图（*pErr 说原因）
+    bool addImageDirectory(const QString& strDir, QString* pErr);
+    QStringList imagePaths() const;   // 20261107 ZJH 板图列表（求解按这个顺序；用例读）
+    QString calibImageDir() const;    // 20261107 ZJH 采来的图放哪：recipes/<工位>.calibimages 的绝对路径
 
 protected:
     void showEvent(QShowEvent* pEvent) override;                   // 20261031 ZJH 首次显示之后才能给图像视图设静态底图
 
 private:
+    // 20261107 ZJH 板图列表里的一张：采来的或选目录来的
+    struct BoardShot {
+        QString strPath;            // 20261107 ZJH 图的绝对路径
+        bool    bGrabbed = false;   // 20261107 ZJH 采来的（删 = 连文件一起删）；选目录来的只从列表去掉
+        QString strCheckKey;        // 20261107 ZJH 按哪套找板参数找的（boardCheckKey；空 = 没找过）——参数变了这张算「未检」
+        bool    bFound = false;     // 20261107 ZJH 找到板（strCheckKey 对得上时才作数）
+        QString strNote;            // 20261107 ZJH 找板结果一句话（找到 N 点 / 没找到：原因）
+        QVector<abi::OverlayItem> vecOverlays;   // 20261107 ZJH 画在图上的找板结果
+        QImage  imgThumb;           // 20261107 ZJH 缩略图（采来的当场有；选目录来的点开过才有）
+    };
+    QWidget* buildShotStrip();  // 20261107 ZJH 建右侧图下面那条板图缩略图（列表 + 删所选）
+    void     onGrabClicked();   // 20261107 ZJH 「从相机采一张」：交宿主抓一帧
+    // 20261107 ZJH 抓到（或没抓到）一帧：存盘、当场找板、进列表、右侧显示
+    void     onGrabbed(const CalibGrabSource& src, const abi::FramePtr& pFrame, const QString& strWhyNot, bool bFromLine);
+    void     updateGrabRow();   // 20261107 ZJH 采图那一行：有没有钩子、几台相机、在不在采
+    bool     isBoardMode() const;          // 20261107 ZJH 当前是两种板之一
+    QString  boardCheckKey() const;        // 20261107 ZJH 当前找板参数的口径（模式 + 板描述文件 / 格距 + 镜头起始参数）
+    void     fillBoardInput(CalibWizardInput* pIn) const;   // 20261107 ZJH 从表单收两种板共用的那组输入（求解与单张找板同一组）
+    int      shotState(const BoardShot& s) const;   // 20261107 ZJH 0 = 未检（没找过或参数变了）、1 = 找到、2 = 没找到
+    void     checkShot(int nIdx, const HalconCpp::HImage& hoImage);   // 20261107 ZJH 按当前参数找一遍板，结果写进那一张
+    void     refreshShotList();            // 20261107 ZJH 重排缩略图（标记跟当前参数）、张数、求解用的路径
+    void     updateShotStrip();            // 20261107 ZJH 缩略图条只在两种板的第 ② 步、有图时露；不露时右侧换回工位底图
+    void     showShot(int nIdx);           // 20261107 ZJH 点了缩略图：读盘、参数变过就重找、右侧显示
+    void     displayShot(int nIdx, const HalconCpp::HImage& hoImage);   // 20261107 ZJH 右侧显示这一张与它的找板结果
+    void     restoreStationFrame();        // 20261107 ZJH 右侧换回工位那一帧（离开板图输入时）
+    void     deleteSelectedShots();        // 20261107 ZJH 删所选：从列表去掉，采来的连文件一起删
+    QString  shotsShortfall() const;       // 20261107 ZJH 能用的板图不够 3 张时那句话（够了交回空）
+    void     syncImagePaths();             // 20261107 ZJH 板图列表 → 求解输入的路径
+    bool     hasShotPath(const QString& strPath) const;   // 20261107 ZJH 这个路径已在列表里（Windows 不分大小写）
     QWidget* buildModePage();  // 20261031 ZJH 建第 ① 步：选模式页（每种模式一张示意卡）
     QWidget* buildInputPage();  // 20261031 ZJH 建第 ② 步：输入页（两种板共用一张）
     QWidget* buildSolvePage();  // 20261031 ZJH 建第 ③ 步：开始计算按钮与结果文本
@@ -104,6 +156,18 @@ private:
     QDoubleSpinBox* m_pCellPitch = nullptr;     // 格距（只编码棋盘格用）
     QDoubleSpinBox* m_pPlateThick = nullptr;    // 板厚（两种板都用，测量面高度补偿）
     QDoubleSpinBox* m_pPartHeight = nullptr;    // 工件被测面高度（同上）
+    // 20261107 ZJH 从相机采板图
+    CalibGrabHooks      m_grabHooks;              // 20261107 ZJH 宿主交来的候选相机与取帧函数（没交 = 采图那一行藏起）
+    QLayout*            m_pGrabRow = nullptr;     // 20261107 ZJH 表单里「从相机采」那一行（按有没有钩子藏）
+    QComboBox*          m_pGrabCamera = nullptr;  // 20261107 ZJH 从哪台相机采（一台时藏起）
+    QPushButton*        m_pGrab = nullptr;        // 20261107 ZJH 「从相机采一张」
+    bool                m_bGrabbing = false;      // 20261107 ZJH 在等宿主回帧（按钮灰着，免得叠两次预览）
+    QString             m_strLastLineFrame;       // 20261107 ZJH 上一次收下的产线最近一帧（相机|帧号|时刻）：同一帧不收两次
+    QVector<BoardShot>  m_vecShots;               // 20261107 ZJH 板图列表（采来的与选目录来的合在一起，求解按这个顺序）
+    int                 m_nShownShot = -1;        // 20261107 ZJH 右侧正显示第几张（-1 = 显示的是工位底图）
+    QWidget*            m_pShotStrip = nullptr;   // 20261107 ZJH 右侧图下面的缩略图条
+    QListWidget*        m_pShotList = nullptr;    // 20261107 ZJH 缩略图列表（每张标「找到 / 没找到 / 未检」）
+    QPushButton*        m_pShotDelete = nullptr;  // 20261107 ZJH 删所选
     // ③ 计算 / ④ 校验 / ⑤ 保存
     QPlainTextEdit* m_pSolveText = nullptr;
     QPlainTextEdit* m_pVerifyText = nullptr;    // 20261031 ZJH 校验结果逐条追加的文本区

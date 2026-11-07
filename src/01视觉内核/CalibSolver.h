@@ -3,6 +3,7 @@
 #include "CalibQuality.h"
 #include "ICalibView.h"
 #include "CalibTable.h"
+#include <QPointF>   // 20261107 ZJH 单张找板结果里的点与轮廓（x = 列、y = 行）
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -137,6 +138,17 @@ struct CalibPlateReprojection {
     double  dMaxMm = 0.0;       // 世界坐标误差最大值（mm）
 };
 
+// 20261107 ZJH 标定向导「从相机采一张」：单张板图当场找一遍板的结果（用户 11-07「内参标定不能直接相机采图做标定」）。
+// 找板走的是求解同一段（圆点板 findCalibObjectWithRetry 含放宽重试；编码板 CalibCodedBoardDetector + 同一条「能不能用」判据），
+// 所以这里说「没找到」的图，求解时同样会进 vecFailedImages，原因字句也一样
+struct CalibBoardFindResult {
+    bool    bOk = false;        // 20261107 ZJH 找到板（编码板 = 检出且定了身份的角点够 4 个）
+    QString strError;           // 20261107 ZJH 没找到的原因：与求解报告 lstFailedReasons 里「第 N 张：」后面那一段同一句
+    bool    bRetried = false;   // 20261107 ZJH 圆点板：默认参数没找到、放宽平滑才找到（能用但偏噪 / 偏暗，建议重拍）
+    QVector<QPointF> vecPoints;             // 20261107 ZJH 找到的标志点（圆点板）/ 定了身份的角点（编码板），x = 列、y = 行（像素）；没找到为空
+    QVector<QVector<QPointF>> vecContours;  // 20261107 ZJH 圆点板的标志点轮廓（每条一个椭圆，x = 列、y = 行）；编码板与没找到时为空
+};
+
 // 20260913 ZJH 实物校验：一段**已知**物理长度量出来偏多少。这是现场验收签字用的那个数
 struct CalibLengthCheck {
     bool    bOk = false;  // 20261031 ZJH 校验是否成功
@@ -165,6 +177,15 @@ public:
 
     // 20260913 ZJH 标定板标定。**唯一能纠正非线性畸变与像面倾斜的一条路**
     static CalibSolveReport solvePlate(const CalibPlateInput& input, CalibTable* pOut);
+
+    // 20261107 ZJH 单张图找圆点标定板（标定向导采一张就当场找一遍）：起始内参按 setup 与这张图的图幅拼（同 solvePlate），
+    // 找板先默认参数、失败按板型放宽平滑再试一次（与 solvePlate 逐张找板是同一个函数）。
+    // 参数: strPlateDescr - 板描述文件（.descr / .cpd，可带 ${HALCONROOT}、相对 recipes/）；setup - 镜头型号与起始参数；hoImage - 这张板图
+    // 返回: 找到 bOk=true 带标志点与轮廓；型号不认识 / 没给或找不到板描述文件 / 没图 / 没找到板时 bOk=false 并写原因
+    static CalibBoardFindResult findPlateOne(const QString& strPlateDescr, const CalibCameraSetup& setup, const HalconCpp::HImage& hoImage);
+    // 20261107 ZJH 单张图找编码棋盘格：检测器同 solveCodedBoard，「这张能不能用」的判据也是同一个（检出且角点 ≥ 4）。
+    // 参数: spec - 板规格（格距等）；hoImage - 这张板图。返回: 能用 bOk=true 带角点；否则 bOk=false 并写原因
+    static CalibBoardFindResult findCodedBoardOne(const CalibCodedBoardSpec& spec, const HalconCpp::HImage& hoImage);
 
     // 20260913 ZJH 留出法校验：前 nTrainPoses 张解标定，**剩下的全部**当从没见过的观测去量。
     // 测试图上的板位姿由 vector_to_pose 现场解（内参固定用训练出来的那套）——生产时本来就不知道

@@ -5964,6 +5964,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Calibration failed: %1</translation>
         </message>
         <message>
+            <source>板图尺寸非法</source>
+            <translation>Invalid board image size</translation>
+        </message>
+        <message>
             <source>没有标定</source>
             <translation>Not calibrated</translation>
         </message>
@@ -18126,12 +18130,66 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>Choose Plate Image Folder</translation>
         </message>
         <message>
+            <source>从列表去掉选中的图：采来的连文件一起删；选目录来的不删你的文件</source>
+            <translation>Remove the selected images from the list: grabbed ones are deleted with their files; images from a chosen folder keep your files</translation>
+        </message>
+        <message>
+            <source>在采…</source>
+            <translation>Grabbing…</translation>
+        </message>
+        <message>
+            <source>抓一帧存进 recipes/%1，当场找一遍板</source>
+            <translation>Grab a frame into recipes/%1 and look for the board right away</translation>
+        </message>
+        <message>
+            <source>这个工位没有能采图的相机（没配相机，或图像源读的是图片文件）：用「选目录…」</source>
+            <translation>This station has no camera to grab from (no camera set, or the image source reads image files): use "Choose Folder…"</translation>
+        </message>
+        <message>
+            <source>能用的板图只有 %1 张（没找到板的 %2 张不算），还差 %3 张：把板换个姿态再采</source>
+            <translation>Only %1 usable board images (%2 without a board found do not count), %3 more needed: move the board to another pose and grab again</translation>
+        </message>
+        <message>
+            <source>第 %1 张
+找到</source>
+            <translation>#%1
+found</translation>
+        </message>
+        <message>
+            <source>第 %1 张
+没找到</source>
+            <translation>#%1
+not found</translation>
+        </message>
+        <message>
+            <source>第 %1 张
+未检</source>
+            <translation>#%1
+unchecked</translation>
+        </message>
+        <message>
+            <source>还没按当前参数找过板：点开这张当场找</source>
+            <translation>Not checked with the current parameters yet: open it to look for the board</translation>
+        </message>
+        <message>
             <source>%1 张</source>
             <translation>%1 images</translation>
         </message>
         <message>
             <source>多姿态板图</source>
             <translation>Plate images (several poses)</translation>
+        </message>
+        <message>
+            <source>从哪台相机采（对位工位列出位置表里用到的相机）</source>
+            <translation>Camera to grab from (an alignment station lists the cameras its positions use)</translation>
+        </message>
+        <message>
+            <source>从相机采一张</source>
+            <translation>Grab one from camera</translation>
+        </message>
+        <message>
+            <source>从相机采</source>
+            <translation>From camera</translation>
         </message>
         <message>
             <source>浏览…</source>
@@ -18236,6 +18294,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Save and Apply</translation>
         </message>
         <message>
+            <source>板每换一个姿态采一张（或「选目录…」），找到板的至少要 3 张</source>
+            <translation>Grab one image per board pose (or "Choose Folder…"); at least 3 must show the board</translation>
+        </message>
+        <message>
             <source>这个工位现在没有画面，像素点只能手填（先让工位出一帧再开向导可在图上点）</source>
             <translation>This station has no image right now, so pixel points can only be typed in (let the station produce a frame before opening the wizard to click on the image)</translation>
         </message>
@@ -18254,6 +18316,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>「哪一张当工件平面」超出了图的张数</source>
             <translation>"Which image is the work plane" is beyond the number of images</translation>
+        </message>
+        <message>
+            <source>第 %1 张没找到板，当不了工件平面：「哪一张当工件平面」换一张</source>
+            <translation>No board found in image #%1, it cannot be the work plane: pick another one in "Which image is the work plane"</translation>
         </message>
         <message>
             <source>第 %1 行像素已填 (%2, %3)；选下一行再点</source>
@@ -18318,6 +18384,74 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>写文件失败：%1</source>
             <translation>Failed to write file: %1</translation>
+        </message>
+        <message>
+            <source>%1 张（找到板 %2 张）</source>
+            <translation>%1 images (board found in %2)</translation>
+        </message>
+        <message>
+            <source>读图失败：%1（%2）</source>
+            <translation>Failed to read the image: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>第 %1 张：%2</source>
+            <translation>Image %1: %2</translation>
+        </message>
+        <message>
+            <source>从目录并进 %1 张（已在列表里的不重复加）；点缩略图当场找板</source>
+            <translation>Added %1 images from the folder (images already listed are not added again); click a thumbnail to look for the board</translation>
+        </message>
+        <message>
+            <source>相机「%1」拍不了</source>
+            <translation>Camera "%1" cannot grab</translation>
+        </message>
+        <message>
+            <source>正在从相机「%1」采一张…</source>
+            <translation>Grabbing one from camera "%1"…</translation>
+        </message>
+        <message>
+            <source>相机「%1」没出图</source>
+            <translation>Camera "%1" gave no image</translation>
+        </message>
+        <message>
+            <source>产线在跑：「%1」最近一帧还是上一张（同一帧不收两次）——板换个姿态、等产线拍到下一帧再采</source>
+            <translation>The line is running: the latest frame of "%1" is still the previous one (the same frame is not taken twice) - move the board and grab again after the line takes the next frame</translation>
+        </message>
+        <message>
+            <source>板图拷不下来：%1</source>
+            <translation>Could not copy the board image: %1</translation>
+        </message>
+        <message>
+            <source>建不了标定图文件夹：%1</source>
+            <translation>Cannot create the calibration image folder: %1</translation>
+        </message>
+        <message>
+            <source>板图没存下来：%1</source>
+            <translation>The board image was not saved: %1</translation>
+        </message>
+        <message>
+            <source>产线在跑：采的是「%1」最近一帧（不是现拍）。</source>
+            <translation>The line is running: this is the latest frame of "%1" (not a fresh shot). </translation>
+        </message>
+        <message>
+            <source>已采第 %1 张，存在 recipes/%2：%3</source>
+            <translation>Grabbed image #%1, saved in recipes/%2: %3</translation>
+        </message>
+        <message>
+            <source>先在缩略图里选要删的图</source>
+            <translation>Select the images to delete in the thumbnails first</translation>
+        </message>
+        <message>
+            <source>删了 %1 张（采来的连文件一起删；选目录来的只从列表去掉）</source>
+            <translation>Deleted %1 images (grabbed ones with their files; images from a chosen folder only left the list)</translation>
+        </message>
+        <message>
+            <source>这几张的文件删不掉（被占用？），留在列表里：%1</source>
+            <translation>These files cannot be deleted (in use?) and stay in the list: %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
     </context>
     <context>
@@ -18425,6 +18559,26 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>编码棋盘格求解失败</source>
             <translation>Coded checkerboard solving failed</translation>
+        </message>
+        <message>
+            <source>比例 / 九点标定不用标定板</source>
+            <translation>Scale and N-point calibration do not use a board</translation>
+        </message>
+        <message>
+            <source>没找到板：%1</source>
+            <translation>No board found: %1</translation>
+        </message>
+        <message>
+            <source>找到 %1 个角点</source>
+            <translation>Found %1 corners</translation>
+        </message>
+        <message>
+            <source>找到 %1 个标志点（放宽平滑才找到：偏噪或偏暗，建议重拍）</source>
+            <translation>Found %1 marks (only with stronger smoothing: noisy or dark, better grab again)</translation>
+        </message>
+        <message>
+            <source>找到 %1 个标志点</source>
+            <translation>Found %1 marks</translation>
         </message>
         <message>
             <source>读图失败：%1（%2）</source>
