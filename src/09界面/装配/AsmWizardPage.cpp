@@ -1428,10 +1428,17 @@ void AsmWizardPage::solutionChanged() {
 
 // 20261014 ZJH 方案里的设备 / 序列候选变了：重取候选、刷相关几行（见头文件）
 void AsmWizardPage::contextChanged() {
+    // 20261107 ZJH P1 子代理报（检测工位 PLC 工具里建了通道，⑤ 还说「方案里还没有 PLC 通道」）：comm 段也会变——字读写 / 文本通道一起重取
+    //（原来只重取 IO 设备）；草稿不动
+    m_model.setTextChannels(m_hooks.fnTextChannels ? m_hooks.fnTextChannels() : QStringList());
+    m_model.setContext(m_hooks.fnStations ? m_hooks.fnStations() : QStringList(), m_hooks.fnCameras ? m_hooks.fnCameras() : QStringList(),
+                       m_hooks.fnChannels ? m_hooks.fnChannels() : QStringList());
     loadIoDevices();   // 20261014 ZJH Q10c 评审 B-m4：IO 设备、输出路数、采集序列与问题
     syncSyncRow();     // 20261014 ZJH 相机同步一行（设备候选）
     syncAcqRow();      // 20261014 ZJH 采集序列一行（候选与灰）
-    syncChannelNote();    // 20261107 ZJH IO 设备变了：⑤ 说明行那一句跟上
+    syncTriggerRow();  // 20261107 ZJH 触发来源：「PLC · 通用映射」能不能选、通道候选
+    syncMotionRow();   // 20261107 ZJH 运动输出同理
+    syncChannelNote();    // 20261107 ZJH IO 设备 / 通道变了：⑤ 说明行跟上
     syncStep1Problem();   // 20261014 ZJH 原因行（序列可不可用）
 }
 

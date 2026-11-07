@@ -5108,6 +5108,7 @@ void FlowEditController::writeCommSection(const QJsonObject& comm, bool bRuntime
         scheduleRuntimeFollow();    // 20261101 ZJH 挑时机让运行跟上
     }
     refreshWorkspace();             // 20261101 ZJH 通道下拉的候选跟上
+    emit commChanged();             // 20261107 ZJH 宿主让六步页的通道候选与说明行跟上
 }
 
 // 20261031 ZJH 安排一次画布到方案的同步（合并同一轮的多次改动）

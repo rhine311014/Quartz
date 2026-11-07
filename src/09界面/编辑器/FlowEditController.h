@@ -468,6 +468,9 @@ signals:
     void trialFinished(const QString& strStation);
     // 20261104 ZJH P5-4 编辑器当前工位名下的位置工位换了调机图（六步页「拍」、模板页从文件打开、撤销 / 重做那一步）——宿主刷卡上的图、开着的模板页
     void setupImageChangedFor(const QString& strStation);
+    // 20261107 ZJH P1 子代理报（检测工位 PLC 工具里建了通道，对位六步页要等方案变了 / 重开工位才知道）：方案 comm 段换了——writeCommSection 发
+    // （检测输出页新建 PLC 通道、它的撤销 / 重做、对位 ⑤ 新建通道都走那里）；宿主据此让六步页的通道候选与 ⑤ 说明行跟上
+    void commChanged();
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
     // 20260930 ZJH 原来这里还有 nodeSetupRequested(工位, 节点, 动作, 键)：属性面板的训练 / 编辑掩模 / 编辑负区域与
     // 双击画布卡片都喊它去开节点设置窗口。用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」之后

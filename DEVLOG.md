@@ -2,6 +2,12 @@
 
 ## [2026-11-07]
 
+### 14:45 - 编辑器建通道后六步页当场跟上
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/装配/AsmWizardPage.h/.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: P1 子代理报：检测工位 PLC 工具里新建了通道，对位 ⑤ 还说「方案里还没有 PLC 通道」、PLC 照旧灰着，要等方案变了 / 重开工位。编辑器 writeCommSection 写完 comm 段发 commChanged，运行画面挂六步页时接到 contextChanged；contextChanged 原来只重取 IO 设备，改为字读写 / 文本通道一起重取、再刷两个下拉与 ⑤ 说明行（草稿不动）。alignplc 场景加 ①b（改前红）；变异 6 处全红；闸门全目标 0 警告、全量 4449 ×2 全绿
+- **关联功能**: 对位工位调机 ⑤ PLC 指令
+
 ### 01:40 - 对位 ⑤ 页就地新建 PLC 通道
 - **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/01视觉内核/装配/AsmCreate.cpp`、`src/10应用/main.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

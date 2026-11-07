@@ -2774,6 +2774,9 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
     pPage->setUndoStepFns([this] { return undoStepBegin(); }, [this](const QString& strText, const QByteArray& baBefore) { undoStepEnd(strText, baBefore, false); });
     pPage->setParent(m_pPanelHost);  // 20261031 ZJH 认中央区作父
     pPage->hide();                   // 20261031 ZJH 先藏起
+    // 20261107 ZJH P1 子代理报：编辑器写了 comm 段（检测工位 PLC 工具新建通道、撤销 / 重做）——六步页的通道候选与 ⑤ 说明行当场跟上
+    //（原来要等方案变了 / 重开工位）。编辑器先挂（组合根与用例夹具都是 setFlowEditor 在前）
+    if (m_pFlowEditor) connect(m_pFlowEditor, &FlowEditController::commChanged, pPage, &AsmWizardPage::contextChanged, Qt::UniqueConnection);
     // 20261104 ZJH P5-4 评审 M4：就地模板正画着掩模 / 负区域的那一条不拍（拍了配方里的调机图换了、模板还停在旧图上，Mark 会在旧图上训）
     pPage->setGrabGate([this](const QString& strSt) {
         if (!alignTplHasStrokes() || m_strAlignTplStation != strSt) return QString();   // 20261104 ZJH 不是它：放行

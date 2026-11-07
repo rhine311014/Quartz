@@ -74,7 +74,8 @@ public:
     QString station() const { return m_model.created() ? m_model.createdName() : QString(); }   // 20261103 ZJH 对着的工位（没有为空）
     // 20261011 ZJH 方案变了（重铺之后宿主调）：对着的工位读回方案里那份；工位没了就不再对着它
     void solutionChanged();
-    // 20261014 ZJH Q10c 评审 B-m4：方案里的设备 / 序列候选变了（设备窗口导入了序列）：只重取候选、刷相关几行，不读回草稿
+    // 20261014 ZJH Q10c 评审 B-m4：方案里的设备 / 序列候选变了（设备窗口导入了序列）：只重取候选、刷相关几行，不读回草稿。
+    // 20261107 ZJH 通道候选也重取（编辑器写了 comm 段时运行画面也叫它）
     void contextChanged();
     const AsmWizardModel& model() const { return m_model; }  // 20261031 ZJH 只读交出向导模型（界面用例核草稿状态用）
     // 20261103 ZJH P5 六步

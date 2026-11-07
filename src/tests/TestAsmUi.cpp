@@ -12246,6 +12246,47 @@ int scenarioAlignPlc() {
     expect(pClash && strNoteCell.section(QLatin1Char(','), 1, 1) == QStringLiteral("1")
                && strNoteCell.section(QLatin1Char(','), 0, 0) != gridCell(pClash).section(QLatin1Char(','), 0, 0),
            "the note sits in the field column on its own row, apart from the base clash row", strNoteCell + QStringLiteral(" / ") + gridCell(pClash));
+    // ---- ①b 20261107 ZJH P1 子代理报：检测工位 PLC 工具里建了通道（编辑器写 comm 段那一下），六步页要等方案变了 / 重开工位才知道——
+    //      现在编辑器写 comm 段就通知六步页：说明行与触发来源下拉的「PLC · 通用映射」当场跟上；放回去也当场跟上（撤销 / 重做同走这一下） ----
+    {
+        const auto fnPickable = [](QComboBox* pC) {   // 20261107 ZJH 下拉里「PLC」那一项能不能选
+            auto* pM = pC ? qobject_cast<QStandardItemModel*>(pC->model()) : nullptr;
+            const int nIdx = pC ? pC->findData(QStringLiteral("plc")) : -1;
+            return pM && nIdx >= 0 && pM->item(nIdx)->isEnabled();
+        };
+        const auto fnPlcPickable = [pWiz, fnPickable] { return fnPickable(pWiz->triggerCombo()) && fnPickable(pWiz->motionCombo()); };   // 20261107 ZJH 触发来源与运动输出都能选 PLC
+        expect(!fnPickable(pWiz->triggerCombo()) && !fnPickable(pWiz->motionCombo()), "no channel: PLC is greyed in both dropdowns");
+        const QJsonObject commOrig = pRig->sol.comm;   // 20261107 ZJH 改前
+        // 20261107 ZJH 先加一条文本通道（机械手）：PLC 那句还在，「文本通道」那一句当场没了
+        {
+            QJsonObject commText = commOrig;
+            QJsonArray arrText = commText.value(QStringLiteral("channels")).toArray();
+            arrText.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("armX")},
+                                       {QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpClient")}, {QStringLiteral("host"), QStringLiteral("10.0.0.6")}, {QStringLiteral("port"), 9000}}},
+                                       {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}}}});
+            commText.insert(QStringLiteral("channels"), arrText);
+            pRig->pEditor->writeCommSection(commText, false);
+            pump(100);
+            expect(pWiz->plcNoteVisible() && !pWiz->channelNoteText().contains(QStringLiteral("文本通道")),
+                   "walk: a text channel written by the editor drops the text-channel line right away (the PLC line stays)", pWiz->channelNoteText());
+            pRig->pEditor->writeCommSection(commOrig, false);   // 20261107 ZJH 放回
+            pump(100);
+            expect(pWiz->channelNoteText().contains(QStringLiteral("文本通道")), "walk: taking it back brings the text-channel line back", pWiz->channelNoteText());
+        }
+        QJsonObject comm = commOrig;
+        QJsonArray arr = comm.value(QStringLiteral("channels")).toArray();
+        arr.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("PLCX")},
+                               {QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpClient")}, {QStringLiteral("host"), QStringLiteral("10.0.0.9")}, {QStringLiteral("port"), 502}}},
+                               {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("modbusTcp")}}}});
+        comm.insert(QStringLiteral("channels"), arr);
+        pRig->pEditor->writeCommSection(comm, false);   // 20261107 ZJH 同检测输出页「新建 PLC 通道」写 comm 段那一下（不叫 solutionChanged、不重开工位）
+        pump(100);
+        expect(fnChans() == QStringList{QStringLiteral("PLCX")} && !pWiz->plcNoteVisible() && fnPlcPickable(),
+               "walk: a channel written by the editor hides the note and enables PLC right away", pWiz->channelNoteText());
+        pRig->pEditor->writeCommSection(commOrig, false);   // 20261107 ZJH 放回
+        pump(100);
+        expect(fnChans().isEmpty() && pWiz->plcNoteVisible() && !fnPlcPickable(), "walk: taking the channel back brings the note back right away", pWiz->channelNoteText());
+    }
     // ---- ② 取消：什么都不改、不报错 ----
     const QByteArray ba0 = pSession->currentSnapshot();   // 20261107 ZJH 建通道之前的方案
     const int nIdx0 = pSession->stack()->index();          // 20261107 ZJH 建之前的栈位置
