@@ -122,6 +122,9 @@ struct CalibBoardDetection {
     // 现场排障时这个数最有用：它直接告诉你这套光学放大下模块有多大，下次可以把梯队调窄
     int    nModuleWindowUsed = -1;
     QString strHint;  // 20261031 ZJH 给操作员看的一句提示
+    // 20261107 ZJH 圆点板（CalibGridBoardDetector）：实测直径比 = 圆直径 / 格距（各圆覆盖面积折成直径、除以该处的局部格距，取中位数；
+    // 局部仿射下不变，所以倾斜的图也量得准）。求解做圆心透视偏差校正时用它（不信手填的直径比）；编码板与棋盘格恒为 0
+    double dMarkDiameterRatio = 0.0;
 };
 
 // 20261031 ZJH 编码棋盘格检测器，只有一个静态入口

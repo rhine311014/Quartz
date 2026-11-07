@@ -1,5 +1,6 @@
 #pragma once
 #include "CalibCodedBoard.h"
+#include "CalibGridBoard.h"   // 20261107 ZJH 无码规则板（棋盘格 / 对称圆点 / 非对称圆点）的规格与检测器
 #include "CalibQuality.h"
 #include "ICalibView.h"
 #include "CalibTable.h"
@@ -79,6 +80,7 @@ struct CalibSolveReport {
     CalibQualityReport quality;
     // 20260913 ZJH 编码棋盘格模式下逐图的检测结果（圆点板模式恒为空）。
     // 现场排障最先看的就是它：哪张图几个码、几个角点、格距对不对
+    // 20261107 ZJH 无码规则板（solveGridBoard）也填：逐图排好行列的特征点；圆点板的圆心是做过透视偏差校正之后、实际喂给标定的那一份
     QVector<CalibBoardDetection> vecBoardDetections;
 };
 
@@ -108,6 +110,19 @@ struct CalibCodedBoardInput {
     // 编码板的 x/y 方向由板上印的码决定，z 轴朝不朝相机不一定——求解器按位姿自己判朝向，这里只管填高度
     double dPlateThicknessMm = 0.0;   // 标定板厚度（mm），不能为负
     double dPartHeightMm = 0.0;       // 工件被测面高度（mm），从放置面量起
+};
+
+// 20261107 ZJH 无码规则板（棋盘格 / 对称圆点 / 非对称圆点，AlignSim 的板）的标定输入。与编码板并列——点由 CalibGridBoardDetector 找、
+// 排好行列，之后喂 HALCON 的路与编码板同一条（自定义标定物：全局 3D 点表 + 逐图观测），残差 / 质量评估原样复用
+struct CalibGridBoardInput {
+    QVector<HalconCpp::HImage> vecImages;     // 20261107 ZJH 多姿态图，**至少 3 张**（整块板要在图内）
+    CalibGridBoardSpec         board;         // 20261107 ZJH 板规格（板型、行列数、格距、直径比、反色）
+    CalibCameraSetup           setup;         // 20261107 ZJH 相机与镜头的起始参数
+    int    nRefPoseIndex = 0;                 // 20261107 ZJH 哪一张的板位姿当世界平面，缺省第 0 张
+    double dOriginDxMm = 0.0;                 // 20261107 ZJH 世界原点相对板原点（左上第一个特征点）的 X 向平移（mm）
+    double dOriginDyMm = 0.0;                 // 20261107 ZJH 世界原点相对板原点的 Y 向平移（mm）
+    double dPlateThicknessMm = 0.0;           // 20261107 ZJH 标定板厚度（mm），含义同 CalibPlateInput
+    double dPartHeightMm = 0.0;               // 20261107 ZJH 工件被测面高度（mm），含义同 CalibPlateInput
 };
 
 // 20261031 ZJH 留出法校验结果
@@ -186,6 +201,13 @@ public:
     // 20261107 ZJH 单张图找编码棋盘格：检测器同 solveCodedBoard，「这张能不能用」的判据也是同一个（检出且角点 ≥ 4）。
     // 参数: spec - 板规格（格距等）；hoImage - 这张板图。返回: 能用 bOk=true 带角点；否则 bOk=false 并写原因
     static CalibBoardFindResult findCodedBoardOne(const CalibCodedBoardSpec& spec, const HalconCpp::HImage& hoImage);
+
+    // 20261107 ZJH 无码规则板标定（棋盘格 / 对称圆点 / 非对称圆点）：逐图 CalibGridBoardDetector 找点、排行列，
+    // 再走与编码板同一条自定义标定物路（solveCodedBoard 抽出来的那一段），残差 / 质量评估照旧
+    static CalibSolveReport solveGridBoard(const CalibGridBoardInput& input, CalibTable* pOut);
+    // 20261107 ZJH 单张图找无码规则板：检测器同 solveGridBoard，「这张能不能用」的判据也是同一个（检出且点数齐）。
+    // 参数: spec - 板规格；hoImage - 这张板图。返回: 能用 bOk=true 带特征点（行优先，x = 列、y = 行）；否则 bOk=false 并写原因（与求解同一句）
+    static CalibBoardFindResult findGridBoardOne(const CalibGridBoardSpec& spec, const HalconCpp::HImage& hoImage);
 
     // 20260913 ZJH 留出法校验：前 nTrainPoses 张解标定，**剩下的全部**当从没见过的观测去量。
     // 测试图上的板位姿由 vector_to_pose 现场解（内参固定用训练出来的那套）——生产时本来就不知道

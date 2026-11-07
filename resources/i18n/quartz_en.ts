@@ -5688,6 +5688,129 @@ This position is a calibration source: during the calibration walk the part move
         </message>
     </context>
     <context>
+        <name>CalibGridBoard</name>
+        <message>
+            <source>内角点 %1 × %2</source>
+            <translation>inner corners %1 × %2</translation>
+        </message>
+        <message>
+            <source>%1 列 × %2 行</source>
+            <translation>%1 columns × %2 rows</translation>
+        </message>
+        <message>
+            <source>角点</source>
+            <translation>corner</translation>
+        </message>
+        <message>
+            <source>圆点</source>
+            <translation>dots</translation>
+        </message>
+        <message>
+            <source>按当前「反色」设置只找到 %1 个排成格的%2，反过来能找全 %3 个（%4）：反色没选对——%5</source>
+            <translation>With the current Invert setting only %1 %2 in a grid were found; inverted, all %3 are found (%4): Invert is set wrong — %5</translation>
+        </message>
+        <message>
+            <source>这块板是黑点白底，把「反色」去掉</source>
+            <translation>this board has black dots on white, clear Invert</translation>
+        </message>
+        <message>
+            <source>这块板是白点黑底，勾上「反色」</source>
+            <translation>this board has white dots on black, check Invert</translation>
+        </message>
+        <message>
+            <source>找到 %1 个排成格的角点（%2），但左上角方格的颜色与「反色」设置不符：反色没选对？</source>
+            <translation>Found %1 corners in a grid (%2), but the top-left square's color does not match the Invert setting: is Invert set wrong?</translation>
+        </message>
+        <message>
+            <source>找到 %1 个排成格的%2，比要的 %3 个（%4）多、放得下不止一种：行列数填少了？数一下板上每行几个、几行</source>
+            <translation>Found %1 %2 in a grid, more than the %3 expected (%4), and the board fits in more than one place: are columns / rows set too small? Count how many per row and how many rows</translation>
+        </message>
+        <message>
+            <source>找到 %1 个排成格的%2，但排不成 %3 的「%4」：行列数或板型填错了？</source>
+            <translation>Found %1 %2 in a grid, but they do not form the %3 "%4" layout: are columns / rows or the board type wrong?</translation>
+        </message>
+        <message>
+            <source>没找到像%1的东西（要 %2 个，%3）：板不在画面里、太小或对比太低%4</source>
+            <translation>Nothing that looks like %1 was found (expected %2, %3): the board is out of view, too small or too low in contrast%4</translation>
+        </message>
+        <message>
+            <source>，或反色没选对</source>
+            <translation>, or Invert is set wrong</translation>
+        </message>
+        <message>
+            <source>找到 %1 个排成格的%2，要 %3 个（%4）：板没拍全、被遮挡或反光，%5</source>
+            <translation>Found %1 %2 in a grid, expected %3 (%4): the board is not fully in view, occluded or reflecting, %5</translation>
+        </message>
+        <message>
+            <source>或行列数填多了</source>
+            <translation>or columns / rows are set too large</translation>
+        </message>
+        <message>
+            <source>或行列数填多了、反色没选对</source>
+            <translation>or columns / rows are set too large, or Invert is set wrong</translation>
+        </message>
+        <message>
+            <source>棋盘格</source>
+            <translation>Chessboard</translation>
+        </message>
+        <message>
+            <source>对称圆点</source>
+            <translation>Symmetric dots</translation>
+        </message>
+        <message>
+            <source>非对称圆点</source>
+            <translation>Asymmetric dots</translation>
+        </message>
+        <message>
+            <source>列数、行数至少 %1（现在 %2 × %3）</source>
+            <translation>Columns and rows must be at least %1 (now %2 × %3)</translation>
+        </message>
+        <message>
+            <source>列数、行数最多 200（现在 %1 × %2）</source>
+            <translation>Columns and rows can be at most 200 (now %1 × %2)</translation>
+        </message>
+        <message>
+            <source>格距 / 圆心距必须是正数，收到 %1 mm</source>
+            <translation>Pitch / dot spacing must be positive, got %1 mm</translation>
+        </message>
+        <message>
+            <source>直径比要在 0.1–0.9 之间，收到 %1</source>
+            <translation>Diameter ratio must be between 0.1 and 0.9, got %1</translation>
+        </message>
+        <message>
+            <source>%1 %2×%3，%4 %5 mm%6</source>
+            <translation>%1 %2×%3, %4 %5 mm%6</translation>
+        </message>
+        <message>
+            <source>格距</source>
+            <translation>pitch</translation>
+        </message>
+        <message>
+            <source>圆心距</source>
+            <translation>dot spacing</translation>
+        </message>
+        <message>
+            <source>（反色）</source>
+            <translation> (inverted)</translation>
+        </message>
+        <message>
+            <source>没有板图</source>
+            <translation>No plate image</translation>
+        </message>
+        <message>
+            <source>找到 %1 个角点（内角点 %2 × %3），实测格距 %4 px</source>
+            <translation>Found %1 corners (inner corners %2 × %3), measured pitch %4 px</translation>
+        </message>
+        <message>
+            <source>找到 %1 个圆点（%2 列 × %3 行），实测格距 %4 px，直径比约 %5（填的 %6）</source>
+            <translation>Found %1 dots (%2 columns × %3 rows), measured pitch %4 px, diameter ratio about %5 (entered %6)</translation>
+        </message>
+        <message>
+            <source>标定板检测失败：%1</source>
+            <translation>Calibration board detection failed: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>CalibPointSession</name>
         <message>
             <source>手输</source>
@@ -6008,6 +6131,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>This station has no intrinsics from a calibration-plate calibration; reprojection cannot be computed</translation>
         </message>
         <message>
+            <source>标定板标定失败：%1</source>
+            <translation>Calibration board calibration failed: %1</translation>
+        </message>
+        <message>
             <source>没选板描述文件（.descr / .cpd）</source>
             <translation>No plate description file chosen (.descr / .cpd)</translation>
         </message>
@@ -6050,6 +6177,14 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>第 %1 张：%2</source>
             <translation>Image %1: %2</translation>
+        </message>
+        <message>
+            <source>。标准 HALCON 板要有黑色外框和定向三角；没有外框的圆点板请把板型改成「对称圆点」或「非对称圆点」</source>
+            <translation>. A standard HALCON plate needs a black frame and an orientation triangle; for a dot board without a frame, set the board type to "Symmetric dots" or "Asymmetric dots"</translation>
+        </message>
+        <message>
+            <source>找到 %1 个点，要 %2 个</source>
+            <translation>Found %1 points, expected %2</translation>
         </message>
         <message>
             <source>测量面抬高：内部错误，输出为空</source>
@@ -18046,22 +18181,6 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>Pixel points matched one to one with machine coordinates (at least 3 pairs, 4 in projective mode). Suits robot picking and tilted views.</translation>
         </message>
         <message>
-            <source>标定板标定</source>
-            <translation>Calibration Plate</translation>
-        </message>
-        <message>
-            <source>多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。</source>
-            <translation>Several calibration plate images in different poses → intrinsics and distortion. The only way to correct lens distortion and image-plane tilt; choose it for precision measurement.</translation>
-        </message>
-        <message>
-            <source>编码棋盘格标定</source>
-            <translation>Coded checkerboard calibration</translation>
-        </message>
-        <message>
-            <source>DataMatrix 编码棋盘格（如 BH-CF240）：每个码自带格坐标，板可以拍不全、不要板描述文件，填格距即可。其余与标定板标定相同，同样纠正畸变。</source>
-            <translation>DataMatrix-coded checkerboard (e.g. BH-CF240): every code carries its grid coordinates, so the plate may be partly out of view and no plate description file is needed — just enter the cell pitch. Otherwise the same as plate calibration, and it corrects distortion as well.</translation>
-        </message>
-        <message>
             <source>这个工位已有标定：%1（做完本向导会覆盖）</source>
             <translation>This station already has a calibration: %1 (finishing this wizard overwrites it)</translation>
         </message>
@@ -18118,6 +18237,42 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>Click the point for row %1 on the right image</translation>
         </message>
         <message>
+            <source>HALCON 标准板（.descr / .cpd）</source>
+            <translation>HALCON standard plate (.descr / .cpd)</translation>
+        </message>
+        <message>
+            <source>棋盘格</source>
+            <translation>Chessboard</translation>
+        </message>
+        <message>
+            <source>对称圆点</source>
+            <translation>Symmetric dots</translation>
+        </message>
+        <message>
+            <source>非对称圆点</source>
+            <translation>Asymmetric dots</translation>
+        </message>
+        <message>
+            <source>DM 码棋盘格</source>
+            <translation>DM-code chessboard</translation>
+        </message>
+        <message>
+            <source>Halcon 风格圆点板（下一版支持）</source>
+            <translation>Halcon-style dot board (next version)</translation>
+        </message>
+        <message>
+            <source>AlignSim 的 Halcon 风格圆点板（带外框与定向三角）下一版支持；眼下可按 AlignSim 给的 gen_caltab 参数生成 .descr，选「HALCON 标准板」</source>
+            <translation>AlignSim's Halcon-style dot board (with frame and orientation triangle) is supported in the next version; for now generate a .descr from the gen_caltab parameters AlignSim gives and choose "HALCON standard plate"</translation>
+        </message>
+        <message>
+            <source>照手上的板选：AlignSim 生成的板都在这里</source>
+            <translation>Pick the board you have: every board AlignSim generates is here</translation>
+        </message>
+        <message>
+            <source>板型</source>
+            <translation>Board type</translation>
+        </message>
+        <message>
             <source>选目录…</source>
             <translation>Choose Folder…</translation>
         </message>
@@ -18128,6 +18283,46 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
         <message>
             <source>选标定板图集目录</source>
             <translation>Choose Plate Image Folder</translation>
+        </message>
+        <message>
+            <source>每行几个：棋盘格填方格数，圆点填每行圆数（与 AlignSim「列数」相同）</source>
+            <translation>How many per row: squares for a chessboard, dots per row for dot boards (same as AlignSim "Columns")</translation>
+        </message>
+        <message>
+            <source>列数</source>
+            <translation>Columns</translation>
+        </message>
+        <message>
+            <source>几行：棋盘格填方格行数，圆点填圆的行数（与 AlignSim「行数」相同）</source>
+            <translation>How many rows: rows of squares for a chessboard, rows of dots for dot boards (same as AlignSim "Rows")</translation>
+        </message>
+        <message>
+            <source>行数</source>
+            <translation>Rows</translation>
+        </message>
+        <message>
+            <source>格距</source>
+            <translation>Pitch</translation>
+        </message>
+        <message>
+            <source>圆直径 / 格距（AlignSim「直径比」）：只作检测参考，求解按图上实测的圆大小算</source>
+            <translation>Dot diameter / pitch (AlignSim "Diameter ratio"): only a detection hint, the solve uses the dot size measured in the images</translation>
+        </message>
+        <message>
+            <source>直径比</source>
+            <translation>Diameter ratio</translation>
+        </message>
+        <message>
+            <source>反色（白点黑底 / 左上角是白格）</source>
+            <translation>Invert (white dots on black / top-left square white)</translation>
+        </message>
+        <message>
+            <source>AlignSim「反色」勾了就勾：圆点板按它分黑白，棋盘格按它认左上角方格</source>
+            <translation>Check it if AlignSim "Invert" is checked: dot boards are split into black and white by it, chessboards find the top-left square by it</translation>
+        </message>
+        <message>
+            <source>方向</source>
+            <translation>Direction</translation>
         </message>
         <message>
             <source>从列表去掉选中的图：采来的连文件一起删；选目录来的不删你的文件</source>
@@ -18180,6 +18375,14 @@ unchecked</translation>
             <translation>Plate images (several poses)</translation>
         </message>
         <message>
+            <source>标定板（多姿态，求内参与畸变）</source>
+            <translation>Calibration board (multi-pose, intrinsics and distortion)</translation>
+        </message>
+        <message>
+            <source>多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。下一步选板型：HALCON 标准板、棋盘格、对称 / 非对称圆点、DM 码棋盘格（AlignSim 生成的板都在）。</source>
+            <translation>Several board images in different poses → intrinsics and distortion. The only way to correct lens distortion and sensor tilt; choose it for precision measurement. Next step: pick the board type — HALCON standard plate, chessboard, symmetric / asymmetric dots, DM-code chessboard (every board AlignSim generates is there).</translation>
+        </message>
+        <message>
             <source>从哪台相机采（对位工位列出位置表里用到的相机）</source>
             <translation>Camera to grab from (an alignment station lists the cameras its positions use)</translation>
         </message>
@@ -18210,10 +18413,6 @@ unchecked</translation>
         <message>
             <source>相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）</source>
             <translation>Distance between neighboring corners, as printed on the plate (1 mm for BH-CF240)</translation>
-        </message>
-        <message>
-            <source>格距（编码棋盘格）</source>
-            <translation>Cell pitch (coded checkerboard)</translation>
         </message>
         <message>
             <source>镜头型号</source>
@@ -18346,6 +18545,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Hold-out validation is not supported for coded checkerboards yet: use the physical check below</translation>
         </message>
         <message>
+            <source>棋盘格 / 圆点阵列暂不支持留出法：请用下面的实物校验</source>
+            <translation>Chessboards / dot grids do not support hold-out validation yet: use the physical check below</translation>
+        </message>
+        <message>
             <source>留出法只对标定板模式有意义</source>
             <translation>Hold-out verification only makes sense in plate mode</translation>
         </message>
@@ -18384,6 +18587,34 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>写文件失败：%1</source>
             <translation>Failed to write file: %1</translation>
+        </message>
+        <message>
+            <source>圆心距</source>
+            <translation>Dot spacing</translation>
+        </message>
+        <message>
+            <source>方格边长（AlignSim 的「格距」换成 mm）</source>
+            <translation>Square size (AlignSim "Pitch" converted to mm)</translation>
+        </message>
+        <message>
+            <source>原点：左上角黑格（反色时白格）右下角那个内角点，行沿板的 x 方向；行数与列数之和为偶数时板转 180° 认不出，按「图上最靠左上的点为原点、行沿图像 x 增大」定</source>
+            <translation>Origin: the inner corner at the bottom-right of the top-left black square (white when inverted), rows along the board's x; when rows + columns is even a 180° turn cannot be told apart, so the rule "top-left-most point in the image is the origin, rows run along increasing image x" applies</translation>
+        </message>
+        <message>
+            <source>相邻圆心距（AlignSim 的「格距」换成 mm）</source>
+            <translation>Spacing between neighboring dot centers (AlignSim "Pitch" converted to mm)</translation>
+        </message>
+        <message>
+            <source>原点：图上最靠左上的那个圆，行沿图像 x 增大（对称板转 180° 与自己重合，只能这样定；只改板坐标朝向，不影响内参）</source>
+            <translation>Origin: the top-left-most dot in the image, rows along increasing image x (a symmetric board looks the same turned 180°, so this is the only rule; it only changes the board axes, not the intrinsics)</translation>
+        </message>
+        <message>
+            <source>AlignSim 的「格距」换成 mm：同行相邻圆心距是它的 2 倍、上下两行错开它 1 倍</source>
+            <translation>AlignSim "Pitch" converted to mm: neighboring dots in a row are 2× apart, adjacent rows are offset by 1×</translation>
+        </message>
+        <message>
+            <source>原点：第 0 行第 0 个圆，交错排布自带方向（行数为偶数时转 180° 认不出，按图上最靠左上的点定）</source>
+            <translation>Origin: dot 0 of row 0; the staggered layout carries its own direction (with an even number of rows a 180° turn cannot be told apart, so the top-left-most dot in the image is used)</translation>
         </message>
         <message>
             <source>%1 张（找到板 %2 张）</source>
@@ -18571,6 +18802,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>找到 %1 个角点</source>
             <translation>Found %1 corners</translation>
+        </message>
+        <message>
+            <source>找到 %1 个角点（行列已排好）</source>
+            <translation>Found %1 corners (rows and columns sorted)</translation>
+        </message>
+        <message>
+            <source>找到 %1 个圆点（行列已排好）</source>
+            <translation>Found %1 dots (rows and columns sorted)</translation>
         </message>
         <message>
             <source>找到 %1 个标志点（放宽平滑才找到：偏噪或偏暗，建议重拍）</source>

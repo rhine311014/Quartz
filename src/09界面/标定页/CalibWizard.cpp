@@ -24,6 +24,7 @@
 #include <algorithm>         // 20261107 ZJH std::sort / std::unique / std::min / std::max
 #include <QCheckBox>
 #include <QComboBox>
+#include <QStandardItemModel>   // 20261107 ZJH 板型下拉里「下一版支持」那一项灰着
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -169,8 +170,7 @@ void CalibWizard::showEvent(QShowEvent* pEvent) {
 // 20261031 ZJH 看哪颗单选钮选中，交回当前模式
 CalibWizardMode CalibWizard::mode() const {
     if (m_pRadNPoint->isChecked()) return CalibWizardMode::NPoint;     // 20261031 ZJH 九点
-    if (m_pRadPlate->isChecked()) return CalibWizardMode::Plate;       // 20261031 ZJH 标定板
-    if (m_pRadCoded->isChecked()) return CalibWizardMode::CodedBoard;  // 20260929 ZJH 新增
+    if (m_pRadPlate->isChecked()) return calibModeForBoard(boardChoice());   // 20261107 ZJH 标定板：按板型下拉分到 Plate / CodedBoard / GridBoard
     return CalibWizardMode::Scale;  // 20261031 ZJH 都没选中时按比例（缺省就选着比例）
 }
 
@@ -203,15 +203,12 @@ QWidget* CalibWizard::buildModePage() {
     addCard(m_pRadNPoint, CalibWizardMode::NPoint, tr("九点标定"),
             tr("像素点与机械坐标一一对应（至少 3 对，投影模式 4 对）。适合机械手抓取、有视角倾斜的场合。"));
     // 20261031 ZJH 标定板标定卡
-    addCard(m_pRadPlate, CalibWizardMode::Plate, tr("标定板标定"),
-            tr("多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。"));
-    // 20260929 ZJH 编码棋盘格：求解器 09-13 就有，向导一直没入口；生产板 BH-CF240 就是这种
-    addCard(m_pRadCoded, CalibWizardMode::CodedBoard, tr("编码棋盘格标定"),
-            tr("DataMatrix 编码棋盘格（如 BH-CF240）：每个码自带格坐标，板可以拍不全、不要板描述文件，填格距即可。"
-                           "其余与标定板标定相同，同样纠正畸变。"));
+    // 20261107 ZJH 原「标定板」与「编码棋盘格」两张卡合成这一张（用户 11-07「要支持 AlignSim 所有的标定板」）：板型到第 ② 步的下拉里选
+    addCard(m_pRadPlate, CalibWizardMode::Plate, tr("标定板（多姿态，求内参与畸变）"),
+            tr("多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。"
+               "下一步选板型：HALCON 标准板、棋盘格、对称 / 非对称圆点、DM 码棋盘格（AlignSim 生成的板都在）。"));
     m_pRadScale->setChecked(true);  // 20261031 ZJH 缺省选比例
     m_pRadPlate->setObjectName(QStringLiteral("calibModePlate"));   // 20261107 ZJH 对象名（用例按名找）
-    m_pRadCoded->setObjectName(QStringLiteral("calibModeCoded"));   // 20261107 ZJH 对象名（用例按名找）
     // 20261031 ZJH 工位已有标定：提示做完本向导会覆盖
     if (!m_strExisting.isEmpty()) {
         // 20261031 ZJH 已有的标定文件名写进提示
@@ -289,6 +286,25 @@ QWidget* CalibWizard::buildInputPage() {
         auto* pW = new QWidget(pPage);  // 20261031 ZJH 板输入页（标定板与编码棋盘格共用）
         auto* pForm = new QFormLayout(pW);  // 20261031 ZJH 表单：一行一项
         m_pBoardForm = pForm;  // 20260929 ZJH 编码棋盘格共用这张表单，goTo 里按模式藏行
+        // 20261107 ZJH 第一行「板型」：照手上的板选（项数据 = CalibBoardChoice，顺序即枚举顺序）
+        m_pBoardType = new QComboBox(pW);   // 20261107 ZJH 板型下拉
+        m_pBoardType->setObjectName(QStringLiteral("calibBoardType"));   // 20261107 ZJH 对象名（用例按名找）
+        m_pBoardType->addItem(tr("HALCON 标准板（.descr / .cpd）"), static_cast<int>(CalibBoardChoice::HalconPlate));   // 20261107 ZJH 原「标定板」
+        m_pBoardType->addItem(tr("棋盘格"), static_cast<int>(CalibBoardChoice::Chessboard));                         // 20261107 ZJH 棋盘格
+        m_pBoardType->addItem(tr("对称圆点"), static_cast<int>(CalibBoardChoice::CircleSymmetric));                  // 20261107 ZJH 对称圆点阵列
+        m_pBoardType->addItem(tr("非对称圆点"), static_cast<int>(CalibBoardChoice::CircleAsymmetric));               // 20261107 ZJH 非对称圆点阵列
+        m_pBoardType->addItem(tr("DM 码棋盘格"), static_cast<int>(CalibBoardChoice::DmChessboard));                  // 20261107 ZJH 原「编码棋盘格」
+        m_pBoardType->addItem(tr("Halcon 风格圆点板（下一版支持）"), static_cast<int>(CalibBoardChoice::HalconCircle));   // 20261107 ZJH 下一版
+        {
+            const int nHc = m_pBoardType->count() - 1;   // 20261107 ZJH Halcon 风格圆点板那一项
+            // 20261107 ZJH 下一版才支持：留在下拉里让人知道有这种板，但灰着选不了
+            if (auto* pModel = qobject_cast<QStandardItemModel*>(m_pBoardType->model())) { if (QStandardItem* pItem = pModel->item(nHc)) pItem->setEnabled(false); }
+            // 20261107 ZJH 悬停说明眼下怎么办
+            m_pBoardType->setItemData(nHc, tr("AlignSim 的 Halcon 风格圆点板（带外框与定向三角）下一版支持；眼下可按 AlignSim 给的 gen_caltab 参数生成 .descr，选「HALCON 标准板」"),
+                                      Qt::ToolTipRole);
+        }
+        m_pBoardType->setToolTip(tr("照手上的板选：AlignSim 生成的板都在这里"));   // 20261107 ZJH 悬停说明
+        pForm->addRow(tr("板型"), m_pBoardType);   // 20261107 ZJH 表单第一行
         auto* pDirRow = new QHBoxLayout;    // 20261031 ZJH 图集目录一行：路径框、选目录、张数
         m_pImageDir = new QLineEdit(pW); m_pImageDir->setReadOnly(true);  // 20261031 ZJH 路径框只读，只能经「选目录」填
         auto* pPickDir = new QPushButton(tr("选目录…"), pW);                 // 20261031 ZJH 弹出选目录框
@@ -333,11 +349,36 @@ QWidget* CalibWizard::buildInputPage() {
         pDescrRow->addWidget(m_pDescr, 1); pDescrRow->addWidget(pPickDescr);  // 20261031 ZJH 路径框吃掉余宽，浏览按钮在右
         pForm->addRow(tr("板描述文件"), pDescrRow);                   // 20261031 ZJH 板描述文件这一行
         m_pDescrRow = pDescrRow;  // 20260929 ZJH 编码棋盘格不要板描述文件，这一行要能藏
+        // 20261107 ZJH 列数 / 行数（棋盘格与圆点板；字照 AlignSim「列数 / 行数」，缺省对上 AlignSim 缺省 10 × 7）
+        m_pCols = new QSpinBox(pW); m_pCols->setRange(3, 200); m_pCols->setValue(10);   // 20261107 ZJH 列数：3 起（内部方格 / 排格要 3 起）
+        m_pCols->setObjectName(QStringLiteral("calibCols"));                           // 20261107 ZJH 对象名（用例按名找）
+        m_pCols->setToolTip(tr("每行几个：棋盘格填方格数，圆点填每行圆数（与 AlignSim「列数」相同）"));   // 20261107 ZJH 悬停说明
+        pForm->addRow(tr("列数"), m_pCols);                                            // 20261107 ZJH 列数一行
+        m_pRows = new QSpinBox(pW); m_pRows->setRange(3, 200); m_pRows->setValue(7);   // 20261107 ZJH 行数
+        m_pRows->setObjectName(QStringLiteral("calibRows"));                           // 20261107 ZJH 对象名（用例按名找）
+        m_pRows->setToolTip(tr("几行：棋盘格填方格行数，圆点填圆的行数（与 AlignSim「行数」相同）"));     // 20261107 ZJH 悬停说明
+        pForm->addRow(tr("行数"), m_pRows);                                            // 20261107 ZJH 行数一行
         // 20260929 ZJH 编码棋盘格的格距：码里的数字是「格」，乘格距才是毫米
+        // 20261107 ZJH 棋盘格 / 圆点板共用这一格（标签按板型换「格距」/「圆心距」，悬停说明也换，见 updateBoardRows）
         m_pCellPitch = new QDoubleSpinBox(pW); m_pCellPitch->setRange(0.001, 1000.0); m_pCellPitch->setDecimals(4); m_pCellPitch->setValue(1.0); m_pCellPitch->setSuffix(QStringLiteral(" mm"));
         // 20261031 ZJH 悬停说明格距怎么填
         m_pCellPitch->setToolTip(tr("相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）"));
-        pForm->addRow(tr("格距（编码棋盘格）"), m_pCellPitch);  // 20261031 ZJH 格距这一行
+        pForm->addRow(tr("格距"), m_pCellPitch);  // 20261031 ZJH 格距这一行
+        // 20261107 ZJH 直径比（圆点板）：只作检测参考，求解按图上实测的圆大小算（圆心透视校正用实测的）
+        m_pCircleRatio = new QDoubleSpinBox(pW); m_pCircleRatio->setRange(0.1, 0.9); m_pCircleRatio->setDecimals(2); m_pCircleRatio->setSingleStep(0.05); m_pCircleRatio->setValue(0.5);
+        m_pCircleRatio->setObjectName(QStringLiteral("calibCircleRatio"));   // 20261107 ZJH 对象名（用例按名找）
+        m_pCircleRatio->setToolTip(tr("圆直径 / 格距（AlignSim「直径比」）：只作检测参考，求解按图上实测的圆大小算"));   // 20261107 ZJH 悬停说明
+        pForm->addRow(tr("直径比"), m_pCircleRatio);   // 20261107 ZJH 直径比一行
+        // 20261107 ZJH 反色（棋盘格与圆点板）
+        m_pInvert = new QCheckBox(tr("反色（白点黑底 / 左上角是白格）"), pW);
+        m_pInvert->setObjectName(QStringLiteral("calibInvert"));   // 20261107 ZJH 对象名（用例按名找）
+        m_pInvert->setToolTip(tr("AlignSim「反色」勾了就勾：圆点板按它分黑白，棋盘格按它认左上角方格"));   // 20261107 ZJH 悬停说明
+        pForm->addRow(QString(), m_pInvert);   // 20261107 ZJH 反色一行（勾选框自带字）
+        // 20261107 ZJH 方向说明：对称板转 180° 与自己重合，原点怎么定写在页上（updateBoardRows 按板型写字）
+        m_pBoardNote = new QLabel(pW);
+        m_pBoardNote->setObjectName(QStringLiteral("calibBoardNote"));   // 20261107 ZJH 对象名（用例按名找）
+        m_pBoardNote->setWordWrap(true);                                 // 20261107 ZJH 长句折行
+        pForm->addRow(tr("方向"), m_pBoardNote);                         // 20261107 ZJH 方向一行
         m_pCamType = new QComboBox(pW);                // 20261031 ZJH 镜头型号下拉
         m_pCamType->addItems(vision::calibCameraTypes());  // 20261031 ZJH 型号清单取自求解器支持的相机模型
         pForm->addRow(tr("镜头型号"), m_pCamType);             // 20261031 ZJH 镜头型号这一行
@@ -384,6 +425,13 @@ QWidget* CalibWizard::buildInputPage() {
         connect(m_pFocus, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });           // 20261107 ZJH 改焦距
         connect(m_pMagnification, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });   // 20261107 ZJH 改放大倍率
         connect(m_pPixelUm, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });         // 20261107 ZJH 改像元尺寸
+        // 20261107 ZJH 换板型：表单行跟着露 / 藏，缩略图标记按新口径（换回原板型标记回来）
+        connect(m_pBoardType, &QComboBox::currentIndexChanged, this, [this] { updateBoardRows(); refreshShotList(); });
+        connect(m_pCols, &QSpinBox::valueChanged, this, [this] { refreshShotList(); });                 // 20261107 ZJH 改列数
+        connect(m_pRows, &QSpinBox::valueChanged, this, [this] { refreshShotList(); });                 // 20261107 ZJH 改行数
+        connect(m_pCircleRatio, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });    // 20261107 ZJH 改直径比
+        connect(m_pInvert, &QCheckBox::toggled, this, [this] { refreshShotList(); });                   // 20261107 ZJH 改反色
+        updateBoardRows();   // 20261107 ZJH 缺省 HALCON 标准板：先按它露行
     }
     pLayout->addWidget(m_pInputStack, 1);             // 20261031 ZJH 叠放吃掉整页高度
     return pPage;  // 20261031 ZJH 交回输入页
@@ -394,10 +442,12 @@ QWidget* CalibWizard::buildSolvePage() {
     auto* pPage = new QWidget(this);  // 20261031 ZJH 计算页本体
     auto* pLayout = new QVBoxLayout(pPage);  // 20261031 ZJH 自上而下：按钮、结果
     auto* pRun = new QPushButton(tr("开始计算"), pPage);  // 20261031 ZJH 开始计算按钮
+    pRun->setObjectName(QStringLiteral("calibSolve"));    // 20261107 ZJH 对象名（用例按名找）
     connect(pRun, &QPushButton::clicked, this, &CalibWizard::runSolve);  // 20261031 ZJH 点了就求解
     pLayout->addWidget(pRun);                // 20261031 ZJH 按钮摆最上面
     m_pSolveText = new QPlainTextEdit(pPage);         // 20261031 ZJH 求解结果文本区
     m_pSolveText->setReadOnly(true);                  // 20261031 ZJH 只读，只给人看
+    m_pSolveText->setObjectName(QStringLiteral("calibSolveText"));   // 20261107 ZJH 对象名（用例按名找）
     pLayout->addWidget(m_pSolveText, 1);              // 20261031 ZJH 结果区吃掉余下高度
     return pPage;  // 20261031 ZJH 交回计算页
 }
@@ -444,12 +494,10 @@ void CalibWizard::goTo(int nStep) {
     if (nStep == 1) {
         const CalibWizardMode m = mode();  // 当前选的模式
         // 20260929 ZJH 编码棋盘格与标定板共用第 3 张输入页（下标 2）；其余模式按枚举值对页
-        const bool bCoded = (m == CalibWizardMode::CodedBoard);
-        // 20261031 ZJH 两种板都翻到下标 2 那张，其余按枚举值对页
-        m_pInputStack->setCurrentIndex(bCoded ? static_cast<int>(CalibWizardMode::Plate) : static_cast<int>(m));
+        // 20261107 ZJH 几种板（HALCON 标准板 / DM 码棋盘格 / 无码规则板）都翻到下标 2 那张，其余按枚举值对页
+        m_pInputStack->setCurrentIndex(isBoardMode() ? static_cast<int>(CalibWizardMode::Plate) : static_cast<int>(m));
         // 20260929 ZJH 标定板要板描述文件、编码棋盘格要格距，各藏对方那一行（Qt 6.4 起 QFormLayout 能整行藏）
-        m_pBoardForm->setRowVisible(m_pDescrRow, !bCoded);
-        m_pBoardForm->setRowVisible(m_pCellPitch, bCoded);  // 20261031 ZJH 格距行只在编码棋盘格时显示
+        updateBoardRows();   // 20261107 ZJH 按板型露 / 藏（板描述文件、列数 / 行数、格距、直径比、反色、方向）
     }
     // 20261031 ZJH 进保存页：写明会写到哪、写进方案哪里，并附上求解摘要
     if (nStep == 4) {
@@ -511,12 +559,18 @@ bool CalibWizard::collectInput(QString* pErr) {
         break;
     }
     case CalibWizardMode::Plate:       // 20261031 ZJH 标定板：与下一行的编码棋盘格走同一段
-    case CalibWizardMode::CodedBoard: {  // 20260929 ZJH 两种板共用这一组输入；各自专用的那一项两个都收，求解时各取所需
+    case CalibWizardMode::CodedBoard:    // 20261031 ZJH 编码棋盘格：同下
+    case CalibWizardMode::GridBoard: {   // 20261107 ZJH 无码规则板：几种板共用这一组输入；各自专用的那一项都收，求解时各取所需
         fillBoardInput(&m_input);        // 20261107 ZJH 板描述 / 格距 / 板厚 / 工件高 / 镜头起始参数（与单张找板同一组，抽成一处）
         m_input.nRefPose = m_pRefPose->value() - 1;                // 20261031 ZJH 界面从 1 数，求解用下标，减 1
         m_input.dOriginDxMm = m_pOriginDx->value();                // 20261031 ZJH 原点 X 平移
         m_input.dOriginDyMm = m_pOriginDy->value();                // 20261031 ZJH 原点 Y 平移
         syncImagePaths();                // 20261107 ZJH 板图列表（采来的 + 选目录来的）→ 求解用的路径
+        // 20261107 ZJH 无码规则板：规格（行列数、格距、直径比）当场查，别等到求解才说
+        if (m_input.mode == CalibWizardMode::GridBoard) {
+            const QString strSpec = vision::calibGridBoardSpecProblem(m_input.gridBoard);   // 20261107 ZJH 规格问题
+            if (!strSpec.isEmpty()) { if (pErr) *pErr = strSpec; return false; }           // 20261107 ZJH 拦下
+        }
         // 20261031 ZJH 图少于 3 张：不够求解下限
         if (m_input.lstImagePaths.size() < 3) { if (pErr) *pErr = tr("标定板至少要 3 张图（现在 %1 张）").arg(m_input.lstImagePaths.size()); return false; }
         // 20261107 ZJH 能用的（找到板的 + 还没找过的）不够 3 张：说还差几张（已知没找到板的不算）
@@ -584,6 +638,8 @@ void CalibWizard::runSolve() {
 void CalibWizard::runHoldout() {
     // 20260929 ZJH 留出法目前只接圆点标定板（holdoutValidate 走 find_calib_object）；编码棋盘格说清楚，别让人以为按钮坏了
     if (m_input.mode == CalibWizardMode::CodedBoard) { m_pVerifyText->appendPlainText(tr("编码棋盘格暂不支持留出法：请用下面的实物校验")); return; }
+    // 20261107 ZJH 无码规则板同样走自定义标定物（不走 find_calib_object）：说清楚
+    if (m_input.mode == CalibWizardMode::GridBoard) { m_pVerifyText->appendPlainText(tr("棋盘格 / 圆点阵列暂不支持留出法：请用下面的实物校验")); return; }
     // 20261031 ZJH 不是标定板模式：说明并停
     if (m_input.mode != CalibWizardMode::Plate) { m_pVerifyText->appendPlainText(tr("留出法只对标定板模式有意义")); return; }
     // 20261031 ZJH 图少于 4 张：至少 3 张解、1 张量
@@ -696,13 +752,63 @@ void CalibWizard::updateGrabRow() {
 // 20261107 ZJH 当前是两种板之一
 bool CalibWizard::isBoardMode() const {
     const CalibWizardMode m = mode();   // 20261107 ZJH 当前模式
-    return m == CalibWizardMode::Plate || m == CalibWizardMode::CodedBoard;   // 20261107 ZJH 标定板或编码棋盘格
+    return m == CalibWizardMode::Plate || m == CalibWizardMode::CodedBoard || m == CalibWizardMode::GridBoard;   // 20261107 ZJH 几种板之一
+}
+
+// 20261107 ZJH 板型下拉当前选的板型（项数据）
+CalibBoardChoice CalibWizard::boardChoice() const {
+    return static_cast<CalibBoardChoice>(m_pBoardType->currentData().toInt());   // 20261107 ZJH 项数据就是枚举值
+}
+
+// 20261107 ZJH 按板型露 / 藏表单行：HALCON 标准板 = 板描述文件；DM 码棋盘格 = 格距；棋盘格 = 列数 / 行数 / 格距 / 反色 / 方向；圆点 = 再加直径比、标签换圆心距
+void CalibWizard::updateBoardRows() {
+    const CalibBoardChoice e = boardChoice();                                          // 20261107 ZJH 当前板型
+    const bool bHalcon = (calibModeForBoard(e) == CalibWizardMode::Plate);            // 20261107 ZJH HALCON 标准板（含下一版的 Halcon 风格圆点板）
+    const bool bDm = (e == CalibBoardChoice::DmChessboard);                            // 20261107 ZJH DM 码棋盘格
+    const bool bGrid = (calibModeForBoard(e) == CalibWizardMode::GridBoard);          // 20261107 ZJH 无码规则板
+    const bool bCircle = (e == CalibBoardChoice::CircleSymmetric || e == CalibBoardChoice::CircleAsymmetric);   // 20261107 ZJH 圆点板
+    m_pBoardForm->setRowVisible(m_pDescrRow, bHalcon);            // 20261107 ZJH 板描述文件：只 HALCON 标准板
+    m_pBoardForm->setRowVisible(m_pCols, bGrid);                  // 20261107 ZJH 列数：无码规则板
+    m_pBoardForm->setRowVisible(m_pRows, bGrid);                  // 20261107 ZJH 行数：无码规则板
+    m_pBoardForm->setRowVisible(m_pCellPitch, bGrid || bDm);      // 20261107 ZJH 格距 / 圆心距：无码规则板与 DM 码棋盘格
+    m_pBoardForm->setRowVisible(m_pCircleRatio, bCircle);         // 20261107 ZJH 直径比：圆点板
+    m_pBoardForm->setRowVisible(m_pInvert, bGrid);                // 20261107 ZJH 反色：无码规则板
+    m_pBoardForm->setRowVisible(m_pBoardNote, bGrid);             // 20261107 ZJH 方向说明：无码规则板
+    // 20261107 ZJH 格距那一行的标签：圆点板叫「圆心距」，棋盘格与 DM 码棋盘格叫「格距」
+    if (auto* pLabel = qobject_cast<QLabel*>(m_pBoardForm->labelForField(m_pCellPitch))) pLabel->setText(bCircle ? tr("圆心距") : tr("格距"));
+    // 20261107 ZJH 悬停说明与方向说明按板型写
+    switch (e) {
+    case CalibBoardChoice::Chessboard:   // 20261107 ZJH 棋盘格
+        m_pCellPitch->setToolTip(tr("方格边长（AlignSim 的「格距」换成 mm）"));
+        m_pBoardNote->setText(tr("原点：左上角黑格（反色时白格）右下角那个内角点，行沿板的 x 方向；"
+                                 "行数与列数之和为偶数时板转 180° 认不出，按「图上最靠左上的点为原点、行沿图像 x 增大」定"));
+        break;
+    case CalibBoardChoice::CircleSymmetric:   // 20261107 ZJH 对称圆点
+        m_pCellPitch->setToolTip(tr("相邻圆心距（AlignSim 的「格距」换成 mm）"));
+        m_pBoardNote->setText(tr("原点：图上最靠左上的那个圆，行沿图像 x 增大（对称板转 180° 与自己重合，只能这样定；只改板坐标朝向，不影响内参）"));
+        break;
+    case CalibBoardChoice::CircleAsymmetric:   // 20261107 ZJH 非对称圆点
+        m_pCellPitch->setToolTip(tr("AlignSim 的「格距」换成 mm：同行相邻圆心距是它的 2 倍、上下两行错开它 1 倍"));
+        m_pBoardNote->setText(tr("原点：第 0 行第 0 个圆，交错排布自带方向（行数为偶数时转 180° 认不出，按图上最靠左上的点定）"));
+        break;
+    case CalibBoardChoice::HalconPlate:    // 20261107 ZJH HALCON 标准板：格距不露
+    case CalibBoardChoice::DmChessboard:   // 20261107 ZJH DM 码棋盘格：原来那句
+    case CalibBoardChoice::HalconCircle:   // 20261107 ZJH 下一版
+        m_pCellPitch->setToolTip(tr("相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）"));
+        m_pBoardNote->clear();
+        break;
+    }
 }
 
 // 20261107 ZJH 当前找板参数的口径：一张图按哪套参数找的板，对得上才作数
 QString CalibWizard::boardCheckKey() const {
     // 20261107 ZJH 编码棋盘格只看格距
     if (mode() == CalibWizardMode::CodedBoard) return QStringLiteral("coded|%1").arg(m_pCellPitch->value(), 0, 'g', 12);
+    // 20261107 ZJH 无码规则板：板型 + 行列数 + 格距 + 直径比 + 反色（检测只看图与这些，不看镜头参数）
+    if (mode() == CalibWizardMode::GridBoard) {
+        return QStringLiteral("grid|%1|%2|%3|%4|%5|%6").arg(static_cast<int>(boardChoice())).arg(m_pCols->value()).arg(m_pRows->value())
+            .arg(m_pCellPitch->value(), 0, 'g', 12).arg(m_pCircleRatio->value(), 0, 'g', 12).arg(m_pInvert->isChecked() ? 1 : 0);   // 20261107 ZJH 交回口径串
+    }
     // 20261107 ZJH 标定板：板描述文件 + 镜头起始参数（findPlateOne 用的就是这几项）
     return QStringLiteral("plate|%1|%2|%3|%4|%5")
         .arg(m_pDescr->text().trimmed(), m_pCamType->currentText())
@@ -722,6 +828,13 @@ void CalibWizard::fillBoardInput(CalibWizardInput* pIn) const {
     pIn->setup.dFocusMm = m_pFocus->value();               // 20261031 ZJH 焦距（mm）
     pIn->setup.dMagnification = m_pMagnification->value(); // 20261031 ZJH 放大倍率
     pIn->setup.dPixelSizeUm = m_pPixelUm->value();         // 20261031 ZJH 像元尺寸（µm）
+    // 20261107 ZJH 无码规则板的规格（只 GridBoard 用；格距与 DM 码棋盘格共用一格）
+    pIn->gridBoard.eType = calibGridTypeForBoard(boardChoice());   // 20261107 ZJH 板型
+    pIn->gridBoard.nCols = m_pCols->value();                     // 20261107 ZJH 列数
+    pIn->gridBoard.nRows = m_pRows->value();                     // 20261107 ZJH 行数
+    pIn->gridBoard.dPitchMm = m_pCellPitch->value();             // 20261107 ZJH 格距 / 圆心距
+    pIn->gridBoard.dCircleRatio = m_pCircleRatio->value();       // 20261107 ZJH 直径比
+    pIn->gridBoard.bInvert = m_pInvert->isChecked();             // 20261107 ZJH 反色
 }
 
 // 20261107 ZJH 一张板图此刻的标记
@@ -743,8 +856,8 @@ void CalibWizard::checkShot(int nIdx, const HalconCpp::HImage& hoImage) {
     BoardShot& s = m_vecShots[nIdx];                      // 20261107 ZJH 这一张
     s.strCheckKey = boardCheckKey();                      // 20261107 ZJH 记下按哪套参数找的
     s.bFound = r.bOk;                                     // 20261107 ZJH 找没找到
-    s.strNote = calibFindNote(r, in.mode);                // 20261107 ZJH 一句话（找到 N 点 / 没找到：原因）
-    s.vecOverlays = calibFindOverlays(r, in.mode, nWidth);   // 20261107 ZJH 画在图上的结果
+    s.strNote = calibFindNote(r, in.mode, in.gridBoard.eType);   // 20261107 ZJH 一句话（找到 N 点 / 没找到：原因；无码规则板说圆点或角点）
+    s.vecOverlays = calibFindOverlays(r, in.mode, nWidth, in.gridBoard.eType);   // 20261107 ZJH 画在图上的结果
 }
 
 // 20261107 ZJH 能用的板图不够 3 张时那句话

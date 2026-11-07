@@ -17,9 +17,27 @@ namespace quartz::ui {
 
 // 20260929 ZJH 讲义精读 P1 段 5：加编码棋盘格模式（生产板 BH-CF240 就是这种板，此前求解器有、向导没有入口）。
 // 加在**末尾**：向导按枚举值当输入页下标用，插在中间会让已有三种模式错页
-enum class CalibWizardMode { Scale, NPoint, Plate, CodedBoard };
+// 20261107 ZJH 加 GridBoard（无码规则板：棋盘格 / 对称圆点 / 非对称圆点，AlignSim 的板），同样加在末尾。
+// 向导第 ① 步「标定板」一张卡、第 ② 步「板型」下拉：HALCON 标准板 → Plate、DM 码棋盘格 → CodedBoard、其余 → GridBoard（见 calibModeForBoard）。
+// 模式不落盘（标定文件记的是 CalibTable 的 plate 模式 + 一句板描述），老标定文件 / 老方案照旧能读
+enum class CalibWizardMode { Scale, NPoint, Plate, CodedBoard, GridBoard };
 
-QString calibWizardModeName(CalibWizardMode mode);   // 比例 / 九点 / 标定板 / 编码棋盘格
+QString calibWizardModeName(CalibWizardMode mode);   // 比例 / 九点 / 标定板 / 编码棋盘格 / 无码规则板
+
+// 20261107 ZJH 第 ② 步「板型」下拉的选项（顺序即下拉顺序；数值只在内存里用）
+enum class CalibBoardChoice {
+    HalconPlate,        // 20261107 ZJH HALCON 标准板（.descr / .cpd，原「标定板」）
+    Chessboard,         // 20261107 ZJH 棋盘格
+    CircleSymmetric,    // 20261107 ZJH 对称圆点
+    CircleAsymmetric,   // 20261107 ZJH 非对称圆点
+    DmChessboard,       // 20261107 ZJH DM 码棋盘格（原「编码棋盘格」）
+    HalconCircle,       // 20261107 ZJH AlignSim 的 Halcon 风格圆点板：下一版支持（这一版在下拉里灰着、选不了）
+};
+// 20261107 ZJH 板型 → 向导模式：HALCON 标准板 → Plate；DM 码棋盘格 → CodedBoard；棋盘格 / 两种圆点 → GridBoard；
+// Halcon 风格圆点板（下一版）暂归 Plate（它配套 gen_caltab 生成的 .descr，走 HALCON 标准板那条路）
+CalibWizardMode calibModeForBoard(CalibBoardChoice eChoice);
+// 20261107 ZJH 板型 → 无码规则板的板型（只对棋盘格 / 两种圆点有意义，其余交回对称圆点）
+vision::CalibGridBoardType calibGridTypeForBoard(CalibBoardChoice eChoice);
 
 // 20260915 ZJH 三种模式的输入放一个结构里：向导各页往里填，最后一步一次性交给 solveWizard
 struct CalibWizardInput {
@@ -38,6 +56,8 @@ struct CalibWizardInput {
     double dOriginDxMm = 0.0;                 // 20261031 ZJH 世界原点相对板原点的 X 平移（mm）
     double dOriginDyMm = 0.0;        // 20261031 ZJH 世界原点相对板原点的 Y 平移（mm）
     double dCellPitchMm = 1.0;       // 20260929 ZJH 编码棋盘格的格距（mm），标定板不用
+    // 20261107 ZJH 无码规则板（GridBoard）的规格：板型、行列数、格距 / 圆心距、直径比、反色（缺省对上 AlignSim：对称圆点 10 × 7、直径比 0.5）
+    vision::CalibGridBoardSpec gridBoard;
     // 20260929 ZJH 测量面高度补偿（含义见 CalibPlateInput）：两个都从放置面量起，都为 0 = 就在板面上量
     double dPlateThicknessMm = 0.0;  // 标定板厚度
     double dPartHeightMm = 0.0;      // 工件被测面高度
@@ -69,13 +89,16 @@ QString calibImageDirFor(const QString& strStation);
 // 序号 = 文件夹里已有 calib_<数字>_ 开头文件的最大号 + 1（删过的号不复用）——算出的名字一定还不在，绝不覆盖
 QString nextCalibImageName(const QString& strAbsDir, const QDateTime& dtNow);
 // 20261107 ZJH 单张找板：按 input.mode 分派——标定板走 CalibSolver::findPlateOne（板描述文件 + 镜头起始参数），
-// 编码棋盘格走 CalibSolver::findCodedBoardOne（格距）；比例 / 九点不找板（bOk=false 并说明）
+// 编码棋盘格走 CalibSolver::findCodedBoardOne（格距），无码规则板走 CalibSolver::findGridBoardOne（gridBoard 规格）；比例 / 九点不找板（bOk=false 并说明）
 vision::CalibBoardFindResult calibFindBoardOne(const CalibWizardInput& input, const HalconCpp::HImage& hoImage);
-// 20261107 ZJH 找板结果的一句话（缩略图悬停、提示行用）：找到 = 「找到 N 个标志点」（编码板说角点），没找到 = 「没找到板：原因」
-QString calibFindNote(const vision::CalibBoardFindResult& r, CalibWizardMode mode);
+// 20261107 ZJH 找板结果的一句话（缩略图悬停、提示行用）：找到 = 「找到 N 个标志点」（编码板说角点；无码规则板圆点说圆点、棋盘格说角点），没找到 = 「没找到板：原因」。
+// eGridType 只在 mode = GridBoard 时用
+QString calibFindNote(const vision::CalibBoardFindResult& r, CalibWizardMode mode,
+                      vision::CalibGridBoardType eGridType = vision::CalibGridBoardType::CircleSymmetric);
 // 20261107 ZJH 找板结果画在图上的图元：找到 = 标志点轮廓（没有轮廓时画点）+ 一行绿字写点数；没找到 = 一行红字写原因。
 // nImageWidth：这张图的宽（点的小圆半径随图幅放大，大图上也看得见）
-QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& r, CalibWizardMode mode, int nImageWidth);
+QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& r, CalibWizardMode mode, int nImageWidth,
+                                            vision::CalibGridBoardType eGridType = vision::CalibGridBoardType::CircleSymmetric);
 
 // 20261107 ZJH 能从哪台相机采：相机名 + 替它取图的工位（产线在跑时宿主拿这个工位的最近一帧）
 struct CalibGrabSource {

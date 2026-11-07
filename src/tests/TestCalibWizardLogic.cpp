@@ -5,6 +5,7 @@
 #include "Solution.h"     // 20261107 ZJH calibgrab：相机候选按方案算
 #include "AsmCreate.h"    // 20261107 ZJH calibgrab：建一个对位（装配）工位（createAssemblyStation / defaultAssemblyDef）
 #include "AsmTrunk.h"     // 20261107 ZJH calibgrab：位置工位名（positionStationName）
+#include "CalibBoardSynth.h"   // 20261107 ZJH boards：合成的对称圆点 / 棋盘格板图（已知真值）
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -437,4 +438,91 @@ TEST_CASE("CalibWizardLogic: calibgrab 相机候选——普通工位是自己�
     CHECK(vecAsmDisk[1] == CalibGrabSource{QStringLiteral("相机2"), quartz::assembly::positionStationName(QStringLiteral("对位1"), def.vecPositions[3].strName)});
     // 20261107 ZJH 不在方案里的工位：空
     CHECK(calibGrabSources(sol, QStringLiteral("没有这个")).isEmpty());
+}
+
+// ============================================================================
+// 20261107 ZJH boards（用户 11-07「要支持 AlignSim 所有的标定板」）：板型下拉 → 模式、无码规则板单张找板 / 一句话 / 求解入口
+// ============================================================================
+namespace {
+// 20261107 ZJH 合成一张 AlignSim 缺省板（10 × 7）：800×600、8 mm，板中心离镜头 16 cm，姿态 (α, β, γ)
+HImage synthBoardImage(quartz::vision::CalibGridBoardType e, double dAlpha, double dBeta, double dGamma) {
+    quartz::test::SynthCamera cam;   // 20261107 ZJH 缺省相机（800×600、8 mm、5 µm）
+    cam.dKappa = -2000.0;            // 20261107 ZJH 轻度桶形
+    quartz::test::SynthPose pose;    // 20261107 ZJH 位姿
+    pose.dTz = 0.16; pose.dAlpha = dAlpha; pose.dBeta = dBeta; pose.dGamma = dGamma;
+    CalibGridBoardSpec spec;         // 20261107 ZJH 缺省规格（10 × 7、直径比 0.5）
+    spec.eType = e;
+    spec.dPitchMm = 3.0;
+    quartz::test::SynthScene scene;  // 20261107 ZJH 轻噪声
+    scene.dNoiseSigma = 1.0;
+    return quartz::test::renderSynthBoard(spec, cam, pose, scene, nullptr);
+}
+}   // namespace
+
+TEST_CASE("CalibWizardLogic: boards 板型下拉映射到模式；无码规则板单张找板走 findGridBoardOne、一句话说圆点 / 角点；求解入口查张数与规格并跑通") {
+    // 20261107 ZJH ① 板型 → 模式 / 无码规则板板型
+    CHECK(calibModeForBoard(CalibBoardChoice::HalconPlate) == CalibWizardMode::Plate);
+    CHECK(calibModeForBoard(CalibBoardChoice::DmChessboard) == CalibWizardMode::CodedBoard);
+    CHECK(calibModeForBoard(CalibBoardChoice::Chessboard) == CalibWizardMode::GridBoard);
+    CHECK(calibModeForBoard(CalibBoardChoice::CircleSymmetric) == CalibWizardMode::GridBoard);
+    CHECK(calibModeForBoard(CalibBoardChoice::CircleAsymmetric) == CalibWizardMode::GridBoard);
+    CHECK(calibGridTypeForBoard(CalibBoardChoice::Chessboard) == CalibGridBoardType::Chessboard);
+    CHECK(calibGridTypeForBoard(CalibBoardChoice::CircleSymmetric) == CalibGridBoardType::CircleSymmetric);
+    CHECK(calibGridTypeForBoard(CalibBoardChoice::CircleAsymmetric) == CalibGridBoardType::CircleAsymmetric);
+    CHECK(calibWizardModeName(CalibWizardMode::GridBoard) == QStringLiteral("无码规则板"));
+    // 20261107 ZJH 缺省规格对上 AlignSim 缺省（10 × 7、直径比 0.5）
+    CalibWizardInput in;
+    CHECK(in.gridBoard.nCols == 10);
+    CHECK(in.gridBoard.nRows == 7);
+    CHECK(in.gridBoard.dCircleRatio == doctest::Approx(0.5));
+    // 20261107 ZJH ② 单张找板分派：与直接调 findGridBoardOne 同一结果；一句话说「找到 70 个圆点」，图上 70 个小圆 + 一行绿字
+    in.mode = CalibWizardMode::GridBoard;
+    in.gridBoard.dPitchMm = 3.0;
+    const HImage ho = synthBoardImage(CalibGridBoardType::CircleSymmetric, 5.0, -5.0, 3.0);
+    const CalibBoardFindResult r = calibFindBoardOne(in, ho);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    CHECK(r.vecPoints.size() == 70);
+    CHECK(r.vecPoints == CalibSolver::findGridBoardOne(in.gridBoard, ho).vecPoints);
+    CHECK(calibFindNote(r, CalibWizardMode::GridBoard, CalibGridBoardType::CircleSymmetric).contains(QStringLiteral("找到 70 个圆点")));
+    int nCircles = 0, nOkText = 0;   // 20261107 ZJH 小圆数、写着 70 的绿字数
+    for (const quartz::abi::OverlayItem& it : calibFindOverlays(r, CalibWizardMode::GridBoard, 800, CalibGridBoardType::CircleSymmetric)) {
+        if (it.kind == quartz::abi::OverlayKind::Circle) ++nCircles;
+        if (it.kind == quartz::abi::OverlayKind::Text && it.color == quartz::abi::OverlayColor::Ok && it.strText.contains(QStringLiteral("70"))) ++nOkText;
+    }
+    CHECK(nCircles == 70);
+    CHECK(nOkText == 1);
+    // 20261107 ZJH 棋盘格：说角点（内角点 9 × 6 = 54）
+    CalibWizardInput chess = in;
+    chess.gridBoard.eType = CalibGridBoardType::Chessboard;
+    const CalibBoardFindResult rc = calibFindBoardOne(chess, synthBoardImage(CalibGridBoardType::Chessboard, 5.0, -5.0, 3.0));
+    REQUIRE_MESSAGE(rc.bOk, rc.strError.toStdString());
+    CHECK(calibFindNote(rc, CalibWizardMode::GridBoard, CalibGridBoardType::Chessboard).contains(QStringLiteral("找到 54 个角点")));
+    // 20261107 ZJH 空白图：没找到，原因与检测器同一句
+    const CalibBoardFindResult rBlank = calibFindBoardOne(in, ho.ScaleImage(0.0, 128.0));
+    CHECK_FALSE(rBlank.bOk);
+    CHECK(calibFindNote(rBlank, CalibWizardMode::GridBoard).contains(rBlank.strError));
+    // 20261107 ZJH ③ 求解入口：不足 3 张、规格不合法要说清；3 张合成图跑通、摘要说检出 3 张
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const double arrPose[3][3] = {{5.0, -5.0, 3.0}, {28.0, 0.0, -4.0}, {0.0, 28.0, 8.0}};   // 20261107 ZJH 三个姿态
+    for (int i = 0; i < 3; ++i) {
+        const QString strPath = tmp.filePath(QStringLiteral("grid_%1.png").arg(i));
+        synthBoardImage(CalibGridBoardType::CircleSymmetric, arrPose[i][0], arrPose[i][1], arrPose[i][2]).WriteImage("png", 0, strPath.toUtf8().constData());
+        in.lstImagePaths << strPath;
+    }
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 8.0;
+    in.setup.dPixelSizeUm = 5.0;
+    CalibWizardInput few = in;
+    few.lstImagePaths.resize(2);
+    CalibTable table;
+    CHECK(solveWizard(few, &table).strError.contains(QStringLiteral("至少要 3 张")));
+    CalibWizardInput bad = in;
+    bad.gridBoard.dPitchMm = 0.0;
+    CHECK(solveWizard(bad, &table).strError.contains(QStringLiteral("格距")));
+    const CalibWizardOutcome out = solveWizard(in, &table);
+    REQUIRE_MESSAGE(out.bOk, out.strError.toStdString());
+    CHECK(out.report.nUsedPoses == 3);
+    CHECK(out.lstSummary.join(QLatin1Char('|')).contains(QStringLiteral("检出标定板：3 张")));
+    CHECK(table.plate().strPlateDescr.contains(QStringLiteral("对称圆点 10×7，圆心距 3 mm")));   // 20261107 ZJH 规格原样交到求解器
 }

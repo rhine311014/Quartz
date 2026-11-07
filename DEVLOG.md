@@ -2,6 +2,12 @@
 
 ## [2026-11-07]
 
+### 23:55 - 标定板型下拉与三种网格板
+- **修改文件**: `src/01视觉内核/CalibGridBoard.h/.cpp`（新增）、`CalibSolver.h/.cpp`、`CalibQuality.h/.cpp`、`CalibCodedBoard.h`、`CMakeLists.txt`、`src/09界面/标定页/CalibWizard.h/.cpp`、`CalibWizardLogic.h/.cpp`、`src/tests/CalibBoardSynth.h/.cpp`（新增）、`TestCalibGridBoard.cpp`（新增）、`TestCalibWizardLogic.cpp`、`TestToolFlowUi.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-07 在 AlignSim 拍屏台上采「对称圆点阵列」（无外框）报 #8404，要求「支持 AlignSim 所有的标定板」。第一段：向导 ① 的「标定板 / 编码棋盘格」合成一张卡，② 第一行「板型」下拉（HALCON 标准板 / 棋盘格 / 对称圆点 / 非对称圆点 / DM 码棋盘格 / Halcon 风格圆点板〔下一段〕），按板型只露要填的参数（列数、行数、格距、直径比、反色、方向）。新检测器：圆点（阈值 + 形状筛 + 覆盖率加权重心）、棋盘格（鞍点 + 梯度正交细化），近邻长格片认出行列、唯一匹配；对称板方向按左上那个点定、棋盘格用左上黑格去歧义；反色勾错直接说「反过来能找全」。求解复用编码板的自定义标定物路，加圆心透视偏差校正；HALCON 标准板 #8404 而图里有成格圆点时提示改板型。实拍图 10×7 找全 70 点；合成图单点误差 ≤0.043 px（圆点）/ 0.064 px（棋盘格）
+- **关联功能**: 标定页向导
+
 ### 21:15 - 标定向导多姿态板图能从相机采
 - **修改文件**: `src/01视觉内核/CalibSolver.h/.cpp`、`src/09界面/标定页/CalibWizard.h/.cpp`、`CalibWizardLogic.h/.cpp`、`src/09界面/运行画面/HalconView.h`、`src/10应用/main.cpp`、`src/tests/TestCalibWizardLogic.cpp`、`TestToolFlowUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

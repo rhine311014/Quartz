@@ -8,6 +8,8 @@
 // 非界面部分在 CalibWizardLogic（有用例）。像素点选走 HalconView 的 pixelClicked（本轮加的信号）
 // 20261107 ZJH 第 ② 步两种板加「从相机采一张」（用户 11-07「这个内参标定不能直接相机采图做标定」）：宿主经 setGrabHooks 交候选相机与取帧函数，
 // 每点一次抓一帧存进 recipes/<工位>.calibimages/、当场找一遍板；右侧显示刚采的那张（带找板结果），下面一条缩略图标「找到 / 没找到」、可删
+// 20261107 ZJH 用户 11-07「要支持 AlignSim 所有的标定板，这些都是现场用到的」：① 的「标定板」与「编码棋盘格」两张卡合成一张「标定板（多姿态）」，
+// ② 第一行「板型」下拉（HALCON 标准板 / 棋盘格 / 对称圆点 / 非对称圆点 / DM 码棋盘格 / Halcon 风格圆点板〔下一版，灰着〕），按板型只露它要的参数
 #include "CalibWizardLogic.h"
 #include "Frame.h"
 
@@ -87,8 +89,10 @@ private:
     // 20261107 ZJH 抓到（或没抓到）一帧：存盘、当场找板、进列表、右侧显示
     void     onGrabbed(const CalibGrabSource& src, const abi::FramePtr& pFrame, const QString& strWhyNot, bool bFromLine);
     void     updateGrabRow();   // 20261107 ZJH 采图那一行：有没有钩子、几台相机、在不在采
-    bool     isBoardMode() const;          // 20261107 ZJH 当前是两种板之一
-    QString  boardCheckKey() const;        // 20261107 ZJH 当前找板参数的口径（模式 + 板描述文件 / 格距 + 镜头起始参数）
+    bool     isBoardMode() const;          // 20261107 ZJH 当前是几种板之一（标定板卡选中）
+    QString  boardCheckKey() const;        // 20261107 ZJH 当前找板参数的口径（模式 + 板描述文件 / 格距 / 板型参数 + 镜头起始参数）
+    CalibBoardChoice boardChoice() const;  // 20261107 ZJH 板型下拉当前选的板型
+    void     updateBoardRows();            // 20261107 ZJH 按板型露 / 藏表单行、换格距标签与悬停、写方向说明
     void     fillBoardInput(CalibWizardInput* pIn) const;   // 20261107 ZJH 从表单收两种板共用的那组输入（求解与单张找板同一组）
     int      shotState(const BoardShot& s) const;   // 20261107 ZJH 0 = 未检（没找过或参数变了）、1 = 找到、2 = 没找到
     void     checkShot(int nIdx, const HalconCpp::HImage& hoImage);   // 20261107 ZJH 按当前参数找一遍板，结果写进那一张
@@ -132,7 +136,7 @@ private:
     HalconView*     m_pView = nullptr;        // 20261031 ZJH 右侧图像视图，点选像素用
     // ① 模式
     QRadioButton *m_pRadScale = nullptr, *m_pRadNPoint = nullptr, *m_pRadPlate = nullptr;
-    QRadioButton *m_pRadCoded = nullptr;   // 20260929 ZJH 编码棋盘格（与标定板共用输入页）
+    // 20261107 ZJH 原「编码棋盘格」卡（m_pRadCoded）并进「标定板」卡：板型下拉里选 DM 码棋盘格
     // ② 输入
     QStackedWidget* m_pInputStack = nullptr;
     QDoubleSpinBox* m_pKnownMm = nullptr;  // 20261031 ZJH 比例：已知长度（mm）
@@ -152,8 +156,14 @@ private:
     QDoubleSpinBox* m_pOriginDy = nullptr;       // 20261031 ZJH 板：世界原点相对板原点 Y（mm）
     // 20260929 ZJH 标定板 / 编码棋盘格共用的那张表单：按模式藏「板描述文件」或「格距」那一行
     QFormLayout*    m_pBoardForm = nullptr;
-    QLayout*        m_pDescrRow = nullptr;      // 板描述文件那一行（只标定板用）
-    QDoubleSpinBox* m_pCellPitch = nullptr;     // 格距（只编码棋盘格用）
+    QComboBox*      m_pBoardType = nullptr;     // 20261107 ZJH 第一行「板型」下拉（项数据 = CalibBoardChoice）
+    QLayout*        m_pDescrRow = nullptr;      // 板描述文件那一行（只 HALCON 标准板用）
+    QSpinBox*       m_pCols = nullptr;          // 20261107 ZJH 列数（棋盘格 = 每行方格数，圆点 = 每行圆数；AlignSim「列数」）
+    QSpinBox*       m_pRows = nullptr;          // 20261107 ZJH 行数（AlignSim「行数」）
+    QDoubleSpinBox* m_pCellPitch = nullptr;     // 格距（DM 码棋盘格、棋盘格）/ 圆心距（圆点板）
+    QDoubleSpinBox* m_pCircleRatio = nullptr;   // 20261107 ZJH 直径比（圆点板，只作检测参考）
+    QCheckBox*      m_pInvert = nullptr;        // 20261107 ZJH 反色（白点黑底 / 左上角是白格）
+    QLabel*         m_pBoardNote = nullptr;     // 20261107 ZJH 方向规则说明（原点怎么定）
     QDoubleSpinBox* m_pPlateThick = nullptr;    // 板厚（两种板都用，测量面高度补偿）
     QDoubleSpinBox* m_pPartHeight = nullptr;    // 工件被测面高度（同上）
     // 20261107 ZJH 从相机采板图

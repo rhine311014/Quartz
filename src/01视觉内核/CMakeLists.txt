@@ -200,6 +200,10 @@ add_library(quartz_vision STATIC
     # 鞍点给亚像素精度，两者合成「像素 ↔ 板坐标」点对喂 HALCON 的自定义标定物
     CalibCodedBoard.h
     CalibCodedBoard.cpp
+    # 20261107 ZJH 无码规则板检测：棋盘格 / 对称圆点 / 非对称圆点（AlignSim 的板，现场用）。纯 HALCON + 自己的网格认定，
+    # 检测结果与编码板同一结构，求解走同一条自定义标定物路
+    CalibGridBoard.h
+    CalibGridBoard.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h
