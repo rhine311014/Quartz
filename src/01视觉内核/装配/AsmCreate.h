@@ -4,6 +4,7 @@
 // 选项目录与缺省定义只收相机名 / 通道名：本模块不依赖通信层（分层规则），通道由组合根取了交进来
 #include "AssemblyDef.h"   // AssemblyDef
 #include "AsmTrunk.h"      // AsmTableChange
+#include <QHash>         // 20261107 ZJH S2 一拍组：位置名 → 取图来源键
 #include <QMap>          // 20261014 ZJH Q10c-T4 采集序列 → 问题
 #include <QPair>         // 20261012 ZJH Q9a 评审 A-I2：（工位名, 定义）
 #include <QString>
@@ -66,6 +67,15 @@ AsmAlignLayout asmAlignLayoutOf(const QVector<AsmPosition>& vecPositions);
 // 丢的：点号大于新 N 的行、改成对基准时的目标行（它们的位置工位连训好的 Mark 与卡槽一起删）。strAsm = 装配工位名（新行的位置工位名不撞留下的行）。
 // 只拾取（没有核心段）、方式 / N 不合规矩、表放不下（超过 kAsmMaxPositions）：交回假、*pErr 说原因
 bool asmRelayoutPositions(const AssemblyDef& def, const QString& strAsm, AsmAlignMode eMode, int nMarks, QVector<AsmPosition>* pOut, QString* pErr);
+
+// 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：调机「拍」的一拍组——生产时同一台相机、同一个拍照阶段的几个位置本来就只曝光一次
+// （取图口按相机去重），调机 ① 页的「拍」按同一个口径分组：一组只取一次图、钉给组里每个位置工位、一步撤销。
+// 位置属于哪一侧（同生产拍照阶段的分法，见 captureRole）：0 = 目标侧（目标）、1 = 对象侧（对象、目标+对象）、2 = 料、3 = 标定点
+int asmShotSide(AsmRole eRole);
+// 20261107 ZJH S2 分组：同一台相机（非空）+ 同一侧 + 同一种安装 + 同一个取图来源的位置算一组；相机空的各自一组。
+// mapSourceKey：位置名 → 取图来源键（相机来源写 camera 或不给；读盘来源 =「种类|路径」——读同一个文件夹 / 同一张图才算同一个来源）。
+// 组按表里第一次出现的顺序、组内按表序；交回每组的位置名
+QVector<QStringList> asmShotGroups(const QVector<AsmPosition>& vecPositions, const QHash<QString, QString>& mapSourceKey);
 
 // 20261011 ZJH 缺省工位名：「装配1」「装配2」…（不撞方案里任何工位名）
 QString nextAssemblyName(const vision::Solution& sol);

@@ -9345,26 +9345,34 @@ int scenarioWizardGrab() {
         img.fill(128);
         return img;
     };
-    wh.fnGrabPosition = [r, pGrab](const QString& strSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) {
-        pGrab->lstCalls << strSt;
-        if (pGrab->setRefuse.contains(strSt)) {   // 20261104 ZJH 当场拒
-            if (pErr) *pErr = QStringLiteral("假相机拒了「%1」").arg(strSt);
-            return false;
-        }
+    // 20261107 ZJH S2：假取相机帧（同组合根 fnGrabCameraFrame：晚一点回来；产线在跑交 bFromLine 真）——记被叫的「位置工位@相机」
+    auto* pCamCalls = new QStringList();   // 20261107 ZJH 故意不释放
+    auto fnFakeCam = [pGrab, pLineUp, pCamCalls](const QString& strSt, const QString& strCam, std::function<void(const quartz::abi::FramePtr&, const QString&, bool)> fnDone, QString*) {
+        *pCamCalls << strSt + QLatin1Char('@') + strCam;
         ++pGrab->nInFlight;
         pGrab->nMaxInFlight = std::max(pGrab->nMaxInFlight, pGrab->nInFlight);
-        QTimer::singleShot(40, qApp, [r, pGrab, strSt, fnDone] {   // 20261104 ZJH 晚一点回来（同真相机）
+        const bool bLine = *pLineUp;   // 20261107 ZJH 发起那一刻产线在不在跑
+        QTimer::singleShot(40, qApp, [pGrab, fnDone, bLine] {   // 20261104 ZJH 晚一点回来（同真相机）
             --pGrab->nInFlight;
             auto p = std::make_shared<quartz::abi::Frame>();
             HalconCpp::HImage img;
             img.GenImageConst("byte", 640, 480);
             p->hoImage = img;
             p->strCamera = QStringLiteral("相机1");
-            QString strWhy;
-            const bool bOk = r->pEditor->pinSetupFrameFor(strSt, p, &strWhy);
-            fnDone(bOk, bOk ? QStringLiteral("钉上了「%1」").arg(strSt) : strWhy);
+            fnDone(p, QString(), bLine);
         });
         return true;
+    };
+    // 20261107 ZJH S2：钩子收一组位置工位——同组合根交真编辑器编排（只取一次、钉给全组、一步撤销）；当场拒照旧
+    wh.fnGrabPosition = [r, pGrab, fnFakeCam](const QStringList& lstSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) {
+        pGrab->lstCalls << lstSt.join(QLatin1Char(','));
+        for (const QString& strSt : lstSt) {
+            if (pGrab->setRefuse.contains(strSt)) {   // 20261104 ZJH 当场拒
+                if (pErr) *pErr = QStringLiteral("假相机拒了「%1」").arg(strSt);
+                return false;
+            }
+        }
+        return r->pEditor->grabPositionGroup(lstSt, fnFakeCam, fnDone, pErr);
     };
     wh.fnExposureOf = [pExpo](const QString& strCam) { return pExpo->value(strCam, -1.0); };
     auto* pExpoCalls = new int(0);   // 20261104 ZJH 改曝光的钩子被叫了几次（几台一次交）
@@ -9461,8 +9469,18 @@ int scenarioWizardGrab() {
         QDir().mkpath(strShot);
         pRig->pWin->grab().save(strShot + QStringLiteral("/p54-step1-shots.png"));
     }
-    expect(pSession->stack()->index() == nUndoBefore + lstPos.size(), "P5-4: one undo step per position",
+    // 20261107 ZJH S2：一组一步（两台相机、目标 / 对象各一侧：每组只有一个位置——组数 = 位置数，同样严格）
+    const int nGroups = static_cast<int>(pWiz->shotGroupsUi().size());
+    expect(nGroups == lstPos.size(), "S2: on two cameras with one target and one object each, every position is its own shot group",
+           QStringLiteral("%1 groups / %2 positions").arg(nGroups).arg(lstPos.size()));
+    expect(pSession->stack()->index() == nUndoBefore + nGroups, "S2: one undo step per shot group",
            QStringLiteral("%1 -> %2").arg(nUndoBefore).arg(pSession->stack()->index()));
+    {   // 20261107 ZJH S2：不同相机的位置各拍各的——每次只交一个位置工位、相机按那个位置的
+        bool bSingles = pGrab->lstCalls.size() == nGroups;
+        for (const QString& strCall : pGrab->lstCalls) bSingles = bSingles && !strCall.contains(QLatin1Char(','));
+        expect(bSingles && pCamCalls->size() == nGroups && pCamCalls->filter(QStringLiteral("@相机2")).size() > 0,
+               "S2: positions on different cameras are shot separately (one call each, camera 2 used for its own)", pCamCalls->join(QLatin1Char(' ')));
+    }
     pWiz->refreshCardImages();
     expect(pWiz->stepStrip()->chipState(AsmStep::Shots) == AsmStepState::Done, "P5-4: step 1 done once every position has an image");
     // 撤销最后一步：那个位置的参数回空、图没了；重做回来
@@ -9647,6 +9665,258 @@ int scenarioWizardGrab() {
         expect(pWiz->station() == strOpen && pWiz->shotNote().isEmpty(), "walk: after switching stations the shot row is empty", pWiz->shotNote());
     }
     if (g_nFails == 0) std::printf("PASS wizardgrab\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：单相机对治具 2 个 Mark——同一台相机同一侧的位置一拍：
+// ① 组卡（目标1 + 目标2、对象1 + 对象2、标定点1）列出各位置与训没训、说一张图里几个 Mark 怎么找；「全部位置一起拍」一组只取一次、钉的是同一帧、一组一步撤销；
+// 组卡「拍」拍整组、Ctrl+Z 一次整组回去；③ 卡上标「与 X 同一拍」、点「拍」拍整组；组里一个被拍照闸挡住整组不拍并点名；
+// 产线在跑用第一个位置的最近一帧并说明；来源不同分开、同一个文件夹合回一组；文件夹只让第一个换一次图、钉给全组
+int scenarioWizardGroupGrab() {
+    auto* pRig = new AsmUiRig();   // 20261107 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    auto* pSession = new UndoSession(pRig->sol);   // 20261107 ZJH 方案会话的撤销栈（故意不释放：同组合根，活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    // 20261107 ZJH 文件夹两张图（300×200、320×240）
+    const QString strDir = pRig->tmp.path() + QStringLiteral("/s2_dir");
+    QDir().mkpath(strDir);
+    auto fnWrite = [](const QString& strPath, int nW, int nH) {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", nW, nH);
+        img.WriteImage("png", 0, strPath.toStdString().c_str());
+    };
+    fnWrite(strDir + QStringLiteral("/s_01.png"), 300, 200);
+    fnWrite(strDir + QStringLiteral("/s_02.png"), 320, 240);
+    // 20261107 ZJH 假取帧的账：钩子每次交的一组（「,」连起来）、取相机帧的「位置工位@相机」
+    struct GrabLog {
+        QStringList lstCalls;
+        QStringList lstCam;
+    };
+    auto* pGrab = new GrabLog();          // 20261107 ZJH 故意不释放
+    auto* pLineUp = new bool(false);      // 20261107 ZJH 装作产线在跑（故意不释放）
+    auto* pPickPath = new QString();      // 20261107 ZJH 选路径框交回的路径（故意不释放）
+    AsmWizardHooks wh;
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [pLineUp](const QString&) {   // 20261107 ZJH 可装作产线在跑
+        AsmStatusView v;
+        v.bLineRunning = *pLineUp;
+        return v;
+    };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    wh.fnMarkTrained = [](const QString& strSt, const QString&) { return strSt.endsWith(QStringLiteral("对象2")); };   // 20261107 ZJH 只有对象2 训过
+    wh.fnThumbnail = [r](const QString& strSt) {   // 20261107 ZJH 同组合根：有调机图就有小图
+        const quartz::abi::FramePtr p = r->pEditor->setupFrameOf(strSt);
+        if (!p || !p->hoImage.IsInitialized()) return QImage();
+        QImage img(64, 48, QImage::Format_Grayscale8);
+        img.fill(128);
+        return img;
+    };
+    wh.fnPositionSourceOf = [r](const QString& strSt, QString* pSrc, QString* pPath) { return r->pEditor->positionImageSource(strSt, pSrc, pPath); };
+    wh.fnSetPositionSource = [r](const QString& strSt, const QString& strSrc, const QString& strPath, QString* pMsg) {
+        return r->pEditor->setPositionImageSource(strSt, strSrc, strPath, pMsg);
+    };
+    // 20261107 ZJH 假取相机帧（同组合根 fnGrabCameraFrame：晚一点回来；产线在跑交 bFromLine 真）
+    auto fnFakeCam = [pGrab, pLineUp](const QString& strSt, const QString& strCam, std::function<void(const quartz::abi::FramePtr&, const QString&, bool)> fnDone, QString*) {
+        pGrab->lstCam << strSt + QLatin1Char('@') + strCam;
+        const bool bLine = *pLineUp;
+        QTimer::singleShot(40, qApp, [fnDone, bLine] {
+            auto p = std::make_shared<quartz::abi::Frame>();
+            HalconCpp::HImage img;
+            img.GenImageConst("byte", 640, 480);
+            p->hoImage = img;
+            p->strCamera = QStringLiteral("相机1");
+            fnDone(p, QString(), bLine);
+        });
+        return true;
+    };
+    // 20261107 ZJH 钩子收一组位置工位：同组合根交真编辑器编排
+    wh.fnGrabPosition = [r, pGrab, fnFakeCam](const QStringList& lstSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) {
+        pGrab->lstCalls << lstSt.join(QLatin1Char(','));
+        return r->pEditor->grabPositionGroup(lstSt, fnFakeCam, fnDone, pErr);
+    };
+    auto* pWiz = new AsmWizardPage();   // 20261107 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pWiz->setPickImagePathFn([pPickPath](bool, const QString&) { return *pPickPath; });
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    expect(createAlignStation(pRig, QStringLiteral("装配2"), 4, {QStringLiteral("相机1")}), "align station added (fixture, 2 Marks, one camera)");
+    expect(openAlignSteps(pRig, pWiz, QStringLiteral("装配2"), 1), "six-step page at step 1");
+    QHash<QString, QString> mapSt;   // 20261107 ZJH 位置名 → 位置工位（按方案）
+    {
+        qa::AssemblyDef d;
+        const qv::StationDef* pAsm = pRig->sol.station(QStringLiteral("装配2"));
+        if (pAsm && qa::assemblyDefOf(*pAsm, &d, nullptr)) {
+            for (const qa::AsmPosition& p : d.vecPositions) mapSt.insert(p.strName, qa::positionStationOf(QStringLiteral("装配2"), p));
+        }
+    }
+    const QString stT1 = mapSt.value(QStringLiteral("目标1")), stT2 = mapSt.value(QStringLiteral("目标2"));
+    const QString stO1 = mapSt.value(QStringLiteral("对象1")), stO2 = mapSt.value(QStringLiteral("对象2"));
+    const QString stC = mapSt.value(QStringLiteral("标定点1"));
+    {
+        QStringList lstNames = mapSt.keys();
+        lstNames.sort();
+        expect(mapSt.size() == 5 && !stT1.isEmpty() && !stT2.isEmpty() && !stO1.isEmpty() && !stO2.isEmpty() && !stC.isEmpty(),
+               "S2: the table is target 1 / 2, object 1 / 2 and a calib point, all on camera 1", lstNames.join(QLatin1Char(',')));
+    }
+    // 20261107 ZJH 位置工位图像源记下的调机图（方案参数）、编辑器给它定下来的调机图（帧与图幅）
+    auto fnSetupParam = [pRig](const QString& strSt) {
+        const qv::StationDef* pSt = pRig->sol.station(strSt);
+        const qv::FlowNode* pSrc = pSt ? pSt->flow.node(QStringLiteral("图像源")) : nullptr;
+        return pSrc ? pSrc->params.value(QStringLiteral("setupImage")).toString() : QStringLiteral("<no source>");
+    };
+    auto fnFrame = [pRig](const QString& strSt) { return pRig->pEditor->setupFrameOf(strSt); };
+    auto fnSize = [pRig](const QString& strSt) {
+        const quartz::abi::FramePtr p = pRig->pEditor->setupFrameOf(strSt);
+        if (!p || !p->hoImage.IsInitialized()) return QStringLiteral("0x0");
+        Hlong nW = 0, nH = 0;
+        p->hoImage.GetImageSize(&nW, &nH);
+        return QStringLiteral("%1x%2").arg(nW).arg(nH);
+    };
+    auto fnWait = [pWiz] {   // 20261107 ZJH 等这一轮拍完（再让卡换图）
+        for (int i = 0; i < 80 && pWiz->grabbing(); ++i) pump(50);
+        pump(150);
+    };
+    AsmMarkCards* pShots = pWiz->shotCards();
+    // ---- ① 组卡 ----
+    expect(pShots->positions() == QStringList({QStringLiteral("目标1"), QStringLiteral("对象1"), QStringLiteral("标定点1")}),
+           "S2: step 1 has one card per shot group (targets, objects, calib point)", pShots->positions().join(QLatin1Char(',')));
+    expect(pShots->members(QStringLiteral("目标1")) == QStringList({QStringLiteral("目标1"), QStringLiteral("目标2")})
+               && pShots->members(QStringLiteral("对象1")) == QStringList({QStringLiteral("对象1"), QStringLiteral("对象2")})
+               && pShots->members(QStringLiteral("标定点1")) == QStringList({QStringLiteral("标定点1")}),
+           "S2: each group card holds its positions", pShots->members(QStringLiteral("对象1")).join(QLatin1Char(',')));
+    expect(pShots->cardOf(QStringLiteral("对象2")) == QStringLiteral("对象1") && pShots->cardTitle(QStringLiteral("对象1")).contains(QStringLiteral("对象2")),
+           "S2: object 2 is on object 1's card and the card is titled with both", pShots->cardTitle(QStringLiteral("对象1")));
+    pWiz->refreshFacts();   // 20261107 ZJH 训没训是重的那一回问的：当场问一次
+    pump(100);
+    const QString strMembers = pShots->memberText(QStringLiteral("对象1"));
+    std::printf("info members=%s\n", qPrintable(strMembers));
+    expect(strMembers.contains(QStringLiteral("对象1")) && strMembers.contains(QStringLiteral("对象2")) && strMembers.contains(qa::roleText(qa::AsmRole::Object))
+               && strMembers.contains(QStringLiteral("没训练")) && strMembers.contains(QStringLiteral("已训练")),
+           "S2: the group card lists each position with its role and whether its Mark is trained", strMembers);
+    expect(pShots->cardNote(QStringLiteral("对象1")).contains(QStringLiteral("搜索区")) && pShots->cardNote(QStringLiteral("标定点1")).isEmpty()
+               && pShots->memberText(QStringLiteral("标定点1")).isEmpty(),
+           "S2: a group card says each Mark needs its own search area; a single-position card does not", pShots->cardNote(QStringLiteral("对象1")));
+    // ---- ③ 每个 Mark 仍一张卡（各自训练），卡上标与谁同一拍 ----
+    expect(pWiz->pressStep(3), "to step 3");
+    pump(200);
+    AsmMarkCards* pMarks = pWiz->markCards();
+    expect(pMarks->positions().size() == 4 && pMarks->positions().contains(QStringLiteral("对象2")), "S2: step 3 still has one Mark card per position",
+           pMarks->positions().join(QLatin1Char(',')));
+    expect(pMarks->cardSub(QStringLiteral("对象2")).contains(QStringLiteral("与「对象1」同一拍")) && pMarks->cardSub(QStringLiteral("目标1")).contains(QStringLiteral("与「目标2」同一拍")),
+           "S2: a Mark card says which position shares its shot", pMarks->cardSub(QStringLiteral("对象2")) + QStringLiteral(" / ") + pMarks->cardSub(QStringLiteral("目标1")));
+    // ---- ① 全部位置一起拍：一组一次、同一帧、一组一步 ----
+    expect(pWiz->pressStep(1), "back to step 1");
+    pump(200);
+    const int nIdx0 = pSession->stack()->index();
+    expect(pWiz->pressGrabAll(), "S2: grab all");
+    fnWait();
+    expect(pGrab->lstCalls == QStringList({stT1 + QLatin1Char(',') + stT2, stO1 + QLatin1Char(',') + stO2, stC}),
+           "S2: grab all calls the host once per shot group, with the whole group", pGrab->lstCalls.join(QStringLiteral(" | ")));
+    expect(pGrab->lstCam == QStringList({stT1 + QStringLiteral("@相机1"), stO1 + QStringLiteral("@相机1"), stC + QStringLiteral("@相机1")}),
+           "S2: each group takes one camera frame, from its first position", pGrab->lstCam.join(QLatin1Char(' ')));
+    expect(fnFrame(stT1) && fnFrame(stT1) == fnFrame(stT2) && fnFrame(stO1) && fnFrame(stO1) == fnFrame(stO2) && fnFrame(stO1) != fnFrame(stT1),
+           "S2: the positions of one group are pinned the very same frame (each group its own)");
+    expect(fnSetupParam(stO1).contains(QStringLiteral(".setup_")) && fnSetupParam(stO2).contains(QStringLiteral(".setup_")) && fnSetupParam(stO1) != fnSetupParam(stO2)
+               && QFileInfo::exists(quartz::abi::resolveRecipePath(fnSetupParam(stO1))) && QFileInfo::exists(quartz::abi::resolveRecipePath(fnSetupParam(stO2))),
+           "S2: each position station still keeps its own saved asset", fnSetupParam(stO1) + QStringLiteral(" / ") + fnSetupParam(stO2));
+    expect(pSession->stack()->index() == nIdx0 + 3, "S2: one undo step per shot group (3, not 5)", QStringLiteral("%1 -> %2").arg(nIdx0).arg(pSession->stack()->index()));
+    expect(pWiz->shotNote().contains(QStringLiteral("拍了 3 次、5 个位置")), "S2: the row says 3 shots for 5 positions", pWiz->shotNote());
+    expect(pShots->hasThumb(QStringLiteral("对象1")) && pShots->cardStatus(QStringLiteral("对象1")) == QStringLiteral("拍到了"), "S2: the group card shows the image");
+    // ---- ① 组卡「拍」：拍整组一次、一步；Ctrl+Z 一次两个都回去，重做都回来 ----
+    const QString strO1Before = fnSetupParam(stO1), strO2Before = fnSetupParam(stO2);
+    const int nIdx1 = pSession->stack()->index();
+    pGrab->lstCalls.clear();
+    expect(pShots->pressGrab(QStringLiteral("对象1")), "S2: 「拍」 on the objects' card");
+    fnWait();
+    const QString strO1After = fnSetupParam(stO1), strO2After = fnSetupParam(stO2);
+    expect(pGrab->lstCalls == QStringList({stO1 + QLatin1Char(',') + stO2}) && pSession->stack()->index() == nIdx1 + 1 && strO1After != strO1Before && strO2After != strO2Before,
+           "S2: the group card's 「拍」 shoots the whole group once, in one undo step", pGrab->lstCalls.join(QStringLiteral(" | ")) + QStringLiteral(" idx +") + QString::number(pSession->stack()->index() - nIdx1));
+    expect(pWiz->shotNote().contains(QStringLiteral("同一拍")), "S2: the row says the group was shot together", pWiz->shotNote());
+    bool bOk = false;
+    QString strMsg = pRig->pWin->undoRedo(true, &bOk);   // 20261107 ZJH 同 Ctrl+Z
+    pump(300);
+    expect(bOk && fnSetupParam(stO1) == strO1Before && fnSetupParam(stO2) == strO2Before && pSession->stack()->index() == nIdx1,
+           "S2: one Ctrl+Z puts both positions of the group back", strMsg);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);          // 20261107 ZJH 同 Ctrl+Y
+    pump(300);
+    expect(bOk && fnSetupParam(stO1) == strO1After && fnSetupParam(stO2) == strO2After, "S2: one redo brings both back", strMsg);
+    // ---- ③ 卡上「拍」= 拍它所在的组（点对象2 → 交对象1、对象2，第一个是对象1）----
+    expect(pWiz->pressStep(3), "to step 3 again");
+    pump(200);
+    pGrab->lstCalls.clear();
+    expect(pMarks->pressGrab(QStringLiteral("对象2")), "S2: 「拍」 on object 2's Mark card");
+    fnWait();
+    expect(pGrab->lstCalls == QStringList({stO1 + QLatin1Char(',') + stO2}), "S2: 「拍」 on a Mark card shoots its whole group", pGrab->lstCalls.join(QStringLiteral(" | ")));
+    // ---- 拍照闸挡住组里一个：整组不拍、点名 ----
+    expect(pWiz->pressStep(1), "back to step 1 again");
+    pump(200);
+    pWiz->setGrabGate([stO2](const QString& strSt) { return strSt == stO2 ? QStringLiteral("假闸：「%1」的掩模没画完").arg(strSt) : QString(); });
+    pGrab->lstCalls.clear();
+    const int nIdx2 = pSession->stack()->index();
+    expect(pShots->pressGrab(QStringLiteral("对象1")), "S2: 「拍」 on the objects' card with object 2 held by the gate");
+    fnWait();
+    expect(pGrab->lstCalls.isEmpty() && pSession->stack()->index() == nIdx2 && pWiz->shotNote().contains(QStringLiteral("假闸")) && pWiz->shotNote().contains(stO2)
+               && pWiz->shotNote().contains(QStringLiteral("都没拍")),
+           "S2: one position of a group held by the grab gate: the whole group is not shot and the blocker is named", pWiz->shotNote());
+    pWiz->setGrabGate({});
+    // ---- 产线在跑：用组里第一个位置的最近一帧，钉给全组，说明 ----
+    *pLineUp = true;
+    pGrab->lstCam.clear();
+    expect(pShots->pressGrab(QStringLiteral("对象1")), "S2: 「拍」 with the line running");
+    fnWait();
+    expect(pGrab->lstCam == QStringList({stO1 + QStringLiteral("@相机1")}) && pWiz->shotNote().contains(QStringLiteral("产线最近一帧")) && fnFrame(stO1) == fnFrame(stO2),
+           "S2: with the line running the group gets its first position's latest frame and the row says so", pWiz->shotNote());
+    *pLineUp = false;
+    pump(300);
+    // ---- 来源不同分开、同一个文件夹合回一组 ----
+    *pPickPath = strDir;
+    expect(pShots->pickSource(QStringLiteral("对象1"), QStringLiteral("folder")), "S2: object 1 reads the folder");
+    pump(300);
+    expect(pShots->cardOf(QStringLiteral("对象2")) == QStringLiteral("对象2") && pShots->members(QStringLiteral("对象1")) == QStringList({QStringLiteral("对象1")}),
+           "S2: a different image source splits the group", pShots->positions().join(QLatin1Char(',')));
+    expect(pShots->pickSource(QStringLiteral("对象2"), QStringLiteral("folder")), "S2: object 2 reads the same folder");
+    pump(300);
+    expect(pShots->cardOf(QStringLiteral("对象2")) == QStringLiteral("对象1"), "S2: the same folder on both joins them again", pShots->positions().join(QLatin1Char(',')));
+    // ---- 文件夹：只让第一个换一次图，换到的那张钉给全组（对象2 先单独往后翻一张：各翻各的就会对不上）----
+    expect(pRig->pEditor->grabDiskSourceFor(stO2, &strMsg) && fnSize(stO2) == QStringLiteral("320x240") && fnSize(stO1) == QStringLiteral("300x200"),
+           "S2: (setup) object 2 alone is on the second picture, object 1 on the first", fnSize(stO1) + QStringLiteral(" / ") + fnSize(stO2) + QStringLiteral(" ") + strMsg);
+    pGrab->lstCam.clear();
+    const int nIdx3 = pSession->stack()->index();
+    expect(pShots->pressGrab(QStringLiteral("对象1")), "S2: 「拍」 on the folder group");
+    fnWait();
+    expect(fnSize(stO1) == QStringLiteral("320x240") && fnSize(stO2) == QStringLiteral("320x240") && fnSetupParam(stO1) == fnSetupParam(stO2)
+               && fnSetupParam(stO1).endsWith(QStringLiteral("s_02.png")) && pGrab->lstCam.isEmpty() && fnFrame(stO1) == fnFrame(stO2),
+           "S2: a folder group steps only its first position once and pins that picture (the same frame) to the whole group",
+           fnSize(stO1) + QStringLiteral(" / ") + fnSize(stO2) + QStringLiteral(" ") + fnSetupParam(stO2));
+    expect(pSession->stack()->index() == nIdx3 + 1 && pWiz->shotNote().contains(QStringLiteral("2 / 2")), "S2: one undo step and the row says which picture",
+           QString::number(pSession->stack()->index() - nIdx3) + QStringLiteral(" ") + pWiz->shotNote());
+    expect(pShots->pressGrab(QStringLiteral("对象1")), "S2: 「拍」 on the folder group again");
+    fnWait();
+    expect(fnSize(stO1) == QStringLiteral("300x200") && fnSize(stO2) == QStringLiteral("300x200") && pWiz->shotNote().contains(QStringLiteral("1 / 2")),
+           "S2: again wraps both to the first picture", fnSize(stO1) + QStringLiteral(" / ") + fnSize(stO2) + QStringLiteral(" ") + pWiz->shotNote());
+    if (g_nFails == 0) std::printf("PASS wizardgroupgrab\n");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -10090,19 +10360,13 @@ int scenarioWizardSource() {
         return img;
     };
     // 20261104 ZJH 「拍」同组合根分流：读盘来源交编辑器换图，相机来源这里假装拍不了（本场景不测相机那一路）
-    wh.fnGrabPosition = [r](const QString& strSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) {
-        QString strSrc;
-        r->pEditor->positionImageSource(strSt, &strSrc, nullptr);
-        if (strSrc == QStringLiteral("camera")) {
-            if (pErr) *pErr = QStringLiteral("假相机：本场景不拍相机");
+    // 20261107 ZJH S2：钩子收一组位置工位、同组合根交真编辑器编排；假取相机帧一律拍不了
+    wh.fnGrabPosition = [r](const QStringList& lstSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) {
+        const FlowEditController::CameraFrameFn fnNoCam = [](const QString&, const QString&, std::function<void(const quartz::abi::FramePtr&, const QString&, bool)>, QString* pCamErr) {
+            if (pCamErr) *pCamErr = QStringLiteral("假相机：本场景不拍相机");
             return false;
-        }
-        QTimer::singleShot(0, qApp, [r, strSt, fnDone] {
-            QString strMsg;
-            const bool bOk = r->pEditor->grabDiskSourceFor(strSt, &strMsg);
-            fnDone(bOk, strMsg);
-        });
-        return true;
+        };
+        return r->pEditor->grabPositionGroup(lstSt, fnNoCam, fnDone, pErr);
     };
     // 20261104 ZJH 图像来源：同组合根走编辑器（组合根另核调机态与权限，这里夹具已是调机态）
     wh.fnPositionSourceOf = [r](const QString& strSt, QString* pSrc, QString* pPath) { return r->pEditor->positionImageSource(strSt, pSrc, pPath); };
@@ -12241,7 +12505,9 @@ int scenarioAlignMode() {
     expect(pWiz->alignModeText() == QStringLiteral("对治具上的固定 Mark") && pWiz->markCountUi() == 2, "the row shows fixture, 2 Marks", QString::number(pWiz->markCountUi()));
     expect(pWiz->messageText().contains(QStringLiteral("目标2")) && pWiz->messageText().contains(QStringLiteral("③")), "the message names the new positions and where to train them",
            pWiz->messageText());
-    expect(pWiz->shotCards()->positions().contains(QStringLiteral("对象2")), "the shot cards follow (object 2 has a card)", pWiz->shotCards()->positions().join(QLatin1Char(',')));
+    // 20261107 ZJH S2：① 的卡按一拍组合——单相机时对象2 在对象1 那张组卡上（同相机同一侧）
+    expect(pWiz->shotCards()->cardOf(QStringLiteral("对象2")) == QStringLiteral("对象1"), "the shot cards follow (object 2 is on object 1's shot card: same camera, same side)",
+           pWiz->shotCards()->positions().join(QLatin1Char(',')));
     expect(pWiz->stepFacts().nPoints == 2 && pWiz->stepFacts().nShots == 4, "the step facts follow (2 points, 4 shots)",
            QStringLiteral("%1 / %2").arg(pWiz->stepFacts().nPoints).arg(pWiz->stepFacts().nShots));
     const QByteArray ba1 = pSession->currentSnapshot();
@@ -12272,8 +12538,9 @@ int scenarioAlignMode() {
     expect(pWiz->alignModeText() == QStringLiteral("对基准") && pWiz->markCountUi() == 2 && pWiz->alignNoteText().isEmpty(), "the row shows reference, 2 Marks, the note is cleared",
            pWiz->alignModeText());
     expect(pWiz->messageText().contains(QStringLiteral("删了")) && pWiz->messageText().contains(QStringLiteral("Ctrl+Z")), "the message says what was removed and how to undo", pWiz->messageText());
-    expect(pWiz->shotCards()->positions().contains(QStringLiteral("上料2")) && !pWiz->shotCards()->positions().contains(QStringLiteral("目标1")), "the shot cards follow",
-           pWiz->shotCards()->positions().join(QLatin1Char(',')));
+    // 20261107 ZJH S2：两个目标+对象同一台相机同一侧——上料2 在上料1 那张组卡上；目标1 哪张卡上都没有了
+    expect(pWiz->shotCards()->cardOf(QStringLiteral("上料2")) == QStringLiteral("上料1") && pWiz->shotCards()->cardOf(QStringLiteral("目标1")).isEmpty(),
+           "the shot cards follow (target+object 1 and 2 share one shot card)", pWiz->shotCards()->positions().join(QLatin1Char(',')));
     expect(pWiz->stepFacts().nPoints == 2 && pWiz->stepFacts().nShots == 2, "the step facts follow (2 points, 2 shots)",
            QStringLiteral("%1 / %2").arg(pWiz->stepFacts().nPoints).arg(pWiz->stepFacts().nShots));
     const QByteArray ba2 = pSession->currentSnapshot();
@@ -15812,6 +16079,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardpick")) nRc = scenarioWizardPick();               // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("wizardref")) nRc = scenarioWizardRef();                 // 20261026 ZJH P2-g3 / g4
     else if (strScenario == QStringLiteral("wizardgrab")) nRc = scenarioWizardGrab();               // 20261104 ZJH P5-4 六步页上「拍」
+    else if (strScenario == QStringLiteral("wizardgroupgrab")) nRc = scenarioWizardGroupGrab();     // 20261107 ZJH S2 一拍组
     else if (strScenario == QStringLiteral("tableref")) nRc = scenarioTableRef();                   // 20261026 ZJH P2-g3
     else if (strScenario == QStringLiteral("inspref")) nRc = scenarioInspRef();                     // 20261102 ZJH 第 2 刀 P1（A8）
     else if (strScenario == QStringLiteral("tablecorner")) nRc = scenarioTableCorner();             // 20261027 ZJH A2-a2b
@@ -16671,6 +16939,14 @@ TEST_CASE("P2-g3 wizard feed preset and reference: feed chip gives one target+ob
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardref")));
+}
+
+TEST_CASE("S2 six steps shot groups: one camera, fixture 2 Marks — group cards list their positions, grab all takes one frame per group and pins the same frame to each (one undo step a group), a card shoots its group and one Ctrl+Z puts it back, a Mark card shoots its group, a gated position stops its group, a running line uses the first position's latest frame, a folder group steps once") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardgroupgrab"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardgroupgrab")));
 }
 
 TEST_CASE("P5-4 six steps grab: step 1 one shot card per position, grab all one at a time pins each image into its position station (asset + undo step), undo / redo, a refused one is named, exposure to every camera; a Mark card grabs only its own; the in-place template uses that image and a file opened there pins too") {

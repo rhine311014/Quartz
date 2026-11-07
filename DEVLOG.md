@@ -2,6 +2,12 @@
 
 ## [2026-11-07]
 
+### 18:50 - 对位 ① 页一拍多 Mark
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`src/10应用/main.cpp`、`src/tests/TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-07「产品上是两个 mark 不是直接拍一次就搞定了吗」——生产时同相机同阶段本来就一次曝光，调机 ① 页的「拍」却按位置一个个拍、一个个钉。改成按「同一拍组」（同一台相机 + 同一侧 + 同一种安装 + 同一个取图来源）：「全部位置一起拍」、卡上「拍」、停线并拍都拍整组，相机只取一帧（读盘来源只换一次图；产线在跑用第一个位置的最近一帧并说明），钉给组里每个位置工位，整组一步撤销；组里一个过不了拍照闸就整组不拍并点名。① 同一组合成一张组卡（一张图、列出各位置、提示每个 Mark 框自己的搜索区），②③ 的 Mark 卡标「与 X 同一拍」。顺带修单个位置钉图后来源签名对不上（下回按盘上重读、卡上时刻变文件名）
+- **关联功能**: 对位工位 ① 拍照位置
+
 ### 17:30 - 对位按「对位方式 + Mark 数」建位置表
 - **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`、`AddStationDialog.h/.cpp`、`src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`src/10应用/StationEdit.cpp`、`src/tests/TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestNewSolution.cpp`、`TestStationEdit.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

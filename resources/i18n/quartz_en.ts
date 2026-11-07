@@ -14975,28 +14975,8 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>Change calibration walk: %1</translation>
         </message>
         <message>
-            <source>拍照要在调机态、有「改参数」权限</source>
-            <translation>Shooting needs setup mode and the “Edit parameters” permission</translation>
-        </message>
-        <message>
-            <source>方案里没有位置工位「%1」</source>
-            <translation>The solution has no position station “%1”</translation>
-        </message>
-        <message>
-            <source>「%1」没配相机：先在 ① 位置表里选一台</source>
-            <translation>“%1” has no camera: pick one in the step ① position table first</translation>
-        </message>
-        <message>
             <source>产线在跑，「%1」还没拍过：等它拍一次（或先停线再拍）</source>
             <translation>The line is running and “%1” has not been shot yet: wait for it to shoot once (or stop the line and shoot)</translation>
-        </message>
-        <message>
-            <source>产线在跑：「%1」钉的是它最近一帧</source>
-            <translation>Line running: “%1” pinned its latest frame</translation>
-        </message>
-        <message>
-            <source>「%1」拍了一张（%2），已钉成它的调机图</source>
-            <translation>“%1” shot one frame (%2) and pinned it as its setup image</translation>
         </message>
         <message>
             <source>相机「%1」拍不了：%2</source>
@@ -17068,6 +17048,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Locating method</translation>
         </message>
         <message>
+            <source>每一拍组（同一台相机、同一侧的位置）从相机取一帧（不用开线），钉成组里每个位置的调机图：② ③ 训练、框 Mark 都用这一张</source>
+            <translation>Each shot group (positions on one camera and one side) grabs one camera frame (no need to run the line), pinned as the setup image of every position in it: training and framing Marks in ② ③ use this image</translation>
+        </message>
+        <message>
             <source>停线并拍</source>
             <translation>Stop line and shoot</translation>
         </message>
@@ -17376,10 +17360,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Shoot all positions</translation>
         </message>
         <message>
-            <source>每个位置从自己的相机取一帧（不用开线），钉成它的调机图：② ③ 训练、框 Mark 都用这一张</source>
-            <translation>Each position takes one frame from its own camera (no need to start the line) and pins it as its setup image: training and the Mark box in ② ③ use this one</translation>
-        </message>
-        <message>
             <source>曝光读不到</source>
             <translation>Exposure unreadable</translation>
         </message>
@@ -17588,6 +17568,34 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Shooting “%1”: click again when it is back</translation>
         </message>
         <message>
+            <source>同一拍：%1 个位置共用一张图</source>
+            <translation>One shot: %1 positions share one image</translation>
+        </message>
+        <message>
+            <source>已训练</source>
+            <translation>Trained</translation>
+        </message>
+        <message>
+            <source>没训练</source>
+            <translation>Not trained</translation>
+        </message>
+        <message>
+            <source>训没训看不到</source>
+            <translation>Training state unknown</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · %3</source>
+            <translation>%1 · %2 · %3</translation>
+        </message>
+        <message>
+            <source>同一张图里找几个 Mark：每个 Mark 框自己的搜索区，或者 Mark 形状不同</source>
+            <translation>Several Marks in one image: give each Mark its own search area, or use Marks of different shapes</translation>
+        </message>
+        <message>
+            <source>与「%1」同一拍</source>
+            <translation>shot together with "%1"</translation>
+        </message>
+        <message>
             <source>曝光（µs）：改了下发到这个对位工位用的全部相机（%1）、写进方案，能撤销；显示的是第一台的</source>
             <translation>Exposure (µs): a change is sent to every camera this alignment station uses (%1), written to the solution and undoable; the value shown is the first camera's</translation>
         </message>
@@ -17632,12 +17640,24 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Shooting, or calibration / trial running: shoot when it is done</translation>
         </message>
         <message>
+            <source>同一拍的「%1」都没拍：%2</source>
+            <translation>None of the shot "%1" was taken: %2</translation>
+        </message>
+        <message>
             <source>正在拍「%1」…</source>
             <translation>Shooting “%1”…</translation>
         </message>
         <message>
             <source>拍了 %1 个位置，各自钉成了调机图</source>
             <translation>Shot %1 positions, each pinned as its setup image</translation>
+        </message>
+        <message>
+            <source>拍了 %1 次、%2 个位置（同一拍的几个位置共用一张图），各自钉成了调机图</source>
+            <translation>Took %1 shots for %2 positions (positions of one shot share one image), each pinned as its setup image</translation>
+        </message>
+        <message>
+            <source>；产线在跑：用的是各组第一个位置的产线最近一帧</source>
+            <translation>; the line is running: each group used the latest line frame of its first position</translation>
         </message>
         <message>
             <source>拍到 %1 个；</source>
@@ -22313,8 +22333,76 @@ Rename anyway?</translation>
             <translation>“%1” moved to %2 in the folder (%3 / %4)</translation>
         </message>
         <message>
+            <source>读的是单张图片 %1</source>
+            <translation>reads the single image %1</translation>
+        </message>
+        <message>
+            <source>换到文件夹里的 %1（第 %2 / %3 张）</source>
+            <translation>moved to %1 in the folder (%2 / %3)</translation>
+        </message>
+        <message>
+            <source>同一拍的 %1 换调机图：%2</source>
+            <translation>Setup image of the shot %1 changed: %2</translation>
+        </message>
+        <message>
+            <source>「%1」等 %2 个位置同一拍：%3</source>
+            <translation>"%1" and the other positions (%2 in one shot): %3</translation>
+        </message>
+        <message>
+            <source>同一拍的工位与要钉的图对不上</source>
+            <translation>The stations of the shot do not match the images to pin</translation>
+        </message>
+        <message>
+            <source>「%1」的调机图没写进方案：%2（同一拍的都没换）</source>
+            <translation>The setup image of "%1" was not written to the solution: %2 (none in the shot changed)</translation>
+        </message>
+        <message>
             <source>「%1」没有图像源：没有调机图可换</source>
             <translation>“%1” has no image source: no setup image to change</translation>
+        </message>
+        <message>
+            <source>同一拍的 %1 换成刚拍的一帧</source>
+            <translation>Shot %1 changed to the frame just taken</translation>
+        </message>
+        <message>
+            <source>拍照要在调机态、有「改参数」权限</source>
+            <translation>Shooting needs setup mode and the "Edit parameters" permission</translation>
+        </message>
+        <message>
+            <source>没有要拍的位置</source>
+            <translation>No positions to capture</translation>
+        </message>
+        <message>
+            <source>方案里没有位置工位「%1」</source>
+            <translation>The solution has no position station "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」与「%2」不是同一拍（相机或图像来源不一样）：分开拍</source>
+            <translation>"%1" and "%2" are not one shot (different camera or image source): shoot them separately</translation>
+        </message>
+        <message>
+            <source>「%1」没配相机：先在 ① 位置表里选一台</source>
+            <translation>"%1" has no camera: pick one in the ① position table first</translation>
+        </message>
+        <message>
+            <source>没接上：从相机取一帧</source>
+            <translation>Not connected: grabbing a frame from the camera</translation>
+        </message>
+        <message>
+            <source>产线在跑：「%1」用的是产线最近一帧，已钉成它的调机图</source>
+            <translation>The line is running: "%1" used the latest line frame, pinned as its setup image</translation>
+        </message>
+        <message>
+            <source>产线在跑：用的是产线最近一帧（「%1」的），钉给了同一拍的 %2</source>
+            <translation>The line is running: used the latest line frame (of "%1"), pinned to the shot %2</translation>
+        </message>
+        <message>
+            <source>「%1」拍了一张（%2），已钉成它的调机图</source>
+            <translation>"%1" took one image (%2), pinned as its setup image</translation>
+        </message>
+        <message>
+            <source>同一拍的 %1 拍了一张（%2），各自钉成了调机图</source>
+            <translation>The shot %1 took one image (%2), each pinned as its setup image</translation>
         </message>
         <message>
             <source>调机图换成刚拍的一帧</source>

@@ -37,6 +37,12 @@ struct AsmMarkCardRow {
     QString strSource;              // camera / folder / file
     QString strSourcePath;          // 读盘来源的路径（悬停看全文）
     bool bSourceEditable = false;   // 露不露来源下拉与「选…」（① 的卡、宿主接上了改来源才露）
+    // 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：① 的组卡——同一拍的几个位置合成一张（一张图、一颗「拍」）；
+    // 卡的身份仍是 strPosition（组里第一个），小图按 strStation（第一个的位置工位：拍过之后全组钉的是同一帧）
+    QString strTitle;               // 顶行写的名字（空 = 位置名；组卡写「对象1 + 对象2」）
+    QStringList lstMembers;         // 这张卡上的位置（组卡 ≥2 个；空 = 只有 strPosition）
+    QString strMembers;             // 组卡上逐个位置一行「名字 · 用途 · 训没训」（空 = 不露）
+    QString strNote;                // 组卡上一行说明（同一张图里找几个 Mark 怎么做；空 = 不露）
 };
 
 // 20261104 ZJH 一排 Mark 卡
@@ -71,6 +77,13 @@ public:
     QString sourceShown(const QString& strPosition) const;   // 20261104 ZJH P5-5 那张卡来源下拉此刻选的（camera / folder / file；没露 / 没有这张 = 空）
     bool pickSource(const QString& strPosition, const QString& strSource);   // 20261104 ZJH P5-5 那张卡的来源下拉选一项（没有 / 没露 / 灰着 = 假）
     bool pressBrowse(const QString& strPosition);         // 20261104 ZJH P5-5 点那张卡的「选…」（没有 / 藏着 / 灰着 = 假）
+    // ---- 20261107 ZJH S2 组卡的用例口子 ----
+    QString cardOf(const QString& strPosition) const;     // 哪张卡上有这个位置（组卡按成员认；交回那张卡的位置名，没有 = 空）
+    QStringList members(const QString& strCard) const;    // 那张卡上的位置（没有这张 = 空）
+    QString cardTitle(const QString& strCard) const;      // 那张卡顶行写的名字（没有这张 = 空）
+    QString cardSub(const QString& strCard) const;        // 那张卡用途一行的字（没有这张 = 空）
+    QString memberText(const QString& strCard) const;     // 那张卡逐个位置那几行（没露 / 没有这张 = 空）
+    QString cardNote(const QString& strCard) const;       // 那张卡说明一行（没露 / 没有这张 = 空）
 
 signals:
     // 20261104 ZJH 开没开只由宿主 setOpen 说了算（它可能拒：正在画掩模；或者走整页兜底）——这两个只是请求
@@ -85,7 +98,7 @@ signals:
 private:
     void onTrain(int nIndex);       // 20261104 ZJH 第 nIndex 张卡点了按钮
     void syncOpen();                // 20261104 ZJH 框与按钮字跟 m_strOpen
-    void syncMinHeight();           // 20261104 ZJH 评审 6：最小高 = 一张卡 + 横向滚动条（三行高的格子里不被压扁、按钮不被滚动条盖住）
+    void syncMinHeight();           // 20261104 ZJH 评审 6：最小高 = 一张卡 + 横向滚动条（三行高的格子里不被压扁、按钮不被滚动条盖住；20261107 ZJH S2 组卡高一些：取最高的那张）
     int indexOf(const QString& strPosition) const;   // 20261104 ZJH 这张卡在第几（没有 = -1）
 
     std::function<QImage(const QString&)> m_fnThumb;   // 20261104 ZJH 小图取法

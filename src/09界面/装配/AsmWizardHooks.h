@@ -94,7 +94,9 @@ struct AsmWizardHooks {
     std::function<QImage(const QString& strPositionStation)> fnThumbnail;
     // 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：卡上「拍」——取这个位置工位一帧、钉成它的调机图（不用开线）。
     // 异步：交回真 = 已开始，结果回 fnDone（界面线程，bOk + 一句说明）；交回假 = 没开始，*pErr 说原因
-    std::function<bool(const QString& strPositionStation, std::function<void(bool bOk, const QString& strMsg)> fnDone, QString* pErr)> fnGrabPosition;
+    // 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：改成收一组位置工位（同一拍组：同相机、同一侧、同安装、同取图来源，
+    // 六步页按 assembly::asmShotGroups 排好）——只取一次图（读盘来源只让第一个换图 / 重读；产线在跑用第一个的最近一帧），钉进组里每个位置工位，整组一步撤销
+    std::function<bool(const QStringList& lstPositionStations, std::function<void(bool bOk, const QString& strMsg)> fnDone, QString* pErr)> fnGrabPosition;
     // 20261104 ZJH P5-4 ① 曝光（同原型「对位工位的曝光是工位级」）：读这台相机此刻的曝光（µs；读不到 = 负）/ 改这几台（下发相机、写方案、
     // 几台合记一步撤销——评审 M2；*pMsg 说结果，没成的点名相机）。要「设备设置」权限、调机态（评审 M1：组合根再核一次）
     std::function<double(const QString& strCamera)> fnExposureOf;

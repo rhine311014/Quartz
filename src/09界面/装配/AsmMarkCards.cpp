@@ -22,6 +22,8 @@
 #include <QStyle>
 #include <QVBoxLayout>
 
+#include <algorithm>   // 20261107 ZJH S2 std::max：最小高取最高的那张卡
+
 namespace quartz::ui {
 
 namespace {
@@ -61,6 +63,20 @@ public:
         pV->addLayout(pTop);                             // 20261104 ZJH 顶行进卡
         m_pSub = new ElidedChip(this);                   // 20261104 ZJH 用途 · 看哪个 Mark（放不下省略，悬停看全文）
         pV->addWidget(m_pSub);                           // 20261104 ZJH 第二行
+        // 20261107 ZJH S2 组卡：逐个位置一行（名字 · 用途 · 训没训）与一行说明（同一张图里找几个 Mark 怎么做）——不是组卡就藏着（不加卡高）
+        m_pMembers = new QLabel(this);                   // 20261107 ZJH 逐个位置
+        m_pMembers->setObjectName(QStringLiteral("asmShotMembers"));   // 20261107 ZJH 用例 / 截图按名字找
+        m_pMembers->setWordWrap(true);                   // 20261107 ZJH 卡定宽：长了折行
+        m_pMembers->hide();                              // 20261107 ZJH 组卡才露
+        pV->addWidget(m_pMembers);
+        m_pNote = new ElidedChip(this);                  // 20261107 ZJH 说明（固定的一句：不占常驻折行预算，至多两行、放不下省略、悬停看全文）
+        m_pNote->setObjectName(QStringLiteral("asmShotNote"));         // 20261107 ZJH 用例 / 截图按名字找
+        m_pNote->setMaxLines(2);                         // 20261107 ZJH 卡定宽：一行放不下折成两行
+        m_pNote->hide();                                 // 20261107 ZJH 组卡才露
+        bindThemedStyle(m_pNote, [](const ThemeTokens& tk) {   // 20261107 ZJH 提醒色（一张图里几个一样的 Mark 整图搜只报一个、还随机）
+            return QStringLiteral("color:%1;").arg(tk.colorWarnText.name());   // i18n: skip（样式）
+        });
+        pV->addWidget(m_pNote);
         m_pThumb = new QLabel(this);                     // 20261104 ZJH 最近一帧小图
         m_pThumb->setFixedSize(kThumbW, kThumbH);        // 20261104 ZJH 定尺寸：没图时也占着位置（卡片对齐）
         m_pThumb->setAlignment(Qt::AlignCenter);         // 20261104 ZJH 图与占位字居中
@@ -122,9 +138,13 @@ public:
         m_bBusy = bBusy;                                 // 20261104 ZJH 忙
         m_strBusyWhy = strBusyWhy;                       // 20261104 ZJH 忙的原因
         m_bGrabOn = bGrab;                               // 20261104 ZJH P5-4 「拍」露不露
-        m_pName->setText(r.strPosition);                 // 20261104 ZJH 位置名
+        m_pName->setText(r.strTitle.isEmpty() ? r.strPosition : r.strTitle);   // 20261104 ZJH 位置名（20261107 ZJH S2 组卡写组里几个位置）
         m_pCam->setText(r.strCamera);                    // 20261104 ZJH 相机
         m_pSub->setChipText(r.strSub);                   // 20261104 ZJH 用途一行
+        m_pMembers->setText(r.strMembers);               // 20261107 ZJH S2 组卡逐个位置
+        m_pMembers->setVisible(!r.strMembers.isEmpty()); // 20261107 ZJH 有才露
+        m_pNote->setChipText(r.strNote);                 // 20261107 ZJH S2 组卡说明（记住全文）
+        m_pNote->setVisible(!r.strNote.isEmpty());       // 20261107 ZJH 有才露
         // 20261104 ZJH 悬停带位置工位（现场对位置工位名对得上流程画布）
         m_pSub->setToolTip(r.strSub + QLatin1Char('\n') + QCoreApplication::translate("AsmMarkCards", "位置工位：%1").arg(r.strStation));
         // 20261104 ZJH 对到这一张的定位方式（程序化选不发）；20261105 ZJH P6-1 标定卡只给三种匹配，此刻那种不在清单里也照实显示
@@ -193,6 +213,10 @@ public:
     }
     bool hasThumb() const { return m_bThumb; }           // 20261104 ZJH 画上小图没有
     QString statusText() const { return m_pStatus->text(); }   // 20261104 ZJH 状态那一行
+    QString titleText() const { return m_pName->text(); }      // 20261107 ZJH S2 顶行名字
+    QString subText() const { return m_pSub->chipText(); }     // 20261107 ZJH S2 用途一行
+    QString membersText() const { return m_pMembers->isHidden() ? QString() : m_pMembers->text(); }   // 20261107 ZJH S2 逐个位置（没露 = 空）
+    QString noteText() const { return m_pNote->isHidden() ? QString() : m_pNote->chipText(); }        // 20261107 ZJH S2 说明（全文；没露 = 空）
     QPushButton* trainButton() const { return m_pTrain; }      // 20261104 ZJH 「训练」/「收起」
     QPushButton* grabButton() const { return m_pGrab; }        // 20261104 ZJH P5-4 「拍」
     QComboBox* locatorCombo() const { return m_pLocator; }     // 20261104 ZJH 定位方式
@@ -269,6 +293,8 @@ private:
     QLabel* m_pCam = nullptr;                         // 20261104 ZJH 相机
     QLabel* m_pStatus = nullptr;                      // 20261104 ZJH 训没训
     ElidedChip* m_pSub = nullptr;                     // 20261104 ZJH 用途一行
+    QLabel* m_pMembers = nullptr;                     // 20261107 ZJH S2 组卡逐个位置
+    ElidedChip* m_pNote = nullptr;                    // 20261107 ZJH S2 组卡说明
     QLabel* m_pThumb = nullptr;                       // 20261104 ZJH 小图
     QComboBox* m_pLocator = nullptr;                  // 20261104 ZJH 定位方式
     QPushButton* m_pTrain = nullptr;                  // 20261104 ZJH 训练 / 收起
@@ -378,7 +404,9 @@ void AsmMarkCards::onTrain(int nIndex) {
 
 // 20261104 ZJH 最小高（见头文件）：没卡 = 0
 void AsmMarkCards::syncMinHeight() {
-    const int nCardH = m_vecFrames.isEmpty() ? 0 : m_vecFrames.first()->sizeHint().height();   // 20261104 ZJH 一张卡要的高（各卡同高：小图定高）
+    int nCardH = 0;                                                                            // 20261104 ZJH 一张卡要的高
+    // 20261107 ZJH S2：组卡多了逐个位置与说明几行、比别的卡高——取最高的那张（原来取第一张：第一张不是组卡时组卡被压扁）
+    for (const AsmMarkCardFrame* p : m_vecFrames) nCardH = std::max(nCardH, p->sizeHint().height());
     const int nBar = style()->pixelMetric(QStyle::PM_ScrollBarExtent);                         // 20261104 ZJH 横向滚动条的高
     setMinimumHeight(nCardH > 0 ? nCardH + nBar + uiTokens().nSpace1 : 0);                     // 20261104 ZJH 卡 + 滚动条 + 一点余量
 }
@@ -512,6 +540,46 @@ bool AsmMarkCards::pressBrowse(const QString& strPosition) {
     if (p->isHidden() || !p->isEnabled()) return false;                  // 20261104 ZJH 藏着 / 灰着
     p->click();                 // 20261104 ZJH 与用户点同一条路
     return true;                // 20261104 ZJH 点到了
+}
+
+// 20261107 ZJH S2 用例口子：哪张卡上有这个位置（组卡按成员认）
+QString AsmMarkCards::cardOf(const QString& strPosition) const {
+    for (const AsmMarkCardRow& r : m_vecRows) {                          // 20261107 ZJH 逐张
+        if (r.strPosition == strPosition || r.lstMembers.contains(strPosition)) return r.strPosition;   // 20261107 ZJH 是它自己或它的成员
+    }
+    return QString();                                                    // 20261107 ZJH 没有
+}
+
+// 20261107 ZJH S2 用例口子：那张卡上的位置
+QStringList AsmMarkCards::members(const QString& strCard) const {
+    const int n = indexOf(strCard);                                      // 20261107 ZJH 第几张
+    if (n < 0) return {};                                                // 20261107 ZJH 没有这张
+    const AsmMarkCardRow& r = m_vecRows.at(n);                           // 20261107 ZJH 它的内容
+    return r.lstMembers.isEmpty() ? QStringList{r.strPosition} : r.lstMembers;   // 20261107 ZJH 不是组卡 = 只有它自己
+}
+
+// 20261107 ZJH S2 用例口子：那张卡顶行的名字
+QString AsmMarkCards::cardTitle(const QString& strCard) const {
+    const int n = indexOf(strCard);                                      // 20261107 ZJH 第几张
+    return n >= 0 ? m_vecFrames.at(n)->titleText() : QString();          // 20261107 ZJH 没有这张 = 空
+}
+
+// 20261107 ZJH S2 用例口子：那张卡用途一行
+QString AsmMarkCards::cardSub(const QString& strCard) const {
+    const int n = indexOf(strCard);                                      // 20261107 ZJH 第几张
+    return n >= 0 ? m_vecFrames.at(n)->subText() : QString();            // 20261107 ZJH 没有这张 = 空
+}
+
+// 20261107 ZJH S2 用例口子：那张卡逐个位置那几行
+QString AsmMarkCards::memberText(const QString& strCard) const {
+    const int n = indexOf(strCard);                                      // 20261107 ZJH 第几张
+    return n >= 0 ? m_vecFrames.at(n)->membersText() : QString();        // 20261107 ZJH 没露 / 没有这张 = 空
+}
+
+// 20261107 ZJH S2 用例口子：那张卡说明一行
+QString AsmMarkCards::cardNote(const QString& strCard) const {
+    const int n = indexOf(strCard);                                      // 20261107 ZJH 第几张
+    return n >= 0 ? m_vecFrames.at(n)->noteText() : QString();           // 20261107 ZJH 没露 / 没有这张 = 空
 }
 
 }  // namespace quartz::ui

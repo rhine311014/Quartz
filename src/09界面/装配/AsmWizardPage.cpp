@@ -616,7 +616,8 @@ void AsmWizardPage::buildFormPages(QWidget** ppShots, QWidget** ppCalibForm, QWi
     m_pGrabAll = new QPushButton(tr("全部位置一起拍"), pShotRow);   // 20261104 ZJH 每个位置各取一帧
     m_pGrabAll->setObjectName(QStringLiteral("asmGrabAll"));        // 20261104 ZJH 用例 / 截图按名字找
     m_pGrabAll->setProperty("primary", true);        // 20261104 ZJH 这一步的主按钮
-    m_pGrabAll->setToolTip(tr("每个位置从自己的相机取一帧（不用开线），钉成它的调机图：② ③ 训练、框 Mark 都用这一张"));
+    // 20261107 ZJH S2：悬停改说按一拍组取帧（同一台相机、同一侧的几个位置只取一次）
+    m_pGrabAll->setToolTip(tr("每一拍组（同一台相机、同一侧的位置）从相机取一帧（不用开线），钉成组里每个位置的调机图：② ③ 训练、框 Mark 都用这一张"));
     connect(m_pGrabAll, &QPushButton::clicked, this, [this] { startGrabs(m_pShotCards->positions()); });   // 20261104 ZJH 全部位置排队拍
     // 20261106 ZJH 现场简化 P6（AlignSim 实测：产线在跑时「拍」只能钉最近一帧，要现拍得先去顶栏停线）：在跑时露「停线并拍」——先停线（等动作做完），停稳后每个位置现拍
     m_pStopGrab = new QPushButton(tr("停线并拍"), pShotRow);
@@ -1386,7 +1387,7 @@ QWidget* AsmWizardPage::buildRunPage() {
 
 // 20261103 ZJH P5：对着方案里的一个对位工位（见头文件）
 void AsmWizardPage::openStation(const QString& strStation) {
-    m_lstGrabQueue.clear();   // 20261104 ZJH P5-4 排着要拍的是上一个工位的位置：不拍了（在拍的那一张回来照常收尾）
+    m_vecGrabQueue.clear();   // 20261104 ZJH P5-4 排着要拍的是上一个工位的位置：不拍了（在拍的那一张回来照常收尾）
     // 20261011 ZJH 没有权限：页面只读（入口本来就要「编辑流程」，这是第二道闸）
     const bool bPermit = !m_hooks.fnPermit || m_hooks.fnPermit();  // 20261031 ZJH 钩子没接上按有权限
     m_pPages->setEnabled(bPermit);  // 20261031 ZJH 没权限：各页只读
@@ -2790,9 +2791,13 @@ void AsmWizardPage::syncMarkCards() {
     const assembly::AssemblyDef& defShown = m_model.created() ? m_defApplied : m_model.def();   // 20261011 ZJH Q2e 评审 B-I5：按方案里那份（位置工位名是真的）
     QVector<AsmMarkCardRow> vec;              // 20261104 ZJH 这一回的卡
     if (m_model.created()) {
+        const QVector<QStringList> vecGroups = shotGroups();             // 20261107 ZJH S2 一拍组（卡上标与谁同一拍）
         for (const assembly::AsmPosition& p : defShown.vecPositions) {   // 20261104 ZJH 逐个位置
             if (p.eRole == assembly::AsmRole::Calib) continue;           // 20261026 ZJH P2-f2c：标定点的 Mark 在「② 标定」训
-            vec << cardRowOf(p, true);                                   // 20261104 ZJH 一张产品 Mark 卡
+            AsmMarkCardRow r = cardRowOf(p, true);                       // 20261104 ZJH 一张产品 Mark 卡（每个 Mark 一张：各自训练）
+            // 20261107 ZJH S2 卡上「拍」拍的是它所在的整组：标出与谁同一拍
+            if (const QString strSame = sameShotText(vecGroups, p.strName); !strSame.isEmpty()) r.strSub = tr("%1 · %2").arg(r.strSub, strSame);
+            vec << r;                                                    // 20261107 ZJH 一张
         }
     }
     m_pMarkCards->setCards(vec);              // 20261104 ZJH 位置没变只改字
@@ -2808,7 +2813,13 @@ void AsmWizardPage::syncCalibCards() {
     if (m_model.created()) {
         // 20261104 ZJH 全部来源 = 「没训的来源」那套挑法里把每个都当没训（同一套规则，不另写一份）
         const QVector<assembly::AsmPosition> vecSrc = assembly::asmCalibUntrainedSources(defNow, [](const assembly::AsmPosition&) { return false; });
-        for (const assembly::AsmPosition& p : vecSrc) vec << cardRowOf(p, false);   // 20261104 ZJH 一张标定模板卡
+        const QVector<QStringList> vecGroups = shotGroups();             // 20261107 ZJH S2 一拍组（卡上标与谁同一拍）
+        for (const assembly::AsmPosition& p : vecSrc) {                  // 20261104 ZJH 一张标定模板卡
+            AsmMarkCardRow r = cardRowOf(p, false);                      // 20261107 ZJH 卡的内容
+            // 20261107 ZJH S2 卡上「拍」拍的是它所在的整组：标出与谁同一拍
+            if (const QString strSame = sameShotText(vecGroups, p.strName); !strSame.isEmpty()) r.strSub = tr("%1 · %2").arg(r.strSub, strSame);
+            vec << r;                                                    // 20261107 ZJH 一张
+        }
     }
     m_pCalibCards->setCards(vec);             // 20261104 ZJH 位置没变只改字
     syncCardsBusy();                          // 20261104 ZJH 跑着的时候不开训练
@@ -2829,7 +2840,7 @@ void AsmWizardPage::syncCardsBusy() {
         // 20261104 ZJH P5-5 真软件走查：灰掉之前放掉它身上的焦点（不然 Qt 把焦点挪到下一个，页面跟着滚到曝光框 / 卡片那头）
         if (bBusy && m_pGrabAll->hasFocus()) m_pGrabAll->clearFocus();
         m_pGrabAll->setEnabled(!bBusy && m_pShotCards && !m_pShotCards->positions().isEmpty());
-        m_pGrabAll->setToolTip(bBusy ? strWhy : tr("每个位置从自己的相机取一帧（不用开线），钉成它的调机图：② ③ 训练、框 Mark 都用这一张"));
+        m_pGrabAll->setToolTip(bBusy ? strWhy : tr("每一拍组（同一台相机、同一侧的位置）从相机取一帧（不用开线），钉成组里每个位置的调机图：② ③ 训练、框 Mark 都用这一张"));
     }
 }
 
@@ -2838,7 +2849,11 @@ void AsmWizardPage::syncShotCards() {
     if (!m_pShotCards) return;                // 20261104 ZJH 构造期还没建好
     QVector<AsmMarkCardRow> vec;              // 20261104 ZJH 这一回的卡
     if (m_model.created()) {                  // 20261104 ZJH 对着工位才列
-        for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {   // 20261104 ZJH 按方案里那份（位置工位名是真的）
+        // 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：同一拍组合成一张组卡——一张图、一颗「拍」，卡上列出组里各位置
+        for (const QStringList& lstGroup : shotGroups()) {                   // 20261107 ZJH 按方案里那份（位置工位名是真的）逐组
+            const assembly::AsmPosition* pFirst = m_defApplied.positionNamed(lstGroup.value(0));   // 20261107 ZJH 组里第一个：卡的身份、小图、来源都按它
+            if (!pFirst) continue;                                           // 20261107 ZJH 防御：组是按这份表分的
+            const assembly::AsmPosition& p = *pFirst;                        // 20261107 ZJH 下面沿用原来按位置的写法
             AsmMarkCardRow r = cardRowOf(p, false);                          // 20261104 ZJH 名字、工位、相机同 ② ③
             const QString strRole = assembly::roleText(p.eRole);             // 20261104 ZJH 用途
             r.strSub = p.strLookAt.isEmpty() ? strRole : tr("%1 · %2").arg(strRole, p.strLookAt);   // 20261104 ZJH 用途 · 看哪个 Mark
@@ -2849,6 +2864,28 @@ void AsmWizardPage::syncShotCards() {
             r.bSourceEditable = m_hooks.fnPositionSourceOf && m_hooks.fnSetPositionSource && m_hooks.fnPositionSourceOf(r.strStation, &strSrc, &strPath);
             r.strSource = strSrc;                                            // 20261104 ZJH 下拉选这一项
             r.strSourcePath = strPath;                                       // 20261104 ZJH 悬停看全文
+            if (lstGroup.size() > 1) {                                       // 20261107 ZJH S2 组卡：几个位置同一拍
+                r.lstMembers = lstGroup;                                     // 20261107 ZJH 卡上的位置
+                r.strTitle = lstGroup.join(QStringLiteral(" + "));           // 20261107 ZJH 顶行「对象1 + 对象2」   // i18n: skip（拼名字）
+                r.strSub = tr("同一拍：%1 个位置共用一张图").arg(lstGroup.size());   // 20261107 ZJH 用途一行改说同一拍
+                QStringList lstLines;                                        // 20261107 ZJH 逐个位置一行
+                for (const QString& strName : lstGroup) {                    // 20261107 ZJH 组里逐个位置
+                    const assembly::AsmPosition* q = m_defApplied.positionNamed(strName);   // 20261107 ZJH 这个位置
+                    if (!q) continue;                                        // 20261107 ZJH 防御：组是按这份表分的
+                    QString strLoc = q->strLocator;                          // 20261107 ZJH 定位方式：草稿里改过还没生效的先显示草稿的（同 cardRowOf）
+                    if (const assembly::AsmPosition* d = m_model.def().positionNamed(strName)) strLoc = d->strLocator;
+                    const int nTrained = trainedOf(*q);                      // 20261107 ZJH 训没训（缓存）
+                    // 20261107 ZJH 训没训的说法同 ③ 卡：几何类写定位方式（不用训）、匹配类写训过 / 没训 / 看不到
+                    const QString strState = !assembly::asmLocatorTrained(strLoc) ? asmLocatorText(strLoc)
+                                             : nTrained > 0                       ? tr("已训练")
+                                             : nTrained == 0                      ? tr("没训练")
+                                                                                  : tr("训没训看不到");
+                    lstLines << tr("%1 · %2 · %3").arg(strName, assembly::roleText(q->eRole), strState);   // 20261107 ZJH 名字 · 用途 · 训没训
+                }
+                r.strMembers = lstLines.join(QLatin1Char('\n'));             // 20261107 ZJH 一行一个
+                // 20261107 ZJH 一张图里几个一样的 Mark 整图搜索只报一个、还随机：每个 Mark 框自己的搜索区，或者用形状不同的 Mark
+                r.strNote = tr("同一张图里找几个 Mark：每个 Mark 框自己的搜索区，或者 Mark 形状不同");
+            }
             vec << r;                                                        // 20261104 ZJH 一张
         }
     }
@@ -2865,6 +2902,30 @@ QStringList AsmWizardPage::positionCameras() const {
         if (!p.strCamera.isEmpty() && !lst.contains(p.strCamera)) lst << p.strCamera;   // 20261104 ZJH 没见过的才加
     }
     return lst;                                                            // 20261104 ZJH 交回
+}
+
+// 20261107 ZJH S2 一拍组（见头文件）：取图来源按位置工位问（读盘的写「种类|路径」，相机来源不写）——同相机同侧、读同一个来源的才同一拍
+QVector<QStringList> AsmWizardPage::shotGroups() const {
+    QHash<QString, QString> mapSource;                                     // 20261107 ZJH 位置名 → 取图来源键
+    for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {     // 20261107 ZJH 按方案里那份（位置工位名是真的）
+        QString strSrc;                                                    // 20261107 ZJH camera / folder / file
+        QString strPath;                                                   // 20261107 ZJH 路径原文
+        if (!m_hooks.fnPositionSourceOf || !m_hooks.fnPositionSourceOf(positionStationOf(p), &strSrc, &strPath)) continue;   // 20261107 ZJH 问不到：按相机
+        if (strSrc != QLatin1String("camera")) mapSource.insert(p.strName, strSrc + QLatin1Char('|') + strPath);   // 20261107 ZJH 读盘：种类 + 路径
+    }
+    return assembly::asmShotGroups(m_defApplied.vecPositions, mapSource);  // 20261107 ZJH 同生产拍照阶段的口径分组
+}
+
+// 20261107 ZJH S2 ②③ 卡上「与 X 同一拍」（见头文件）
+QString AsmWizardPage::sameShotText(const QVector<QStringList>& vecGroups, const QString& strPosition) const {
+    for (const QStringList& lstGroup : vecGroups) {                        // 20261107 ZJH 找它所在的组
+        if (!lstGroup.contains(strPosition)) continue;                     // 20261107 ZJH 不是这一组
+        QStringList lstOthers = lstGroup;                                  // 20261107 ZJH 组里别的位置
+        lstOthers.removeAll(strPosition);                                  // 20261107 ZJH 去掉它自己
+        if (lstOthers.isEmpty()) return QString();                         // 20261107 ZJH 自己一组：不说
+        return tr("与「%1」同一拍").arg(lstOthers.join(tr("、")));          // 20261107 ZJH 卡上点「拍」拍的是整组
+    }
+    return QString();                                                      // 20261107 ZJH 不在任何组里（防御）
 }
 
 // 20261104 ZJH P5-4 ① 曝光框跟方案：接上了、对着工位、有相机才露；正在敲时不覆盖
@@ -2902,7 +2963,7 @@ void AsmWizardPage::onExposureEdited(int nUs) {
 
 // 20261104 ZJH P5-4 评审 M5 见头文件
 bool AsmWizardPage::refuseWhileGrabbing() {
-    if (m_strGrabbing.isEmpty() && m_lstGrabQueue.isEmpty()) return false;   // 20261104 ZJH 没在拍：放行
+    if (m_strGrabbing.isEmpty() && m_vecGrabQueue.isEmpty()) return false;   // 20261104 ZJH 没在拍：放行
     showMessage(tr("正在拍「%1」：拍完再开始").arg(m_strGrabbing), 2);       // 20261104 ZJH 说一句
     return true;                                                             // 20261104 ZJH 拦下
 }
@@ -2937,7 +2998,7 @@ void AsmWizardPage::applyPositionSource(QString strPosition, QString strSource, 
     const QString strSt = m_pShotCards->stationOf(strPosition);             // 20261104 ZJH 位置工位
     if (strSt.isEmpty()) return;                                             // 20261104 ZJH 卡没了（重建中途）
     // 20261104 ZJH 在拍 / 标定 / 试跑：换来源要重装运行，不在半路换（卡上的下拉此刻也是灰的，这里防程序化调用）
-    if (!m_strGrabbing.isEmpty() || !m_lstGrabQueue.isEmpty() || m_eBusy != Busy::None) {
+    if (!m_strGrabbing.isEmpty() || !m_vecGrabQueue.isEmpty() || m_eBusy != Busy::None) {
         showMessage(tr("正在拍或标定 / 试跑在跑：做完再换图像来源"), 2);
         return;
     }
@@ -2981,9 +3042,18 @@ void AsmWizardPage::startGrabs(const QStringList& lstPositions) {
         showMessage(tr("正在拍或标定 / 试跑在跑：做完再拍"), 2);     // 20261104 ZJH 说一句
         return;                                                      // 20261104 ZJH 不排
     }
-    m_lstGrabQueue = lstPositions;    // 20261104 ZJH 排上
+    m_vecGrabQueue.clear();           // 20261107 ZJH S2 按组排：点到的位置换成它所在的整组（卡上「拍」、全部一起拍、停线并拍同一条路）
+    const QVector<QStringList> vecGroups = shotGroups();   // 20261107 ZJH 此刻的一拍组
+    for (const QString& strPos : lstPositions) {   // 20261107 ZJH 点到的位置逐个
+        QStringList lstGroup{strPos};              // 20261107 ZJH 它所在的组（不在任何组里：自己一组）
+        for (const QStringList& g : vecGroups) {   // 20261107 ZJH 在组里找它
+            if (g.contains(strPos)) lstGroup = g;  // 20261107 ZJH 找到了：整组
+        }
+        if (!m_vecGrabQueue.contains(lstGroup)) m_vecGrabQueue << lstGroup;   // 20261107 ZJH 同一组只排一次
+    }
     m_lstGrabFails.clear();           // 20261104 ZJH 这一轮的账清零
     m_nGrabOk = 0;                    // 20261104 ZJH 拍到的个数清零
+    m_nGrabShots = 0;                 // 20261107 ZJH S2 拍了几次清零
     m_strGrabLastMsg.clear();         // 20261104 ZJH 最后一句清掉
     grabNext();                       // 20261104 ZJH 拍第一个
 }
@@ -2991,36 +3061,49 @@ void AsmWizardPage::startGrabs(const QStringList& lstPositions) {
 // 20261104 ZJH P5-4 拍下一个；钩子当场拒的记下原因接着下一个；队列空了收尾
 void AsmWizardPage::grabNext() {
     // 20261104 ZJH 评审 M5：标定 / 试跑 / 调优 / 示教开始了（别处点的）——剩下的不拍（产线在跑时拍到的会是走位途中的图）
-    if (m_eBusy != Busy::None && !m_lstGrabQueue.isEmpty()) {
-        m_lstGrabFails << tr("标定 / 试跑开始了：剩下 %1 个没拍").arg(m_lstGrabQueue.size());   // 20261104 ZJH 记一句
-        m_lstGrabQueue.clear();                                       // 20261104 ZJH 不拍了
+    if (m_eBusy != Busy::None && !m_vecGrabQueue.isEmpty()) {
+        int nLeft = 0;                                                // 20261107 ZJH S2 剩下几个位置（不是几组）
+        for (const QStringList& lstGroup : m_vecGrabQueue) nLeft += static_cast<int>(lstGroup.size());
+        m_lstGrabFails << tr("标定 / 试跑开始了：剩下 %1 个没拍").arg(nLeft);   // 20261104 ZJH 记一句
+        m_vecGrabQueue.clear();                                       // 20261104 ZJH 不拍了
     }
-    while (!m_lstGrabQueue.isEmpty()) {                               // 20261104 ZJH 逐个拍（当场拒的接着下一个）
-        const QString strPos = m_lstGrabQueue.takeFirst();            // 20261104 ZJH 下一个位置
-        QString strSt;                                                // 20261104 ZJH 它的位置工位
-        for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {   // 20261104 ZJH 按方案里那份找
-            if (p.strName == strPos) strSt = positionStationOf(p);    // 20261104 ZJH 对上了
+    while (!m_vecGrabQueue.isEmpty()) {                               // 20261104 ZJH 逐组拍（当场拒的接着下一组）
+        const QStringList lstGroup = m_vecGrabQueue.takeFirst();      // 20261107 ZJH S2 下一组（同一拍的位置名）
+        QStringList lstPos;                                           // 20261107 ZJH 这一组里还在表里的位置
+        QStringList lstSt;                                            // 20261107 ZJH 它们的位置工位（同序）
+        for (const QString& strPos : lstGroup) {                      // 20261107 ZJH 逐个按方案里那份找位置工位
+            const assembly::AsmPosition* p = m_defApplied.positionNamed(strPos);   // 20261104 ZJH 按方案里那份找
+            if (!p) continue;                                         // 20261104 ZJH 位置没了（改过表）：跳过
+            lstPos << strPos;                                         // 20261107 ZJH 记下位置名（提示与记账用）
+            lstSt << positionStationOf(*p);                           // 20261107 ZJH 记下它的位置工位（交组合根）
         }
-        if (strSt.isEmpty()) continue;                                // 20261104 ZJH 位置没了（改过表）：跳过
-        if (m_fnGrabGate) {                                           // 20261104 ZJH 评审 M4：宿主的拍照闸（就地模板正画着笔的那一条）
-            const QString strGate = m_fnGrabGate(strSt);              // 20261104 ZJH 不能拍的原因
-            if (!strGate.isEmpty()) {                                 // 20261104 ZJH 拦下：记原因，接着下一个
-                m_lstGrabFails << strGate;
-                continue;
-            }
+        if (lstSt.isEmpty()) continue;                                // 20261107 ZJH 整组都没了：下一组
+        // 20261104 ZJH 评审 M4：宿主的拍照闸（就地模板正画着笔的那一条）；20261107 ZJH S2 组里每个都过——有一个过不了整组不拍、说是哪个
+        QString strGate;                                              // 20261107 ZJH 拦下的原因（闸自己点名工位）
+        for (const QString& strSt : lstSt) {                          // 20261107 ZJH 组里逐个过闸
+            if (m_fnGrabGate) strGate = m_fnGrabGate(strSt);          // 20261104 ZJH 不能拍的原因
+            if (!strGate.isEmpty()) break;                            // 20261107 ZJH 一个过不了就够了
         }
-        m_strGrabbing = strPos;                                       // 20261104 ZJH 在拍它
+        if (!strGate.isEmpty()) {                                     // 20261104 ZJH 拦下：记原因，接着下一组
+            // 20261107 ZJH 组里几个：说整组都没拍、闸的原因点名是哪个；只一个照原样说闸的原因
+            m_lstGrabFails << (lstPos.size() > 1 ? tr("同一拍的「%1」都没拍：%2").arg(lstPos.join(tr("、")), strGate) : strGate);
+            continue;                                                 // 20261107 ZJH 下一组
+        }
+        const QString strKey = lstPos.join(tr("、"));                 // 20261107 ZJH S2 这一组的键（也是提示里的叫法）
+        m_strGrabbing = strKey;                                       // 20261104 ZJH 在拍它
+        m_nGrabbingCount = static_cast<int>(lstPos.size());           // 20261107 ZJH S2 这一组几个位置（拍到了按它记账）
         syncCardsBusy();                                              // 20261104 ZJH 「拍」「训练」灰
-        setChip(m_pShotWhy, tr("正在拍「%1」…").arg(strPos), 0);      // 20261104 ZJH 这一行说一句
+        setChip(m_pShotWhy, tr("正在拍「%1」…").arg(strKey), 0);      // 20261104 ZJH 这一行说一句
         QString strErr;                                               // 20261104 ZJH 当场拒的原因
         const QPointer<AsmWizardPage> pSelf(this);                    // 20261104 ZJH 回调晚于本次调用：页可能已经没了
-        if (m_hooks.fnGrabPosition(strSt, [pSelf, strPos](bool bOk, const QString& strMsg) {
-                if (pSelf) pSelf->onGrabDone(strPos, bOk, strMsg);    // 20261104 ZJH 拍回来了
+        // 20261107 ZJH S2 一组交组合根一次：只取一次图、钉给组里每个位置工位、一步撤销
+        if (m_hooks.fnGrabPosition(lstSt, [pSelf, strKey](bool bOk, const QString& strMsg) {
+                if (pSelf) pSelf->onGrabDone(strKey, bOk, strMsg);    // 20261104 ZJH 拍回来了
             }, &strErr)) {
-            return;                                                   // 20261104 ZJH 开始了：等它回来（回来时接着拍下一个）
+            return;                                                   // 20261104 ZJH 开始了：等它回来（回来时接着拍下一组）
         }
-        if (m_strGrabbing == strPos) m_strGrabbing.clear();           // 20261104 ZJH 当场拒了：不在拍了
-        m_lstGrabFails << strErr;                                     // 20261104 ZJH 记原因，接着下一个
+        if (m_strGrabbing == strKey) m_strGrabbing.clear();           // 20261104 ZJH 当场拒了：不在拍了
+        m_lstGrabFails << strErr;                                     // 20261104 ZJH 记原因，接着下一组
     }
     if (!m_strGrabbing.isEmpty()) return;                             // 20261104 ZJH 防御：还有一张在拍（回调同步回来时外层不再收一次尾）
     // 20261104 ZJH 队列空了：收尾——卡换图、步骤条跟上、说结果
@@ -3035,7 +3118,13 @@ void AsmWizardPage::grabNext() {
     QString strText;                                                  // 20261104 ZJH 结果那句
     int nLevel = 1;                                                   // 20261104 ZJH 全拍到：绿
     if (m_lstGrabFails.isEmpty()) {                                   // 20261104 ZJH 全拍到
-        strText = m_nGrabOk == 1 ? m_strGrabLastMsg : tr("拍了 %1 个位置，各自钉成了调机图").arg(m_nGrabOk);
+        // 20261107 ZJH S2：只拍了一次（一组）原样说那一句；每组一个位置照旧说几个位置；有同一拍的说几次、几个位置
+        if (m_nGrabShots == 1) strText = m_strGrabLastMsg;
+        else if (m_nGrabShots == m_nGrabOk) strText = tr("拍了 %1 个位置，各自钉成了调机图").arg(m_nGrabOk);
+        else strText = tr("拍了 %1 次、%2 个位置（同一拍的几个位置共用一张图），各自钉成了调机图").arg(m_nGrabShots).arg(m_nGrabOk);
+        // 20261107 ZJH S2 产线在跑：拍的是各组第一个位置的产线最近一帧（不是现拍）——几次合起来说时也点明
+        const bool bLine = m_hooks.fnStatus && m_model.created() && m_hooks.fnStatus(m_model.createdName()).bLineRunning;
+        if (m_nGrabShots > 1 && bLine) strText += tr("；产线在跑：用的是各组第一个位置的产线最近一帧");
     } else {                                                          // 20261104 ZJH 有没拍到的：点名原因
         strText = (m_nGrabOk > 0 ? tr("拍到 %1 个；").arg(m_nGrabOk) : QString()) + m_lstGrabFails.join(tr("；"));
         nLevel = m_nGrabOk > 0 ? 2 : 3;                               // 20261104 ZJH 拍到一部分黄、全没拍到红
@@ -3045,12 +3134,13 @@ void AsmWizardPage::grabNext() {
 }
 
 // 20261104 ZJH P5-4 一张拍回来了：记账、换图、接着下一个
-void AsmWizardPage::onGrabDone(const QString& strPosition, bool bOk, const QString& strMsg) {
-    if (strPosition != m_strGrabbing) return;   // 20261104 ZJH 不是在等的那张（防御）
+void AsmWizardPage::onGrabDone(const QString& strGroupKey, bool bOk, const QString& strMsg) {
+    if (strGroupKey != m_strGrabbing) return;   // 20261104 ZJH 不是在等的那张（防御）
     m_strGrabbing.clear();                      // 20261104 ZJH 不在拍了
     if (bOk) {                                  // 20261104 ZJH 拍到了
-        ++m_nGrabOk;                            // 20261104 ZJH 记一个
-        m_strGrabLastMsg = strMsg;              // 20261104 ZJH 只拍一个时原样说
+        m_nGrabOk += m_nGrabbingCount;          // 20261107 ZJH S2 记这一组的位置数
+        ++m_nGrabShots;                         // 20261107 ZJH S2 拍了一次
+        m_strGrabLastMsg = strMsg;              // 20261104 ZJH 只拍一次时原样说
     } else {                                    // 20261104 ZJH 没拍到
         m_lstGrabFails << strMsg;               // 20261104 ZJH 记原因
     }

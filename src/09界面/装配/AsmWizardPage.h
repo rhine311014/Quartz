@@ -150,6 +150,7 @@ public:
     QPushButton* stopGrabButton() const { return m_pStopGrab; }  // 20261106 ZJH 现场简化 P6 ①「停线并拍」（产线在跑时才露）
     QSpinBox* exposureSpin() const { return m_pExpo; }           // 20261104 ZJH P5-4 ① 曝光框（用例改值、看露没露）
     bool grabbing() const { return !m_strGrabbing.isEmpty(); }   // 20261104 ZJH P5-4 有一张在拍
+    QVector<QStringList> shotGroupsUi() const { return shotGroups(); }   // 20261107 ZJH S2 用例核一拍组（与卡片、「拍」同一份）
     void refreshCardImages();                                    // 20261104 ZJH P5-4 宿主叫：位置工位换了调机图——三排卡换图、步骤条跟上（不重问训没训）
     // 20261104 ZJH P5-4 评审 M4：宿主装的拍照闸——给位置工位名，交回不能拍的原因（空 = 能拍）。就地模板正画着笔的那一条不拍（拍了配方里的调机图换了、模板还在旧图上训）
     void setGrabGate(std::function<QString(const QString& strPositionStation)> fn) { m_fnGrabGate = std::move(fn); }
@@ -322,9 +323,14 @@ private:
     void syncShotCards();                    // 20261104 ZJH ① 拍照位置卡（每个位置一张：图、「拍」、拍没拍到）
     void syncExposureRow();                  // 20261104 ZJH ① 曝光框跟方案（位置用到的相机；正在敲时不覆盖）
     void onExposureEdited(int nUs);          // 20261104 ZJH ① 改了曝光：位置用到的每台相机都下发、写方案
-    void startGrabs(const QStringList& lstPositions);   // 20261104 ZJH 排队拍这些位置（一个一个来：几个位置可能共用一台相机）
-    void grabNext();                         // 20261104 ZJH 拍队列里下一个（空了收尾说一句）
-    void onGrabDone(const QString& strPosition, bool bOk, const QString& strMsg);   // 20261104 ZJH 一张拍回来了
+    // 20261104 ZJH 排队拍这些位置（一个一个来：几个位置可能共用一台相机）。20261107 ZJH S2：按一拍组排——点到的位置换成它所在的整组，一组拍一次
+    void startGrabs(const QStringList& lstPositions);
+    void grabNext();                         // 20261104 ZJH 拍队列里下一组（空了收尾说一句）
+    void onGrabDone(const QString& strGroupKey, bool bOk, const QString& strMsg);   // 20261104 ZJH 一张拍回来了（20261107 ZJH S2 一组：键 = 组里位置名用「、」连起来）
+    // 20261107 ZJH S2 此刻方案里那份位置表的一拍组（assembly::asmShotGroups：同相机、同一侧、同安装、同取图来源；来源经 fnPositionSourceOf 问）
+    QVector<QStringList> shotGroups() const;
+    // 20261107 ZJH S2 ②③ 卡上「与 X 同一拍」那半句（这个位置所在组的别的位置；自己一组 = 空）
+    QString sameShotText(const QVector<QStringList>& vecGroups, const QString& strPosition) const;
     void refreshAllThumbs();                 // 20261104 ZJH 三排卡都换图（拍了新的一张）
     QStringList positionCameras() const;     // 20261104 ZJH 位置用到的相机（去重、按表顺序）
     bool refuseWhileGrabbing();              // 20261104 ZJH 评审 M5：在拍 / 排着要拍时不开标定、试跑、调优、示教——说一句，交回真
@@ -401,10 +407,12 @@ private:
     QPushButton* m_pGrabAll = nullptr;       // 20261104 ZJH 全部位置一起拍
     QSpinBox* m_pExpo = nullptr;             // 20261104 ZJH 曝光（µs；0 = 读不到）
     ElidedChip* m_pShotWhy = nullptr;        // 20261104 ZJH 这一行的说明 / 结果
-    QStringList m_lstGrabQueue;              // 20261104 ZJH 排着要拍的位置
-    QString m_strGrabbing;                   // 20261104 ZJH 正在拍的位置（空 = 没在拍）
+    QVector<QStringList> m_vecGrabQueue;     // 20261104 ZJH 排着要拍的位置（20261107 ZJH S2 一组一项：同一拍组的位置名）
+    QString m_strGrabbing;                   // 20261104 ZJH 正在拍的位置（空 = 没在拍；20261107 ZJH S2 一组时是组里位置名用「、」连起来）
+    int m_nGrabbingCount = 0;                // 20261107 ZJH S2 正在拍的那一组有几个位置
     QStringList m_lstGrabFails;              // 20261104 ZJH 这一轮没拍到的（原因）
-    int m_nGrabOk = 0;                       // 20261104 ZJH 这一轮拍到的个数
+    int m_nGrabOk = 0;                       // 20261104 ZJH 这一轮拍到的个数（位置数）
+    int m_nGrabShots = 0;                    // 20261107 ZJH S2 这一轮拍了几次（一组一次）
     QString m_strGrabLastMsg;                // 20261104 ZJH 这一轮最后拍到的那张的说明（只拍一个时原样说）
     std::function<QString(const QString&)> m_fnGrabGate;   // 20261104 ZJH 评审 M4 宿主装的拍照闸（空 = 不拦）
     std::function<QString(bool, const QString&)> m_fnPickImagePath;   // 20261104 ZJH P5-5 选图片路径（空 = 弹系统文件框）

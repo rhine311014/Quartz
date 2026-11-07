@@ -558,6 +558,40 @@ bool asmRelayoutPositions(const AssemblyDef& def, const QString& strAsm, AsmAlig
     return true;                // 20261107 ZJH 重排了
 }
 
+// 20261107 ZJH S2 位置属于哪一侧（见头文件）：与生产拍照阶段同一个分法
+int asmShotSide(AsmRole eRole) {
+    if (eRole == AsmRole::Target) return 0;   // 20261107 ZJH 目标侧：拍目标那一拍
+    if (asmObjectSide(eRole)) return 1;       // 20261107 ZJH 对象侧：目标+对象在拍对象那一拍一起拍（captureRole 裁定 P2g-4）
+    if (eRole == AsmRole::Part) return 2;     // 20261107 ZJH 料：拾取那一拍
+    return 3;                                 // 20261107 ZJH 标定点：只在标定走位时拍
+}
+
+// 20261107 ZJH S2 一拍组（见头文件）
+QVector<QStringList> asmShotGroups(const QVector<AsmPosition>& vecPositions, const QHash<QString, QString>& mapSourceKey) {
+    QVector<QStringList> vecGroups;   // 20261107 ZJH 交回：每组的位置名
+    QHash<QString, int> mapGroupOf;   // 20261107 ZJH 组键 → 第几组
+    const QChar chSep(0x1F);          // 20261107 ZJH 组键各段的分隔（单元分隔符：相机名、路径里不会有）
+    // 20261107 ZJH 按表序逐行归组
+    for (const AsmPosition& p : vecPositions) {
+        if (p.strCamera.isEmpty()) {   // 20261107 ZJH 没配相机：不知道与谁同一拍，自己一组
+            vecGroups << QStringList{p.strName};
+            continue;
+        }
+        QString strSource = mapSourceKey.value(p.strName);                    // 20261107 ZJH 取图来源键（没给 = 相机）
+        if (strSource == QLatin1String("camera")) strSource.clear();          // 20261107 ZJH 写了 camera 与没给一样
+        // 20261107 ZJH 组键：相机 + 侧 + 安装 + 来源，四样都一样才同一拍
+        const QString strKey = p.strCamera + chSep + QString::number(asmShotSide(p.eRole)) + chSep + QString::number(static_cast<int>(p.eMount)) + chSep + strSource;
+        const auto it = mapGroupOf.constFind(strKey);                         // 20261107 ZJH 见过这一组没有
+        if (it != mapGroupOf.cend()) {                                        // 20261107 ZJH 见过：进那一组（组内按表序）
+            vecGroups[it.value()] << p.strName;
+            continue;
+        }
+        mapGroupOf.insert(strKey, static_cast<int>(vecGroups.size()));        // 20261107 ZJH 没见过：新开一组，记下它是第几组
+        vecGroups << QStringList{p.strName};
+    }
+    return vecGroups;   // 20261107 ZJH 交回
+}
+
 // 20261031 ZJH 方案里下一个可用的装配工位名
 QString nextAssemblyName(const vision::Solution& sol) {
     QStringList lst;   // 20261011 ZJH 方案里的工位名

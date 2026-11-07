@@ -1854,3 +1854,72 @@ TEST_CASE("S1 relayout: custom names stay; target+object forces the camera to fi
     CHECK(strErr.contains(QString::number(kAsmMaxPositions)));
     CHECK(tableSig(out) == tableSig(vecKeep));
 }
+
+namespace {
+
+// 20261107 ZJH S2 造一行位置（一拍组用例）
+AsmPosition shotRow(const QString& strName, const QString& strCam, AsmRole eRole, AsmMount eMount = AsmMount::Fixed) {
+    AsmPosition p;           // 20261107 ZJH 一行
+    p.strName = strName;     // 20261107 ZJH 位置名
+    p.strCamera = strCam;    // 20261107 ZJH 相机
+    p.eRole = eRole;         // 20261107 ZJH 用途
+    p.eMount = eMount;       // 20261107 ZJH 安装
+    return p;                // 20261107 ZJH 交回
+}
+
+// 20261107 ZJH S2 分组结果写成一串：组内「,」、组间「|」（失败时一眼看出哪里分错）
+std::string groupSig(const QVector<QStringList>& vec) {
+    QStringList lst;                                           // 20261107 ZJH 每组一段
+    for (const QStringList& g : vec) lst << g.join(QLatin1Char(','));
+    return lst.join(QLatin1Char('|')).toStdString();           // 20261107 ZJH 交回
+}
+
+}  // namespace
+
+// 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：调机「拍」的一拍组
+TEST_CASE("S2 shot groups: same camera and side share one shot; target+object rides with object; camera / side / mount / source split; no camera stands alone; table order kept") {
+    // 20261107 ZJH 侧：目标 0、对象与目标+对象 1、料 2、标定点 3（同生产拍照阶段）
+    CHECK(asmShotSide(AsmRole::Target) == 0);
+    CHECK(asmShotSide(AsmRole::Object) == 1);
+    CHECK(asmShotSide(AsmRole::TargetRef) == 1);
+    CHECK(asmShotSide(AsmRole::Part) == 2);
+    CHECK(asmShotSide(AsmRole::Calib) == 3);
+    const QString c1 = QStringLiteral("相机1");   // 20261107 ZJH 两台相机
+    const QString c2 = QStringLiteral("相机2");
+    // 20261107 ZJH 单相机对治具 2 个 Mark + 标定点：目标一组、对象一组、标定点自己一组（组按第一次出现的顺序，组内按表序）
+    const QVector<AsmPosition> vecFix = {shotRow(QStringLiteral("目标1"), c1, AsmRole::Target), shotRow(QStringLiteral("对象1"), c1, AsmRole::Object),
+                                         shotRow(QStringLiteral("目标2"), c1, AsmRole::Target), shotRow(QStringLiteral("对象2"), c1, AsmRole::Object),
+                                         shotRow(QStringLiteral("标定点1"), c1, AsmRole::Calib)};
+    CHECK(groupSig(asmShotGroups(vecFix, {})) == std::string("目标1,目标2|对象1,对象2|标定点1"));
+    // 20261107 ZJH 目标+对象与对象同一侧（拍对象那一拍一起拍）
+    const QVector<AsmPosition> vecRef = {shotRow(QStringLiteral("上料1"), c1, AsmRole::TargetRef), shotRow(QStringLiteral("对象3"), c1, AsmRole::Object),
+                                         shotRow(QStringLiteral("上料2"), c1, AsmRole::TargetRef)};
+    CHECK(groupSig(asmShotGroups(vecRef, {})) == std::string("上料1,对象3,上料2"));
+    // 20261107 ZJH 不同相机分开（同侧也分）
+    const QVector<AsmPosition> vecTwoCam = {shotRow(QStringLiteral("对象1"), c1, AsmRole::Object), shotRow(QStringLiteral("对象2"), c2, AsmRole::Object),
+                                            shotRow(QStringLiteral("对象3"), c1, AsmRole::Object)};
+    CHECK(groupSig(asmShotGroups(vecTwoCam, {})) == std::string("对象1,对象3|对象2"));
+    // 20261107 ZJH 不同侧分开：目标 / 对象 / 料 / 标定点各一侧
+    const QVector<AsmPosition> vecSides = {shotRow(QStringLiteral("目标1"), c1, AsmRole::Target), shotRow(QStringLiteral("对象1"), c1, AsmRole::Object),
+                                           shotRow(QStringLiteral("料1"), c1, AsmRole::Part), shotRow(QStringLiteral("标定点1"), c1, AsmRole::Calib),
+                                           shotRow(QStringLiteral("料2"), c1, AsmRole::Part)};
+    CHECK(groupSig(asmShotGroups(vecSides, {})) == std::string("目标1|对象1|料1,料2|标定点1"));
+    // 20261107 ZJH 安装不同分开（防御：一台相机本该只有一种安装）
+    const QVector<AsmPosition> vecMount = {shotRow(QStringLiteral("对象1"), c1, AsmRole::Object, AsmMount::Fixed),
+                                           shotRow(QStringLiteral("对象2"), c1, AsmRole::Object, AsmMount::Follow),
+                                           shotRow(QStringLiteral("对象3"), c1, AsmRole::Object, AsmMount::Fixed)};
+    CHECK(groupSig(asmShotGroups(vecMount, {})) == std::string("对象1,对象3|对象2"));
+    // 20261107 ZJH 取图来源不同分开：相机 vs 文件夹、两个不同的文件夹；同一个文件夹同一拍；写 camera 与没给一样
+    const QVector<AsmPosition> vecSrc = {shotRow(QStringLiteral("对象1"), c1, AsmRole::Object), shotRow(QStringLiteral("对象2"), c1, AsmRole::Object),
+                                         shotRow(QStringLiteral("对象3"), c1, AsmRole::Object), shotRow(QStringLiteral("对象4"), c1, AsmRole::Object),
+                                         shotRow(QStringLiteral("对象5"), c1, AsmRole::Object)};
+    const QHash<QString, QString> mapSrc{{QStringLiteral("对象2"), QStringLiteral("folder|D:/a")}, {QStringLiteral("对象3"), QStringLiteral("folder|D:/b")},
+                                         {QStringLiteral("对象4"), QStringLiteral("folder|D:/a")}, {QStringLiteral("对象5"), QStringLiteral("camera")}};
+    CHECK(groupSig(asmShotGroups(vecSrc, mapSrc)) == std::string("对象1,对象5|对象2,对象4|对象3"));
+    // 20261107 ZJH 没配相机的各自一组（不与别的没配相机的并）
+    const QVector<AsmPosition> vecNoCam = {shotRow(QStringLiteral("对象1"), QString(), AsmRole::Object), shotRow(QStringLiteral("对象2"), QString(), AsmRole::Object),
+                                           shotRow(QStringLiteral("对象3"), c1, AsmRole::Object)};
+    CHECK(groupSig(asmShotGroups(vecNoCam, {})) == std::string("对象1|对象2|对象3"));
+    // 20261107 ZJH 空表 = 没有组
+    CHECK(asmShotGroups({}, {}).isEmpty());
+}
