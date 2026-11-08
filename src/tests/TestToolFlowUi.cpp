@@ -7034,8 +7034,9 @@ int scenarioCalibBoards(const QString& strRoot) {
            "HALCON plate: only the description file row shows");
     auto* pModel = qobject_cast<QStandardItemModel*>(pType->model());   // 20261107 ZJH 下拉的模型
     const int nHc = pType->findData(static_cast<int>(CalibBoardChoice::HalconCircle));   // 20261107 ZJH Halcon 风格圆点板那一项
-    expect(pType->count() == 6 && nHc >= 0 && pModel && pModel->item(nHc) && !pModel->item(nHc)->isEnabled(), "six board types; the Halcon-style dot board is there but greyed out (next version)",
-           QString::number(pType->count()));
+    // 20261107 ZJH T2：Halcon 风格圆点板接上了——不再灰着、字里也没有「下一版」
+    expect(pType->count() == 6 && nHc >= 0 && pModel && pModel->item(nHc) && pModel->item(nHc)->isEnabled() && pType->itemText(nHc) == QStringLiteral("Halcon 风格圆点板"),
+           "six board types; the Halcon-style dot board is selectable (T2)", QString::number(pType->count()) + QStringLiteral(" | ") + (nHc >= 0 ? pType->itemText(nHc) : QString()));
     // 20261107 ZJH 棋盘格：列数 / 行数 / 格距 / 反色 / 方向，没有直径比、没有板描述文件
     fnSet(CalibBoardChoice::Chessboard);
     expect(!pDescr->isVisible() && pCols->isVisible() && pRows->isVisible() && pPitch->isVisible() && !pRatio->isVisible() && pInvert->isVisible() && pNote->isVisible(),
@@ -7052,6 +7053,12 @@ int scenarioCalibBoards(const QString& strRoot) {
     // 20261107 ZJH 非对称圆点：同上，方向说自带
     fnSet(CalibBoardChoice::CircleAsymmetric);
     expect(pRatio->isVisible() && pNote->text().contains(QStringLiteral("自带方向")), "asymmetric dots: the note says it carries its own direction", pNote->text());
+    // 20261107 ZJH T2 Halcon 风格圆点板：列数 / 行数 / 圆心距 / 直径比 / 反色 / 方向（说定向三角），没有板描述文件（.descr 按 gen_caltab 参数自己生成）
+    fnSet(CalibBoardChoice::HalconCircle);
+    expect(fnChoice() == CalibBoardChoice::HalconCircle && pCols->isVisible() && pRows->isVisible() && pPitch->isVisible() && pRatio->isVisible() && pInvert->isVisible()
+               && pNote->isVisible() && !pDescr->isVisible(), "Halcon-style dots: cols / rows / pitch / ratio / invert / note, no description file row");
+    expect(fnPitchLabel() == QStringLiteral("圆心距") && pNote->text().contains(QStringLiteral("定向三角")), "Halcon-style pitch reads 圆心距 and the note names the orientation triangle",
+           fnPitchLabel() + QStringLiteral(" | ") + pNote->text());
     // 20261107 ZJH DM 码棋盘格：只有格距（同原「编码棋盘格」）
     fnSet(CalibBoardChoice::DmChessboard);
     expect(pPitch->isVisible() && !pCols->isVisible() && !pRows->isVisible() && !pRatio->isVisible() && !pInvert->isVisible() && !pNote->isVisible() && !pDescr->isVisible(),
@@ -7118,6 +7125,152 @@ int scenarioCalibBoards(const QString& strRoot) {
     pSolve->click();
     pump(200);
     expect(pSolveText->toPlainText().contains(QStringLiteral("检出标定板：3 张")), "the solve runs on the dot board shots", pSolveText->toPlainText());
+    return g_nFails;
+}
+
+// 20261107 ZJH T2 场景 calibboards2（用户 11-07「要支持 AlignSim 所有的标定板」第二段）：DM 码棋盘格（AlignSim 口径、格距 2.5 mm）与 Halcon 风格圆点板
+// 都能从相机采——缩略图标找到、悬停说点数并补一句（DM：码坐标按格坐标读；Halcon 风格：find_calib_object 找到）、图上画点；
+// Halcon 风格圆点板找板口径含镜头参数（find_calib_object 用起始内参），改焦距标记退回未检、改回来回来；三张 Halcon 风格板能下一步、当场解出
+int scenarioCalibBoards2(const QString& strRoot) {
+    Q_UNUSED(strRoot);   // 20261107 ZJH 根目录已由子进程入口设成 Paths 根
+    HalconView::setBufferWindowForTest(true);   // 20261107 ZJH 离屏开内存窗口（右侧图要真画得上）
+    // 20261107 ZJH DM 码棋盘格合成图：16 × 12 格、格距 2.5、AlignSim 口径；1280×960、12 mm、4.8 µm（模块约 5 px）
+    auto fnDm = [](double dAlpha, double dBeta) {
+        quartz::test::SynthCamera cam;   // 20261107 ZJH 相机
+        cam.dFocusM = 0.012; cam.dKappa = -1500.0; cam.dSx = cam.dSy = 4.8e-6; cam.dCx = 645.0; cam.dCy = 478.0; cam.nWidth = 1280; cam.nHeight = 960;
+        quartz::test::SynthPose pose;    // 20261107 ZJH 位姿
+        pose.dTz = 0.11; pose.dAlpha = dAlpha; pose.dBeta = dBeta; pose.dGamma = 3.0;
+        quartz::test::SynthScene scene;  // 20261107 ZJH 轻噪声
+        scene.dNoiseSigma = 1.0;
+        return quartz::test::renderSynthDmBoard(quartz::test::SynthDmBoard(), cam, pose, scene, nullptr);
+    };
+    // 20261107 ZJH Halcon 风格圆点板合成图：10 × 7、圆心距 3 mm、直径比 0.5（AlignSim 画法）；800×600、8 mm、5 µm
+    auto fnHc = [](double dAlpha, double dBeta, double dGamma) {
+        quartz::test::SynthCamera cam;   // 20261107 ZJH 缺省相机
+        cam.dKappa = -2000.0;            // 20261107 ZJH 轻度桶形
+        quartz::test::SynthPose pose;    // 20261107 ZJH 位姿
+        pose.dTz = 0.16; pose.dAlpha = dAlpha; pose.dBeta = dBeta; pose.dGamma = dGamma;
+        quartz::vision::CalibGridBoardSpec spec;   // 20261107 ZJH 规格
+        spec.eType = quartz::vision::CalibGridBoardType::HalconCircle;
+        spec.dPitchMm = 3.0;
+        quartz::test::SynthScene scene;  // 20261107 ZJH 轻噪声 + 屏幕边框
+        scene.dNoiseSigma = 1.0;
+        scene.bScreenFrame = true;
+        return quartz::test::renderSynthBoard(spec, cam, pose, scene, nullptr);
+    };
+    const HalconCpp::HImage hoDm = fnDm(6.0, -4.0);                 // 20261107 ZJH DM 码棋盘格一张
+    const HalconCpp::HImage hoBlank = hoDm.ScaleImage(0.0, 128.0);  // 20261107 ZJH 空白图
+    const HalconCpp::HImage hoHc1 = fnHc(5.0, -5.0, 3.0);           // 20261107 ZJH Halcon 风格圆点板三个姿态
+    const HalconCpp::HImage hoHc2 = fnHc(28.0, 0.0, -4.0);
+    const HalconCpp::HImage hoHc3 = fnHc(0.0, 28.0, 183.0);         // 20261107 ZJH 第三张倒过来（三角在右下）
+    auto* pQueue = new QVector<HalconCpp::HImage>;   // 20261107 ZJH 待交的帧（故意不释放，子进程直接终止）
+    auto* pFrameId = new quint64(700);                // 20261107 ZJH 帧号
+    CalibGrabHooks hooks;   // 20261107 ZJH 一台相机
+    hooks.vecSources = {CalibGrabSource{QStringLiteral("相机1"), QStringLiteral("工位B")}};
+    hooks.fnGrab = [pQueue, pFrameId](const CalibGrabSource& src, std::function<void(const quartz::abi::FramePtr&, const QString&, bool)> fnDone, QString* pErr) -> bool {
+        if (pQueue->isEmpty()) { if (pErr) *pErr = QStringLiteral("fake camera offline"); return false; }   // 20261107 ZJH 没帧：拍不了
+        auto pFrame = std::make_shared<quartz::abi::Frame>();   // 20261107 ZJH 一帧
+        pFrame->hoImage = pQueue->takeFirst();
+        pFrame->strCamera = src.strCamera;
+        pFrame->nFrameId = ++*pFrameId;
+        QTimer::singleShot(0, [pFrame, fnDone] { fnDone(pFrame, QString(), false); });   // 20261107 ZJH 下一拍回
+        return true;
+    };
+    auto fnFeed = [pQueue](QVector<HalconCpp::HImage> vec) { pQueue->swap(vec); };   // 20261107 ZJH 换进一批
+    auto* pDlg = new CalibWizard(QStringLiteral("工位B"), quartz::abi::FramePtr(), QString());   // 20261107 ZJH 故意不释放
+    pDlg->setGrabHooks(hooks);
+    pDlg->resize(1180, 720);
+    pDlg->show();
+    pump(150);
+    auto fnFind = [](QWidget* pW, const char* szName) { return pW->findChild<QWidget*>(QString::fromLatin1(szName)); };   // 20261107 ZJH 按对象名找
+    auto* pRadPlate = qobject_cast<QRadioButton*>(fnFind(pDlg, "calibModePlate"));
+    auto* pNext = qobject_cast<QPushButton*>(fnFind(pDlg, "calibNext"));
+    auto* pTitle = qobject_cast<QLabel*>(fnFind(pDlg, "calibStepTitle"));
+    auto* pType = qobject_cast<QComboBox*>(fnFind(pDlg, "calibBoardType"));
+    auto* pPitch = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibCellPitch"));
+    auto* pCamType = qobject_cast<QComboBox*>(fnFind(pDlg, "calibCamType"));
+    auto* pFocus = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibFocus"));
+    auto* pPix = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibPixelUm"));
+    auto* pRefPose = qobject_cast<QSpinBox*>(fnFind(pDlg, "calibRefPose"));
+    auto* pGrab = qobject_cast<QPushButton*>(fnFind(pDlg, "calibGrab"));
+    auto* pList = qobject_cast<QListWidget*>(fnFind(pDlg, "calibShots"));
+    auto* pSolve = qobject_cast<QPushButton*>(fnFind(pDlg, "calibSolve"));
+    auto* pSolveText = qobject_cast<QPlainTextEdit*>(fnFind(pDlg, "calibSolveText"));
+    HalconView* pView = pDlg->findChild<HalconView*>();
+    const bool bWidgets = pRadPlate && pNext && pTitle && pType && pPitch && pCamType && pFocus && pPix && pRefPose && pGrab && pList && pSolve && pSolveText && pView;
+    expect(bWidgets, "calib wizard widgets found by object name");
+    if (!bWidgets) return g_nFails;
+    pCamType->setCurrentText(QStringLiteral("area_scan_division"));   // 20261107 ZJH Halcon 风格板合成相机的镜头标称
+    pFocus->setValue(8.0);
+    pPix->setValue(5.0);
+    pRadPlate->setChecked(true);
+    pNext->click();
+    pump(100);
+    expect(pTitle->text().contains(QStringLiteral("第 2 步")), "on the input step", pTitle->text());
+    auto fnSet = [pType](CalibBoardChoice e) { pType->setCurrentIndex(pType->findData(static_cast<int>(e))); pump(50); };   // 20261107 ZJH 选板型
+    auto fnWaitGrab = [pGrab] {   // 20261107 ZJH 等宿主回帧并处理完
+        QElapsedTimer t;
+        t.start();
+        pump(30);
+        while (!pGrab->isEnabled() && t.elapsed() < 30000) pump(30);
+        pump(50);
+    };
+    auto fnState = [pList](int i) { return pList->item(i) ? pList->item(i)->data(Qt::UserRole + 1).toInt() : -1; };   // 20261107 ZJH 第 i 张的标记
+    auto fnTip = [pList](int i) { return pList->item(i) ? pList->item(i)->toolTip() : QString(); };                     // 20261107 ZJH 第 i 张的悬停
+    auto fnMarks = [pView](int* pnCircles, bool* pbOkText, const QString& strNum) {   // 20261107 ZJH 图上的小圆数、绿字里有没有点数
+        *pnCircles = 0;
+        *pbOkText = false;
+        for (const quartz::abi::OverlayItem& it : pView->staticOverlays()) {
+            if (it.kind == quartz::abi::OverlayKind::Circle) ++*pnCircles;
+            if (it.kind == quartz::abi::OverlayKind::Text && it.color == quartz::abi::OverlayColor::Ok && it.strText.contains(strNum)) *pbOkText = true;
+        }
+    };
+    // 20261107 ZJH ① DM 码棋盘格、格距 2.5：采一张板 + 一张空白——板找到（悬停说角点、补「格坐标」），空白没找到；图上画出角点
+    fnSet(CalibBoardChoice::DmChessboard);
+    pPitch->setValue(2.5);
+    pump(50);
+    fnFeed({hoDm, hoBlank});
+    for (int i = 0; i < 2; ++i) { pGrab->click(); fnWaitGrab(); }
+    expect(pList->count() == 2 && fnState(0) == 1 && fnState(1) == 2, "DM board found, blank not found", QStringLiteral("%1 %2 %3").arg(pList->count()).arg(fnState(0)).arg(fnState(1)));
+    expect(fnTip(0).contains(QStringLiteral("个角点")) && fnTip(0).contains(QStringLiteral("格坐标")), "the DM thumbnail tooltip reads the corner count and says the codes are grid coordinates", fnTip(0));
+    pList->setCurrentRow(0);
+    pump(100);
+    int nCircles = 0;    // 20261107 ZJH 图上的小圆
+    bool bText = false;  // 20261107 ZJH 绿字
+    fnMarks(&nCircles, &bText, QStringLiteral("个角点"));
+    expect(nCircles >= 90 && bText, "the view marks the DM corners and says so in green", QString::number(nCircles));
+    // 20261107 ZJH ② 换 Halcon 风格圆点板、圆心距 3：前两张按新口径算未检；采三张——都找到，悬停说 70 个圆点、补「find_calib_object」
+    fnSet(CalibBoardChoice::HalconCircle);
+    pPitch->setValue(3.0);
+    pump(50);
+    expect(fnState(0) == 0 && fnState(1) == 0, "switching to the Halcon-style board marks the DM shots unchecked", QStringLiteral("%1 %2").arg(fnState(0)).arg(fnState(1)));
+    fnFeed({hoHc1, hoHc2, hoHc3});
+    for (int i = 0; i < 3; ++i) { pGrab->click(); fnWaitGrab(); }
+    expect(pList->count() == 5 && fnState(2) == 1 && fnState(3) == 1 && fnState(4) == 1, "the three Halcon-style shots are found",
+           QStringLiteral("%1 | %2 %3 %4").arg(pList->count()).arg(fnState(2)).arg(fnState(3)).arg(fnState(4)));
+    expect(fnTip(2).contains(QStringLiteral("找到 70 个圆点")) && fnTip(2).contains(QStringLiteral("find_calib_object")),
+           "the Halcon-style tooltip reads 70 dots and names find_calib_object", fnTip(2));
+    expect(fnTip(4).contains(QStringLiteral("找到 70 个圆点")), "the upside-down Halcon-style shot is found too", fnTip(4));
+    pList->setCurrentRow(2);
+    pump(100);
+    fnMarks(&nCircles, &bText, QStringLiteral("70"));
+    expect(nCircles == 70 && bText, "the view marks the 70 dots of the Halcon-style board and says so in green", QString::number(nCircles));
+    // 20261107 ZJH ③ 找板口径含镜头参数：改焦距 → 未检；改回来 → 标记回来
+    pFocus->setValue(12.0);
+    pump(50);
+    expect(fnState(2) == 0, "changing the focus marks the Halcon-style shots unchecked (find_calib_object starts from it)", QString::number(fnState(2)));
+    pFocus->setValue(8.0);
+    pump(50);
+    expect(fnState(2) == 1, "back to the same focus: the mark comes back", QString::number(fnState(2)));
+    // 20261107 ZJH ④ 第 3 张当工件平面（前两张是 DM 码棋盘格的图，不是这块板）；下一步、当场解出（三张 Halcon 风格板检出）
+    pRefPose->setValue(3);
+    pump(30);
+    pNext->click();
+    pump(100);
+    expect(pTitle->text().contains(QStringLiteral("第 3 步")), "three found Halcon-style boards: next goes on", pTitle->text());
+    pSolve->click();
+    pump(200);
+    expect(pSolveText->toPlainText().contains(QStringLiteral("检出标定板：3 张")), "the solve runs on the three Halcon-style shots", pSolveText->toPlainText());
     return g_nFails;
 }
 
@@ -7198,6 +7351,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("calfollow")) nRc = scenarioCalFollow(strRoot);         // 20261104 ZJH P3c 卡尺读数说明项（跟随谁）与按量测模式出读数
     else if (strScenario == QStringLiteral("calibgrab")) nRc = scenarioCalibGrab(strRoot);         // 20261107 ZJH 标定向导「从相机采一张」
     else if (strScenario == QStringLiteral("calibboards")) nRc = scenarioCalibBoards(strRoot);     // 20261107 ZJH 标定向导板型下拉（AlignSim 全部标定板）
+    else if (strScenario == QStringLiteral("calibboards2")) nRc = scenarioCalibBoards2(strRoot);   // 20261107 ZJH T2：DM 码棋盘格 / Halcon 风格圆点板采图找板
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -7648,6 +7802,14 @@ TEST_CASE("calibgrab ui: the calib wizard grabs board images from the camera int
 }
 
 // 20261107 ZJH 标定向导板型下拉（用户 11-07「要支持 AlignSim 所有的标定板」）
+TEST_CASE("calibboards2 ui: DM chessboard (AlignSim codes, 2.5 mm) and Halcon-style dot boards are grabbed, found and marked with their notes; the Halcon-style check key includes the lens; three Halcon-style shots solve") {
+    QString strOut;   // 20261107 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("calibboards2"), &strOut);   // 20261107 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261107 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261107 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS calibboards2")));   // 20261107 ZJH 结论行
+}
+
 TEST_CASE("calibboards ui: one board card, the board-type drop-down shows only its own fields, grabbed synthetic dot boards are found with 70 dots and marked, next blocked below 3 usable, invert toggles the marks, and the dot boards solve") {
     QString strOut;   // 20261107 ZJH 子进程输出
     const int nRc = runToolUiChildProcess(QStringLiteral("calibboards"), &strOut);   // 20261107 ZJH 跑场景

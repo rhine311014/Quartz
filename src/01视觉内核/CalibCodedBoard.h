@@ -86,7 +86,44 @@ struct CalibBoardCode {
     // 下游的吸附、去重、物理坐标就只有一条路径，不必到处判这个标志
     bool    bUnitFromCode = false;
     QString strUnit;                     // 内容里写的单位，没有则空
+    // 20261107 ZJH 全式码里的 P 字段（如 "P2"、"P2.5"）。**两种口径含义不同**：现场真板 BH-CF240 是「符号跨几格」（实测都是 P2），
+    // AlignSim 生成的 DM 码棋盘格是「格距（mm）」。只有判定为 AlignSim 口径时才拿它核对填的格距（见 calibJudgeCodeUnits）
+    bool    bHasP = false;               // 20261107 ZJH 码里有 P 字段
+    double  dCodeP = 0.0;                // 20261107 ZJH P 后面那个数（没有为 0）
 };
+
+// 20261107 ZJH 码里那对数字 X,Y 的口径（用户 11-07「要支持 AlignSim 所有的标定板」）：
+//   · 现场真板（09-13 两块实测）：全式 "75,95 V1 P2 MM" 的 X,Y **本身是毫米**，除以格距才是格；
+//   · AlignSim 的 DM 码棋盘格：全式 "10,10 V1 P2.5 MM" 的 X,Y 是**角点格坐标**（0 起、左上为原点），物理 = X·格距，P 是格距。
+// 格距 = 1 mm 时两种读法数值一样；其余格距必须分清，不然整块板的读数按格距倍数缩放（检测照样「成功」）
+enum class CalibCodeUnits {
+    Cells,         // 20261107 ZJH 格坐标（AlignSim 口径；简式码也是格）
+    Millimeters,   // 20261107 ZJH 毫米（现场真板口径，带单位全式码的现有读法）
+};
+
+// 20261107 ZJH 口径判定结果（calibJudgeCodeUnits 交回）
+struct CalibCodeUnitsJudgement {
+    CalibCodeUnits eUnits = CalibCodeUnits::Millimeters;   // 20261107 ZJH 最终按哪种口径读
+    bool    bJudged = false;          // 20261107 ZJH 几何判出来了；假 = 判不出、按现有口径（简式 = 格，带单位 = 毫米）
+    bool    bReject = false;          // 20261107 ZJH 判出来与填的格距矛盾：拒（strReason 写原因）
+    bool    bAmbiguousP2 = false;     // 20261107 ZJH 码值差 / 格数 ≈ 1、码里 P2 又正好等于填的格距：真板「码跨 2 格」与 AlignSim「格距 2」同形、分不出
+    double  dMeasuredPitchMm = 0.0;   // 20261107 ZJH 拒时：按毫米口径量到的格距（该填多少）；不拒为 0
+    QString strReason;                // 20261107 ZJH 一句说明：拒的原因 / 判定依据 / 判不出的原因
+    QString strNote;                  // 20261107 ZJH AlignSim 口径下 P（格距）与填的格距不一致时的一句（不拒，只说）
+};
+
+// 20261107 ZJH 码坐标口径判定（纯函数，用例直接钉）。判据是几何关系：两个码的码值差与它们之间实测角点格数之比 dRatio
+//（检测器在码值空间里量角点格的周期）——≈ 1 是格坐标，≈ 格距是毫米。规则（相对容差 kCodeRatioTol）：
+//   0. 码不带单位（简式）→ 格坐标，不判；
+//   1. 少于 2 个码或比值量不出 → 判不出，按现有口径（毫米）；
+//   2. 比值 ≈ 1 且格距 ≈ 1 → 两种读法一样、判不出，按现有口径；
+//   3. 比值 ≈ 格距（格距 ≉ 1）→ 毫米（真板口径：P = 码跨几格，不核对）；
+//   4. 比值 ≈ 1（格距 ≉ 1）且有 P、P ≠ 2 → 格坐标（AlignSim 口径）：P 当格距核对填的格距，不一致说一句（strNote）；
+//   5. 比值 ≈ 1（格距 ≉ 1）但没有 P 或 P = 2 → 判不出，按现有口径（P2 与真板「码跨 2 格」同形；现有格距自检照旧拦）；
+//   6. 比值既不 ≈ 1 也不 ≈ 格距 → 拒：码坐标只能是毫米、格距应是比值那么多 mm，与填的矛盾。
+// 参数：bUnitFromCode - 码带单位字段；nCodes - 解出的码数；dRatio - 码值差 / 实测格数（量不出给 0）；
+//       dPitchMm - 填的格距；bHasP / dP - 码里的 P 字段。返回：判定结果
+CalibCodeUnitsJudgement calibJudgeCodeUnits(bool bUnitFromCode, int nCodes, double dRatio, double dPitchMm, bool bHasP, double dP);
 
 // 20261029 ZJH 全仓审核 A2-17：码文本 → CalibBoardCode（检测器内部原来的 parseCodeText，公开出来给用例直接钉）。
 // 参数：strText - 码原文；strSep - X 与 Y 之间的分隔符；pOut - 解析结果。返回：对得上约定（两段数字，可带 V/P/单位字段）
@@ -125,6 +162,12 @@ struct CalibBoardDetection {
     // 20261107 ZJH 圆点板（CalibGridBoardDetector）：实测直径比 = 圆直径 / 格距（各圆覆盖面积折成直径、除以该处的局部格距，取中位数；
     // 局部仿射下不变，所以倾斜的图也量得准）。求解做圆心透视偏差校正时用它（不信手填的直径比）；编码板与棋盘格恒为 0
     double dMarkDiameterRatio = 0.0;
+    // 20261107 ZJH DM 码棋盘格（带单位的全式码）：码值差与实测角点格数之比（码值单位 / 格），口径判定的依据；没量（简式码 / 无码板）为 0
+    double dCodeRatio = 0.0;
+    CalibCodeUnits eCodeUnits = CalibCodeUnits::Cells;   // 20261107 ZJH 码坐标按哪种口径读的（简式码 / 无码板恒为格）
+    bool   bCodeUnitsJudged = false;                      // 20261107 ZJH 口径是几何判出来的（假 = 判不出按现有口径，或根本不用判）
+    // 20261107 ZJH 给单张找板结果补的一句：DM 码口径判定（含 P 与格距不一致）、Halcon 风格圆点板走了哪条路；没有为空
+    QString strNote;
 };
 
 // 20261031 ZJH 编码棋盘格检测器，只有一个静态入口

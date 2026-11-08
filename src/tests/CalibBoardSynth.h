@@ -8,8 +8,10 @@
 #include "CalibGridBoard.h"
 
 #include <HalconCpp.h>
+#include <QPoint>    // 20261107 ZJH T2：DM 码放码的内角点（格坐标）
 #include <QPointF>
 #include <QRectF>
+#include <QString>   // 20261107 ZJH T2：DM 码内容
 #include <QVector>
 
 namespace quartz::test {
@@ -54,7 +56,38 @@ struct SynthScene {
     QVector<QPointF> vecCheckerMarks;   // 20261107 ZJH 杂点：小 2×2 棋盘（中心像素，会出一个鞍点）
     double dCheckerHalf = 8.0;      // 20261107 ZJH 小棋盘半边长（像素）
     int    nHideFeature = -1;       // 20261107 ZJH 抹掉第几个特征点（行优先，-1 = 不抹）：圆涂成底色、内角点盖一块底色圆
+    // 20261107 ZJH T2：Halcon 风格圆点板的外框画法。假 = AlignSim 画法（框厚 0.15 p、三角直角在框内角、两腿 0.45 p）；
+    // 真 = gen_caltab 官方几何（框厚 0.25 p、三角直角在框外角、两腿 1 p，与外框连成一片）
+    bool   bOfficialCaltab = false;
+    QVector<QRectF>  vecBrightBlocks;   // 20261107 ZJH T2：亮块（像素，x = 列、y = 行）——遮住一段外框之类
 };
+
+// 20261107 ZJH T2：DM 码棋盘格（照 AlignSim CalibBoard.cpp：棋盘格左上角为黑；码中心落在内角点 (X,Y)，以它为中心 2×2 格涂成图案色、
+// 码的深色模块用底色画 → 黑底白码 light_on_dark，四周留 1 模块黑边；码在交错网格上：X、Y 同为码间距 s 的整数倍，或同为 s/2 的奇数倍）
+struct SynthDmBoard {
+    int    nCols = 16;            // 20261107 ZJH 方格列数
+    int    nRows = 12;            // 20261107 ZJH 方格行数
+    double dPitchMm = 2.5;        // 20261107 ZJH 格距（mm）
+    int    nCodeSpacing = 6;      // 20261107 ZJH 码间距（格，偶数）
+    // 20261107 ZJH 码内容口径：假 = AlignSim（"X,Y V1 P<格距> MM"，X,Y = 角点格坐标）；
+    // 真 = 现场真板（"X·s,Y·s V1 P2 MM"，X,Y 写成毫米、P2 = 码跨 2 格）
+    bool   bCodeInMm = false;
+    int    nPitchPx = 40;         // 20261107 ZJH 模块布局按这个像素格距算（AlignSim dmLayout：模块取整数像素、符号居中）
+    bool   bInvert = false;       // 20261107 ZJH 黑白反色
+};
+// 20261107 ZJH DM 码棋盘格的一个内角点真值
+struct SynthDmCorner {
+    int     nX = 0;      // 20261107 ZJH 格坐标 X（列，1..nCols−1）
+    int     nY = 0;      // 20261107 ZJH 格坐标 Y（行，1..nRows−1）
+    QPointF ptPx;        // 20261107 ZJH 像素（x = 列、y = 行）
+};
+// 20261107 ZJH 放码的内角点（格坐标，行优先；同 AlignSim dmCodeCorners）
+QVector<QPoint> synthDmCodeCorners(const SynthDmBoard& board);
+// 20261107 ZJH 角点 (nX, nY) 处的码内容
+QString synthDmCodeText(const SynthDmBoard& board, int nX, int nY);
+// 20261107 ZJH 渲染一张 DM 码棋盘格：pTruth（可空）交回全部内角点的真值（含被码块盖掉的，用例按格坐标对）
+HalconCpp::HImage renderSynthDmBoard(const SynthDmBoard& board, const SynthCamera& cam, const SynthPose& pose,
+                                     const SynthScene& scene, QVector<SynthDmCorner>* pTruth);
 
 // 20261107 ZJH 渲染一张：交回 8 位灰度图；pTruth（可空）交回各特征点的真值像素（x = 列、y = 行，行优先，与检测器同序）
 HalconCpp::HImage renderSynthBoard(const vision::CalibGridBoardSpec& spec, const SynthCamera& cam, const SynthPose& pose,

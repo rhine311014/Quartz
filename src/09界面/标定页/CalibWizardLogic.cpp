@@ -35,8 +35,8 @@ CalibWizardMode calibModeForBoard(CalibBoardChoice eChoice) {
     case CalibBoardChoice::DmChessboard:     return CalibWizardMode::CodedBoard;   // 20261107 ZJH DM 码棋盘格：编码板检测器
     case CalibBoardChoice::Chessboard:                                             // 20261107 ZJH 棋盘格
     case CalibBoardChoice::CircleSymmetric:                                        // 20261107 ZJH 对称圆点
-    case CalibBoardChoice::CircleAsymmetric: return CalibWizardMode::GridBoard;    // 20261107 ZJH 非对称圆点：无码规则板检测器
-    case CalibBoardChoice::HalconCircle:     return CalibWizardMode::Plate;        // 20261107 ZJH 下一版支持；暂归 HALCON 标准板（gen_caltab 的 .descr）
+    case CalibBoardChoice::CircleAsymmetric:                                       // 20261107 ZJH 非对称圆点
+    case CalibBoardChoice::HalconCircle:     return CalibWizardMode::GridBoard;    // 20261107 ZJH T2 Halcon 风格圆点板：同一条路（求解器里先 find_calib_object、再圆点网格 + 定向三角）
     }
     return CalibWizardMode::Plate;   // 20261107 ZJH 枚举值越界：按 HALCON 标准板
 }
@@ -45,6 +45,7 @@ CalibWizardMode calibModeForBoard(CalibBoardChoice eChoice) {
 vision::CalibGridBoardType calibGridTypeForBoard(CalibBoardChoice eChoice) {
     if (eChoice == CalibBoardChoice::Chessboard) return vision::CalibGridBoardType::Chessboard;               // 20261107 ZJH 棋盘格
     if (eChoice == CalibBoardChoice::CircleAsymmetric) return vision::CalibGridBoardType::CircleAsymmetric;   // 20261107 ZJH 非对称圆点
+    if (eChoice == CalibBoardChoice::HalconCircle) return vision::CalibGridBoardType::HalconCircle;           // 20261107 ZJH T2 Halcon 风格圆点板
     return vision::CalibGridBoardType::CircleSymmetric;   // 20261107 ZJH 对称圆点（其余板型用不到这个值）
 }
 
@@ -270,8 +271,8 @@ vision::CalibBoardFindResult calibFindBoardOne(const CalibWizardInput& input, co
         spec.dCellPitchMm = input.dCellPitchMm;    // 20261107 ZJH 格距（mm）
         return vision::CalibSolver::findCodedBoardOne(spec, hoImage);   // 20261107 ZJH 交回检测结果
     }
-    case CalibWizardMode::GridBoard:   // 20261107 ZJH 无码规则板：板规格（同 solveWizard 交给 solveGridBoard 的那一份）
-        return vision::CalibSolver::findGridBoardOne(input.gridBoard, hoImage);
+    case CalibWizardMode::GridBoard:   // 20261107 ZJH 无码规则板：板规格 + 镜头起始参数（同 solveWizard 交给 solveGridBoard 的那两项；T2 Halcon 风格圆点板 find_calib_object 要用）
+        return vision::CalibSolver::findGridBoardOne(input.gridBoard, hoImage, input.setup);
     case CalibWizardMode::Scale:    // 20261107 ZJH 比例：不用板
     case CalibWizardMode::NPoint:   // 20261107 ZJH 九点：不用板
         break;
@@ -285,12 +286,14 @@ vision::CalibBoardFindResult calibFindBoardOne(const CalibWizardInput& input, co
 QString calibFindNote(const vision::CalibBoardFindResult& r, CalibWizardMode mode, vision::CalibGridBoardType eGridType) {
     // 20261107 ZJH 没找到：带上原因（与求解报告同一句）
     if (!r.bOk) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "没找到板：%1").arg(r.strError);
+    // 20261107 ZJH T2：找到时求解器补的那一句（DM 码坐标口径 / Halcon 风格圆点板走了哪条路），接在点数后面
+    const QString strTail = r.strNote.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::CalibWizardLogic", "；%1").arg(r.strNote);
     // 20261107 ZJH 编码板找的是角点
-    if (mode == CalibWizardMode::CodedBoard) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个角点").arg(r.vecPoints.size());
+    if (mode == CalibWizardMode::CodedBoard) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个角点").arg(r.vecPoints.size()) + strTail;
     // 20261107 ZJH 无码规则板：整块认出来、行列排好了（棋盘格是内角点、圆点板是圆）
     if (mode == CalibWizardMode::GridBoard) {
-        if (eGridType == vision::CalibGridBoardType::Chessboard) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个角点（行列已排好）").arg(r.vecPoints.size());   // 20261107 ZJH 棋盘格
-        return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个圆点（行列已排好）").arg(r.vecPoints.size());   // 20261107 ZJH 圆点板
+        if (eGridType == vision::CalibGridBoardType::Chessboard) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个角点（行列已排好）").arg(r.vecPoints.size()) + strTail;   // 20261107 ZJH 棋盘格
+        return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个圆点（行列已排好）").arg(r.vecPoints.size()) + strTail;   // 20261107 ZJH 圆点板（含 Halcon 风格）
     }
     // 20261107 ZJH 圆点板：放宽平滑才找到的提示重拍（同求解摘要里的「勉强检出」）
     if (r.bRetried) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个标志点（放宽平滑才找到：偏噪或偏暗，建议重拍）").arg(r.vecPoints.size());

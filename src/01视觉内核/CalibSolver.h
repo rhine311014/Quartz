@@ -162,6 +162,8 @@ struct CalibBoardFindResult {
     bool    bRetried = false;   // 20261107 ZJH 圆点板：默认参数没找到、放宽平滑才找到（能用但偏噪 / 偏暗，建议重拍）
     QVector<QPointF> vecPoints;             // 20261107 ZJH 找到的标志点（圆点板）/ 定了身份的角点（编码板），x = 列、y = 行（像素）；没找到为空
     QVector<QVector<QPointF>> vecContours;  // 20261107 ZJH 圆点板的标志点轮廓（每条一个椭圆，x = 列、y = 行）；编码板与没找到时为空
+    // 20261107 ZJH 补一句（找到时）：DM 码棋盘格的码坐标口径（含 P 与填的格距不一致）、Halcon 风格圆点板走了哪条路；没有为空
+    QString strNote;
 };
 
 // 20260913 ZJH 实物校验：一段**已知**物理长度量出来偏多少。这是现场验收签字用的那个数
@@ -207,7 +209,10 @@ public:
     static CalibSolveReport solveGridBoard(const CalibGridBoardInput& input, CalibTable* pOut);
     // 20261107 ZJH 单张图找无码规则板：检测器同 solveGridBoard，「这张能不能用」的判据也是同一个（检出且点数齐）。
     // 参数: spec - 板规格；hoImage - 这张板图。返回: 能用 bOk=true 带特征点（行优先，x = 列、y = 行）；否则 bOk=false 并写原因（与求解同一句）
-    static CalibBoardFindResult findGridBoardOne(const CalibGridBoardSpec& spec, const HalconCpp::HImage& hoImage);
+    // 20261107 ZJH Halcon 风格圆点板（HalconCircle）先按 gen_caltab 参数生成 .descr 用 find_calib_object 找（起始内参按 setup 与图幅拼），
+    // 找不到再退到检测器的「圆点网格 + 定向三角」；哪条路成了写在 strNote 里。其余板型不看 setup
+    static CalibBoardFindResult findGridBoardOne(const CalibGridBoardSpec& spec, const HalconCpp::HImage& hoImage,
+                                                 const CalibCameraSetup& setup = CalibCameraSetup());
 
     // 20260913 ZJH 留出法校验：前 nTrainPoses 张解标定，**剩下的全部**当从没见过的观测去量。
     // 测试图上的板位姿由 vector_to_pose 现场解（内参固定用训练出来的那套）——生产时本来就不知道

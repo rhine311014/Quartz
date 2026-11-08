@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-11-08]
+
+### 20:10 - Halcon 风格圆点板与 DM 码口径
+- **修改文件**: `src/01视觉内核/CalibCodedBoard.h/.cpp`、`CalibGridBoard.h/.cpp`、`CalibSolver.h/.cpp`、`src/09界面/标定页/CalibWizard.cpp`、`CalibWizardLogic.h/.cpp`、`src/tests/CalibBoardSynth.h/.cpp`、`TestCalibCodedBoard.cpp`、`TestCalibGridBoard.cpp`、`TestCalibWizardLogic.cpp`、`TestToolFlowUi.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: AlignSim 板型第二段。① DM 码棋盘格两种口径都认：AlignSim 的码 "X,Y V1 P<格距> MM" 里 X,Y 是格坐标，现场真板（09-13 实测）是毫米；检测器量「码值差 / 实测格数」之比自动判（≈1 = 格、≈格距 = 毫米，判不出按现有毫米口径，矛盾就拒并给约数），P 当格距核对填的格距、不一致说一句；判出口径的板（格距 ≠ 1）走严格档（真鞍点核验、三次多项式扛畸变、梯度正交细化），2.5 mm AlignSim 板角点最大偏 0.11 px、10 姿态重投影 0.09 px（原来按毫米读残差 426 µm、对上 0 个）。② Halcon 风格圆点板接上：先按 gen_caltab 参数生成 .descr（缓存 %TEMP%/quartz_caltab）用 find_calib_object 找，找不到（反色板 #8431、镜头型号不认识）退到圆点网格 + 定向三角定方向（三角被挡不猜），走哪条路写进单张找板结果。③ 向导下拉里这一项不再灰，单张找板带镜头参数。④ T1 加的「方向」说明行超了 P3-h 常驻折行预算：随板型换、紧挨原点偏移两行，预算 3 → 4 写明理由
+- **关联功能**: 标定页向导
+
 ## [2026-11-07]
 
 ### 23:55 - 标定板型下拉与三种网格板

@@ -907,7 +907,8 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("工具流程/ExposePage.cpp"), {1, "说明行：数量、问题数与拒绝原因（setHint 随操作换）"}},
         {QStringLiteral("工具流程/ToolFlowView.cpp"), {1, "「被哪个工位触发」来源行（工位名长度不可控）"}},
         {QStringLiteral("工具流程/ToolWorkspace.cpp"), {1, "快速信息页（选中工具的说明与结果，随选中换）；20261103 ZJH 位置修正黄条随位置修正删掉，2 → 1"}},
-        {QStringLiteral("标定页/CalibWizard.cpp"), {3, "每步提示行（随步骤与进度换）、「已有标定会被覆盖」的警示、保存页摘要（模式说明已收进 ⓘ）"}},
+        {QStringLiteral("标定页/CalibWizard.cpp"), {4, "每步提示行（随步骤与进度换）、「已有标定会被覆盖」的警示、保存页摘要（模式说明已收进 ⓘ）；"
+                                                     "20261108 ZJH 板型方向行（随板型换：原点在哪、转 180° 认不认得出——紧挨下面「世界原点相对板原点」两行，填偏移时要看着它）"}},
         {QStringLiteral("模板制作/TemplatePage.cpp"), {4, "右栏键值（路径）、训练状态行、提示行、右栏标题（模板名），都随选中项 / 训练进度变"}},
         {QStringLiteral("登录/ChangePasswordDialog.cpp"), {1, "口令不合格的原因行"}},
         {QStringLiteral("登录/LoginDialog.cpp"), {2, "调用方给的登录原因（每次不同）、登录失败原因行"}},

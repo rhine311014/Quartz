@@ -31,6 +31,11 @@ enum class CalibGridBoardType {
     Chessboard,         // 20261107 ZJH 棋盘格
     CircleSymmetric,    // 20261107 ZJH 对称圆点阵列
     CircleAsymmetric,   // 20261107 ZJH 非对称圆点阵列（OpenCV ASYMMETRIC_GRID）
+    // 20261107 ZJH AlignSim 的 Halcon 风格圆点板：nCols × nRows 圆点阵列 + 外围黑色方框 + 左上角定向三角（近似 caltab，配套 gen_caltab 参数）。
+    // 圆心在图案区 (j+1, i+1)·p（图案区 (nCols+1) × (nRows+1) 格距，外框厚 0.15 p、三角直角在左上框内角、两腿 0.45 p）；
+    // 物点同对称圆点 (j·s, i·s)，原点 = 定向三角旁边那个圆（三角定方向，转 180° 也认得出）。
+    // 检测器（本类）走「圆点网格 + 定向三角」那条路；求解 / 单张找板先按 gen_caltab 生成 .descr 用 find_calib_object 找（CalibSolver）
+    HalconCircle,
 };
 
 // 20261107 ZJH 板规格：行列数与格距由现场照板填（AlignSim「列数 / 行数」同义），缺省对上 AlignSim 缺省（10 × 7、直径比 0.5）
@@ -53,6 +58,13 @@ int calibGridBoardPointCount(const CalibGridBoardSpec& spec);
 QVector<QPointF> calibGridBoardObjectPoints(const CalibGridBoardSpec& spec);
 // 20261107 ZJH 记进标定文件的那句板描述（如「对称圆点 10×7，圆心距 1 mm」）——只作记录，运行期不读
 QString calibGridBoardDescription(const CalibGridBoardSpec& spec);
+
+// 20261107 ZJH T2：棋盘格角点亚像素细化（梯度正交法，同本类棋盘格那条：窗口半宽取到最近邻角点距离的 0.4，迭代 3 次），给编码板严格档复用。
+// 参数：hoImage - 板图（任意位深 / 通道，内部转 8 位单通道）；pPts - 角点（x = 列、y = 行），就地改成细化后的；细化不了的点原样留着
+void calibRefineChessCorners(const HalconCpp::HImage& hoImage, QVector<QPointF>* pPts);
+// 20261107 ZJH T2：圆点板实测直径比（同检测器那条：各圆面积折成直径、除以该处局部格距，取中位数）。Halcon 风格圆点板走 find_calib_object 那条路时
+// 按标志点轮廓面积量。参数：spec - 板规格；det - 排好行列的检测结果（行优先，点数齐）；vecAreaPx - 每个圆的面积（px²，与 det 同序）。量不了交回 0
+double calibGridMeasuredDiameterRatio(const CalibGridBoardSpec& spec, const CalibBoardDetection& det, const QVector<double>& vecAreaPx);
 
 // 20261107 ZJH 无码规则板检测器：只有静态入口
 class CalibGridBoardDetector {

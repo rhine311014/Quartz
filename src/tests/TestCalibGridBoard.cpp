@@ -46,6 +46,30 @@ CalibGridBoardSpec boardOf(CalibGridBoardType e) {
 SynthPose frontPose() { SynthPose p; p.dTz = 0.16; p.dAlpha = 5.0; p.dBeta = -5.0; p.dGamma = 3.0; return p; }
 SynthPose tiltPose() { SynthPose p; p.dTz = 0.17; p.dAlpha = 35.0; p.dBeta = -25.0; p.dGamma = 10.0; return p; }
 
+// 20261107 ZJH T2：AlignSim 缺省 Halcon 风格圆点板：10 × 7、圆心距 3 mm、直径比 0.5
+CalibGridBoardSpec hcBoard() {
+    CalibGridBoardSpec spec = boardOf(CalibGridBoardType::CircleSymmetric);   // 20261107 ZJH 底子同对称圆点
+    spec.eType = CalibGridBoardType::HalconCircle;                             // 20261107 ZJH 板型
+    return spec;
+}
+
+// 20261107 ZJH T2：找板用的镜头起始参数（同检测相机的标称）
+CalibCameraSetup hcSetup() {
+    CalibCameraSetup s;                                   // 20261107 ZJH 交回值
+    s.strCameraType = QStringLiteral("area_scan_division");
+    s.dFocusMm = 8.0;
+    s.dPixelSizeUm = 5.0;
+    return s;
+}
+
+// 20261107 ZJH T2：单张找板结果按真值逐点比（点是 x = 列、y = 行；点数不对交回 1e9）
+double findMaxErr(const CalibBoardFindResult& r, const QVector<QPointF>& vecTruth) {
+    if (r.vecPoints.size() != vecTruth.size() || vecTruth.isEmpty()) return 1e9;   // 20261107 ZJH 点数不对
+    double dMax = 0.0;   // 20261107 ZJH 最大误差
+    for (qsizetype k = 0; k < vecTruth.size(); ++k) dMax = std::max(dMax, std::hypot(r.vecPoints[k].x() - vecTruth[k].x(), r.vecPoints[k].y() - vecTruth[k].y()));
+    return dMax;   // 20261107 ZJH 交回
+}
+
 // 20261107 ZJH 检测结果与真值的逐点误差（bReverse = 按倒序比：板转 180° 时原点换到另一角）
 struct PointErr { double dMax = 1e9; double dRms = 1e9; };
 PointErr compareToTruth(const CalibBoardDetection& det, const QVector<QPointF>& vecTruth, bool bReverse = false) {
@@ -469,6 +493,44 @@ TEST_CASE("CalibGridBoard 求解: 广角大圆点——圆心透视偏差校正�
     CHECK(rep.vecBoardDetections.first().dMarkDiameterRatio == doctest::Approx(0.7).epsilon(0.02));
 }
 
+// 20261107 ZJH T2：Halcon 风格圆点板求解。门槛同对称圆点那条（两条路的圆心都做圆心透视偏差校正）。实测（σ1、起始焦距偏 8%）：
+// 正常（find_calib_object）焦距 +0.009%、κ −0.06%、主点 (0.0, −0.38) px、重投影 0.008 px；反色（圆点网格 + 定向三角）焦距 +0.008%、κ −0.04%、主点 (−0.03, −0.31) px、重投影 0.006 px。
+// 正常图走 find_calib_object（gen_caltab 的 .descr），反色图走圆点网格 + 定向三角——两条路解出的内参都要对，报告逐张写走了哪条路
+TEST_CASE("T2 Halcon 风格圆点板 求解: 10 姿态合成图（正常 / 反色）→ 焦距 / 主点 / 畸变与真值相符，逐张写走了哪条路") {
+    const SynthCamera cam = solveCamera();
+    for (bool bInvert : {false, true}) {
+        CalibGridBoardSpec spec = hcBoard();
+        spec.dPitchMm = 10.0;      // 20261107 ZJH 整板 120 × 90 mm（含外框留白，同对称圆点那条）
+        spec.bInvert = bInvert;
+        CalibTable calib;
+        const CalibSolveReport rep = solveSynth(spec, 10, &calib);
+        INFO((bInvert ? "反色" : "正常"), "：", rep.strError.toStdString(), " ", rep.lstFailedReasons.join(QStringLiteral(" / ")).toStdString());
+        REQUIRE(rep.bOk);
+        CHECK(rep.nUsedPoses == 10);
+        const QVector<double>& vec = calib.plate().vecCamPar;   // 20261107 ZJH 内参
+        REQUIRE(vec.size() == 8);
+        INFO("f ", vec[0], " κ ", vec[1], " cx ", vec[4], " cy ", vec[5], " HALCON 重投影 ", rep.dHalconErrorPx, " 回算 RMS ", rep.residual.dRmsPx);
+        CHECK(std::fabs(vec[0] - cam.dFocusM) / cam.dFocusM < 0.0005);
+        CHECK(std::fabs(vec[1] - cam.dKappa) / std::fabs(cam.dKappa) < 0.01);
+        CHECK(std::fabs(vec[4] - cam.dCx) < 1.0);
+        CHECK(std::fabs(vec[5] - cam.dCy) < 1.0);
+        CHECK(rep.dHalconErrorPx < 0.05);
+        CHECK(calib.plate().strPlateDescr.contains(QStringLiteral("Halcon 风格圆点板")));
+        for (const CalibBoardDetection& d : rep.vecBoardDetections) {   // 20261107 ZJH 逐张走了哪条路
+            CHECK(d.strNote.contains(bInvert ? QStringLiteral("定向三角") : QStringLiteral("find_calib_object 找到")));
+            CHECK(d.strNote.contains(QStringLiteral("定向三角")) == bInvert);   // 20261107 ZJH 正常图不该退到圆点网格那条
+            // 20261107 ZJH 物点约定（两条路一样）：行优先、第 1 个 = (s, 0)、第 10 个（下一行第一个）= (0, s)——行列颠倒解得出内参，但量出的 x、y 对调
+            REQUIRE(d.vecCorners.size() == 70);
+            CHECK(d.vecCorners[1].dXMm == doctest::Approx(10.0));
+            CHECK(d.vecCorners[1].dYMm == doctest::Approx(0.0));
+            CHECK(d.vecCorners[10].dXMm == doctest::Approx(0.0));
+            CHECK(d.vecCorners[10].dYMm == doctest::Approx(10.0));
+            // 20261107 ZJH 两条路都量直径比（find_calib_object 那条按标志点轮廓面积），求解的圆心透视校正用实测的
+            CHECK(d.dMarkDiameterRatio == doctest::Approx(0.5).epsilon(0.05));
+        }
+    }
+}
+
 TEST_CASE("CalibGridBoard 求解: 少于 3 张能用的图、规格不合法要说清") {
     CalibTable calib;
     CalibGridBoardInput in;
@@ -493,6 +555,145 @@ TEST_CASE("CalibGridBoard 单张找板: findGridBoardOne 找到 70 点（x = 列
     CHECK_FALSE(rBlank.bOk);
     CHECK(rBlank.vecPoints.isEmpty());
     CHECK(rBlank.strError == CalibGridBoardDetector::detect(ho.ScaleImage(0.0, 128.0), spec).strError);
+}
+
+// ============================================================================
+// 20261107 ZJH T2：AlignSim 的 Halcon 风格圆点板（圆点阵列 + 外框 + 左上角定向三角，配套 gen_caltab 参数）。
+// 检测两条路：① 按 gen_caltab(列, 行, 圆心距, 直径比) 生成 .descr，用 HALCON find_calib_object 找（AlignSim 画法实测也找得到）；
+// ② 找不到（外框尺寸不同、反色等）退到「圆点网格（对称圆点检测器，外框与三角当杂物排除）+ 定向三角定方向」。两条路原点都是三角旁那个圆
+// ============================================================================
+TEST_CASE("T2 Halcon 风格圆点板 规格: 70 点、物点同对称圆点（原点 = 三角旁那个圆）、描述带板型名、直径比照查") {
+    const CalibGridBoardSpec spec = hcBoard();
+    CHECK(calibGridBoardPointCount(spec) == 70);
+    const QVector<QPointF> vec = calibGridBoardObjectPoints(spec);
+    REQUIRE(vec.size() == 70);
+    CHECK(vec[0] == QPointF(0, 0));
+    CHECK(vec[1] == QPointF(3.0, 0));
+    CHECK(vec[10] == QPointF(0, 3.0));
+    CHECK(calibGridBoardDescription(spec).contains(QStringLiteral("Halcon 风格圆点板 10×7")));
+    CalibGridBoardSpec bad = spec;
+    bad.dCircleRatio = 0.95;
+    CHECK(calibGridBoardSpecProblem(bad).contains(QStringLiteral("直径比")));
+}
+
+// 20261107 ZJH 实测（σ2 噪声，单点最大 px）：正对 0.021、透视 0.035、转 180° 0.021、反色 0.024、官方外框 0.021（转 180° 同）、7 × 7 方板转 90° 0.022；
+// 门槛同对称圆点（kMaxErrFront 0.05 / kMaxErrTilt 0.08）——圆心是同一个覆盖率重心。转 180° 时圆点阵列与正对那张逐像素一样、只有三角换了角，
+// 认错方向就是整块倒序（红灯时实测最大 324 px）
+TEST_CASE("T2 Halcon 风格圆点板 检测器（圆点网格 + 定向三角）: 正对 / 透视 / 反色点数与顺序对；转 180° 原点仍是三角旁那个；官方外框几何与方板转 90° 也认") {
+    const SynthCamera cam = detCamera();
+    SynthScene scene;
+    scene.dNoiseSigma = 2.0;
+    const CalibGridBoardSpec spec = hcBoard();
+    SynthPose rot = frontPose();
+    rot.dGamma = 183.0;   // 20261107 ZJH 板在图上倒过来（三角跑到右下）
+    struct Case { const char* szName; CalibGridBoardSpec spec; SynthPose pose; bool bOfficial; double dTol; };
+    CalibGridBoardSpec inv = spec;
+    inv.bInvert = true;
+    CalibGridBoardSpec square = spec;   // 20261107 ZJH 7 × 7 方板：四个 90° 朝向都排得下，只有三角分得清
+    square.nCols = 7;
+    SynthPose rot90 = frontPose();
+    rot90.dGamma = 93.0;
+    const Case arr[] = {{"正对", spec, frontPose(), false, kMaxErrFront}, {"透视", spec, tiltPose(), false, kMaxErrTilt},
+                        {"转 180°", spec, rot, false, kMaxErrFront}, {"反色", inv, frontPose(), false, kMaxErrFront},
+                        {"官方外框", spec, frontPose(), true, kMaxErrFront}, {"官方外框转 180°", spec, rot, true, kMaxErrFront},
+                        {"方板转 90°", square, rot90, false, kMaxErrFront}};
+    for (const Case& c : arr) {
+        SynthScene sc = scene;
+        sc.bOfficialCaltab = c.bOfficial;
+        QVector<QPointF> vecTruth;
+        const HImage ho = renderSynthBoard(c.spec, cam, c.pose, sc, &vecTruth);
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(ho, c.spec);
+        INFO(std::string(c.szName), "：", det.strError.toStdString(), " | ", det.strHint.toStdString());   // 20261107 ZJH const char* 要包成 string（doctest 会打成地址）
+        REQUIRE(det.bOk);
+        CHECK(det.vecCorners.size() == calibGridBoardPointCount(c.spec));
+        const PointErr e = compareToTruth(det, vecTruth);   // 20261107 ZJH 按真值原序比：原点是板上三角旁那个圆，不随图上朝向变
+        INFO("最大 ", e.dMax, " px，RMS ", e.dRms, " px");
+        CHECK(e.dMax < c.dTol);
+        CHECK(det.vecCorners[0].dXMm == 0.0);
+        CHECK(det.vecCorners[1].dXMm == doctest::Approx(3.0));
+    }
+}
+
+TEST_CASE("T2 Halcon 风格圆点板 检测器: 定向三角被挡住时不猜方向、说清；缺一个圆照样报找不全") {
+    const SynthCamera cam = detCamera();
+    SynthScene scene;
+    scene.dNoiseSigma = 1.0;
+    const CalibGridBoardSpec spec = hcBoard();
+    // 20261107 ZJH 三角处盖一块底色：四个角都像背景 → 不猜（对称圆点那条「最靠左上」的规则不用在这里）
+    {
+        const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, frontPose());
+        const QPointF ptTri = vecTruth[0] - (vecTruth[1] - vecTruth[0]) * 0.7 - (vecTruth[10] - vecTruth[0]) * 0.7;   // 20261107 ZJH 三角重心附近
+        const double dP = std::hypot(vecTruth[1].x() - vecTruth[0].x(), vecTruth[1].y() - vecTruth[0].y());           // 20261107 ZJH 圆心距（px）
+        SynthScene hide = scene;
+        hide.vecBrightBlocks = {QRectF(ptTri.x() - 0.3 * dP, ptTri.y() - 0.3 * dP, 0.6 * dP, 0.6 * dP)};
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, frontPose(), hide, nullptr), spec);
+        INFO(det.strError.toStdString());
+        CHECK_FALSE(det.bOk);
+        CHECK(det.strError.contains(QStringLiteral("定向三角")));
+    }
+    // 20261107 ZJH 对角（右下）同一位置也放一块黑：两个角都像三角、分不清 → 不猜
+    {
+        const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, frontPose());
+        const QPointF ptFake = vecTruth[69] + (vecTruth[69] - vecTruth[68]) * 0.7 + (vecTruth[69] - vecTruth[59]) * 0.7;   // 20261107 ZJH 右下角的三角位置
+        const double dP = std::hypot(vecTruth[1].x() - vecTruth[0].x(), vecTruth[1].y() - vecTruth[0].y());              // 20261107 ZJH 圆心距（px）
+        SynthScene fake = scene;
+        fake.vecDarkBlocks = {QRectF(ptFake.x() - 0.15 * dP, ptFake.y() - 0.15 * dP, 0.3 * dP, 0.3 * dP)};
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, frontPose(), fake, nullptr), spec);
+        INFO(det.strError.toStdString());
+        CHECK_FALSE(det.bOk);
+        CHECK(det.strError.contains(QStringLiteral("定向三角")));
+    }
+    // 20261107 ZJH 缺一个圆：说找到 69 个、要 70 个
+    {
+        SynthScene miss = scene;
+        miss.nHideFeature = 23;
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, frontPose(), miss, nullptr), spec);
+        CHECK_FALSE(det.bOk);
+        INFO(det.strError.toStdString());
+        CHECK(det.strError.contains(QStringLiteral("要 70 个")));
+    }
+}
+
+// 20261107 ZJH 实测单点最大：find_calib_object 那条 正对 / 转 180° 0.024 px、透视 0.032 px；反色走圆点网格 + 定向三角 0.021 px
+TEST_CASE("T2 Halcon 风格圆点板 单张找板: 先 find_calib_object（gen_caltab 生成的 .descr，AlignSim 画法也找得到），反色找不到退到圆点网格 + 定向三角；哪条路写在结果里；转 180° 两条路原点都对") {
+    const SynthCamera cam = detCamera();
+    SynthScene scene;
+    scene.dNoiseSigma = 1.0;
+    const CalibGridBoardSpec spec = hcBoard();
+    SynthPose rot = frontPose();
+    rot.dGamma = 183.0;
+    // 20261107 ZJH ① AlignSim 画法、正对与转 180°：find_calib_object 那条路
+    for (const SynthPose& pose : {frontPose(), rot, tiltPose()}) {
+        QVector<QPointF> vecTruth;
+        const HImage ho = renderSynthBoard(spec, cam, pose, scene, &vecTruth);
+        const CalibBoardFindResult r = CalibSolver::findGridBoardOne(spec, ho, hcSetup());
+        INFO("γ=", pose.dGamma, " α=", pose.dAlpha, "：", r.strError.toStdString(), " | ", r.strNote.toStdString());
+        REQUIRE(r.bOk);
+        CHECK(r.strNote.contains(QStringLiteral("find_calib_object 找到")));
+        CHECK_FALSE(r.strNote.contains(QStringLiteral("定向三角")));   // 20261107 ZJH 走的是 find_calib_object 那条，不是退下来的
+        const double dErr = findMaxErr(r, vecTruth);
+        INFO("最大 ", dErr, " px");
+        CHECK(dErr < kMaxErrTilt);
+    }
+    // 20261107 ZJH ② 反色：find_calib_object 找不到（实测 #8431），退到圆点网格 + 定向三角；转 180° 原点照样对
+    CalibGridBoardSpec inv = spec;
+    inv.bInvert = true;
+    for (const SynthPose& pose : {frontPose(), rot}) {
+        QVector<QPointF> vecTruth;
+        const HImage ho = renderSynthBoard(inv, cam, pose, scene, &vecTruth);
+        const CalibBoardFindResult r = CalibSolver::findGridBoardOne(inv, ho, hcSetup());
+        INFO("反色 γ=", pose.dGamma, "：", r.strError.toStdString(), " | ", r.strNote.toStdString());
+        REQUIRE(r.bOk);
+        CHECK(r.strNote.contains(QStringLiteral("定向三角")));
+        CHECK_FALSE(r.strNote.contains(QStringLiteral("find_calib_object 找到")));
+        CHECK(findMaxErr(r, vecTruth) < kMaxErrFront);
+    }
+    // 20261107 ZJH ③ 空白图：两条路都没找到，原因里两条都说
+    const CalibBoardFindResult rBlank = CalibSolver::findGridBoardOne(spec, renderSynthBoard(spec, cam, frontPose(), scene, nullptr).ScaleImage(0.0, 128.0), hcSetup());
+    CHECK_FALSE(rBlank.bOk);
+    INFO(rBlank.strError.toStdString());
+    CHECK(rBlank.strError.contains(QStringLiteral("gen_caltab")));
+    CHECK(rBlank.vecPoints.isEmpty());
 }
 
 TEST_CASE("CalibGridBoard #8404: 无外框的圆点板拿 HALCON 标准板去找，原因后面追加「改板型」那一句；空白图不追加") {

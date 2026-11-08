@@ -526,3 +526,49 @@ TEST_CASE("CalibWizardLogic: boards 板型下拉映射到模式；无码规则�
     CHECK(out.lstSummary.join(QLatin1Char('|')).contains(QStringLiteral("检出标定板：3 张")));
     CHECK(table.plate().strPlateDescr.contains(QStringLiteral("对称圆点 10×7，圆心距 3 mm")));   // 20261107 ZJH 规格原样交到求解器
 }
+
+// 20261107 ZJH T2：Halcon 风格圆点板接上（归无码规则板模式、板型 HalconCircle）；单张找板把镜头起始参数带给 find_calib_object、一句话补上走了哪条路；
+// DM 码棋盘格的一句话补上码坐标口径
+TEST_CASE("CalibWizardLogic: boards T2 Halcon 风格圆点板归无码规则板、单张找板带镜头参数走 find_calib_object 并说一句；DM 码棋盘格一句话带码坐标口径") {
+    CHECK(calibModeForBoard(CalibBoardChoice::HalconCircle) == CalibWizardMode::GridBoard);
+    CHECK(calibGridTypeForBoard(CalibBoardChoice::HalconCircle) == CalibGridBoardType::HalconCircle);
+    // 20261107 ZJH 单张找板：AlignSim 画法的 Halcon 风格圆点板，镜头参数与合成相机标称一致
+    CalibWizardInput in;
+    in.mode = CalibWizardMode::GridBoard;
+    in.gridBoard.eType = CalibGridBoardType::HalconCircle;
+    in.gridBoard.dPitchMm = 3.0;
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 8.0;
+    in.setup.dPixelSizeUm = 5.0;
+    const HImage ho = synthBoardImage(CalibGridBoardType::HalconCircle, 5.0, -5.0, 3.0);
+    const CalibBoardFindResult r = calibFindBoardOne(in, ho);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    CHECK(r.vecPoints.size() == 70);
+    CHECK(r.strNote.contains(QStringLiteral("find_calib_object")));
+    CHECK(r.vecPoints == CalibSolver::findGridBoardOne(in.gridBoard, ho, in.setup).vecPoints);   // 20261107 ZJH 与直接调同一结果（镜头参数带过去了）
+    const QString strNote = calibFindNote(r, CalibWizardMode::GridBoard, CalibGridBoardType::HalconCircle);   // 20261107 ZJH 缩略图悬停那一句
+    CHECK(strNote.contains(QStringLiteral("找到 70 个圆点")));
+    CHECK(strNote.contains(QStringLiteral("find_calib_object 找到")));
+    // 20261107 ZJH 镜头型号不认识：find_calib_object 那条拼不出起始内参，退到圆点网格 + 定向三角照样找到，一句话说的是后一条
+    CalibWizardInput badCam = in;
+    badCam.setup.strCameraType = QStringLiteral("no_such_camera");
+    const CalibBoardFindResult rb = calibFindBoardOne(badCam, ho);
+    REQUIRE_MESSAGE(rb.bOk, rb.strError.toStdString());
+    CHECK(rb.strNote.contains(QStringLiteral("定向三角")));
+    CHECK(rb.strNote.contains(QStringLiteral("未知镜头型号")));   // 20261107 ZJH 退下来的原因说清（不是 HALCON 拼内参时报的一串错）
+    CHECK(rb.vecPoints.size() == 70);
+    // 20261107 ZJH DM 码棋盘格（AlignSim 口径，格距 2.5）：一句话说找到几个角点并补上「按格坐标读」
+    quartz::test::SynthDmBoard dm;
+    quartz::test::SynthCamera cam;   // 20261107 ZJH 1280×960、12 mm、4.8 µm（模块约 5 px）
+    cam.dFocusM = 0.012; cam.dSx = cam.dSy = 4.8e-6; cam.dCx = 640.0; cam.dCy = 480.0; cam.nWidth = 1280; cam.nHeight = 960;
+    quartz::test::SynthPose pose;
+    pose.dTz = 0.11; pose.dAlpha = 6.0; pose.dBeta = -4.0;
+    CalibWizardInput dmIn;
+    dmIn.mode = CalibWizardMode::CodedBoard;
+    dmIn.dCellPitchMm = 2.5;
+    const CalibBoardFindResult rd = calibFindBoardOne(dmIn, quartz::test::renderSynthDmBoard(dm, cam, pose, quartz::test::SynthScene(), nullptr));
+    REQUIRE_MESSAGE(rd.bOk, rd.strError.toStdString());
+    const QString strDm = calibFindNote(rd, CalibWizardMode::CodedBoard);
+    CHECK(strDm.contains(QStringLiteral("个角点")));
+    CHECK(strDm.contains(QStringLiteral("格坐标")));
+}

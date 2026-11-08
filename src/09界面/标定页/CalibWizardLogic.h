@@ -31,12 +31,12 @@ enum class CalibBoardChoice {
     CircleSymmetric,    // 20261107 ZJH 对称圆点
     CircleAsymmetric,   // 20261107 ZJH 非对称圆点
     DmChessboard,       // 20261107 ZJH DM 码棋盘格（原「编码棋盘格」）
-    HalconCircle,       // 20261107 ZJH AlignSim 的 Halcon 风格圆点板：下一版支持（这一版在下拉里灰着、选不了）
+    HalconCircle,       // 20261107 ZJH AlignSim 的 Halcon 风格圆点板（圆点阵列 + 外框 + 定向三角；T2 接上）
 };
-// 20261107 ZJH 板型 → 向导模式：HALCON 标准板 → Plate；DM 码棋盘格 → CodedBoard；棋盘格 / 两种圆点 → GridBoard；
-// Halcon 风格圆点板（下一版）暂归 Plate（它配套 gen_caltab 生成的 .descr，走 HALCON 标准板那条路）
+// 20261107 ZJH 板型 → 向导模式：HALCON 标准板 → Plate；DM 码棋盘格 → CodedBoard；棋盘格 / 两种圆点 / Halcon 风格圆点板 → GridBoard
+//（T2：Halcon 风格圆点板在求解器里先按 gen_caltab 参数生成 .descr 用 find_calib_object 找，找不到再按圆点网格 + 定向三角）
 CalibWizardMode calibModeForBoard(CalibBoardChoice eChoice);
-// 20261107 ZJH 板型 → 无码规则板的板型（只对棋盘格 / 两种圆点有意义，其余交回对称圆点）
+// 20261107 ZJH 板型 → 无码规则板的板型（只对棋盘格 / 两种圆点 / Halcon 风格圆点板有意义，其余交回对称圆点）
 vision::CalibGridBoardType calibGridTypeForBoard(CalibBoardChoice eChoice);
 
 // 20260915 ZJH 三种模式的输入放一个结构里：向导各页往里填，最后一步一次性交给 solveWizard
@@ -89,9 +89,10 @@ QString calibImageDirFor(const QString& strStation);
 // 序号 = 文件夹里已有 calib_<数字>_ 开头文件的最大号 + 1（删过的号不复用）——算出的名字一定还不在，绝不覆盖
 QString nextCalibImageName(const QString& strAbsDir, const QDateTime& dtNow);
 // 20261107 ZJH 单张找板：按 input.mode 分派——标定板走 CalibSolver::findPlateOne（板描述文件 + 镜头起始参数），
-// 编码棋盘格走 CalibSolver::findCodedBoardOne（格距），无码规则板走 CalibSolver::findGridBoardOne（gridBoard 规格）；比例 / 九点不找板（bOk=false 并说明）
+// 编码棋盘格走 CalibSolver::findCodedBoardOne（格距），无码规则板走 CalibSolver::findGridBoardOne（gridBoard 规格 + 镜头起始参数）；比例 / 九点不找板（bOk=false 并说明）
 vision::CalibBoardFindResult calibFindBoardOne(const CalibWizardInput& input, const HalconCpp::HImage& hoImage);
 // 20261107 ZJH 找板结果的一句话（缩略图悬停、提示行用）：找到 = 「找到 N 个标志点」（编码板说角点；无码规则板圆点说圆点、棋盘格说角点），没找到 = 「没找到板：原因」。
+// 20261107 ZJH T2：找到时结果里有补充（DM 码坐标口径、Halcon 风格圆点板走了哪条路）就接在后面
 // eGridType 只在 mode = GridBoard 时用
 QString calibFindNote(const vision::CalibBoardFindResult& r, CalibWizardMode mode,
                       vision::CalibGridBoardType eGridType = vision::CalibGridBoardType::CircleSymmetric);

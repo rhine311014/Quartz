@@ -24,7 +24,6 @@
 #include <algorithm>         // 20261107 ZJH std::sort / std::unique / std::min / std::max
 #include <QCheckBox>
 #include <QComboBox>
-#include <QStandardItemModel>   // 20261107 ZJH 板型下拉里「下一版支持」那一项灰着
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -294,15 +293,12 @@ QWidget* CalibWizard::buildInputPage() {
         m_pBoardType->addItem(tr("对称圆点"), static_cast<int>(CalibBoardChoice::CircleSymmetric));                  // 20261107 ZJH 对称圆点阵列
         m_pBoardType->addItem(tr("非对称圆点"), static_cast<int>(CalibBoardChoice::CircleAsymmetric));               // 20261107 ZJH 非对称圆点阵列
         m_pBoardType->addItem(tr("DM 码棋盘格"), static_cast<int>(CalibBoardChoice::DmChessboard));                  // 20261107 ZJH 原「编码棋盘格」
-        m_pBoardType->addItem(tr("Halcon 风格圆点板（下一版支持）"), static_cast<int>(CalibBoardChoice::HalconCircle));   // 20261107 ZJH 下一版
-        {
-            const int nHc = m_pBoardType->count() - 1;   // 20261107 ZJH Halcon 风格圆点板那一项
-            // 20261107 ZJH 下一版才支持：留在下拉里让人知道有这种板，但灰着选不了
-            if (auto* pModel = qobject_cast<QStandardItemModel*>(m_pBoardType->model())) { if (QStandardItem* pItem = pModel->item(nHc)) pItem->setEnabled(false); }
-            // 20261107 ZJH 悬停说明眼下怎么办
-            m_pBoardType->setItemData(nHc, tr("AlignSim 的 Halcon 风格圆点板（带外框与定向三角）下一版支持；眼下可按 AlignSim 给的 gen_caltab 参数生成 .descr，选「HALCON 标准板」"),
-                                      Qt::ToolTipRole);
-        }
+        m_pBoardType->addItem(tr("Halcon 风格圆点板"), static_cast<int>(CalibBoardChoice::HalconCircle));   // 20261107 ZJH T2 接上（AlignSim 的 Halcon 风格圆点板）
+        // 20261107 ZJH T2：悬停说明怎么找的（先按 gen_caltab 参数用 HALCON 找，找不到再按圆点网格 + 定向三角）
+        m_pBoardType->setItemData(m_pBoardType->count() - 1,
+                                  tr("AlignSim 的 Halcon 风格圆点板（圆点阵列 + 外框 + 左上角定向三角）：先按 gen_caltab(列数, 行数, 圆心距, 直径比) 生成板描述用 HALCON 找，"
+                                     "找不到（外框尺寸不同、反色等）再按圆点网格 + 定向三角找"),
+                                  Qt::ToolTipRole);
         m_pBoardType->setToolTip(tr("照手上的板选：AlignSim 生成的板都在这里"));   // 20261107 ZJH 悬停说明
         pForm->addRow(tr("板型"), m_pBoardType);   // 20261107 ZJH 表单第一行
         auto* pDirRow = new QHBoxLayout;    // 20261031 ZJH 图集目录一行：路径框、选目录、张数
@@ -763,10 +759,10 @@ CalibBoardChoice CalibWizard::boardChoice() const {
 // 20261107 ZJH 按板型露 / 藏表单行：HALCON 标准板 = 板描述文件；DM 码棋盘格 = 格距；棋盘格 = 列数 / 行数 / 格距 / 反色 / 方向；圆点 = 再加直径比、标签换圆心距
 void CalibWizard::updateBoardRows() {
     const CalibBoardChoice e = boardChoice();                                          // 20261107 ZJH 当前板型
-    const bool bHalcon = (calibModeForBoard(e) == CalibWizardMode::Plate);            // 20261107 ZJH HALCON 标准板（含下一版的 Halcon 风格圆点板）
+    const bool bHalcon = (calibModeForBoard(e) == CalibWizardMode::Plate);            // 20261107 ZJH HALCON 标准板
     const bool bDm = (e == CalibBoardChoice::DmChessboard);                            // 20261107 ZJH DM 码棋盘格
     const bool bGrid = (calibModeForBoard(e) == CalibWizardMode::GridBoard);          // 20261107 ZJH 无码规则板
-    const bool bCircle = (e == CalibBoardChoice::CircleSymmetric || e == CalibBoardChoice::CircleAsymmetric);   // 20261107 ZJH 圆点板
+    const bool bCircle = (e == CalibBoardChoice::CircleSymmetric || e == CalibBoardChoice::CircleAsymmetric || e == CalibBoardChoice::HalconCircle);   // 20261107 ZJH 圆点板（T2 含 Halcon 风格）
     m_pBoardForm->setRowVisible(m_pDescrRow, bHalcon);            // 20261107 ZJH 板描述文件：只 HALCON 标准板
     m_pBoardForm->setRowVisible(m_pCols, bGrid);                  // 20261107 ZJH 列数：无码规则板
     m_pBoardForm->setRowVisible(m_pRows, bGrid);                  // 20261107 ZJH 行数：无码规则板
@@ -791,10 +787,13 @@ void CalibWizard::updateBoardRows() {
         m_pCellPitch->setToolTip(tr("AlignSim 的「格距」换成 mm：同行相邻圆心距是它的 2 倍、上下两行错开它 1 倍"));
         m_pBoardNote->setText(tr("原点：第 0 行第 0 个圆，交错排布自带方向（行数为偶数时转 180° 认不出，按图上最靠左上的点定）"));
         break;
+    case CalibBoardChoice::HalconCircle:   // 20261107 ZJH T2 Halcon 风格圆点板
+        m_pCellPitch->setToolTip(tr("相邻圆心距（AlignSim 的「格距」换成 mm；gen_caltab 的 MarkDist 是它的米数）"));
+        m_pBoardNote->setText(tr("原点：定向三角旁边那个圆，行沿板的 x 方向；三角定方向，板转 180° 也认得出（三角被挡住时不猜，说找不到）"));
+        break;
     case CalibBoardChoice::HalconPlate:    // 20261107 ZJH HALCON 标准板：格距不露
-    case CalibBoardChoice::DmChessboard:   // 20261107 ZJH DM 码棋盘格：原来那句
-    case CalibBoardChoice::HalconCircle:   // 20261107 ZJH 下一版
-        m_pCellPitch->setToolTip(tr("相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）"));
+    case CalibBoardChoice::DmChessboard:   // 20261107 ZJH DM 码棋盘格：原来那句（T2：码里的 X,Y 是格坐标还是毫米自动判）
+        m_pCellPitch->setToolTip(tr("相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）。码里的坐标是格坐标（AlignSim）还是毫米（现场真板）按图上量的自动判"));
         m_pBoardNote->clear();
         break;
     }
@@ -806,8 +805,12 @@ QString CalibWizard::boardCheckKey() const {
     if (mode() == CalibWizardMode::CodedBoard) return QStringLiteral("coded|%1").arg(m_pCellPitch->value(), 0, 'g', 12);
     // 20261107 ZJH 无码规则板：板型 + 行列数 + 格距 + 直径比 + 反色（检测只看图与这些，不看镜头参数）
     if (mode() == CalibWizardMode::GridBoard) {
-        return QStringLiteral("grid|%1|%2|%3|%4|%5|%6").arg(static_cast<int>(boardChoice())).arg(m_pCols->value()).arg(m_pRows->value())
-            .arg(m_pCellPitch->value(), 0, 'g', 12).arg(m_pCircleRatio->value(), 0, 'g', 12).arg(m_pInvert->isChecked() ? 1 : 0);   // 20261107 ZJH 交回口径串
+        const QString strGrid = QStringLiteral("grid|%1|%2|%3|%4|%5|%6").arg(static_cast<int>(boardChoice())).arg(m_pCols->value()).arg(m_pRows->value())
+            .arg(m_pCellPitch->value(), 0, 'g', 12).arg(m_pCircleRatio->value(), 0, 'g', 12).arg(m_pInvert->isChecked() ? 1 : 0);   // 20261107 ZJH 板型参数
+        if (boardChoice() != CalibBoardChoice::HalconCircle) return strGrid;   // 20261107 ZJH 交回口径串
+        // 20261107 ZJH T2 Halcon 风格圆点板先用 find_calib_object 找（起始内参来自镜头参数），镜头参数也进口径
+        return strGrid + QStringLiteral("|%1|%2|%3|%4").arg(m_pCamType->currentText()).arg(m_pFocus->value(), 0, 'g', 12)
+                             .arg(m_pMagnification->value(), 0, 'g', 12).arg(m_pPixelUm->value(), 0, 'g', 12);
     }
     // 20261107 ZJH 标定板：板描述文件 + 镜头起始参数（findPlateOne 用的就是这几项）
     return QStringLiteral("plate|%1|%2|%3|%4|%5")
