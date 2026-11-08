@@ -204,6 +204,9 @@ add_library(quartz_vision STATIC
     # 检测结果与编码板同一结构，求解走同一条自定义标定物路
     CalibGridBoard.h
     CalibGridBoard.cpp
+    # 20261108 ZJH T3：内置板描述文件（HALCON 官方标定板的 22 个 .descr / .cpd 随软件发、拷到 exe 旁 calib/；老路径 ${HALCONROOT}/calib/<名> 映射到内置）
+    CalibPlateFiles.h
+    CalibPlateFiles.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h

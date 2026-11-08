@@ -66,6 +66,25 @@ void calibRefineChessCorners(const HalconCpp::HImage& hoImage, QVector<QPointF>*
 // 按标志点轮廓面积量。参数：spec - 板规格；det - 排好行列的检测结果（行优先，点数齐）；vecAreaPx - 每个圆的面积（px²，与 det 同序）。量不了交回 0
 double calibGridMeasuredDiameterRatio(const CalibGridBoardSpec& spec, const CalibBoardDetection& det, const QVector<double>& vecAreaPx);
 
+// 20261108 ZJH T3 认板型（用户 11-08「还是不行」：板型下拉停在 HALCON 官方板、图是 Halcon 风格圆点板）：一张图上最大一簇成格的点数出来的样子。
+// 只长格、数行列、量三角，不做亚像素（便宜：每种极性一两次分割）。真要用哪种板由 CalibSolver::recognizeBoard 按优先序找一遍定
+struct CalibGridSurvey {
+    int  nCluster = 0;        // 20261108 ZJH 最大一簇成格的点数（圆点 / 内角点；诊断用）
+    bool bShape = false;      // 20261108 ZJH 那一簇整块排成了一种板（下面几项才作数）
+    // 20261108 ZJH 圆点：方格网 = CircleSymmetric（对称圆点 / Halcon 风格圆点板）、交错 = CircleAsymmetric；鞍点：Chessboard
+    CalibGridBoardType eType = CalibGridBoardType::CircleSymmetric;
+    // 20261108 ZJH 列数 × 行数，AlignSim 口径（棋盘格 = 方格数 = 内角点 + 1；圆点 = 每行圆数 × 行数）。板是对称的、图上分不出板的 x 方向，
+    // 所以按图像方向数：「行」取图上更接近水平的那条格线（与检测器「行沿图像 x 增大」同一约定）；板在图上转了约 90° 时列行会互换
+    int  nCols = 0;
+    int  nRows = 0;           // 20261108 ZJH 行数（口径同上）
+    bool bInvert = false;     // 20261108 ZJH 反色：白点黑底（圆点按分割极性）/ 左上角是白格（棋盘格按图上最靠左上那种放法的格色）
+    // 20261108 ZJH 圆点方格网四角里有一个外侧有定向三角（Halcon 风格圆点板，判据同检测器）。三角定得出板的 x 方向，
+    // 所以 nTriCols × nTriRows 按板自己的口径（gen_caltab 的 XNum × YNum），板转 90° 也不互换
+    bool bTriangle = false;
+    int  nTriCols = 0;        // 20261108 ZJH 有三角时的列数（板口径）
+    int  nTriRows = 0;        // 20261108 ZJH 有三角时的行数（板口径）
+};
+
 // 20261107 ZJH 无码规则板检测器：只有静态入口
 class CalibGridBoardDetector {
 public:
@@ -76,6 +95,11 @@ public:
     static CalibBoardDetection detect(const HalconCpp::HImage& hoImage, const CalibGridBoardSpec& spec);
     // 20261107 ZJH #8404 追加提示用：图里最大一簇规则排布（成方格网）的圆点有几个（深浅两种极性都试，取大的）。看不出成格的圆点交回 0
     static int largestCircleCluster(const HalconCpp::HImage& hoImage);
+    // 20261108 ZJH T3 认板型：圆点数行列——黑点 / 白点 × 三种分割依次试，最大一片格整块排成方格网（再量四角有没有定向三角）或交错就停。
+    // 看不出成块的板交回 bShape = false（nCluster 照样写最大一簇）
+    static CalibGridSurvey surveyCircles(const HalconCpp::HImage& hoImage);
+    // 20261108 ZJH T3 认板型：棋盘格数行列——鞍点长格，整块排成方格网就停；列行 = 内角点 + 1，反色按格色判
+    static CalibGridSurvey surveyChess(const HalconCpp::HImage& hoImage);
 };
 
 }   // namespace quartz::vision

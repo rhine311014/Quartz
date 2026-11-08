@@ -4,6 +4,7 @@
 #include "GoldenSample.h"    // 20261012 ZJH 金样指标、比对、存取（第 1 步）
 #include "Logger.h"          // 20261012 ZJH 评审 A-M3：回起点失败记错误日志（进报警 / 日志面板）
 #include "PathExpand.h"      // 20261012 ZJH abi::resolveRecipePath（板描述文件在不在；与求解同一个解析）
+#include "CalibPlateFiles.h"  // 20261108 ZJH T3：内置板描述文件（calibBuiltinPlateRef / calibResolvePlateDescr）
 #include "PrecisionMath.h"   // 20261012 ZJH sigma3、rotationCenterFromTurn、stepLinearity
 
 #include <QCoreApplication>
@@ -65,14 +66,17 @@ PrecisionStatus judge(double dValue, double dLimit) {
 
 }   // 20261012 ZJH namespace
 
-// 20261031 ZJH 猜板描述文件：标定只记了文件名，按 HALCON 自带的 calib 目录找，猜不出交回空
+// 20261031 ZJH 猜板描述文件：标定只记了文件名，按 HALCON 自带的 calib 目录找，猜不出交回空（20261108 ZJH T3：内置的 22 个先走内置）
 QString guessPlateDescr(const vision::CalibPlateData& plate) {
     const QString strName = QFileInfo(plate.strPlateDescr.trimmed()).fileName();   // 20261012 ZJH 标定只记了文件名
     // 20261012 ZJH 只认 HALCON 的板描述文件；编码棋盘格记的是一句描述，猜不出来
     if (!strName.endsWith(QStringLiteral(".descr"), Qt::CaseInsensitive) && !strName.endsWith(QStringLiteral(".cpd"), Qt::CaseInsensitive)) {
         return QString();   // 20261012 ZJH 返回空：要现场选
     }
-    return QStringLiteral("${HALCONROOT}/calib/") + strName;   // 20261012 ZJH 返回 HALCON 自带板目录下的同名文件
+    // 20261108 ZJH T3：名字是内置那 22 个之一 → 内置的（${APPDIR}/calib/<名>，现场没有 HALCON 安装目录也在）
+    const QString strBuiltin = vision::calibBuiltinPlateNameOf(strName);
+    if (!strBuiltin.isEmpty()) return vision::calibBuiltinPlateRef(strBuiltin);   // 20261108 ZJH 返回内置的写法
+    return QStringLiteral("${HALCONROOT}/calib/") + strName;   // 20261012 ZJH 返回 HALCON 自带板目录下的同名文件（不是内置名的老规矩）
 }
 
 // 20261031 ZJH 第 9 步手工录入的结果：跳变取绝对值与阈值比，说明写手工录入与备注
@@ -393,7 +397,7 @@ bool PrecisionRunner::stepIntrinsics(const PrecisionTarget& t, const PrecisionPa
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "没选板描述文件（标定里记的是「%1」，不是 .descr / .cpd 文件）").arg(plate.strPlateDescr);
         return false;   // 20261012 ZJH 返回没测成：不知道用哪块板
     }
-    if (!QFileInfo::exists(abi::resolveRecipePath(strDescr))) {   // 20261012 ZJH 评审 A-M6：同 plateReprojection 的解析（相对路径按配方根）
+    if (!QFileInfo::exists(vision::calibResolvePlateDescr(strDescr))) {   // 20261012 ZJH 评审 A-M6：同 plateReprojection 的解析（20261108 ZJH T3 含内置映射）
         // 20261031 ZJH 说板描述文件不存在
         pR->strDetail = QCoreApplication::translate("PrecisionCheckJob", "板描述文件不存在：%1").arg(strDescr);
         return false;   // 20261012 ZJH 返回没测成：文件不在

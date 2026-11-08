@@ -166,6 +166,36 @@ struct CalibBoardFindResult {
     QString strNote;
 };
 
+// 20261108 ZJH T3：标定板的全部板型（向导 ② 板型下拉同序，数值只在内存里用、不落盘）。
+// 前五种照 AlignSim「内参标定板」页的「图案」下拉（src/sim/CalibBoard.h BoardType 同序同名）；HALCON 官方标定板（MVTec 实物板 + .descr / .cpd）AlignSim 里没有，放最后
+enum class CalibBoardType {
+    Chessboard,         // 20261107 ZJH 棋盘格
+    CircleSymmetric,    // 20261107 ZJH 对称圆点（AlignSim「对称圆点」，阵列、无外框）
+    CircleAsymmetric,   // 20261107 ZJH 非对称圆点（OpenCV ASYMMETRIC_GRID）
+    HalconCircle,       // 20261107 ZJH Halcon 风格圆点板（圆点阵列 + 外框 + 左上角定向三角）
+    DmChessboard,       // 20261107 ZJH DM 码棋盘格
+    HalconPlate,        // 20261108 ZJH HALCON 官方标定板（实物板 + .descr / .cpd）
+};
+// 20261108 ZJH 板型的界面名（前五种同 AlignSim 界面字；无码规则板四种与 calibGridBoardTypeName 同一句）
+QString calibBoardTypeName(CalibBoardType eType);
+// 20261108 ZJH 板型 → 无码规则板的板型（只对棋盘格 / 两种圆点 / Halcon 风格圆点板有意义；*pOk 写是不是这四种之一）
+CalibGridBoardType calibGridTypeOf(CalibBoardType eType, bool* pOk = nullptr);
+// 20261108 ZJH 无码规则板的板型 → 板型（四种一一对应）
+CalibBoardType calibBoardTypeOf(CalibGridBoardType eType);
+
+// 20261108 ZJH T3 认板型的结果（CalibSolver::recognizeBoard 交回）：认出时板型 + 列数 + 行数（DM 码棋盘格没有）+ 按它找那一次的结果
+struct CalibBoardRecognition {
+    bool    bOk = false;                                // 20261108 ZJH 认出来了（且按认出的板型真找到了板）
+    CalibBoardType eType = CalibBoardType::HalconPlate; // 20261108 ZJH 认出的板型（bOk 时作数）
+    // 20261108 ZJH 无码规则板四种：板型 + 列数 + 行数 + 反色是图上数 / 判出来的；格距、直径比沿用调用方给的（格距图上量不出，要照板上标称填）
+    CalibGridBoardSpec grid;
+    // 20261108 ZJH DM 码棋盘格：码里的 P 判为 AlignSim 口径的格距时（码坐标是格坐标、P ≠ 2）就是格距，填上；判不出为 0（照调用方给的格距）
+    double  dCodedPitchMm = 0.0;
+    CalibBoardFindResult find;                          // 20261108 ZJH 按认出的规格（含上面的格距）找那一次的结果：点数、strNote
+    // 20261108 ZJH 图上那块板像是「当前板型」本身（行列数 / 反色不对才没找到）：不推荐换板型，原因照原来的那句（bOk 恒假）
+    bool    bLooksLikeCurrent = false;
+};
+
 // 20260913 ZJH 实物校验：一段**已知**物理长度量出来偏多少。这是现场验收签字用的那个数
 struct CalibLengthCheck {
     bool    bOk = false;  // 20261031 ZJH 校验是否成功
@@ -213,6 +243,16 @@ public:
     // 找不到再退到检测器的「圆点网格 + 定向三角」；哪条路成了写在 strNote 里。其余板型不看 setup
     static CalibBoardFindResult findGridBoardOne(const CalibGridBoardSpec& spec, const HalconCpp::HImage& hoImage,
                                                  const CalibCameraSetup& setup = CalibCameraSetup());
+
+    // 20261108 ZJH T3 认板型（用户 11-08：板型下拉停在 HALCON 官方板、图是 Halcon 风格圆点板 → #8404 没找到）：按当前板型没找到时，
+    // 在「当前板型以外」的板型里找能认出的那种。先用便宜的判据看图上是什么（CalibGridBoardDetector::surveyCircles / surveyChess 数行列），
+    // 再按优先序真找一遍（找到才算认出）：
+    //   圆点方格网：有定向三角 → Halcon 风格圆点板（带方向，优先）→ 对称圆点；交错：棋盘格（深色方格分得开时会像交错圆点）→ 非对称圆点；
+    //   都不是、图里也没有一大簇成格的圆点 → 棋盘格 → DM 码棋盘格（码解得出就是它）。HALCON 官方标定板不试（实物板现场知道买的哪块）。
+    // 优先序里先轮到「当前板型」就停：图上那块板就是当前板型（行列数 / 反色填错），不推荐换（bLooksLikeCurrent）。
+    // 参数: hoImage - 板图；eCurrent - 当前板型；gridBase - 当前的无码规则板规格（格距 / 直径比沿用）；dCodedPitchMm - 当前 DM 格距；setup - 镜头起始参数（Halcon 风格圆点板用）
+    static CalibBoardRecognition recognizeBoard(const HalconCpp::HImage& hoImage, CalibBoardType eCurrent, const CalibGridBoardSpec& gridBase,
+                                                double dCodedPitchMm, const CalibCameraSetup& setup);
 
     // 20260913 ZJH 留出法校验：前 nTrainPoses 张解标定，**剩下的全部**当从没见过的观测去量。
     // 测试图上的板位姿由 vector_to_pose 现场解（内参固定用训练出来的那套）——生产时本来就不知道

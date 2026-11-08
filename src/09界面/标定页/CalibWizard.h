@@ -10,6 +10,8 @@
 // 每点一次抓一帧存进 recipes/<工位>.calibimages/、当场找一遍板；右侧显示刚采的那张（带找板结果），下面一条缩略图标「找到 / 没找到」、可删
 // 20261107 ZJH 用户 11-07「要支持 AlignSim 所有的标定板，这些都是现场用到的」：① 的「标定板」与「编码棋盘格」两张卡合成一张「标定板（多姿态）」，
 // ② 第一行「板型」下拉（HALCON 标准板 / 棋盘格 / 对称圆点 / 非对称圆点 / DM 码棋盘格 / Halcon 风格圆点板〔下一版，灰着〕），按板型只露它要的参数
+// 20261108 ZJH T3：下拉改成 AlignSim「图案」同序同名（棋盘格 / 对称圆点 / 非对称圆点 / Halcon 风格圆点板 / DM 码棋盘格）+ 最后「HALCON 官方标定板」，缺省棋盘格；
+// 单张找板没找到时认板型（CalibSolver::recognizeBoard），前面没有找到的图就直接改好；板描述文件改成内置 22 个的下拉；打开已有标定按标定文件还原
 #include "CalibWizardLogic.h"
 #include "Frame.h"
 
@@ -96,6 +98,13 @@ private:
     void     fillBoardInput(CalibWizardInput* pIn) const;   // 20261107 ZJH 从表单收两种板共用的那组输入（求解与单张找板同一组）
     int      shotState(const BoardShot& s) const;   // 20261107 ZJH 0 = 未检（没找过或参数变了）、1 = 找到、2 = 没找到
     void     checkShot(int nIdx, const HalconCpp::HImage& hoImage);   // 20261107 ZJH 按当前参数找一遍板，结果写进那一张
+    // 20261108 ZJH T3：一次找板结果写进第 nIdx 张（口径 = 此刻的找板参数；checkShot 与认板型共用）
+    void     storeShotResult(int nIdx, const CalibWizardInput& in, const vision::CalibBoardFindResult& r, int nImageWidth);
+    // 20261108 ZJH T3 认板型：第 nIdx 张按当前板型没找到时认一下是哪种板——前面没有按当前板型找到的图就改好板型 / 列数 / 行数（反色、DM 格距）
+    // 并把全部板图按新板型重找一遍；已有找到的图只提示不改。交回给提示行的那句（没认出交回空）
+    QString  recognizeShot(int nIdx, const HalconCpp::HImage& hoImage);
+    void     selectPlateRef(const QString& strRef);   // 20261108 ZJH T3：板描述文件下拉选中这个写法（内置的选那一项，别的加一项）
+    void     restoreFromExisting();                   // 20261108 ZJH T3：打开已有标定时照标定文件还原模式与板型（不被新缺省「棋盘格」冲掉）
     void     refreshShotList();            // 20261107 ZJH 重排缩略图（标记跟当前参数）、张数、求解用的路径
     void     updateShotStrip();            // 20261107 ZJH 缩略图条只在两种板的第 ② 步、有图时露；不露时右侧换回工位底图
     void     showShot(int nIdx);           // 20261107 ZJH 点了缩略图：读盘、参数变过就重找、右侧显示
@@ -146,7 +155,9 @@ private:
     QCheckBox*      m_pProjective = nullptr;  // 20261031 ZJH 九点：投影模式勾选
     QLineEdit*      m_pImageDir = nullptr;    // 20261031 ZJH 板：图集目录（只读，经「选目录」填）
     QLabel*         m_pImageCount = nullptr;  // 20261031 ZJH 板：目录里扫到几张图
-    QLineEdit*      m_pDescr = nullptr;       // 20261031 ZJH 标定板：板描述文件路径
+    // 20261031 ZJH 标定板：板描述文件（20261108 ZJH T3 改成下拉：内置 22 个 + 「其它文件…」，项数据 = 写法 ${APPDIR}/calib/<名> 或绝对路径）
+    QComboBox*      m_pDescr = nullptr;
+    int             m_nDescrIndex = 0;        // 20261108 ZJH T3：上一次选中的板（选「其它文件…」又取消时退回它）
     QComboBox*      m_pCamType = nullptr;     // 20261031 ZJH 板：镜头型号
     QDoubleSpinBox* m_pFocus = nullptr;       // 20261031 ZJH 板：焦距（投影型号用）
     QDoubleSpinBox* m_pMagnification = nullptr;  // 20261031 ZJH 板：放大倍率（远心型号用）

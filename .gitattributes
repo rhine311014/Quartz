@@ -18,3 +18,6 @@
 # core.autocrlf=true 的检出曾把 LF 转成 CRLF，让 TestBvConfigImporter 5 条用例假红
 tests_data/bv_import/**/*.xml -text
 tests_data/bv_import/**/*.md -text
+
+# 20261108 ZJH T3 内置板描述文件（HALCON 官方标定板 22 个 .descr / .cpd 原样收进来）：逐字节与 HALCON 安装目录里的一样，不做换行转换
+resources/calib/* -text

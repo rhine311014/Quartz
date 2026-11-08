@@ -10,6 +10,7 @@
 #include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-h：模式说明收进 ⓘ（withInfoTip）
 #include "Thumbnail.h"       // 20261107 ZJH 板图缩略图（HImage → 小 QImage 的唯一换算口子）
+#include "CalibPlateFiles.h" // 20261108 ZJH T3：内置板描述文件（下拉列的 22 个、写法规整、一句人话）
 
 #include <QApplication>
 #include <QDateTime>         // 20261107 ZJH 采来的板图文件名带时刻
@@ -17,6 +18,7 @@
 #include <QFile>             // 20261107 ZJH 删采来的板图文件
 #include <QFileInfo>         // 20261107 ZJH 路径规整、文件在不在
 #include <QIcon>             // 20261107 ZJH 缩略图项的图标
+#include <QJsonDocument>     // 20261108 ZJH T3：打开已有标定时读标定文件还原板型
 #include <QListWidget>       // 20261107 ZJH 板图缩略图条
 #include <QPointer>          // 20261107 ZJH 取帧回来时向导可能已关
 #include <QSignalBlocker>    // 20261107 ZJH 重排缩略图不发「换了选中」
@@ -156,6 +158,7 @@ CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame,
     });
     connect(pCancel, &QPushButton::clicked, this, &QDialog::reject);  // 20261031 ZJH 取消按钮 = 拒绝关闭
     updateGrabRow();  // 20261107 ZJH 还没交钩子：采图那一行先藏起（旧调用方不交就一直藏着）
+    restoreFromExisting();   // 20261108 ZJH T3：工位已有标定 → 照它记的模式与板型还原（不被新缺省「棋盘格」冲掉）
     goTo(0);          // 20261031 ZJH 打开时停在第 ① 步
 }
 
@@ -205,7 +208,7 @@ QWidget* CalibWizard::buildModePage() {
     // 20261107 ZJH 原「标定板」与「编码棋盘格」两张卡合成这一张（用户 11-07「要支持 AlignSim 所有的标定板」）：板型到第 ② 步的下拉里选
     addCard(m_pRadPlate, CalibWizardMode::Plate, tr("标定板（多姿态，求内参与畸变）"),
             tr("多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。"
-               "下一步选板型：HALCON 标准板、棋盘格、对称 / 非对称圆点、DM 码棋盘格（AlignSim 生成的板都在）。"));
+               "下一步选板型：棋盘格、对称 / 非对称圆点、Halcon 风格圆点板、DM 码棋盘格（同 AlignSim「图案」）或 HALCON 官方标定板。"));   // 20261108 ZJH T3 照新下拉的顺序
     m_pRadScale->setChecked(true);  // 20261031 ZJH 缺省选比例
     m_pRadPlate->setObjectName(QStringLiteral("calibModePlate"));   // 20261107 ZJH 对象名（用例按名找）
     // 20261031 ZJH 工位已有标定：提示做完本向导会覆盖
@@ -288,18 +291,30 @@ QWidget* CalibWizard::buildInputPage() {
         // 20261107 ZJH 第一行「板型」：照手上的板选（项数据 = CalibBoardChoice，顺序即枚举顺序）
         m_pBoardType = new QComboBox(pW);   // 20261107 ZJH 板型下拉
         m_pBoardType->setObjectName(QStringLiteral("calibBoardType"));   // 20261107 ZJH 对象名（用例按名找）
-        m_pBoardType->addItem(tr("HALCON 标准板（.descr / .cpd）"), static_cast<int>(CalibBoardChoice::HalconPlate));   // 20261107 ZJH 原「标定板」
-        m_pBoardType->addItem(tr("棋盘格"), static_cast<int>(CalibBoardChoice::Chessboard));                         // 20261107 ZJH 棋盘格
+        // 20261108 ZJH T3（用户 11-08 21:13 截了 AlignSim 的「图案」下拉，说「没有你说的标准版」）：前五项顺序与字照 AlignSim
+        //（src/sim/CalibBoard.h BoardType 同序、界面字照 src/gui/CalibBoardPage.cpp），第一项棋盘格 = 新开向导的缺省（同 AlignSim 缺省）；
+        // HALCON 官方标定板（买来的 MVTec 实物板 + 板描述文件）AlignSim 里没有，挪到最后。下拉一律按项数据找项、不按序号（标定文件里也不记序号）
+        m_pBoardType->addItem(tr("棋盘格"), static_cast<int>(CalibBoardChoice::Chessboard));                         // 20261107 ZJH 棋盘格（AlignSim 缺省）
         m_pBoardType->addItem(tr("对称圆点"), static_cast<int>(CalibBoardChoice::CircleSymmetric));                  // 20261107 ZJH 对称圆点阵列
         m_pBoardType->addItem(tr("非对称圆点"), static_cast<int>(CalibBoardChoice::CircleAsymmetric));               // 20261107 ZJH 非对称圆点阵列
-        m_pBoardType->addItem(tr("DM 码棋盘格"), static_cast<int>(CalibBoardChoice::DmChessboard));                  // 20261107 ZJH 原「编码棋盘格」
         m_pBoardType->addItem(tr("Halcon 风格圆点板"), static_cast<int>(CalibBoardChoice::HalconCircle));   // 20261107 ZJH T2 接上（AlignSim 的 Halcon 风格圆点板）
         // 20261107 ZJH T2：悬停说明怎么找的（先按 gen_caltab 参数用 HALCON 找，找不到再按圆点网格 + 定向三角）
         m_pBoardType->setItemData(m_pBoardType->count() - 1,
                                   tr("AlignSim 的 Halcon 风格圆点板（圆点阵列 + 外框 + 左上角定向三角）：先按 gen_caltab(列数, 行数, 圆心距, 直径比) 生成板描述用 HALCON 找，"
                                      "找不到（外框尺寸不同、反色等）再按圆点网格 + 定向三角找"),
                                   Qt::ToolTipRole);
-        m_pBoardType->setToolTip(tr("照手上的板选：AlignSim 生成的板都在这里"));   // 20261107 ZJH 悬停说明
+        m_pBoardType->addItem(tr("DM 码棋盘格"), static_cast<int>(CalibBoardChoice::DmChessboard));                  // 20261107 ZJH 原「编码棋盘格」
+        // 20261108 ZJH T3：原「HALCON 标准板（.descr / .cpd）」改名分清（两个名字都带 Halcon，现场分不清），挪到最后
+        m_pBoardType->addItem(tr("HALCON 官方标定板（实物板 + .descr / .cpd）"), static_cast<int>(CalibBoardChoice::HalconPlate));
+        m_pBoardType->setItemData(m_pBoardType->count() - 1,
+                                  tr("买来的 MVTec 实物标定板（黑外框 + 定向三角 + 圆点，或六边形点阵），配它的板描述文件（.descr / .cpd）找。"
+                                     "AlignSim 里没有这一种：AlignSim 画的「Halcon 风格圆点板」选上面那一项"),
+                                  Qt::ToolTipRole);
+        // 20261108 ZJH T3 悬停说明：AlignSim「内参标定板」页「图案」下拉里的名字 → 这里选哪一项（前五项同名同序）
+        m_pBoardType->setToolTip(tr("照手上的板选。AlignSim「内参标定板」页「图案」选的是什么，这里就选同名的那一项："
+                                    "棋盘格 → 棋盘格；对称圆点 → 对称圆点；非对称圆点 → 非对称圆点；Halcon 风格圆点板 → Halcon 风格圆点板；DM 码棋盘格 → DM 码棋盘格。"
+                                    "最后一项「HALCON 官方标定板」是买来的 MVTec 实物板，AlignSim 里没有。"
+                                    "选错了也不要紧：采一张没找到板时会认一下是哪种板，前面还没有找到板的图就直接改好"));
         pForm->addRow(tr("板型"), m_pBoardType);   // 20261107 ZJH 表单第一行
         auto* pDirRow = new QHBoxLayout;    // 20261031 ZJH 图集目录一行：路径框、选目录、张数
         m_pImageDir = new QLineEdit(pW); m_pImageDir->setReadOnly(true);  // 20261031 ZJH 路径框只读，只能经「选目录」填
@@ -332,17 +347,30 @@ QWidget* CalibWizard::buildInputPage() {
         pGrabRow->addWidget(m_pGrabCamera); pGrabRow->addWidget(m_pGrab); pGrabRow->addStretch(1);   // 20261107 ZJH 下拉、按钮靠左，余宽留空
         pForm->addRow(tr("从相机采"), pGrabRow);           // 20261107 ZJH 紧跟在「多姿态板图」下面
         m_pGrabRow = pGrabRow;                             // 20261107 ZJH 记下这一行（按有没有钩子藏）
-        auto* pDescrRow = new QHBoxLayout;    // 20261031 ZJH 板描述文件一行：路径框加浏览
-        m_pDescr = new QLineEdit(QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr"), pW);  // 20261031 ZJH 缺省填 HALCON 自带的 100 mm 板描述文件
-        auto* pPickDescr = new QPushButton(tr("浏览…"), pW);  // 20261031 ZJH 弹出选文件框
-        // 20261031 ZJH 浏览：从 HALCON 自带的标定目录起选板描述文件
-        connect(pPickDescr, &QPushButton::clicked, this, [this] {
-            // 20261031 ZJH 弹系统选文件框，过滤器先列 descr 与 cpd 两种板描述文件，也可切到所有文件
-            const QString strFile = QFileDialog::getOpenFileName(this, tr("选板描述文件"), abi::expandEnv(QStringLiteral("${HALCONROOT}/calib")),
-                                                                 tr("标定板 (*.descr *.cpd);;所有文件 (*)"));
-            if (!strFile.isEmpty()) m_pDescr->setText(strFile);  // 20261031 ZJH 选了才填，取消不改
+        auto* pDescrRow = new QHBoxLayout;    // 20261031 ZJH 板描述文件一行（20261108 ZJH T3 改成下拉，占满整行）
+        // 20261108 ZJH T3（用户 11-08 21:10「这个描述文件你怎么还在加载 halcon 文件夹下面的，应该是软件内置」）：原来是路径框 + 浏览、缺省填
+        // ${HALCONROOT}/calib/caltab_100mm.descr——现场只装 HALCON 运行时多半没有那个目录。改成下拉：内置的 22 个逐个列出（项数据 = ${APPDIR}/calib/<名>），
+        // 字 = 文件名（一句人话，从文件内容读），最后一项「其它文件…」才弹浏览；缺省 caltab_100mm（同原来）
+        m_pDescr = new QComboBox(pW);
+        for (const QString& strName : vision::calibBuiltinPlateNames()) {   // 20261108 ZJH 逐个内置板描述文件
+            const QString strSummary = vision::calibPlateDescrSummary(vision::calibBuiltinPlateDir() + QLatin1Char('/') + strName);   // 20261108 ZJH 一句人话（读不出为空）
+            // 20261108 ZJH 字：「caltab_100mm.descr（7×7 圆点、圆心距 12.5 mm、板 100×100 mm、黑点白底）」，读不出只写文件名
+            m_pDescr->addItem(strSummary.isEmpty() ? strName : tr("%1（%2）").arg(strName, strSummary), vision::calibBuiltinPlateRef(strName));
+        }
+        m_pDescr->addItem(tr("其它文件…"), QString());   // 20261108 ZJH 最后一项：弹浏览（项数据空 = 不是一块板）
+        m_pDescr->setCurrentIndex(m_pDescr->findData(vision::calibDefaultPlateRef()));   // 20261108 ZJH 缺省 caltab_100mm（同原来的缺省板）
+        m_nDescrIndex = m_pDescr->currentIndex();          // 20261108 ZJH 记下（选「其它文件…」又取消时退回它）
+        m_pDescr->setToolTip(tr("软件自带 HALCON 官方标定板的 22 个板描述文件（随软件装在程序目录的 calib 里，不用装 HALCON 安装目录）；"
+                                "手上的板不在里面选「其它文件…」"));   // 20261108 ZJH 悬停说明
+        // 20261108 ZJH 选了「其它文件…」：弹浏览，选了就加一项选上，取消退回原来那项（activated 只在人点选时发，程序设下标不弹框）
+        connect(m_pDescr, &QComboBox::activated, this, [this](int nIdx) {
+            if (nIdx != m_pDescr->count() - 1) { m_nDescrIndex = nIdx; return; }   // 20261108 ZJH 选的是一块板：记下
+            // 20261031 ZJH 弹系统选文件框，过滤器先列 descr 与 cpd 两种板描述文件，也可切到所有文件（20261108 ZJH 从内置目录起）
+            const QString strFile = QFileDialog::getOpenFileName(this, tr("选板描述文件"), vision::calibBuiltinPlateDir(), tr("标定板 (*.descr *.cpd);;所有文件 (*)"));
+            if (strFile.isEmpty()) { m_pDescr->setCurrentIndex(m_nDescrIndex); return; }   // 20261031 ZJH 取消：退回原来那项
+            selectPlateRef(strFile);   // 20261108 ZJH 选了：内置的选内置那项，别的加一项选上
         });
-        pDescrRow->addWidget(m_pDescr, 1); pDescrRow->addWidget(pPickDescr);  // 20261031 ZJH 路径框吃掉余宽，浏览按钮在右
+        pDescrRow->addWidget(m_pDescr, 1);   // 20261108 ZJH 下拉吃掉整行
         pForm->addRow(tr("板描述文件"), pDescrRow);                   // 20261031 ZJH 板描述文件这一行
         m_pDescrRow = pDescrRow;  // 20260929 ZJH 编码棋盘格不要板描述文件，这一行要能藏
         // 20261107 ZJH 列数 / 行数（棋盘格与圆点板；字照 AlignSim「列数 / 行数」，缺省对上 AlignSim 缺省 10 × 7）
@@ -415,7 +443,7 @@ QWidget* CalibWizard::buildInputPage() {
         m_pPixelUm->setObjectName(QStringLiteral("calibPixelUm"));        // 20261107 ZJH 像元尺寸框
         m_pRefPose->setObjectName(QStringLiteral("calibRefPose"));        // 20261107 ZJH 哪一张当工件平面
         // 20261107 ZJH 找板参数一变，缩略图的标记跟着变（按旧参数找的算「未检」，改回去标记回来）——改了就生效，不要「重找」按钮
-        connect(m_pDescr, &QLineEdit::textChanged, this, [this] { refreshShotList(); });                 // 20261107 ZJH 换板描述文件
+        connect(m_pDescr, &QComboBox::currentIndexChanged, this, [this] { refreshShotList(); });         // 20261107 ZJH 换板描述文件（20261108 ZJH T3 改成下拉）
         connect(m_pCellPitch, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });       // 20261107 ZJH 改格距
         connect(m_pCamType, &QComboBox::currentIndexChanged, this, [this] { refreshShotList(); });       // 20261107 ZJH 换镜头型号
         connect(m_pFocus, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });           // 20261107 ZJH 改焦距
@@ -427,7 +455,7 @@ QWidget* CalibWizard::buildInputPage() {
         connect(m_pRows, &QSpinBox::valueChanged, this, [this] { refreshShotList(); });                 // 20261107 ZJH 改行数
         connect(m_pCircleRatio, &QDoubleSpinBox::valueChanged, this, [this] { refreshShotList(); });    // 20261107 ZJH 改直径比
         connect(m_pInvert, &QCheckBox::toggled, this, [this] { refreshShotList(); });                   // 20261107 ZJH 改反色
-        updateBoardRows();   // 20261107 ZJH 缺省 HALCON 标准板：先按它露行
+        updateBoardRows();   // 20261107 ZJH 缺省板型先按它露行（20261108 ZJH T3 缺省改成棋盘格，同 AlignSim）
     }
     pLayout->addWidget(m_pInputStack, 1);             // 20261031 ZJH 叠放吃掉整页高度
     return pPage;  // 20261031 ZJH 交回输入页
@@ -814,7 +842,7 @@ QString CalibWizard::boardCheckKey() const {
     }
     // 20261107 ZJH 标定板：板描述文件 + 镜头起始参数（findPlateOne 用的就是这几项）
     return QStringLiteral("plate|%1|%2|%3|%4|%5")
-        .arg(m_pDescr->text().trimmed(), m_pCamType->currentText())
+        .arg(m_pDescr->currentData().toString(), m_pCamType->currentText())   // 20261108 ZJH T3：板描述文件是下拉的项数据
         .arg(m_pFocus->value(), 0, 'g', 12)
         .arg(m_pMagnification->value(), 0, 'g', 12)
         .arg(m_pPixelUm->value(), 0, 'g', 12);   // 20261107 ZJH 交回口径串
@@ -823,7 +851,7 @@ QString CalibWizard::boardCheckKey() const {
 // 20261107 ZJH 从表单收两种板共用的那组输入（求解 collectInput 与单张找板 checkShot 同一组）
 void CalibWizard::fillBoardInput(CalibWizardInput* pIn) const {
     pIn->mode = mode();                                    // 20261107 ZJH 当前模式（两种板之一）
-    pIn->strPlateDescr = m_pDescr->text().trimmed();       // 20261031 ZJH 板描述文件路径（去掉首尾空白）
+    pIn->strPlateDescr = m_pDescr->currentData().toString().trimmed();   // 20261031 ZJH 板描述文件路径（20261108 ZJH T3 下拉的项数据：内置 = ${APPDIR}/calib/<名>）
     pIn->dCellPitchMm = m_pCellPitch->value();             // 20261031 ZJH 格距（只编码棋盘格用）
     pIn->dPlateThicknessMm = m_pPlateThick->value();       // 20261031 ZJH 板厚（测量面补偿）
     pIn->dPartHeightMm = m_pPartHeight->value();           // 20261031 ZJH 工件被测面高度（测量面补偿）
@@ -856,11 +884,102 @@ void CalibWizard::checkShot(int nIdx, const HalconCpp::HImage& hoImage) {
     QApplication::restoreOverrideCursor();                // 20261107 ZJH 恢复光标
     int nWidth = 0;                                       // 20261107 ZJH 图宽（点的小圆按它放大）
     try { nWidth = static_cast<int>(hoImage.Width().L()); } catch (HalconCpp::HException&) {}   // 20261107 ZJH 读不了按 0（最小半径）
+    storeShotResult(nIdx, in, r, nWidth);                 // 20261108 ZJH T3：写结果抽成 storeShotResult（认板型也用）
+}
+
+// 20261108 ZJH T3：一次找板结果写进第 nIdx 张（口径 = 此刻的找板参数）
+void CalibWizard::storeShotResult(int nIdx, const CalibWizardInput& in, const vision::CalibBoardFindResult& r, int nImageWidth) {
+    if (nIdx < 0 || nIdx >= m_vecShots.size()) return;   // 20261108 ZJH 越界：不做
     BoardShot& s = m_vecShots[nIdx];                      // 20261107 ZJH 这一张
     s.strCheckKey = boardCheckKey();                      // 20261107 ZJH 记下按哪套参数找的
     s.bFound = r.bOk;                                     // 20261107 ZJH 找没找到
     s.strNote = calibFindNote(r, in.mode, in.gridBoard.eType);   // 20261107 ZJH 一句话（找到 N 点 / 没找到：原因；无码规则板说圆点或角点）
-    s.vecOverlays = calibFindOverlays(r, in.mode, nWidth, in.gridBoard.eType);   // 20261107 ZJH 画在图上的结果
+    s.vecOverlays = calibFindOverlays(r, in.mode, nImageWidth, in.gridBoard.eType);   // 20261107 ZJH 画在图上的结果
+}
+
+// 20261108 ZJH T3 认板型（用户 11-08「还是不行」：板型停在官方板、图是 Halcon 风格圆点板 → #8404）。用户拍的：认出来直接改好，不要按钮
+QString CalibWizard::recognizeShot(int nIdx, const HalconCpp::HImage& hoImage) {
+    if (nIdx < 0 || nIdx >= m_vecShots.size() || !isBoardMode()) return QString();   // 20261108 ZJH 越界 / 不是板模式：不认
+    if (shotState(m_vecShots.at(nIdx)) != 2) return QString();                      // 20261108 ZJH 这张按当前板型找到了（或没找过）：不用认
+    CalibWizardInput in;                                   // 20261108 ZJH 表单此刻的参数（格距 / 直径比 / 镜头沿用）
+    fillBoardInput(&in);
+    const CalibBoardChoice eOld = boardChoice();           // 20261108 ZJH 原板型（提示里说）
+    QApplication::setOverrideCursor(Qt::WaitCursor);       // 20261108 ZJH 认板型要一会儿（真图约一两秒）
+    const vision::CalibBoardRecognition rec = calibRecognizeBoard(in, eOld, hoImage);   // 20261108 ZJH 认（纯函数，找到才算认出）
+    QApplication::restoreOverrideCursor();                 // 20261108 ZJH 恢复光标
+    if (!rec.bOk) return QString();                        // 20261108 ZJH 认不出（或就是当前板型、行列数填错）：原来的原因照旧
+    // 20261108 ZJH 前面已有按当前板型找到的图：那块板是对的，这张多半拍了别的板——不改，问一句
+    for (int i = 0; i < m_vecShots.size(); ++i) {
+        if (i != nIdx && shotState(m_vecShots.at(i)) == 1) return calibRecognizeHint(eOld, rec, false);   // 20261108 ZJH 交回「不是同一块板？」
+    }
+    // 20261108 ZJH 前面没有找到的图（全没找到 / 这是第一张）：改好板型、列数、行数（反色、DM 格距）——一次改完，中途不发信号（免得按半截参数刷列表）
+    {
+        const QSignalBlocker b1(m_pBoardType), b2(m_pCols), b3(m_pRows), b4(m_pInvert), b5(m_pCellPitch);   // 20261108 ZJH 改完统一刷
+        m_pBoardType->setCurrentIndex(m_pBoardType->findData(static_cast<int>(rec.eType)));   // 20261108 ZJH 板型（按项数据找项）
+        bool bGrid = false;                                                                    // 20261108 ZJH 无码规则板四种之一
+        vision::calibGridTypeOf(rec.eType, &bGrid);
+        if (bGrid) {                                           // 20261108 ZJH 无码规则板：列数、行数、反色是图上数 / 判出来的
+            m_pCols->setValue(rec.grid.nCols);                 // 20261108 ZJH 列数
+            m_pRows->setValue(rec.grid.nRows);                 // 20261108 ZJH 行数
+            m_pInvert->setChecked(rec.grid.bInvert);           // 20261108 ZJH 反色
+        } else if (rec.dCodedPitchMm > 0.0) {                  // 20261108 ZJH DM 码棋盘格：码里写着格距（AlignSim 口径的 P）
+            m_pCellPitch->setValue(rec.dCodedPitchMm);         // 20261108 ZJH 格距
+        }
+    }
+    updateBoardRows();                                     // 20261108 ZJH 表单行跟着新板型露 / 藏
+    CalibWizardInput inNew;                                // 20261108 ZJH 改好之后的参数
+    fillBoardInput(&inNew);
+    int nWidth = 0;                                        // 20261108 ZJH 图宽（点的小圆按它放大）
+    try { nWidth = static_cast<int>(hoImage.Width().L()); } catch (HalconCpp::HException&) {}
+    storeShotResult(nIdx, inNew, rec.find, nWidth);        // 20261108 ZJH 这一张：认板型那次就是按新规格找的，不再找第二遍
+    // 20261108 ZJH 已采 / 已载的其余几张按新板型重找一遍（缩略图标记跟着更新）；读不了的留「未检」，点开再说
+    for (int i = 0; i < m_vecShots.size(); ++i) {
+        if (i == nIdx) continue;                           // 20261108 ZJH 刚写过
+        HalconCpp::HImage ho;                              // 20261108 ZJH 读盘
+        try { ho.ReadImage(abi::expandEnv(m_vecShots.at(i).strPath).toUtf8().constData()); } catch (HalconCpp::HException&) { continue; }   // 20261108 ZJH 读不了：跳过
+        checkShot(i, ho);                                  // 20261108 ZJH 按新板型找（不再认板型：只认用户这一张）
+    }
+    refreshShotList();                                     // 20261108 ZJH 缩略图、张数、求解路径跟上
+    return calibRecognizeHint(eOld, rec, true);            // 20261108 ZJH 交回「已改好」那句
+}
+
+// 20261108 ZJH T3：板描述文件下拉选中这个写法——内置的（含老写法 ${HALCONROOT}/calib/<内置名>）选内置那一项，别的加一项（插在「其它文件…」前面）
+void CalibWizard::selectPlateRef(const QString& strRef) {
+    const QString strNorm = vision::calibNormalizePlateRef(strRef);   // 20261108 ZJH 内置的规整成 ${APPDIR}/calib/<名>
+    if (strNorm.isEmpty()) return;                                   // 20261108 ZJH 空：不动
+    int nIdx = m_pDescr->findData(strNorm);                          // 20261108 ZJH 已有这一项
+    if (nIdx < 0) {                                                  // 20261108 ZJH 没有：加一项（字 = 文件名 + 一句人话，悬停 = 全路径）
+        const QString strSummary = vision::calibPlateDescrSummary(vision::calibResolvePlateDescr(strNorm));   // 20261108 ZJH 一句人话（读不出为空）
+        const QString strName = QFileInfo(strNorm).fileName();       // 20261108 ZJH 文件名
+        nIdx = m_pDescr->count() - 1;                                // 20261108 ZJH 插在「其它文件…」前面
+        m_pDescr->insertItem(nIdx, strSummary.isEmpty() ? strName : tr("%1（%2）").arg(strName, strSummary), strNorm);
+        m_pDescr->setItemData(nIdx, strNorm, Qt::ToolTipRole);       // 20261108 ZJH 悬停看全路径
+    }
+    m_pDescr->setCurrentIndex(nIdx);                                 // 20261108 ZJH 选上
+    m_nDescrIndex = nIdx;                                            // 20261108 ZJH 记下
+}
+
+// 20261108 ZJH T3：打开已有标定时还原（用户 11-08 21:13：新缺省改成棋盘格，老的 plate 标定打开仍要是官方板）。标定文件里没有下拉序号，按记的模式与板描述还原
+void CalibWizard::restoreFromExisting() {
+    if (m_strExisting.isEmpty()) return;                              // 20261108 ZJH 没有已有标定：照新缺省
+    QFile f(abi::resolveRecipePath(m_strExisting));                   // 20261108 ZJH 标定文件（相对 recipes/）
+    if (!f.open(QIODevice::ReadOnly)) return;                         // 20261108 ZJH 打不开：照新缺省
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());   // 20261108 ZJH 只读 JSON，不装模型（模型坏了也照样还原板型）
+    if (!doc.isObject()) return;                                      // 20261108 ZJH 不是 JSON 对象：照新缺省
+    const CalibRecordedSetup rec = calibRecordedSetup(doc.object());  // 20261108 ZJH 记的模式与板
+    if (!rec.bValid) return;                                          // 20261108 ZJH 读不出模式：照新缺省
+    // 20261108 ZJH 模式卡：比例 / 九点 / 标定板
+    if (rec.mode == CalibWizardMode::Scale) m_pRadScale->setChecked(true);
+    else if (rec.mode == CalibWizardMode::NPoint) m_pRadNPoint->setChecked(true);
+    else m_pRadPlate->setChecked(true);
+    if (!rec.bBoardKnown) return;                                     // 20261108 ZJH 板型认不出：板型照新缺省
+    m_pBoardType->setCurrentIndex(m_pBoardType->findData(static_cast<int>(rec.eBoard)));   // 20261108 ZJH 板型（按项数据找项）
+    if (!rec.strPlateRef.isEmpty()) selectPlateRef(rec.strPlateRef);  // 20261108 ZJH 官方板：选回那个板描述文件（内置的选内置）
+    if (rec.nCols >= m_pCols->minimum()) m_pCols->setValue(rec.nCols);   // 20261108 ZJH 无码规则板：列数（读出了才设）
+    if (rec.nRows >= m_pRows->minimum()) m_pRows->setValue(rec.nRows);   // 20261108 ZJH 行数
+    if (rec.dPitchMm > 0.0) m_pCellPitch->setValue(rec.dPitchMm);        // 20261108 ZJH 格距 / 圆心距
+    if (rec.eBoard != CalibBoardChoice::HalconPlate && rec.eBoard != CalibBoardChoice::DmChessboard) m_pInvert->setChecked(rec.bInvert);   // 20261108 ZJH 无码规则板：反色
+    updateBoardRows();                                                // 20261108 ZJH 表单行跟着板型
 }
 
 // 20261107 ZJH 能用的板图不够 3 张时那句话
@@ -966,8 +1085,12 @@ void CalibWizard::showShot(int nIdx) {
 void CalibWizard::displayShot(int nIdx, const HalconCpp::HImage& hoImage) {
     if (nIdx < 0 || nIdx >= m_vecShots.size()) return;   // 20261107 ZJH 越界：不做
     bool bRefresh = false;                               // 20261107 ZJH 列表要不要重排（标记或缩略图变了）
+    QString strRecog;                                    // 20261108 ZJH T3 认板型那句（没认为空）
     if (shotState(m_vecShots.at(nIdx)) == 0) {           // 20261107 ZJH 没找过 / 参数变了：按当前参数找一遍
+        // 20261108 ZJH T3：头一回找（选目录载入的图第一次点开）没找到才认板型；参数改过之后的重找不认——那是人刚手动换的板型，不跟人抢
+        const bool bFirstCheck = m_vecShots.at(nIdx).strCheckKey.isEmpty();
         checkShot(nIdx, hoImage);                        // 20261107 ZJH 找板
+        if (bFirstCheck) strRecog = recognizeShot(nIdx, hoImage);   // 20261108 ZJH 没找到就认一下（认出且前面没有找到的图就改好、全部重找）
         bRefresh = true;                                 // 20261107 ZJH 标记变了
     }
     if (m_vecShots.at(nIdx).imgThumb.isNull()) {         // 20261107 ZJH 还没有缩略图（选目录来的第一次点开）
@@ -980,7 +1103,8 @@ void CalibWizard::displayShot(int nIdx, const HalconCpp::HImage& hoImage) {
     m_nShownShot = nIdx;                                 // 20261107 ZJH 右侧显示的是这一张（refreshShotList 据此撤旧结果）
     m_pView->beginStaticImage(hoImage);                  // 20261107 ZJH 右侧换成这一张
     m_pView->setStaticOverlays(m_vecShots.at(nIdx).vecOverlays);   // 20261107 ZJH 叠上找板结果
-    m_pHint->setText(tr("第 %1 张：%2").arg(nIdx + 1).arg(m_vecShots.at(nIdx).strNote));   // 20261107 ZJH 提示行写结果
+    m_pHint->setText(tr("第 %1 张：%2").arg(nIdx + 1).arg(m_vecShots.at(nIdx).strNote)
+                     + (strRecog.isEmpty() ? QString() : QLatin1Char('\n') + strRecog));   // 20261107 ZJH 提示行写结果（20261108 ZJH T3 认了板型接一行）
 }
 
 // 20261107 ZJH 右侧换回工位那一帧
@@ -1099,6 +1223,7 @@ void CalibWizard::onGrabbed(const CalibGrabSource& src, const abi::FramePtr& pFr
     m_vecShots.push_back(s);             // 20261107 ZJH 接在末尾
     const int nIdx = static_cast<int>(m_vecShots.size()) - 1;   // 20261107 ZJH 它的序号
     checkShot(nIdx, ho);                 // 20261107 ZJH 当场找一遍板
+    const QString strRecog = recognizeShot(nIdx, ho);   // 20261108 ZJH T3：没找到就认板型（认出且前面没有找到的图：改好板型与列行、全部重找）
     refreshShotList();                   // 20261107 ZJH 缩略图、张数、求解路径跟上
     {
         QSignalBlocker block(m_pShotList);   // 20261107 ZJH 选中它不触发读盘重显（下面直接用内存里这张）
@@ -1108,6 +1233,7 @@ void CalibWizard::onGrabbed(const CalibGrabSource& src, const abi::FramePtr& pFr
     // 20261107 ZJH 提示行：产线帧先说明、再说这张的结果、不够 3 张说还差几张
     QString strHint = bFromLine ? tr("产线在跑：采的是「%1」最近一帧（不是现拍）。").arg(src.strCamera) : QString();
     strHint += tr("已采第 %1 张，存在 recipes/%2：%3").arg(nIdx + 1).arg(calibImageDirFor(m_strStation), m_vecShots.at(nIdx).strNote);
+    if (!strRecog.isEmpty()) strHint += QLatin1Char('\n') + strRecog;   // 20261108 ZJH T3：认了板型（已改好 / 不是同一块板？）接一行
     const QString strShort = shotsShortfall();   // 20261107 ZJH 还差几张
     if (!strShort.isEmpty()) strHint += QLatin1Char('\n') + strShort;   // 20261107 ZJH 不够就接一行
     m_pHint->setText(strHint);           // 20261107 ZJH 写上

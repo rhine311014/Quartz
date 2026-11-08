@@ -1,5 +1,6 @@
 #include "CalibSolver.h"
 #include "PathExpand.h"
+#include "CalibPlateFiles.h"   // 20261108 ZJH T3：板描述文件路径走内置映射（calibResolvePlateDescr）
 #include <QHash>
 #include <QFileInfo>
 #include <QDir>               // 20261107 ZJH T2：Halcon 风格圆点板的 .descr 缓存目录
@@ -247,8 +248,10 @@ constexpr int kCircleHintMin = 12;
 QString plateFindFailure(int nCode, const QString& strMsg, const HImage& hoImage) {
     QString strOut = CalibSolver::describeHalconError(nCode, strMsg);   // 20261107 ZJH 中文原因（HALCON #码）
     // 20261107 ZJH #8404 且图里有一大簇成格的圆点：追加改板型的提示
+    // 20261108 ZJH T3 改成中性的一句（用户 11-08：Halcon 风格圆点板有外框，原来那句「没有外框的圆点板改成对称 / 非对称圆点」指错了方向）：
+    // 是哪一种由向导的认板型说（CalibSolver::recognizeBoard），视觉层这里只说「不是这个 .descr 的板」
     if (nCode == 8404 && CalibGridBoardDetector::largestCircleCluster(hoImage) >= kCircleHintMin) {
-        strOut += QCoreApplication::translate("CalibSolver", "。标准 HALCON 板要有黑色外框和定向三角；没有外框的圆点板请把板型改成「对称圆点」或「非对称圆点」");
+        strOut += QCoreApplication::translate("CalibSolver", "。图里有一大簇规则排布的圆点，不是这个 .descr 描述的板：AlignSim 画的板请把板型改成对应的那种");
     }
     return strOut;   // 20261107 ZJH 交回整句
 }
@@ -418,7 +421,65 @@ CalibBoardDetection detectGridBoardImage(const CalibGridBoardSpec& spec, const C
     return CalibGridBoardDetector::detect(hoImage, spec);   // 20261107 ZJH 棋盘格 / 对称圆点 / 非对称圆点
 }
 
+// 20261108 ZJH T3：编码板检测结果 → 单张找板结果（findCodedBoardOne 原来的后半段抽出来，认板型也用）：能不能用的判据同求解（codedDetectionProblem）
+CalibBoardFindResult codedFindResult(const CalibBoardDetection& det) {
+    CalibBoardFindResult out;                    // 20261107 ZJH 结果，缺省为没找到
+    out.strError = codedDetectionProblem(det);   // 20261107 ZJH 能用 = 空串；不能用 = 原因（与求解同一句）
+    out.bOk = out.strError.isEmpty();            // 20261107 ZJH 没原因就是能用
+    if (!out.bOk) return out;                    // 20261107 ZJH 交回：没找到（不交半截角点）
+    out.vecPoints.reserve(det.vecCorners.size());   // 20261107 ZJH 按角点数预留
+    for (const CalibBoardCorner& c : det.vecCorners) out.vecPoints.push_back(QPointF(c.dCol, c.dRow));   // 20261107 ZJH 定了身份的角点（x = 列、y = 行）
+    out.strNote = det.strNote;   // 20261107 ZJH T2：码坐标口径那一句（含 P 与填的格距不一致）带给向导
+    return out;   // 20261107 ZJH 交回：找到，带角点
+}
+
+// 20261108 ZJH T3 认板型：DM 码里的 P 是不是 AlignSim 口径的格距——拿「格距 = P」去问口径判定（calibJudgeCodeUnits），
+// 判成格坐标（码值差 / 格数 ≈ 1、P ≠ 2）才是；简式码、没有 P、判不出（P2 与真板「码跨 2 格」同形）都交回 0
+double codedPitchFromP(const CalibBoardDetection& det) {
+    if (det.vecCodes.isEmpty() || !det.vecCodes.first().bUnitFromCode || !det.vecCodes.first().bHasP) return 0.0;   // 20261108 ZJH 没有带单位的 P 字段：没得判
+    const double dP = det.vecCodes.first().dCodeP;   // 20261108 ZJH P（同一块板上各码一样）
+    if (!(dP > 0.0) || !std::isfinite(dP)) return 0.0;   // 20261108 ZJH P 不是正数：不当格距
+    const CalibCodeUnitsJudgement j = calibJudgeCodeUnits(true, static_cast<int>(det.vecCodes.size()), det.dCodeRatio, dP, true, dP);   // 20261108 ZJH 按「格距 = P」判
+    return (j.bJudged && j.eUnits == CalibCodeUnits::Cells) ? dP : 0.0;   // 20261108 ZJH 判成格坐标：P 就是格距
+}
+
 }   // namespace
+
+// 20261108 ZJH T3 板型的界面名
+QString calibBoardTypeName(CalibBoardType eType) {
+    bool bGrid = false;                                              // 20261108 ZJH 是不是无码规则板四种之一
+    const CalibGridBoardType eGrid = calibGridTypeOf(eType, &bGrid); // 20261108 ZJH 对应的无码规则板板型
+    if (bGrid) return calibGridBoardTypeName(eGrid);                 // 20261108 ZJH 四种：与检测器同一句（AlignSim 界面字）
+    if (eType == CalibBoardType::DmChessboard) return QCoreApplication::translate("CalibSolver", "DM 码棋盘格");   // 20261108 ZJH DM 码棋盘格
+    return QCoreApplication::translate("CalibSolver", "HALCON 官方标定板");   // 20261108 ZJH 官方实物板（AlignSim 里没有）
+}
+
+// 20261108 ZJH T3 板型 → 无码规则板的板型
+CalibGridBoardType calibGridTypeOf(CalibBoardType eType, bool* pOk) {
+    bool bOk = true;                                     // 20261108 ZJH 缺省是四种之一
+    CalibGridBoardType e = CalibGridBoardType::CircleSymmetric;   // 20261108 ZJH 交回值（不是四种时交回对称圆点）
+    switch (eType) {   // 20261108 ZJH 一一对应
+    case CalibBoardType::Chessboard:       e = CalibGridBoardType::Chessboard; break;         // 20261108 ZJH 棋盘格
+    case CalibBoardType::CircleSymmetric:  e = CalibGridBoardType::CircleSymmetric; break;    // 20261108 ZJH 对称圆点
+    case CalibBoardType::CircleAsymmetric: e = CalibGridBoardType::CircleAsymmetric; break;   // 20261108 ZJH 非对称圆点
+    case CalibBoardType::HalconCircle:     e = CalibGridBoardType::HalconCircle; break;       // 20261108 ZJH Halcon 风格圆点板
+    case CalibBoardType::DmChessboard:                                                         // 20261108 ZJH DM 码棋盘格：不是
+    case CalibBoardType::HalconPlate:      bOk = false; break;                                // 20261108 ZJH 官方板：不是
+    }
+    if (pOk) *pOk = bOk;   // 20261108 ZJH 写是不是
+    return e;              // 20261108 ZJH 交回
+}
+
+// 20261108 ZJH T3 无码规则板的板型 → 板型
+CalibBoardType calibBoardTypeOf(CalibGridBoardType eType) {
+    switch (eType) {   // 20261108 ZJH 一一对应
+    case CalibGridBoardType::Chessboard:       return CalibBoardType::Chessboard;         // 20261108 ZJH 棋盘格
+    case CalibGridBoardType::CircleSymmetric:  return CalibBoardType::CircleSymmetric;    // 20261108 ZJH 对称圆点
+    case CalibGridBoardType::CircleAsymmetric: return CalibBoardType::CircleAsymmetric;   // 20261108 ZJH 非对称圆点
+    case CalibGridBoardType::HalconCircle:     return CalibBoardType::HalconCircle;       // 20261108 ZJH Halcon 风格圆点板
+    }
+    return CalibBoardType::CircleSymmetric;   // 20261108 ZJH 枚举值越界：按对称圆点
+}
 
 // 20261031 ZJH HALCON 标定相关错误码转成中文原因与该怎么办，不认识的码返回空串
 QString CalibSolver::halconErrorHint(int nCode) {
@@ -615,7 +676,8 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
     }
     // 20260913 ZJH 板描述文件走与模板/模型同一条路径规矩（相对 recipes/、支持 ${环境变量}）。
     // 存在性在这里就查：HALCON 找不到板文件时报的是一个通用的文件错，看不出是「板」的问题
-    const QString strDescr = abi::resolveRecipePath(input.strPlateDescr);
+    // 20261108 ZJH T3：内置板描述文件（${APPDIR}/calib/；老写法 ${HALCONROOT}/calib/<内置名> 映射到内置）走 calibResolvePlateDescr
+    const QString strDescr = calibResolvePlateDescr(input.strPlateDescr);
     if (strDescr.isEmpty() || !QFileInfo::exists(strDescr)) {  // 20261031 ZJH 板描述文件为空或不存在
         report.strError = QCoreApplication::translate("CalibSolver", "标定板描述文件不存在：%1").arg(strDescr);  // 20261031 ZJH 报出展开后的路径
         return report;  // 20261031 ZJH 返回失败
@@ -835,7 +897,8 @@ CalibBoardFindResult CalibSolver::findPlateOne(const QString& strPlateDescr, con
         return out;   // 20261107 ZJH 交回：没板描述文件
     }
     // 20261107 ZJH 板描述文件走与求解同一条路径规矩（相对 recipes/、支持 ${环境变量}），存在性当场查（同 solvePlate 的理由）
-    const QString strDescr = abi::resolveRecipePath(strPlateDescr.trimmed());
+    // 20261108 ZJH T3：内置板描述文件同 solvePlate（calibResolvePlateDescr）
+    const QString strDescr = calibResolvePlateDescr(strPlateDescr);
     if (strDescr.isEmpty() || !QFileInfo::exists(strDescr)) {   // 20261107 ZJH 板描述文件为空或不存在
         out.strError = QCoreApplication::translate("CalibSolver", "标定板描述文件不存在：%1").arg(strDescr);  // 20261107 ZJH 报出展开后的路径
         return out;   // 20261107 ZJH 交回：找不到板描述文件
@@ -902,14 +965,8 @@ CalibBoardFindResult CalibSolver::findCodedBoardOne(const CalibCodedBoardSpec& s
         out.strError = QCoreApplication::translate("CalibSolver", "没有板图");  // 20261107 ZJH 报出原因
         return out;   // 20261107 ZJH 交回：没图
     }
-    const CalibBoardDetection det = CalibCodedBoardDetector::detect(hoImage, spec);   // 20261107 ZJH 检测这一张（检测器自己接 HALCON 异常、查格距）
-    out.strError = codedDetectionProblem(det);   // 20261107 ZJH 能用 = 空串；不能用 = 原因（与求解同一句）
-    out.bOk = out.strError.isEmpty();            // 20261107 ZJH 没原因就是能用
-    if (!out.bOk) return out;                    // 20261107 ZJH 交回：没找到（不交半截角点）
-    out.vecPoints.reserve(det.vecCorners.size());   // 20261107 ZJH 按角点数预留
-    for (const CalibBoardCorner& c : det.vecCorners) out.vecPoints.push_back(QPointF(c.dCol, c.dRow));   // 20261107 ZJH 定了身份的角点（x = 列、y = 行）
-    out.strNote = det.strNote;   // 20261107 ZJH T2：码坐标口径那一句（含 P 与填的格距不一致）带给向导
-    return out;   // 20261107 ZJH 交回：找到，带角点
+    // 20261107 ZJH 检测这一张（检测器自己接 HALCON 异常、查格距）；能不能用与结果拼法抽成 codedFindResult（20261108 ZJH T3 认板型共用）
+    return codedFindResult(CalibCodedBoardDetector::detect(hoImage, spec));
 }
 
 // ============================================================================
@@ -965,7 +1022,7 @@ CalibHoldoutResult CalibSolver::holdoutValidate(const CalibPlateInput& input, in
     out.dFitRmsPx = rTrain.dHalconErrorPx;  // 20261031 ZJH 训练集上 HALCON 给的拟合残差
 
     try {  // 20261031 ZJH HALCON 运算可能抛异常
-        const QString strDescr = abi::resolveRecipePath(input.strPlateDescr);  // 20261031 ZJH 板描述文件展开成全路径
+        const QString strDescr = calibResolvePlateDescr(input.strPlateDescr);  // 20261031 ZJH 板描述文件展开成全路径（20261108 ZJH T3 内置映射同 solvePlate）
         const HCamPar hoCamPar(calibMakeCamParTuple(trained.plate().strCameraType, trained.plate().vecCamPar));  // 20261031 ZJH 训练出来的内参
 
         // ---- 2) 在留出集上找板。**内参固定用训练出来的那套**，只解位姿 ----
@@ -1053,7 +1110,7 @@ CalibPlateReprojection CalibSolver::plateReprojection(const CalibPlateData& plat
                                .arg(plate.nImageWidth).arg(plate.nImageHeight).arg(nWidth).arg(nHeight);
             return out;   // 返回失败：图幅不同
         }
-        const QString strDescr = abi::resolveRecipePath(strPlateDescr.trimmed());   // 展开 ${HALCONROOT} 之类
+        const QString strDescr = calibResolvePlateDescr(strPlateDescr);   // 展开 ${HALCONROOT} 之类（20261108 ZJH T3 内置映射同 solvePlate）
         const HCamPar hoCamPar(calibMakeCamParTuple(plate.strCameraType, plate.vecCamPar));  // 20261031 ZJH 已有的内参
         // 另建一个 HCalibData 只为借它的 find_calib_object 与板模型（同留出法）；位姿由 accumulatePoseReprojection 在内参固定下单独解
         HCalibData data;
@@ -1433,6 +1490,76 @@ CalibBoardFindResult CalibSolver::findGridBoardOne(const CalibGridBoardSpec& spe
     for (const CalibBoardCorner& c : det.vecCorners) out.vecPoints.push_back(QPointF(c.dCol, c.dRow));   // 20261107 ZJH 排好行列的特征点（x = 列、y = 行）
     out.strNote = det.strNote;                        // 20261107 ZJH T2：Halcon 风格圆点板走了哪条路
     return out;   // 20261107 ZJH 交回：找到
+}
+
+// 20261108 ZJH T3 认板型：便宜的判据看图上是什么 → 按优先序排候选 → 逐个真找一遍，找到才算（见头文件）
+CalibBoardRecognition CalibSolver::recognizeBoard(const HImage& hoImage, CalibBoardType eCurrent, const CalibGridBoardSpec& gridBase,
+                                                  double dCodedPitchMm, const CalibCameraSetup& setup) {
+    CalibBoardRecognition out;                  // 20261108 ZJH 交回值，缺省没认出
+    if (!hoImage.IsInitialized()) return out;   // 20261108 ZJH 没图
+    // 20261108 ZJH 一个候选：板型 + 列数 + 行数 + 反色（DM 码棋盘格不用后三项）
+    struct Candidate { CalibBoardType eType; int nCols; int nRows; bool bInvert; };
+    QVector<Candidate> vecCand;                 // 20261108 ZJH 按优先序
+    // 20261108 ZJH ① 圆点：数行列（黑点 / 白点 × 三种分割，同检测器）
+    const CalibGridSurvey circ = CalibGridBoardDetector::surveyCircles(hoImage);
+    const bool bGridDots = circ.bShape && circ.eType == CalibGridBoardType::CircleSymmetric;   // 20261108 ZJH 圆点方格网
+    if (bGridDots) {
+        // 20261108 ZJH 有定向三角 → Halcon 风格圆点板在前：它带方向（转 180° 也认得出原点），对称圆点检测器在它上面也找得到 70 点，所以要排前面；
+        // 列行按三角定的板口径（gen_caltab 的 XNum × YNum）
+        if (circ.bTriangle) vecCand.push_back(Candidate{CalibBoardType::HalconCircle, circ.nTriCols, circ.nTriRows, circ.bInvert});
+        vecCand.push_back(Candidate{CalibBoardType::CircleSymmetric, circ.nCols, circ.nRows, circ.bInvert});   // 20261108 ZJH 没三角（或三角那条没找到）：对称圆点
+    } else {
+        // 20261108 ZJH ② 不是圆点方格网：棋盘格（深色方格在图上分得开时会被当成交错的「圆点」，所以排在非对称圆点前面）
+        const CalibGridSurvey chess = CalibGridBoardDetector::surveyChess(hoImage);
+        if (chess.bShape) vecCand.push_back(Candidate{CalibBoardType::Chessboard, chess.nCols, chess.nRows, chess.bInvert});
+        if (circ.bShape) {   // 20261108 ZJH 圆点交错：非对称圆点
+            vecCand.push_back(Candidate{CalibBoardType::CircleAsymmetric, circ.nCols, circ.nRows, circ.bInvert});
+        } else if (circ.nCluster < kCircleHintMin) {   // 20261108 ZJH 图里没有一大簇成格的圆点：最后试 DM 码棋盘格（解码最贵，放最后、有圆点簇就不试）
+            vecCand.push_back(Candidate{CalibBoardType::DmChessboard, 0, 0, false});
+        }
+    }
+    // 20261108 ZJH ③ 逐个候选真找一遍
+    for (const Candidate& c : vecCand) {
+        if (c.eType == eCurrent) {             // 20261108 ZJH 优先序里先轮到当前板型：图上就是这种板（行列数 / 反色填错才没找到），不推荐换
+            out.bLooksLikeCurrent = true;      // 20261108 ZJH 记下（向导照原来的原因说）
+            return out;                        // 20261108 ZJH 交回：不认别的
+        }
+        if (c.eType == CalibBoardType::DmChessboard) {   // 20261108 ZJH DM 码棋盘格：码解得出就是它
+            CalibCodedBoardSpec spec;                    // 20261108 ZJH 编码板规格
+            spec.dCellPitchMm = dCodedPitchMm > 0.0 ? dCodedPitchMm : 1.0;   // 20261108 ZJH 先按当前格距
+            CalibBoardDetection det = CalibCodedBoardDetector::detect(hoImage, spec);   // 20261108 ZJH 检测（含解码）
+            if (det.vecCodes.isEmpty()) continue;        // 20261108 ZJH 一个码都没解出：不是 DM 码棋盘格
+            double dPitch = codedPitchFromP(det);        // 20261108 ZJH 码里的 P 是不是格距（AlignSim 口径）
+            if (dPitch <= 0.0 && !codedDetectionProblem(det).isEmpty() && det.dMeasuredPitchMm > 0.0) dPitch = det.dMeasuredPitchMm;   // 20261108 ZJH 格距填错被自检拦下：用量出来的
+            if (dPitch > 0.0 && std::fabs(dPitch - spec.dCellPitchMm) > 1e-9) {   // 20261108 ZJH 格距要换：按新格距再找一遍（结果与向导之后按新格距找的同一次）
+                spec.dCellPitchMm = dPitch;                                       // 20261108 ZJH 换格距
+                det = CalibCodedBoardDetector::detect(hoImage, spec);            // 20261108 ZJH 再找
+            } else {
+                dPitch = 0.0;                                                     // 20261108 ZJH 不换：不填
+            }
+            const CalibBoardFindResult r = codedFindResult(det);   // 20261108 ZJH 能不能用（同求解）
+            if (!r.bOk) continue;                                  // 20261108 ZJH 码解得出但用不了：不算认出
+            out.bOk = true;                                        // 20261108 ZJH 认出
+            out.eType = CalibBoardType::DmChessboard;              // 20261108 ZJH DM 码棋盘格
+            out.dCodedPitchMm = dPitch;                            // 20261108 ZJH 填的格距（0 = 不换）
+            out.find = r;                                          // 20261108 ZJH 找那一次的结果
+            return out;                                            // 20261108 ZJH 交回
+        }
+        CalibGridBoardSpec spec = gridBase;              // 20261108 ZJH 格距、直径比沿用当前的
+        spec.eType = calibGridTypeOf(c.eType);           // 20261108 ZJH 认出的板型
+        spec.nCols = c.nCols;                            // 20261108 ZJH 数出来的列数
+        spec.nRows = c.nRows;                            // 20261108 ZJH 行数
+        spec.bInvert = c.bInvert;                        // 20261108 ZJH 判出来的反色
+        if (!calibGridBoardSpecProblem(spec).isEmpty()) continue;   // 20261108 ZJH 规格不合法（行列超界、格距不是正数）：这种不试
+        const CalibBoardFindResult r = findGridBoardOne(spec, hoImage, setup);   // 20261108 ZJH 按它找（同向导单张找板 / 求解）
+        if (!r.bOk) continue;                            // 20261108 ZJH 没找到：试下一种
+        out.bOk = true;                                  // 20261108 ZJH 认出
+        out.eType = c.eType;                             // 20261108 ZJH 板型
+        out.grid = spec;                                 // 20261108 ZJH 规格
+        out.find = r;                                    // 20261108 ZJH 找那一次的结果
+        return out;                                      // 20261108 ZJH 交回
+    }
+    return out;   // 20261108 ZJH 交回：认不出
 }
 
 // 20261107 ZJH 无码规则板标定：逐图检测 → 自定义标定物共用段（与编码板同一条）→ 备注

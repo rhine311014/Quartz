@@ -7,6 +7,7 @@
 #include "Overlay.h"   // 20261107 ZJH 单张找板结果画在图上的图元（calibFindOverlays）
 
 #include <QDateTime>   // 20261107 ZJH 采来的板图文件名带时刻（nextCalibImageName）
+#include <QJsonObject> // 20261108 ZJH T3：打开已有标定时按标定文件还原（calibRecordedSetup）
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -24,15 +25,11 @@ enum class CalibWizardMode { Scale, NPoint, Plate, CodedBoard, GridBoard };
 
 QString calibWizardModeName(CalibWizardMode mode);   // 比例 / 九点 / 标定板 / 编码棋盘格 / 无码规则板
 
-// 20261107 ZJH 第 ② 步「板型」下拉的选项（顺序即下拉顺序；数值只在内存里用）
-enum class CalibBoardChoice {
-    HalconPlate,        // 20261107 ZJH HALCON 标准板（.descr / .cpd，原「标定板」）
-    Chessboard,         // 20261107 ZJH 棋盘格
-    CircleSymmetric,    // 20261107 ZJH 对称圆点
-    CircleAsymmetric,   // 20261107 ZJH 非对称圆点
-    DmChessboard,       // 20261107 ZJH DM 码棋盘格（原「编码棋盘格」）
-    HalconCircle,       // 20261107 ZJH AlignSim 的 Halcon 风格圆点板（圆点阵列 + 外框 + 定向三角；T2 接上）
-};
+// 20261107 ZJH 第 ② 步「板型」下拉的选项（顺序即下拉顺序；数值只在内存里用，下拉按项数据找项、不按序号）
+// 20261108 ZJH T3：挪进视觉层（vision::CalibBoardType，认板型要交回板型），这里起别名、原来的写法照用。
+// 用户 11-08 21:13：前五项顺序与字照 AlignSim「图案」下拉（棋盘格 / 对称圆点 / 非对称圆点 / Halcon 风格圆点板 / DM 码棋盘格），
+// 「HALCON 官方标定板（实物板 + .descr / .cpd）」挪到最后；新开向导缺省 = 棋盘格（同 AlignSim 缺省）
+using CalibBoardChoice = vision::CalibBoardType;
 // 20261107 ZJH 板型 → 向导模式：HALCON 标准板 → Plate；DM 码棋盘格 → CodedBoard；棋盘格 / 两种圆点 / Halcon 风格圆点板 → GridBoard
 //（T2：Halcon 风格圆点板在求解器里先按 gen_caltab 参数生成 .descr 用 find_calib_object 找，找不到再按圆点网格 + 定向三角）
 CalibWizardMode calibModeForBoard(CalibBoardChoice eChoice);
@@ -100,6 +97,38 @@ QString calibFindNote(const vision::CalibBoardFindResult& r, CalibWizardMode mod
 // nImageWidth：这张图的宽（点的小圆半径随图幅放大，大图上也看得见）
 QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& r, CalibWizardMode mode, int nImageWidth,
                                             vision::CalibGridBoardType eGridType = vision::CalibGridBoardType::CircleSymmetric);
+
+// ============================================================================
+// 20261108 ZJH T3 认板型（用户 11-08「还是不行」）：单张找板按当前板型没找到时认一下图上是哪种板
+// ============================================================================
+
+// 20261108 ZJH 认板型（纯函数）：当前板型 + 表单里的规格交给 CalibSolver::recognizeBoard（格距 / 直径比 / 镜头参数沿用表单的）
+vision::CalibBoardRecognition calibRecognizeBoard(const CalibWizardInput& input, CalibBoardChoice eCurrent, const HalconCpp::HImage& hoImage);
+// 20261108 ZJH 认出的板一句话：「Halcon 风格圆点板 10×7」「DM 码棋盘格」（无码规则板带列 × 行）
+QString calibRecognizedBoardText(const vision::CalibBoardRecognition& rec);
+// 20261108 ZJH 认板型之后提示行那句：
+//   bApplied = 真（前面没有按当前板型找到的图，已改好）→「按『原板型』没找到；这张认出是『新板型 列×行』，已改好板型与列数行数——格距请照板上标称填」
+//     （DM 码棋盘格填了格距：「……已改好板型，格距按码里的 P 填成 2.5 mm」；没填：「……已改好板型——格距请照板上标称填」）；
+//   bApplied = 假（前面已有按当前板型找到的图，不改）→「按『原板型』没找到；这张像是『新板型 列×行』，跟前面几张不是同一块板？」。
+// 没认出不调这个（原来的原因照旧）
+QString calibRecognizeHint(CalibBoardChoice eOld, const vision::CalibBoardRecognition& rec, bool bApplied);
+
+// 20261108 ZJH T3 打开已有标定时还原向导（用户 11-08 21:13：新缺省改成棋盘格后，老的 plate 标定打开仍要是官方板，不被新缺省冲掉）。
+// 标定文件里没有下拉序号：记的是模式（scale / nPoint / plate）+ plate.plateDescr（官方板 = 板描述文件名；DM = 「DataMatrix 编码棋盘格，格距 x mm」；
+// 无码规则板 = calibGridBoardDescription 那句，如「对称圆点 10×7，圆心距 1 mm」）——按这些还原
+struct CalibRecordedSetup {
+    bool    bValid = false;                                   // 20261108 ZJH 读出了模式（下面才作数）
+    CalibWizardMode mode = CalibWizardMode::Scale;            // 20261108 ZJH 模式：比例 / 九点 / 板（板时下面的板型作数）
+    bool    bBoardKnown = false;                              // 20261108 ZJH 板型认出来了（认不出：板模式但板型照缺省）
+    CalibBoardChoice eBoard = CalibBoardChoice::Chessboard;   // 20261108 ZJH 板型
+    QString strPlateRef;                                      // 20261108 ZJH 官方板：板描述文件写法（内置的规整成 ${APPDIR}/calib/<名>）
+    int     nCols = 0;                                        // 20261108 ZJH 无码规则板：列数（读不出为 0）
+    int     nRows = 0;                                        // 20261108 ZJH 行数
+    double  dPitchMm = 0.0;                                   // 20261108 ZJH 格距 / 圆心距（读不出为 0）
+    bool    bInvert = false;                                  // 20261108 ZJH 反色
+};
+// 20261108 ZJH 标定文件 JSON → 还原什么（纯函数；不装模型，只读 mode 与 plate.plateDescr）
+CalibRecordedSetup calibRecordedSetup(const QJsonObject& o);
 
 // 20261107 ZJH 能从哪台相机采：相机名 + 替它取图的工位（产线在跑时宿主拿这个工位的最近一帧）
 struct CalibGrabSource {

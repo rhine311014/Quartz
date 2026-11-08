@@ -1,0 +1,57 @@
+# Plate Description Version 2
+# HALCON Version 8.0 --  Mon Oct  9 14:50:34 2006
+# Description of the standard calibration plate
+# used for the CCD camera calibration in HALCON
+#
+#
+
+# 4 rows x 4 columns
+# Width, height of calibration plate [meter]: 0.00065, 0.00065
+# Distance between mark centers [meter]: 0.00014
+
+# Number of marks in y-dimension (rows)
+r 4
+
+# Number of marks in x-dimension (columns)
+c 4
+
+#   offset of coordinate system in z-dimension [meter] (optional):
+z 0
+
+# Rectangular border (rim and black frame) of calibration plate
+#   rim of the calibration plate (min x, max y, max x, min y) [meter]:
+o -0.000364 0.000364 0.000364 -0.000364
+#   outer border of the black frame (min x, max y, max x, min y) [meter]:
+i -0.000325 0.000325 0.000325 -0.000325 
+#   triangular corner mark given by two corner points (x,y, x,y) [meter]
+#   (optional):
+t -0.000325 -0.000225 -0.000225 -0.000325
+
+#   width of the black frame [meter]:
+w 0.000025
+
+# calibration marks:  x y radius [meter]
+
+# calibration marks at y = -0.00021 m
+-0.00021 -0.00021 0.00005
+-0.00007 -0.00021 0.00005
+0.00007 -0.00021 0.00005
+0.00021 -0.00021 0.00005
+
+# calibration marks at y = -0.00007 m
+-0.00021 -0.00007 0.00005
+-0.00007 -0.00007 0.00005
+0.00007 -0.00007 0.00005
+0.00021 -0.00007 0.00005
+
+# calibration marks at y = 0.00007 m
+-0.00021 0.00007 0.00005
+-0.00007 0.00007 0.00005
+0.00007 0.00007 0.00005
+0.00021 0.00007 0.00005
+
+# calibration marks at y = 0.00021 m
+-0.00021 0.00021 0.00005
+-0.00007 0.00021 0.00005
+0.00007 0.00021 0.00005
+0.00021 0.00021 0.00005

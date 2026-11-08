@@ -312,11 +312,13 @@ struct GridFind {
 // fnColor（棋盘格用，可空）：一种放法的颜色判定 +1 = 与「反色」相符、−1 = 不符、0 = 看不出
 // 20261107 ZJH T2 fnOrient（Halcon 风格圆点板用，可空）：一种朝向的「原点旁是不是定向三角」得分（≈ 1 像三角、≈ 0 像底色）；
 // 给了就按它定方向（得分最高且明显高过其余朝向），不给按「图上最靠左上的点为原点」
-GridFind findGrid(const std::vector<Cand>& vec, const Template& tpl, bool bArea, const std::function<int(const std::vector<int>&)>& fnColor,
-                  const std::function<double(const std::vector<int>&)>& fnOrient = nullptr) {
-    GridFind out;   // 20261107 ZJH 交回值
+// 20261108 ZJH T3：长出候选点里的全部格片（findGrid 原来的前半段抽出来，认板型数行列也用）。
+// 交回点数 ≥ nMinKeep 的格片、大的在前；*pBestCluster 写最大一片的点数（不论留没留）
+std::vector<Lattice> growLattices(const std::vector<Cand>& vec, bool bArea, size_t nMinKeep, int* pBestCluster) {
+    std::vector<Lattice> vecLat;                  // 20261107 ZJH 长出的格片（交回值）
     const int n = static_cast<int>(vec.size());   // 20261107 ZJH 候选点数
-    if (n < 4) { out.nBestCluster = n > 0 ? 1 : 0; return out; }   // 20261107 ZJH 太少：排不成格
+    *pBestCluster = 0;                            // 20261108 ZJH 缺省：一片也没有
+    if (n < 4) { *pBestCluster = n > 0 ? 1 : 0; return vecLat; }   // 20261107 ZJH 太少：排不成格
     // 20261107 ZJH 桶边长：候选点外接框面积 / 点数 开方（均匀分布时的平均点距）
     double dMinX = 1e300, dMinY = 1e300, dMaxX = -1e300, dMaxY = -1e300;   // 20261107 ZJH 外接框
     for (const Cand& c : vec) { dMinX = std::min(dMinX, c.dCol); dMaxX = std::max(dMaxX, c.dCol); dMinY = std::min(dMinY, c.dRow); dMaxY = std::max(dMaxY, c.dRow); }
@@ -332,15 +334,40 @@ GridFind findGrid(const std::vector<Cand>& vec, const Template& tpl, bool bArea,
         return vecBasis[static_cast<size_t>(a)].nScore > vecBasis[static_cast<size_t>(b)].nScore;
     });
     std::vector<char> vecVisited(static_cast<size_t>(n), 0);   // 20261107 ZJH 已经长进某片格的点不再当种子
-    std::vector<Lattice> vecLat;                                // 20261107 ZJH 长出的格片
     for (int s : vecOrder) {                                    // 20261107 ZJH 逐个种子
         if (vecVisited[static_cast<size_t>(s)]) continue;       // 20261107 ZJH 已在别的片里
         Lattice lat = growLattice(s, vecBasis[static_cast<size_t>(s)], vec, grid, bArea);   // 20261107 ZJH 长
         for (const auto& nd : lat.vecNodes) vecVisited[static_cast<size_t>(lat.mapCand.value(latKey(nd.first, nd.second)))] = 1;   // 20261107 ZJH 标记
-        out.nBestCluster = std::max(out.nBestCluster, static_cast<int>(lat.vecNodes.size()));   // 20261107 ZJH 最大一片
-        if (lat.vecNodes.size() >= tpl.vecLat.size()) vecLat.push_back(std::move(lat));          // 20261107 ZJH 点数够的才留着试模板
+        *pBestCluster = std::max(*pBestCluster, static_cast<int>(lat.vecNodes.size()));   // 20261107 ZJH 最大一片
+        if (lat.vecNodes.size() >= nMinKeep) vecLat.push_back(std::move(lat));          // 20261107 ZJH 点数够的才留着
     }
-    std::sort(vecLat.begin(), vecLat.end(), [](const Lattice& a, const Lattice& b) { return a.vecNodes.size() > b.vecNodes.size(); });   // 20261107 ZJH 大的先试
+    std::sort(vecLat.begin(), vecLat.end(), [](const Lattice& a, const Lattice& b) { return a.vecNodes.size() > b.vecNodes.size(); });   // 20261107 ZJH 大的在前
+    return vecLat;   // 20261108 ZJH 交回
+}
+
+// 20261108 ZJH T3：同一处的几种朝向（对称板转 180°、方板转 90°）里挑原点：图上最靠左上的点（行 + 列最小），
+// 并列（差不到半个像素）时取「行沿图像 x 增大」更正的那种（findGrid 原来的末段抽出来，认板型数行列也按这一条定朝向）
+const std::vector<int>* pickTopLeft(const std::vector<std::vector<int>>& vecM, const std::vector<Cand>& vec) {
+    const std::vector<int>* pBest = nullptr;   // 20261107 ZJH 选中的朝向
+    double dBestKey = 0.0, dBestDir = 0.0;     // 20261107 ZJH 它的原点位置量与行方向量
+    for (const auto& m : vecM) {               // 20261107 ZJH 逐种朝向
+        const Cand& o = vec[static_cast<size_t>(m[0])];   // 20261107 ZJH 原点
+        const Cand& o1 = vec[static_cast<size_t>(m[1])];  // 20261107 ZJH 行上第二个点
+        const double dKey = o.dCol + o.dRow;              // 20261107 ZJH 越小越靠左上
+        const double dLen = std::max(1e-9, std::hypot(o1.dCol - o.dCol, o1.dRow - o.dRow));   // 20261107 ZJH 行向长度
+        const double dDir = (o1.dCol - o.dCol) / dLen;    // 20261107 ZJH 行方向与图像 x 的夹角余弦
+        if (!pBest || dKey < dBestKey - 0.5 || (std::fabs(dKey - dBestKey) <= 0.5 && dDir > dBestDir)) {   // 20261107 ZJH 更靠左上，或并列时行向更正
+            pBest = &m; dBestKey = dKey; dBestDir = dDir;  // 20261107 ZJH 记下
+        }
+    }
+    return pBest;   // 20261108 ZJH 交回（vecM 空时为空指针）
+}
+
+GridFind findGrid(const std::vector<Cand>& vec, const Template& tpl, bool bArea, const std::function<int(const std::vector<int>&)>& fnColor,
+                  const std::function<double(const std::vector<int>&)>& fnOrient = nullptr) {
+    GridFind out;   // 20261107 ZJH 交回值
+    // 20261108 ZJH T3：长格抽成 growLattices（点数够模板的才留着试模板，大的先试）
+    const std::vector<Lattice> vecLat = growLattices(vec, bArea, tpl.vecLat.size(), &out.nBestCluster);
     for (const Lattice& lat : vecLat) {                         // 20261107 ZJH 逐片
         std::vector<std::vector<int>> vecM = matchTemplate(lat, tpl);   // 20261107 ZJH 所有放法
         if (vecM.empty()) { out.bShapeMismatch = true; continue; }      // 20261107 ZJH 点够却放不下：排法对不上
@@ -377,21 +404,8 @@ GridFind findGrid(const std::vector<Cand>& vec, const Template& tpl, bool bArea,
             out.vecIdx = *pTri;   // 20261107 ZJH 选中
             return out;           // 20261107 ZJH 交回：认出来了
         }
-        // 20261107 ZJH 同一处的几种朝向（对称板转 180°、方板转 90°）：原点取图上最靠左上的点（行 + 列最小），
-        // 并列（差不到半个像素）时取「行沿图像 x 增大」更正的那种
-        const std::vector<int>* pBest = nullptr;   // 20261107 ZJH 选中的朝向
-        double dBestKey = 0.0, dBestDir = 0.0;     // 20261107 ZJH 它的原点位置量与行方向量
-        for (const auto& m : vecM) {               // 20261107 ZJH 逐种朝向
-            const Cand& o = vec[static_cast<size_t>(m[0])];   // 20261107 ZJH 原点
-            const Cand& o1 = vec[static_cast<size_t>(m[1])];  // 20261107 ZJH 行上第二个点
-            const double dKey = o.dCol + o.dRow;              // 20261107 ZJH 越小越靠左上
-            const double dLen = std::max(1e-9, std::hypot(o1.dCol - o.dCol, o1.dRow - o.dRow));   // 20261107 ZJH 行向长度
-            const double dDir = (o1.dCol - o.dCol) / dLen;    // 20261107 ZJH 行方向与图像 x 的夹角余弦
-            if (!pBest || dKey < dBestKey - 0.5 || (std::fabs(dKey - dBestKey) <= 0.5 && dDir > dBestDir)) {   // 20261107 ZJH 更靠左上，或并列时行向更正
-                pBest = &m; dBestKey = dKey; dBestDir = dDir;  // 20261107 ZJH 记下
-            }
-        }
-        out.vecIdx = *pBest;   // 20261107 ZJH 选中
+        // 20261107 ZJH 同一处的几种朝向（对称板转 180°、方板转 90°）：原点取图上最靠左上的点（20261108 ZJH T3 抽成 pickTopLeft）
+        out.vecIdx = *pickTopLeft(vecM, vec);   // 20261107 ZJH 选中（vecM 非空，必有一个）
         return out;            // 20261107 ZJH 交回：认出来了
     }
     return out;   // 20261107 ZJH 交回：没认出
@@ -672,6 +686,87 @@ double measuredDiameterRatio(const Template& tpl, const CalibBoardDetection& det
     return vecRatio[vecRatio.size() / 2];   // 20261107 ZJH 交回
 }
 
+// 20261107 ZJH T2 Halcon 风格圆点板：一种朝向（m 行优先、每行 nPerRow 个）的原点旁是不是定向三角——原点圆心沿行、列两条格向量各往外退 0.7 格取样（中位数），
+// 按 (取样 − 底色) / (圆点色 − 底色) 归一（底色取原点与行上邻点的中点，圆点色取原点圆心），反色也一样。像三角 ≈ 1、像底色 ≈ 0；有一点出图算 0
+// 20261108 ZJH T3：原来是 detect 里的 lambda，抽出来给认板型（calibSurveyCircleGrid）共用
+double triangleScore(const HImage& hoGray, Hlong nW, Hlong nH, const std::vector<Cand>& vecCand, const std::vector<int>& m, int nPerRow) {
+    const Cand& p0 = vecCand[static_cast<size_t>(m[0])];                          // 20261107 ZJH 原点
+    const Cand& p1 = vecCand[static_cast<size_t>(m[1])];                          // 20261107 ZJH 行上第二个
+    const Cand& pc = vecCand[static_cast<size_t>(m[static_cast<size_t>(nPerRow)])];   // 20261107 ZJH 下一行第一个
+    const double ax = p1.dCol - p0.dCol, ay = p1.dRow - p0.dRow;   // 20261107 ZJH 行向格向量
+    const double bx = pc.dCol - p0.dCol, by = pc.dRow - p0.dRow;   // 20261107 ZJH 列向格向量
+    const double sx = p0.dCol - kTriangleBack * (ax + bx), sy = p0.dRow - kTriangleBack * (ay + by);   // 20261107 ZJH 三角取样中心
+    HTuple htR, htC;   // 20261107 ZJH 取样点：三角 5 点、圆点色 1 点、底色 1 点
+    const double arrD[5][2] = {{0, 0}, {kTriangleSample, 0}, {-kTriangleSample, 0}, {0, kTriangleSample}, {0, -kTriangleSample}};
+    for (const auto& d : arrD) { htR.Append(HTuple(sy + d[0] * ay + d[1] * by)); htC.Append(HTuple(sx + d[0] * ax + d[1] * bx)); }
+    htR.Append(HTuple(p0.dRow)); htC.Append(HTuple(p0.dCol));                              // 20261107 ZJH 圆点色
+    htR.Append(HTuple(p0.dRow + 0.5 * ay)); htC.Append(HTuple(p0.dCol + 0.5 * ax));        // 20261107 ZJH 底色（两圆之间）
+    for (Hlong k = 0; k < htR.Length(); ++k) {   // 20261107 ZJH 有一点出图：这种朝向看不了，算 0
+        if (htR[k].D() < 0.0 || htC[k].D() < 0.0 || htR[k].D() > nH - 1.0 || htC[k].D() > nW - 1.0) return 0.0;
+    }
+    const HTuple htG = hoGray.GetGrayvalInterpolated(htR, htC, HString("bilinear")).TupleReal();   // 20261107 ZJH 取灰度
+    std::array<double, 5> arrS = {htG[0].D(), htG[1].D(), htG[2].D(), htG[3].D(), htG[4].D()};   // 20261107 ZJH 三角处 5 点
+    std::nth_element(arrS.begin(), arrS.begin() + 2, arrS.end());                              // 20261107 ZJH 中位数
+    const double dFg = htG[5].D(), dBg = htG[6].D();                                          // 20261107 ZJH 圆点色、底色
+    if (std::fabs(dFg - dBg) < kMinContrast) return 0.0;                                      // 20261107 ZJH 没对比：看不出
+    return (arrS[2] - dBg) / (dFg - dBg);                                                     // 20261107 ZJH 像三角 ≈ 1、像底色 ≈ 0
+}
+
+// 20261108 ZJH T3 认板型：一片格整块（点数正好）排成「每行 c 个 × r 行」的哪一种——对称排布（方格网）或 AlignSim 非对称（交错）。
+// 试遍 c·r = 点数的全部 (c, r)（c、r ≥ nMin），模板整块放得下的都收；行列互换都放得下（方格网转 90°）时取「行」更接近图像水平的那一种
+//（行向 = 按 pickTopLeft 定的原点到行上第二个点，与图像 x 轴夹角余弦的绝对值大的）——AlignSim「列数 × 行数」口径，照图像方向数。
+// 交回是否排得成；排得成时 *pCols / *pRows 写列数、行数，*pIdx 写那种放法（行优先的候选下标，原点 = 图上最靠左上的点）
+bool fitWholeLattice(const Lattice& lat, const std::vector<Cand>& vec, CalibGridBoardType eType, int nMin, int* pCols, int* pRows, std::vector<int>* pIdx) {
+    const int nAll = static_cast<int>(lat.vecNodes.size());   // 20261108 ZJH 这一片的点数
+    double dBestCos = -1.0;                                    // 20261108 ZJH 已收那种的行向水平程度（越大越水平）
+    bool bAny = false;                                         // 20261108 ZJH 排得成没有
+    for (int c = nMin; c <= nAll / std::max(1, nMin); ++c) {   // 20261108 ZJH 逐个每行个数
+        if (nAll % c != 0 || nAll / c < nMin) continue;        // 20261108 ZJH 除不尽 / 行数太少：不是这种
+        CalibGridBoardSpec spec;                               // 20261108 ZJH 试的规格（只用板型与行列数建模板）
+        spec.eType = eType;                                    // 20261108 ZJH 对称（方格网）或非对称（交错）
+        spec.nCols = c;                                        // 20261108 ZJH 每行 c 个
+        spec.nRows = nAll / c;                                 // 20261108 ZJH r 行
+        const std::vector<std::vector<int>> vecM = matchTemplate(lat, makeTemplate(spec));   // 20261108 ZJH 整块放得下的放法
+        if (vecM.empty()) continue;                            // 20261108 ZJH 放不下：不是这个形状
+        const std::vector<int>* pM = pickTopLeft(vecM, vec);   // 20261108 ZJH 按图上方向定原点（同检测器）
+        const Cand& o = vec[static_cast<size_t>((*pM)[0])];    // 20261108 ZJH 原点
+        const Cand& o1 = vec[static_cast<size_t>((*pM)[1])];   // 20261108 ZJH 行上第二个点
+        const double dCos = std::fabs(o1.dCol - o.dCol) / std::max(1e-9, std::hypot(o1.dCol - o.dCol, o1.dRow - o.dRow));   // 20261108 ZJH 行向与图像 x 夹角余弦的绝对值
+        if (!bAny || dCos > dBestCos + 1e-9) {                 // 20261108 ZJH 第一种，或行向更水平：收下
+            bAny = true; dBestCos = dCos;                      // 20261108 ZJH 记下
+            *pCols = spec.nCols; *pRows = spec.nRows; *pIdx = *pM;   // 20261108 ZJH 写出
+        }
+    }
+    return bAny;   // 20261108 ZJH 交回
+}
+
+// 20261108 ZJH T3 认板型：一片圆点方格网 c × r 是不是 Halcon 风格圆点板——两种行列取法（c × r、r × c）各在全部放法里量原点旁的三角，
+// 最高分像三角（≥ kTriangleMinScore）且明显高过次高（差 ≥ kTriangleMinGap）才算（同检测器 findGrid 的判据）。
+// 三角定得出原点与行向（板的 x 方向），所以列 × 行按板自己的口径（gen_caltab 的 XNum × YNum），不按图像方向。交回认没认出；认出写 *pCols / *pRows
+bool latticeTriangle(const Lattice& lat, const std::vector<Cand>& vec, const HImage& hoGray, Hlong nW, Hlong nH, int c, int r, int* pCols, int* pRows) {
+    double dTopAll = -1e9;   // 20261108 ZJH 两种取法里最高的那一分
+    bool bOk = false;        // 20261108 ZJH 认出没有
+    for (int k = 0; k < 2; ++k) {   // 20261108 ZJH 两种行列取法
+        const int nC = k == 0 ? c : r, nR = k == 0 ? r : c;   // 20261108 ZJH 这一种的每行个数、行数
+        if (k == 1 && c == r) break;                           // 20261108 ZJH 方板：两种一样，试一次
+        CalibGridBoardSpec spec;                               // 20261108 ZJH 只用来建模板
+        spec.eType = CalibGridBoardType::CircleSymmetric;      // 20261108 ZJH 方格网
+        spec.nCols = nC;                                       // 20261108 ZJH 每行个数
+        spec.nRows = nR;                                       // 20261108 ZJH 行数
+        const std::vector<std::vector<int>> vecM = matchTemplate(lat, makeTemplate(spec));   // 20261108 ZJH 全部放法（四个角各一种）
+        double dTop = -1e9, dSecond = -1e9;                    // 20261108 ZJH 最高与次高
+        for (const auto& m : vecM) {                           // 20261108 ZJH 逐种放法
+            const double d = triangleScore(hoGray, nW, nH, vec, m, nC);   // 20261108 ZJH 这种放法原点旁像不像三角
+            if (d > dTop) { dSecond = dTop; dTop = d; }        // 20261108 ZJH 新的最高
+            else if (d > dSecond) dSecond = d;                 // 20261108 ZJH 新的次高
+        }
+        if (dTop >= kTriangleMinScore && dTop - dSecond >= kTriangleMinGap && dTop > dTopAll) {   // 20261108 ZJH 像三角、分得清、比另一种取法更像
+            dTopAll = dTop; bOk = true; *pCols = nC; *pRows = nR;   // 20261108 ZJH 记下
+        }
+    }
+    return bOk;   // 20261108 ZJH 交回
+}
+
 // 20261107 ZJH 找不全时的人话原因
 QString notFoundReason(const CalibGridBoardSpec& spec, const GridFind& gf, int nCand, bool bOtherPolarityOk) {
     const int nExpect = calibGridBoardPointCount(spec);   // 20261107 ZJH 应有的点数
@@ -840,30 +935,8 @@ CalibBoardDetection CalibGridBoardDetector::detect(const HImage& hoImage, const 
         for (int nMethod = 0; nMethod < 3; ++nMethod) {   // 20261107 ZJH 三种分割依次试，先成先用
             const Blobs blobs = circleBlobs(hoGray, nW, nH, bDarkFg, nMethod, nExpect);   // 20261107 ZJH 斑块
             if (static_cast<int>(blobs.vecCand.size()) > kMaxCandidates) continue;          // 20261107 ZJH 满屏碎点：这种分割不用
-            // 20261107 ZJH T2 Halcon 风格圆点板：一种朝向的原点旁是不是定向三角——原点圆心沿行、列两条格向量各往外退 0.7 格取样（中位数），
-            // 按 (取样 − 底色) / (圆点色 − 底色) 归一（底色取原点与行上邻点的中点，圆点色取原点圆心），反色也一样
-            const auto fnTri = [&](const std::vector<int>& m) -> double {
-                const Cand& p0 = blobs.vecCand[static_cast<size_t>(m[0])];                                   // 20261107 ZJH 原点
-                const Cand& p1 = blobs.vecCand[static_cast<size_t>(m[1])];                                   // 20261107 ZJH 行上第二个
-                const Cand& pc = blobs.vecCand[static_cast<size_t>(m[static_cast<size_t>(tpl.nPerRow)])];    // 20261107 ZJH 下一行第一个
-                const double ax = p1.dCol - p0.dCol, ay = p1.dRow - p0.dRow;   // 20261107 ZJH 行向格向量
-                const double bx = pc.dCol - p0.dCol, by = pc.dRow - p0.dRow;   // 20261107 ZJH 列向格向量
-                const double sx = p0.dCol - kTriangleBack * (ax + bx), sy = p0.dRow - kTriangleBack * (ay + by);   // 20261107 ZJH 三角取样中心
-                HTuple htR, htC;   // 20261107 ZJH 取样点：三角 5 点、圆点色 1 点、底色 1 点
-                const double arrD[5][2] = {{0, 0}, {kTriangleSample, 0}, {-kTriangleSample, 0}, {0, kTriangleSample}, {0, -kTriangleSample}};
-                for (const auto& d : arrD) { htR.Append(HTuple(sy + d[0] * ay + d[1] * by)); htC.Append(HTuple(sx + d[0] * ax + d[1] * bx)); }
-                htR.Append(HTuple(p0.dRow)); htC.Append(HTuple(p0.dCol));                              // 20261107 ZJH 圆点色
-                htR.Append(HTuple(p0.dRow + 0.5 * ay)); htC.Append(HTuple(p0.dCol + 0.5 * ax));        // 20261107 ZJH 底色（两圆之间）
-                for (Hlong k = 0; k < htR.Length(); ++k) {   // 20261107 ZJH 有一点出图：这种朝向看不了，算 0
-                    if (htR[k].D() < 0.0 || htC[k].D() < 0.0 || htR[k].D() > nH - 1.0 || htC[k].D() > nW - 1.0) return 0.0;
-                }
-                const HTuple htG = hoGray.GetGrayvalInterpolated(htR, htC, HString("bilinear")).TupleReal();   // 20261107 ZJH 取灰度
-                std::array<double, 5> arrS = {htG[0].D(), htG[1].D(), htG[2].D(), htG[3].D(), htG[4].D()};   // 20261107 ZJH 三角处 5 点
-                std::nth_element(arrS.begin(), arrS.begin() + 2, arrS.end());                              // 20261107 ZJH 中位数
-                const double dFg = htG[5].D(), dBg = htG[6].D();                                          // 20261107 ZJH 圆点色、底色
-                if (std::fabs(dFg - dBg) < kMinContrast) return 0.0;                                      // 20261107 ZJH 没对比：看不出
-                return (arrS[2] - dBg) / (dFg - dBg);                                                     // 20261107 ZJH 像三角 ≈ 1、像底色 ≈ 0
-            };
+            // 20261107 ZJH T2 Halcon 风格圆点板：一种朝向的原点旁是不是定向三角（20261108 ZJH T3 抽成 triangleScore，认板型也用）
+            const auto fnTri = [&](const std::vector<int>& m) -> double { return triangleScore(hoGray, nW, nH, blobs.vecCand, m, tpl.nPerRow); };
             const bool bHalcon = (spec.eType == CalibGridBoardType::HalconCircle);   // 20261107 ZJH T2：Halcon 风格圆点板按定向三角定方向
             const GridFind gf = findGrid(blobs.vecCand, tpl, true, nullptr, bHalcon ? std::function<double(const std::vector<int>&)>(fnTri) : nullptr);   // 20261107 ZJH 排格
             if (!gf.vecIdx.empty()) {   // 20261107 ZJH 认出来了
@@ -918,6 +991,75 @@ int CalibGridBoardDetector::largestCircleCluster(const HImage& hoImage) {
     } catch (HException&) {
         return 0;   // 20261107 ZJH 出错：当没看出
     }
+}
+
+// 20261108 ZJH T3 认板型：圆点数行列。黑点、白点两种极性 × 三种分割（同检测器）依次试，最大一片格整块排成方格网或交错的就停
+CalibGridSurvey CalibGridBoardDetector::surveyCircles(const HImage& hoImage) {
+    CalibGridSurvey out;                        // 20261108 ZJH 交回值，缺省没认出
+    if (!hoImage.IsInitialized()) return out;   // 20261108 ZJH 没图
+    try {
+        HalconEngine::ensureRegionClipFits(hoImage);   // 20261108 ZJH 同 detect
+        const HImage hoGray = toGrayByte(hoImage);     // 20261108 ZJH 8 位单通道
+        Hlong nW = 0, nH = 0;                          // 20261108 ZJH 图幅
+        hoGray.GetImageSize(&nW, &nH);
+        for (bool bDark : {true, false}) {             // 20261108 ZJH 先黑点（不反色常见）、再白点
+            for (int nMethod = 0; nMethod < 3; ++nMethod) {   // 20261108 ZJH 全局、两档局部阈值（同 detect）
+                const Blobs blobs = circleBlobs(hoGray, nW, nH, bDark, nMethod, 12);   // 20261108 ZJH 斑块（按至少 12 个点估最大面积，同 largestCircleCluster）
+                if (static_cast<int>(blobs.vecCand.size()) > kMaxCandidates) continue; // 20261108 ZJH 满屏碎点：这种分割不用
+                int nBest = 0;                                                         // 20261108 ZJH 这一次最大一片
+                const std::vector<Lattice> vecLat = growLattices(blobs.vecCand, true, 9, &nBest);   // 20261108 ZJH 长格（3 × 3 以上的才留）
+                out.nCluster = std::max(out.nCluster, nBest);                          // 20261108 ZJH 诊断：最大一簇
+                if (vecLat.empty()) continue;                                          // 20261108 ZJH 没有像样的格
+                int nC = 0, nR = 0;                                                    // 20261108 ZJH 数出来的列、行
+                std::vector<int> vecIdx;                                               // 20261108 ZJH 那种放法
+                if (fitWholeLattice(vecLat.front(), blobs.vecCand, CalibGridBoardType::CircleSymmetric, kMinSide, &nC, &nR, &vecIdx)) {   // 20261108 ZJH 方格网
+                    out.eType = CalibGridBoardType::CircleSymmetric;   // 20261108 ZJH 方格网（对称圆点 / Halcon 风格圆点板）
+                    out.bTriangle = latticeTriangle(vecLat.front(), blobs.vecCand, hoGray, nW, nH, nC, nR, &out.nTriCols, &out.nTriRows);   // 20261108 ZJH 有没有定向三角
+                } else if (fitWholeLattice(vecLat.front(), blobs.vecCand, CalibGridBoardType::CircleAsymmetric, kMinSide, &nC, &nR, &vecIdx)) {   // 20261108 ZJH 交错
+                    out.eType = CalibGridBoardType::CircleAsymmetric;  // 20261108 ZJH 非对称圆点
+                } else {
+                    continue;                                          // 20261108 ZJH 最大一片排不成一块板（缺点、混了杂点）：换一种分割再看
+                }
+                out.bShape = true;       // 20261108 ZJH 排成了
+                out.nCols = nC;          // 20261108 ZJH 列数（图像方向）
+                out.nRows = nR;          // 20261108 ZJH 行数
+                out.bInvert = !bDark;    // 20261108 ZJH 白点黑底 = 反色
+                out.nCluster = std::max(out.nCluster, static_cast<int>(vecLat.front().vecNodes.size()));   // 20261108 ZJH 诊断
+                return out;              // 20261108 ZJH 交回：认出了
+            }
+        }
+    } catch (HException&) {}   // 20261108 ZJH 出错：当没认出
+    return out;   // 20261108 ZJH 交回：没认出
+}
+
+// 20261108 ZJH T3 认板型：棋盘格数行列。鞍点（先细后粗两档 σ，同 detect）→ 最大一片格整块排成方格网 → 列 × 行 = 内角点 + 1；
+// 反色按「图上最靠左上那种放法」的格色判（同检测器的颜色判定：偶数格应是图案色）
+CalibGridSurvey CalibGridBoardDetector::surveyChess(const HImage& hoImage) {
+    CalibGridSurvey out;                        // 20261108 ZJH 交回值，缺省没认出
+    out.eType = CalibGridBoardType::Chessboard; // 20261108 ZJH 只认棋盘格
+    if (!hoImage.IsInitialized()) return out;   // 20261108 ZJH 没图
+    try {
+        HalconEngine::ensureRegionClipFits(hoImage);   // 20261108 ZJH 同 detect
+        const HImage hoGray = toGrayByte(hoImage);     // 20261108 ZJH 8 位单通道
+        Hlong nW = 0, nH = 0;                          // 20261108 ZJH 图幅
+        hoGray.GetImageSize(&nW, &nH);
+        for (double dSigma : {1.5, 3.0}) {             // 20261108 ZJH 先细后粗（同 detect）
+            const std::vector<Cand> vec = saddleCands(hoGray, nW, nH, dSigma);   // 20261108 ZJH 鞍点
+            int nBest = 0;                                                       // 20261108 ZJH 最大一片
+            const std::vector<Lattice> vecLat = growLattices(vec, false, 4, &nBest);   // 20261108 ZJH 长格（2 × 2 内角点以上）
+            out.nCluster = std::max(out.nCluster, nBest);                        // 20261108 ZJH 诊断
+            if (vecLat.empty()) continue;                                        // 20261108 ZJH 没有像样的格
+            int nC = 0, nR = 0;                                                  // 20261108 ZJH 内角点每行个数、行数
+            std::vector<int> vecIdx;                                             // 20261108 ZJH 那种放法
+            if (!fitWholeLattice(vecLat.front(), vec, CalibGridBoardType::CircleSymmetric, kMinSide - 1, &nC, &nR, &vecIdx)) continue;   // 20261108 ZJH 排不成方格网
+            out.bShape = true;            // 20261108 ZJH 排成了
+            out.nCols = nC + 1;           // 20261108 ZJH 方格列数 = 内角点 + 1（AlignSim「列数」）
+            out.nRows = nR + 1;           // 20261108 ZJH 方格行数
+            out.bInvert = chessColorVerdict(hoGray, vec, vecIdx, nC, nR, false) < 0;   // 20261108 ZJH 偶数格是亮的 = 反色（看不出按不反色）
+            return out;                   // 20261108 ZJH 交回：认出了
+        }
+    } catch (HException&) {}   // 20261108 ZJH 出错：当没认出
+    return out;   // 20261108 ZJH 交回：没认出
 }
 
 }   // namespace quartz::vision

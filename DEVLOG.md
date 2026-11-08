@@ -2,6 +2,12 @@
 
 ## [2026-11-08]
 
+### 22:30 - 自动认板型与板描述文件内置
+- **修改文件**: `src/01视觉内核/CalibPlateFiles.h/.cpp`（新增）、`resources/calib/`（新增 22 个）、`.gitattributes`、`src/01视觉内核/CalibGridBoard.h/.cpp`、`CalibSolver.h/.cpp`、`abi/PathExpand.h`、`CMakeLists.txt`、`src/07适配层/PrecisionCheckJob.h/.cpp`、`src/09界面/标定页/CalibWizard.h/.cpp`、`CalibWizardLogic.h/.cpp`、`src/10应用/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`TestCalibGridBoard.cpp`、`TestCalibWizardLogic.cpp`、`TestPrecisionJob.cpp`、`TestToolFlowUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-08「还是不行」（板型停在缺省的 HALCON 标准板、图是 AlignSim 的 Halcon 风格圆点板 → #8404）、「描述文件应该是软件内置」、「（AlignSim 里）没有你说的标准版」。① 认板型 CalibSolver::recognizeBoard：先便宜地数行列（圆点簇 / 棋盘角点），再按优先序真找（有定向三角 → Halcon 风格 > 对称圆点；交错 → 棋盘格 > 非对称圆点；再棋盘格 > DM），反色一起判，DM 的 P 当格距；真图 12 MP 整轮 0.1–0.16 s。② 向导：按当前板型没找到就认，前面没有找到的图 → 直接改板型 / 列行 / 反色并把其余图重找；已有找到的 → 不改、问「不是同一块板？」。③ #8404 那句改中性。④ 下拉前五项照 AlignSim 同序同字、缺省棋盘格，「HALCON 官方标定板（实物板 + .descr / .cpd）」挪最后；打开已有标定按记的还原（calibRecordedSetup）。⑤ HALCON 22 个板描述文件收进 resources/calib、构建拷到 exe 旁 calib/，路径记成 ${APPDIR}/calib/<名>（expandEnv 新增 ${APPDIR}），老 ${HALCONROOT}/calib/<内置名> 映射到内置；「板描述文件」改下拉（带一句人话），最后一项「其它文件…」才浏览；精度体检猜板描述也走内置
+- **关联功能**: 标定页向导、精度体检
+
 ### 20:10 - Halcon 风格圆点板与 DM 码口径
 - **修改文件**: `src/01视觉内核/CalibCodedBoard.h/.cpp`、`CalibGridBoard.h/.cpp`、`CalibSolver.h/.cpp`、`src/09界面/标定页/CalibWizard.cpp`、`CalibWizardLogic.h/.cpp`、`src/tests/CalibBoardSynth.h/.cpp`、`TestCalibCodedBoard.cpp`、`TestCalibGridBoard.cpp`、`TestCalibWizardLogic.cpp`、`TestToolFlowUi.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

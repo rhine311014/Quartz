@@ -1025,6 +1025,10 @@ add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::QSQLiteDriverPlugin>
         $<TARGET_FILE_DIR:quartz_tests>/sqldrivers)
+# 20261108 ZJH T3：内置板描述文件（resources/calib/ 的 22 个）拷到测试程序旁 calib/——${APPDIR}/calib/<名> 在测试进程里指的是这里；
+# quartz 的 POST_BUILD 也拷，但它只在 quartz 重链时跑（只改测试时不跑），这里再拷一份。TestCalibGridBoard 的部署用例数这 22 个
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources/calib $<TARGET_FILE_DIR:quartz_tests>/calib)
 
 # 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
 # 必须显式加编译期依赖，否则单独编 quartz_tests 时 TestHeadless.cpp 会因为找不到 quartz.exe 而 REQUIRE 失败
