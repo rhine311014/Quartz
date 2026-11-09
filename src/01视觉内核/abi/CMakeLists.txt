@@ -40,6 +40,8 @@ add_library(quartz_abi SHARED
     PlcWordNames.h
     # 20261101 ZJH P2-3「PLC 写」输出分配表的行模型、读写与地址跨度（界面表格编辑、摘要与用例共用一份）；header-only，不进导出表
     PlcRows.h
+    # 20261109 ZJH R1：匹配工具模型框的两种存法（老四键 / rect2 五键）与几何口径（算子、模板页、取样共用一份）；header-only，不进导出表
+    ModelBox.h
     # 20260902 ZJH 进程唯一件：头文件留在 00工程底座，源码由本 DLL 编译，保证每进程只有一份单例
     ${QZ_FOUNDATION_DIR}/Foundation.cpp
     # 20260902 ZJH Paths 的 s_strRoot 同理是进程唯一状态，混进静态库会被 DLL 与 exe 各链一份（终审 Ruling 5）

@@ -1,4 +1,5 @@
 #pragma once
+#include "ModelBox.h"   // 20261109 ZJH R1：模型框的两种存法（老四键 / rect2 五键），口径只此一份
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>
@@ -26,7 +27,7 @@ public:
     QString  refImage() const { return m_strRefImage; }        // 20261031 ZJH 参考图路径（训练用）
     QString  modelFile() const { return m_strModelFile; }      // 20261031 ZJH 模型文件路径（落盘用）
     int      trainRequest() const { return m_nTrainRequest; }  // 20261031 ZJH 训练计数：递增一次重训一次
-    DefRect1 modelRoi() const { return m_roi; }                // 20261031 ZJH 模型区域（参考图上的模板框）
+    abi::ModelBox modelRoi() const { return m_roi; }           // 20261031 ZJH 模型区域（参考图上的模板框；20261109 ZJH R1：能转，见 ModelBox.h）
     int      numLevels() const { return m_nNumLevels; }        // 20261031 ZJH 金字塔层数，0 为自动
     double   angleStartDeg() const { return m_dAngleStart; }   // 20261031 ZJH 起始角（度）
     double   angleExtentDeg() const { return m_dAngleExtent; }  // 20261031 ZJH 角度范围（度）
@@ -70,6 +71,8 @@ public:
         // 20261031 ZJH 任一建模输入不同就返回真：模式、模型区域、层数、角度步长、两个最小缩放、两个对比度、角点检测器
         return m_strMode != o.m_strMode
             || m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
+            // 20261109 ZJH R1：转角与旋转框的中心 / 半长也是建模输入
+            || m_roi.dPhi != o.m_roi.dPhi || m_roi.dRow != o.m_roi.dRow || m_roi.dCol != o.m_roi.dCol || m_roi.dLen1 != o.m_roi.dLen1 || m_roi.dLen2 != o.m_roi.dLen2
             || m_nNumLevels != o.m_nNumLevels
             || m_dAngleStep != o.m_dAngleStep
             || m_dScaleMin != o.m_dScaleMin || m_dScaleColMin != o.m_dScaleColMin
@@ -80,7 +83,7 @@ private:
     QString  m_strMode = QStringLiteral("local");           // 20261031 ZJH 形变类型，缺省局部形变
     QString  m_strRefImage, m_strModelFile;                 // 20261031 ZJH 参考图路径、模型文件路径（空串表示没给）
     int      m_nTrainRequest = 0;  // 20261031 ZJH 训练计数
-    DefRect1 m_roi;                // 20261031 ZJH 模型区域
+    abi::ModelBox m_roi;           // 20261031 ZJH 模型区域（20261109 ZJH R1：能转）
     int      m_nNumLevels = 0;                                                   // 0 = auto
     double   m_dAngleStart = -30.0, m_dAngleExtent = 60.0, m_dAngleStep = 0.0;   // 度；step 0 = auto
     double   m_dScaleMin = 0.9, m_dScaleMax = 1.1;                               // **行**方向缩放范围

@@ -1524,3 +1524,20 @@ Sobel 幅值图（一次卷积，快）与 Canny 细化边缘（平滑 + 非极�
 - `39颜色提取`：`mode = split` 出 `imageR` / `imageG` / `imageB`（`image` = R），`mode = gray` 转灰度。
 - `37图像变换`：`mode = tile` 把 `imageFromB` 拼在右边（`tileDir = horizontal`）或下边，另一边不齐时补黑（先铺全零底图，补边在 domain 里）。两张图的通道数与像素类型要一样。
 
+## R1 三种匹配的模型框能旋转（2026-11-09，用户「这个矩形不能旋转」）
+
+`02形状匹配` / `33灰度匹配` / `34形变匹配` 的模型框（`modelRoi`，多模板 `templates` 里每一份的 `modelRoi` 同构）规格从 `rect1` 改成 `rect2`：
+模板页挂旋转手柄，斜着的字符 / 件能框紧，框外的东西不进模型。**搜索框（`searchRoi`）照旧轴向。**
+两种存法与几何口径只此一份：`01视觉内核/abi/ModelBox.h`（header-only，不进导出表）。
+
+- **存法**：老四键 `{r1, c1, r2, c2}` = 轴向框（老配方、取样、BV 迁移、评测写的）；rect2 五键 `{row, col, phi, len1, len2}` = 转过的框
+  （HALCON `gen_rectangle2` 口径，与卡尺 / 斑点的旋转矩形同一约定）。读：五键齐按旋转框，否则按四键（缺键得 0，同改前）；写：**原样**
+  （四键还是四键、五键还是五键），存盘往返逐位不变。缺省值仍写老四键。
+- **老配方零影响**：转角为 0（老四键，或转角恰为 0 的五键）一律走 `gen_rectangle1`，老四键的四个数原样交进去——训练区域逐像素、摘要指纹
+  （`paramDigest`）、训练域重心、找到结果都与改前逐位相同（`TestModelBoxRotate`「老配方零影响」的金样取自基点 dd764458 的构建）。
+- **转了的框**：训练走 `gen_rectangle2 → reduce_domain`；**参考点钉在框中心**（旋转框离散后训练域重心与框中心差零点几像素，30° 细长框实测 0.3 px）。
+  形状匹配：原点偏移的基准（摘要 `domainCentroidRow/Col`）= 框中心，HALCON 的缺省参考点另记 `tplDefaultRow/Col`；灰度 / 形变匹配：
+  `set_ncc_model_origin` / `set_deformable_model_origin` / `set_descriptor_model_origin` 把模型原点挪到框中心（写进模型文件），
+  摘要的 `cogRow/Col` = 框中心、另写 `refPhi`（叠加框、透视 / 描述符四角、模板窗格都按它转）。找到的角度仍相对**训练图**，不相对框。
+- 摘要里转框的 `roi` 写 rect2 五键、灰度 / 形变多一个 `refPhi`——没转的框一个键都不多（老摘要逐字不变）。
+- 没做：BV 粗定位迁移（`LegacyLocate`）几何方式的旋转框照旧取外接框（改成原样迁转框会改变已迁配方的模型）；取样给的仍是件的外接轴向框（拖手柄再转）。

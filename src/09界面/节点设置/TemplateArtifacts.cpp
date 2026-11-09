@@ -1,4 +1,5 @@
 #include "TemplateArtifacts.h"
+#include "ModelBox.h"   // 20261109 ZJH R1：模板窗格画斜的模型框
 
 #include "PathExpand.h"    // 20260909 ZJH abi::resolveRecipePath——方案里的 refImage/modelFile/maskFile 存的是相对 recipes 的路径
 
@@ -267,15 +268,31 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
                                : o.value("refCol").toDouble();
     // 20260922 ZJH 模型区矩形的四个数，两种方言各自算出来后走同一条画框的路
     double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;
+    // 20261109 ZJH R1：模型框能转——转过的框四个角跟着转（左上 → 右上 → 右下 → 左下，同 ToolHelpers::rectOverlay），没转的照旧四角
+    bool bRotBox = false;          // 20261109 ZJH 这份模型的框转过没有
+    double dRotRows[4] = {}, dRotCols[4] = {};   // 20261109 ZJH 转过时的四个角（参考图坐标）
     if (bContourDialect) {  // 20261031 ZJH 轮廓方言：框直接取摘要里的 roi
         const QJsonObject r = o.value("roi").toObject();  // 20261031 ZJH 训练时圈的矩形
         dR1 = r.value("r1").toDouble(); dC1 = r.value("c1").toDouble();  // 20261031 ZJH 左上角行、列
         dR2 = r.value("r2").toDouble(); dC2 = r.value("c2").toDouble();  // 20261031 ZJH 右下角行、列
+        // 20261109 ZJH R1：转框的摘要 roi 是 rect2 五键（ShapeMatchTool::writeModelJsonTmp）
+        const abi::ModelBox box = abi::modelBoxOf(r.toVariantMap());
+        if (box.rotated()) { bRotBox = true; abi::modelBoxCorners(box, dRotRows, dRotCols); }   // 20261109 ZJH 转过：取四个斜角
     } else {  // 20261031 ZJH 参考点方言：由参考点加减半宽高得出
         const double dHalfW = o.value("refLen1").toDouble();   // 半宽（列方向）
         const double dHalfH = o.value("refLen2").toDouble();   // 半高（行方向）
         dR1 = dRefRow - dHalfH; dR2 = dRefRow + dHalfH;        // 20261031 ZJH 上下沿
         dC1 = dRefCol - dHalfW; dC2 = dRefCol + dHalfW;        // 20261031 ZJH 左右沿
+        // 20261109 ZJH R1：灰度 / 形变匹配转框时摘要多一个 refPhi（框中心 = refRow/Col、半长 = refLen1/2）
+        const double dPhi = o.value("refPhi").toDouble(0.0);
+        if (dPhi != 0.0) {
+            abi::ModelBox box;                                 // 20261109 ZJH 拼回那个转框
+            box.bRect2 = true;                                 // 20261109 ZJH 五键
+            box.dRow = dRefRow; box.dCol = dRefCol;            // 20261109 ZJH 中心
+            box.dPhi = dPhi; box.dLen1 = dHalfW; box.dLen2 = dHalfH;   // 20261109 ZJH 转角、半长、半宽
+            bRotBox = true;                                    // 20261109 ZJH 转过
+            abi::modelBoxCorners(box, dRotRows, dRotCols);     // 20261109 ZJH 四个斜角
+        }
     }
     QVector<abi::OverlayItem> ov;  // 20261031 ZJH 收集要画的全部图元
     try {  // 20261031 ZJH 读轮廓 / 负区域 / 掩模文件都可能抛异常
@@ -284,6 +301,8 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
         abi::OverlayItem roiItem; roiItem.kind = abi::OverlayKind::Rect; roiItem.color = abi::OverlayColor::Info;
         // 20261031 ZJH 四角依次为左上、右上、右下、左下（x 为列、y 为行）
         roiItem.pts = {QPointF(dC1, dR1), QPointF(dC2, dR1), QPointF(dC2, dR2), QPointF(dC1, dR2)};
+        // 20261109 ZJH R1：转过的框换成四个斜角（Rect 图元的四个点本来就可以是斜的，同 rectOverlay）
+        if (bRotBox) roiItem.pts = {QPointF(dRotCols[0], dRotRows[0]), QPointF(dRotCols[1], dRotRows[1]), QPointF(dRotCols[2], dRotRows[2]), QPointF(dRotCols[3], dRotRows[3])};
         ov.push_back(roiItem);  // 20261031 ZJH 训练框收进图元表
         // 20260908 ZJH 模型轮廓（.contours.hobj，模型坐标系、原点已偏移）平移到参考图坐标系：与
         // ShapeMatchTool.cpp 训练时算 m_dRefRow/m_dRefCol 用的同一个 HomMat2dTranslate(row, col) 参数顺序
