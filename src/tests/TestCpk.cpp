@@ -11,9 +11,13 @@
 // 页签按件的墙钟认件（今天窗口）、回填与来件交界不丢不重
 // 20261109 ZJH P3 加「CPK3 」开头的：班次（合法性、存取、某时刻属于哪班——跨零点 / 跨日 / 三班 / 空档、某班某日的时刻段）、
 // 统计页筛选 → 读库请求（时刻段、配方、工位、班次）、直方图（Sturges 分箱、正态曲线的均值与 σ）、只差 CPK 的撤销步、页签「本班」范围
+// 20261109 ZJH P4 加「CPK4 」开头的：统计页导出的纯函数——汇总行与 computeCpk 逐项相等、空格不写 nan / inf、状态词、截断与 since 备注、
+// 明细宽表（一件一行、分穴展开、缺值留空）、缺省文件名与明细路径、写盘（BOM / CRLF / 转义 / 覆盖 / 失败与取消不留文件）
 #include <doctest/doctest.h>
 
 #include "CpkConfig.h"     // 被测：统计项 / 规格
+#include "CpkExport.h"     // 20261109 ZJH P4 被测：导出两份 CSV
+#include "CsvField.h"      // 20261109 ZJH P4：转义只此一份（读回比对用同一个函数）
 #include "CpkHistogram.h"  // 20261109 ZJH P3 被测：直方图分箱与正态曲线
 #include "CpkShifts.h"     // 20261109 ZJH P3 被测：班次、时间段 → 读库请求
 #include "CpkStats.h"      // 被测：能力计算、抽值
@@ -1229,4 +1233,362 @@ TEST_CASE("CPK3 CpkStore this-shift range: keeps the parts since the current shi
     store.setShifts(cpkDefaultShifts());
     REQUIRE(waitIdle(store));
     CHECK(nCalls.load() == nAfter);
+}
+
+// ============================================================================
+// 20261109 ZJH CPK 统计 P4：统计页导出的纯函数——汇总行（与 computeCpk 逐项相等、空格不写 nan / inf、状态词）、明细宽表（一件一行、分穴展开、缺值留空）、
+// 缺省文件名（跨零点班次、配方带非法字符、全部班次）与明细路径、写盘（BOM、CRLF、转义、截断备注、覆盖、失败 / 取消不留文件）
+// ============================================================================
+
+namespace {
+// 20261109 ZJH 读一份导出的 CSV：去 BOM、按 RFC 4180 切成行与格（引号里的逗号 / 换行 / 双写引号都认）；*pBom 收「开头是不是 BOM」
+QVector<QStringList> readCsv(const QString& strPath, bool* pBom = nullptr) {
+    QFile f(strPath);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QByteArray ba = f.readAll();
+    const bool bBom = ba.startsWith("\xEF\xBB\xBF");
+    if (pBom) *pBom = bBom;
+    if (bBom) ba.remove(0, 3);
+    const QString s = QString::fromUtf8(ba);
+    QVector<QStringList> vecRows;
+    QStringList lstRow;
+    QString strCell;
+    bool bQuoted = false;
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (bQuoted) {
+            if (c == QLatin1Char('"')) {
+                if (i + 1 < s.size() && s.at(i + 1) == QLatin1Char('"')) {
+                    strCell += QLatin1Char('"');
+                    ++i;
+                } else {
+                    bQuoted = false;
+                }
+            } else {
+                strCell += c;
+            }
+        } else if (c == QLatin1Char('"')) {
+            bQuoted = true;
+        } else if (c == QLatin1Char(',')) {
+            lstRow << strCell;
+            strCell.clear();
+        } else if (c == QLatin1Char('\r') && i + 1 < s.size() && s.at(i + 1) == QLatin1Char('\n')) {
+            lstRow << strCell;
+            strCell.clear();
+            vecRows << lstRow;
+            lstRow.clear();
+            ++i;
+        } else {
+            strCell += c;
+        }
+    }
+    if (!strCell.isEmpty() || !lstRow.isEmpty()) vecRows << (lstRow << strCell);
+    return vecRows;
+}
+// 20261109 ZJH 汇总表头里某一列的下标
+int sumCol(const char* szName) { return static_cast<int>(cpkSummaryHeader().indexOf(QString::fromUtf8(szName))); }
+// 20261109 ZJH 一行汇总的快照：统计项 + 规格 + 那一次 computeCpk
+CpkExportRow exportRow(const CpkItem& item, const CpkSpec& sp, const QVector<double>& vecValues) {
+    CpkExportRow r;
+    r.item = item;
+    r.spec = sp;
+    r.result = computeCpk(vecValues, sp);
+    return r;
+}
+// 20261109 ZJH 一件：时刻、件号、序号、判定、配方、平行的值
+CpkPart exportPart(qint64 nTs, quint64 nPartNo, quint64 nSeq, bool bOk, const QString& strRecipe, const QVector<QVector<double>>& vecValues) {
+    CpkPart p;
+    p.nTsMs = nTs;
+    p.nPartNo = nPartNo;
+    p.nRunSeq = nSeq;
+    p.bOk = bOk;
+    p.strRecipe = strRecipe;
+    p.vecValues = vecValues;
+    return p;
+}
+}   // namespace
+
+TEST_CASE("CPK4 summary row: n, mean, sigmas, Cp/Cpk/Pp/Ppk, min/max come from the same computeCpk result written 'g' 10 with a dot; empty cells for what the page shows as a dash, never nan or inf; spec, target, out-of-spec and status") {
+    const QStringList lstHead = cpkSummaryHeader();
+    REQUIRE(lstHead == QStringList{QStringLiteral("统计项"), QStringLiteral("单位"), QStringLiteral("工位"), QStringLiteral("配方"), QStringLiteral("起"), QStringLiteral("止"),
+                                   QStringLiteral("班次"), QStringLiteral("n"), QStringLiteral("均值"), QStringLiteral("σ组内"), QStringLiteral("σ整体"), QStringLiteral("Cp"),
+                                   QStringLiteral("Cpk"), QStringLiteral("Pp"), QStringLiteral("Ppk"), QStringLiteral("最小"), QStringLiteral("最大"), QStringLiteral("LSL"),
+                                   QStringLiteral("USL"), QStringLiteral("Cpk门槛"), QStringLiteral("超规格数"), QStringLiteral("状态"), QStringLiteral("备注")});
+    CpkExportData d;
+    d.strStation = QStringLiteral("S1");
+    d.nFromMs = at(2026, 11, 9, 0, 0);
+    d.nToMs = at(2026, 11, 9, 23, 59, 59) + 999;
+    // 20261109 ZJH 一行偏心的 30 个值（两侧规格）：达标 / 低于门槛都看得到数
+    const QVector<double> vecAlt = alternating30();
+    const CpkExportRow a = exportRow(cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径")), spec(9.5, 10.7), vecAlt);
+    REQUIRE(a.result.eStatus == CpkStatus::BelowTarget);
+    const QStringList lstA = cpkSummaryRow(d, a);
+    REQUIRE(lstA.size() == lstHead.size());
+    CHECK(lstA.value(sumCol("统计项")) == QStringLiteral("找圆 · 直径"));
+    CHECK(lstA.value(sumCol("单位")) == QStringLiteral("mm"));
+    CHECK(lstA.value(sumCol("工位")) == QStringLiteral("S1"));
+    CHECK(lstA.value(sumCol("配方")) == QStringLiteral("全部配方"));
+    CHECK(lstA.value(sumCol("起")) == QStringLiteral("2026-11-09 00:00:00"));
+    CHECK(lstA.value(sumCol("止")) == QStringLiteral("2026-11-09 23:59:59"));
+    CHECK(lstA.value(sumCol("班次")) == QStringLiteral("全部班次"));
+    CHECK(lstA.value(sumCol("n")) == QStringLiteral("30"));
+    CHECK(lstA.value(sumCol("均值")) == QString::number(a.result.dMean, 'g', 10));
+    CHECK(lstA.value(sumCol("σ组内")) == QString::number(a.result.dSigmaWithin, 'g', 10));
+    CHECK(lstA.value(sumCol("σ整体")) == QString::number(a.result.dSigmaOverall, 'g', 10));
+    CHECK(lstA.value(sumCol("Cp")) == QString::number(a.result.dCp, 'g', 10));
+    CHECK(lstA.value(sumCol("Cpk")) == QString::number(a.result.dCpk, 'g', 10));
+    CHECK(lstA.value(sumCol("Pp")) == QString::number(a.result.dPp, 'g', 10));
+    CHECK(lstA.value(sumCol("Ppk")) == QString::number(a.result.dPpk, 'g', 10));
+    // 20261109 ZJH 页上 Cpk 两位小数、均值 6 位有效：从文件里的数原样复现
+    CHECK(QString::number(lstA.value(sumCol("Cpk")).toDouble(), 'f', 2) == QString::number(a.result.dCpk, 'f', 2));
+    CHECK(QString::number(lstA.value(sumCol("均值")).toDouble(), 'g', 6) == QString::number(a.result.dMean, 'g', 6));
+    CHECK(lstA.value(sumCol("最小")) == QStringLiteral("10"));
+    CHECK(lstA.value(sumCol("最大")) == QStringLiteral("10.2"));
+    CHECK(lstA.value(sumCol("LSL")) == QStringLiteral("9.5"));
+    CHECK(lstA.value(sumCol("USL")) == QStringLiteral("10.7"));
+    CHECK(lstA.value(sumCol("Cpk门槛")) == QStringLiteral("1.33"));
+    CHECK(lstA.value(sumCol("超规格数")) == QStringLiteral("0"));
+    CHECK(lstA.value(sumCol("状态")) == QStringLiteral("低于门槛"));
+    CHECK(lstA.value(sumCol("备注")).isEmpty());
+    // 20261109 ZJH 同一组值、放宽规格：达标；超规格数照数（等于限值不算）
+    const CpkExportRow ok = exportRow(a.item, spec(9.0, 11.2, 1.0), vecAlt);
+    CHECK(cpkSummaryRow(d, ok).value(sumCol("状态")) == QStringLiteral("达标"));
+    CHECK(cpkSummaryRow(d, ok).value(sumCol("Cpk门槛")) == QStringLiteral("1"));
+    const CpkExportRow out = exportRow(a.item, spec(10.0, 10.1), vecAlt);
+    CHECK(cpkSummaryRow(d, out).value(sumCol("超规格数")) == QString::number(out.result.nOutOfSpec));
+    CHECK(out.result.nOutOfSpec == 15);
+    // 20261109 ZJH 一个值、没填规格：均值 / 最小 / 最大有，σ 与四个指数、LSL / USL 空；状态「未填规格」
+    const CpkExportRow one = exportRow(cpkItem(QStringLiteral("cB"), QStringLiteral("S1"), QStringLiteral("卡尺"), QStringLiteral("宽度")), CpkSpec(), {2.5});
+    const QStringList lstOne = cpkSummaryRow(d, one);
+    CHECK(lstOne.value(sumCol("n")) == QStringLiteral("1"));
+    CHECK(lstOne.value(sumCol("均值")) == QStringLiteral("2.5"));
+    CHECK(lstOne.value(sumCol("最小")) == QStringLiteral("2.5"));
+    for (const char* sz : {"σ组内", "σ整体", "Cp", "Cpk", "Pp", "Ppk", "LSL", "USL"}) {
+        CAPTURE(std::string(sz));
+        CHECK(lstOne.value(sumCol(sz)).isEmpty());
+    }
+    CHECK(lstOne.value(sumCol("状态")) == QStringLiteral("未填规格"));
+    // 20261109 ZJH 单侧规格：只写有的那一侧，Cp / Pp 空（不显示）、Cpk / Ppk 有
+    const CpkExportRow upper = exportRow(a.item, spec(-kCpkUnlimited, 10.7), vecAlt);
+    const QStringList lstUp = cpkSummaryRow(d, upper);
+    CHECK(lstUp.value(sumCol("LSL")).isEmpty());
+    CHECK(lstUp.value(sumCol("USL")) == QStringLiteral("10.7"));
+    CHECK(lstUp.value(sumCol("Cp")).isEmpty());
+    CHECK(lstUp.value(sumCol("Cpk")) == QString::number(upper.result.dCpk, 'g', 10));
+    // 20261109 ZJH 一个值都没有：n 0、数字格全空、状态「没有数据」
+    const QStringList lstNone = cpkSummaryRow(d, exportRow(a.item, spec(9.5, 10.7), {}));
+    CHECK(lstNone.value(sumCol("n")) == QStringLiteral("0"));
+    CHECK(lstNone.value(sumCol("均值")).isEmpty());
+    CHECK(lstNone.value(sumCol("最大")).isEmpty());
+    CHECK(lstNone.value(sumCol("状态")) == QStringLiteral("没有数据"));
+    // 20261109 ZJH 结果里混进非有限数（防御）：留空，不写 nan / inf
+    CpkExportRow bad = a;
+    bad.result.dCpk = std::numeric_limits<double>::infinity();
+    bad.result.dMean = std::numeric_limits<double>::quiet_NaN();
+    const QStringList lstBad = cpkSummaryRow(d, bad);
+    CHECK(lstBad.value(sumCol("Cpk")).isEmpty());
+    CHECK(lstBad.value(sumCol("均值")).isEmpty());
+    CHECK(cpkExportNumber(-std::numeric_limits<double>::infinity()).isEmpty());
+    CHECK(cpkExportNumber(-0.000123456789012) == QStringLiteral("-0.000123456789"));   // 20261109 ZJH 10 位有效、去尾零
+    CHECK(cpkExportNumber(1234567.891) == QStringLiteral("1234567.891"));
+    for (const QStringList& lst : {lstA, lstOne, lstUp, lstNone, lstBad}) {
+        const QString strJoined = lst.join(QLatin1Char('|')).toLower();
+        CHECK_FALSE(strJoined.contains(QStringLiteral("nan")));
+        CHECK_FALSE(strJoined.contains(QStringLiteral("inf")));
+    }
+    // 20261109 ZJH 配方与班次筛：写配方名与「名字 起–止」
+    d.strRecipe = QStringLiteral("配方甲");
+    d.bShift = true;
+    d.shift = shift(QStringLiteral("夜班"), 20, 0, 8, 0);
+    CHECK(cpkSummaryRow(d, a).value(sumCol("配方")) == QStringLiteral("配方甲"));
+    CHECK(cpkSummaryRow(d, a).value(sumCol("班次")) == QStringLiteral("夜班 20:00–08:00"));
+    // 20261109 ZJH 状态词与页签同口径：没装译文时与 cpkStatusText 一字不差（导出固定中文，P6-g）
+    for (CpkStatus e : {CpkStatus::NoData, CpkStatus::NoSpec, CpkStatus::BadSpec, CpkStatus::FewSamples, CpkStatus::BelowTarget, CpkStatus::Ok}) {
+        CHECK(cpkExportStatusText(e) == cpkStatusText(e));
+    }
+    CHECK(cpkExportStatusText(CpkStatus::BadSpec) == QStringLiteral("规格无效"));
+    CHECK(cpkExportStatusText(CpkStatus::FewSamples) == QStringLiteral("样本少"));
+}
+
+TEST_CASE("CPK4 summary note: a truncated read is said on every row with the earliest kept part; a tool field added after the start says from when it has data") {
+    CpkExportData d;
+    d.strStation = QStringLiteral("S1");
+    d.nFromMs = at(2026, 11, 3, 0, 0);
+    d.nToMs = at(2026, 11, 9, 12, 0);
+    CpkItem f = cpkItem(QStringLiteral("cF"), QStringLiteral("S1"), QStringLiteral("测宽"), QStringLiteral("width"));
+    f.eKind = CpkKind::ToolField;
+    f.nSinceMs = at(2026, 11, 5, 8, 30);
+    const CpkExportRow rowF = exportRow(f, CpkSpec(), {1.0, 2.0});
+    const CpkExportRow rowA = exportRow(cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径")), CpkSpec(), {1.0});
+    CHECK(cpkSummaryRow(d, rowA).value(sumCol("备注")).isEmpty());
+    CHECK(cpkSummaryRow(d, rowF).value(sumCol("备注")) == QStringLiteral("从 2026-11-05 08:30:00 起才有数据（工具字段只存选进统计项之后的件）"));
+    d.nFromMs = at(2026, 11, 6, 0, 0);   // 20261109 ZJH 起点在它之后：不说
+    CHECK(cpkSummaryRow(d, rowF).value(sumCol("备注")).isEmpty());
+    d.bTruncated = true;
+    d.nTruncFromMs = at(2026, 11, 7, 9, 15, 30);
+    const QString strTrunc = QStringLiteral("超过 200000 件：只统计了最近的 200000 件（从 2026-11-07 09:15:30 起）");
+    CHECK(cpkSummaryRow(d, rowA).value(sumCol("备注")) == strTrunc);
+    CHECK(cpkSummaryRow(d, rowF).value(sumCol("备注")) == strTrunc);
+    d.nFromMs = at(2026, 11, 3, 0, 0);   // 20261109 ZJH 两句都有：截断在前，分号隔开
+    CHECK(cpkSummaryRow(d, rowF).value(sumCol("备注")) == strTrunc + QStringLiteral("；从 2026-11-05 08:30:00 起才有数据（工具字段只存选进统计项之后的件）"));
+}
+
+TEST_CASE("CPK4 detail: one line per part in time order with time, part no (0 empty), run seq, station, recipe and the station verdict; a cavity item spreads to name#1..#k by the most values one part has; a missing value is an empty cell; an item added after the query is one empty column") {
+    CpkItem itA = cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径"));
+    CpkItem itB = cpkItem(QStringLiteral("cB"), QStringLiteral("S1"), QStringLiteral("卡尺"), QStringLiteral("宽度"));
+    CpkItem itF = cpkItem(QStringLiteral("cF"), QStringLiteral("S1"), QStringLiteral("测宽"), QStringLiteral("width"));
+    itF.eKind = CpkKind::ToolField;
+    itF.strUnit.clear();   // 20261109 ZJH 没有单位：列头不带括号
+    CpkItem itN = cpkItem(QStringLiteral("cN"), QStringLiteral("S1"), QStringLiteral("新"), QStringLiteral("项"));
+    CpkExportData d;
+    d.strStation = QStringLiteral("S1");
+    // 20261109 ZJH 查询那一刻的统计项先后与汇总的行不同（按 id 对）；cN 是查询之后才加的
+    d.vecQueryItems = {itF, itA, itB};
+    d.vecRows = {exportRow(itA, CpkSpec(), {}), exportRow(itB, CpkSpec(), {}), exportRow(itF, CpkSpec(), {}), exportRow(itN, CpkSpec(), {})};
+    d.vecParts = {exportPart(at(2026, 11, 9, 8, 0, 1) + 5, 101, 7, true, QStringLiteral("配方甲"), {{}, {10.1}, {2.0, 2.1, 2.2}}),
+                  exportPart(at(2026, 11, 9, 8, 0, 2), 0, 8, false, QStringLiteral("配方乙"), {{5.5}, {}, {2.3}}),
+                  exportPart(at(2026, 11, 9, 8, 0, 3), 103, 9, true, QStringLiteral("配方甲"), {{-0.25}})};   // 20261109 ZJH 平行表短了（防御）：后面的都空
+    const CpkDetailLayout lay = cpkDetailLayoutOf(d);
+    CHECK(lay.vecSource == QVector<int>{1, 2, 0, -1});
+    CHECK(lay.vecWidth == QVector<int>{1, 3, 1, 1});
+    CHECK(cpkDetailHeader(d, lay) == QStringList{QStringLiteral("时间"), QStringLiteral("件号"), QStringLiteral("序号"), QStringLiteral("工位"), QStringLiteral("配方"),
+                                                 QStringLiteral("工位判定"), QStringLiteral("找圆 · 直径 (mm)"), QStringLiteral("卡尺 · 宽度#1 (mm)"),
+                                                 QStringLiteral("卡尺 · 宽度#2 (mm)"), QStringLiteral("卡尺 · 宽度#3 (mm)"), QStringLiteral("测宽 · width"), QStringLiteral("新 · 项 (mm)")});
+    CHECK(cpkDetailRow(d, lay, d.vecParts.at(0)) == QStringList{QStringLiteral("2026-11-09 08:00:01.005"), QStringLiteral("101"), QStringLiteral("7"), QStringLiteral("S1"),
+                                                                QStringLiteral("配方甲"), QStringLiteral("OK"), QStringLiteral("10.1"), QStringLiteral("2"), QStringLiteral("2.1"),
+                                                                QStringLiteral("2.2"), QString(), QString()});
+    CHECK(cpkDetailRow(d, lay, d.vecParts.at(1)) == QStringList{QStringLiteral("2026-11-09 08:00:02.000"), QString(), QStringLiteral("8"), QStringLiteral("S1"),
+                                                                QStringLiteral("配方乙"), QStringLiteral("NG"), QString(), QStringLiteral("2.3"), QString(), QString(),
+                                                                QStringLiteral("5.5"), QString()});
+    CHECK(cpkDetailRow(d, lay, d.vecParts.at(2)) == QStringList{QStringLiteral("2026-11-09 08:00:03.000"), QStringLiteral("103"), QStringLiteral("9"), QStringLiteral("S1"),
+                                                                QStringLiteral("配方甲"), QStringLiteral("OK"), QString(), QString(), QString(), QString(),
+                                                                QStringLiteral("-0.25"), QString()});
+    // 20261109 ZJH 列数处处一样（宽表）
+    for (const CpkPart& p : d.vecParts) CHECK(cpkDetailRow(d, lay, p).size() == cpkDetailHeader(d, lay).size());
+    // 20261109 ZJH 一件都没有：每条一列、表头照出
+    d.vecParts.clear();
+    CHECK(cpkDetailLayoutOf(d).vecWidth == QVector<int>{1, 1, 1, 1});
+}
+
+TEST_CASE("CPK4 file names: station, recipe when filtered, from-to to the minute, shift name or all shifts; Windows-illegal characters become _; a night shift across midnight; the detail sits next to the summary with the summary tag swapped for the detail tag") {
+    CpkExportData d;
+    d.strStation = QStringLiteral("S1");
+    d.nFromMs = at(2026, 11, 4, 0, 0);
+    d.nToMs = at(2026, 11, 10, 3, 30, 12);
+    CHECK(cpkExportDefaultName(d) == QStringLiteral("S1_20261104-0000-20261110-0330_全部班次_cpk汇总.csv"));
+    // 20261109 ZJH 本班：夜班从 11-09 20:00 跨零点到此刻
+    d.nFromMs = at(2026, 11, 9, 20, 0);
+    d.bShift = true;
+    d.shift = shift(QStringLiteral("夜班"), 20, 0, 8, 0);
+    CHECK(cpkExportDefaultName(d) == QStringLiteral("S1_20261109-2000-20261110-0330_夜班_cpk汇总.csv"));
+    // 20261109 ZJH 昨天：止是 23:59:59.999（含）→ 2359
+    d.bShift = false;
+    d.nFromMs = at(2026, 11, 9, 0, 0);
+    d.nToMs = at(2026, 11, 10, 0, 0) - 1;
+    CHECK(cpkExportDefaultName(d) == QStringLiteral("S1_20261109-0000-20261109-2359_全部班次_cpk汇总.csv"));
+    // 20261109 ZJH 配方筛了带上；工位 / 配方 / 班次名里的非法字符换掉，首尾空白与末尾句点去掉
+    d.strStation = QStringLiteral(" 工位<1> ");
+    d.strRecipe = QStringLiteral("A/B:C*?\"x|y\\z.");
+    d.bShift = true;
+    d.shift = shift(QStringLiteral("夜\t班"), 20, 0, 8, 0);
+    CHECK(cpkExportDefaultName(d) == QStringLiteral("工位_1__A_B_C___x_y_z_20261109-0000-20261109-2359_夜_班_cpk汇总.csv"));
+    CHECK(cpkExportFileNamePart(QString()) == QStringLiteral("_"));
+    CHECK(cpkExportFileNamePart(QStringLiteral(" . ")) == QStringLiteral("_"));
+    CHECK(cpkExportFileNamePart(QStringLiteral("abc. .")) == QStringLiteral("abc"));
+    CHECK(cpkExportFileNamePart(QStringLiteral("配方,甲 (1)")) == QStringLiteral("配方,甲 (1)"));   // 20261109 ZJH 逗号、括号、空格在文件名里合法：不动
+    // 20261109 ZJH 明细路径
+    CHECK(cpkExportDetailPath(QStringLiteral("C:/x/S1_20261109-0000-20261109-2359_全部班次_cpk汇总.csv")) == QStringLiteral("C:/x/S1_20261109-0000-20261109-2359_全部班次_cpk明细.csv"));
+    CHECK(cpkExportDetailPath(QStringLiteral("C:\\x y\\cpk汇总_cpk汇总.csv")) == QStringLiteral("C:\\x y\\cpk汇总_cpk明细.csv"));   // 20261109 ZJH 换最后一处、分隔符原样
+    CHECK(cpkExportDetailPath(QStringLiteral("C:/x/report.csv")) == QStringLiteral("C:/x/report_cpk明细.csv"));   // 20261109 ZJH 用户改了名
+    CHECK(cpkExportDetailPath(QStringLiteral("C:/x.d/report")) == QStringLiteral("C:/x.d/report_cpk明细"));      // 20261109 ZJH 没有扩展名（目录里的点不算）
+    CHECK(cpkExportDetailPath(QStringLiteral("report.v2.csv")) == QStringLiteral("report.v2_cpk明细.csv"));
+}
+
+TEST_CASE("CPK4 write: both files start with the UTF-8 BOM and use CRLF, commas quotes and newlines in names survive csvField, every part is a line, an existing detail file is overwritten; a missing folder or a cancel leaves no file and keeps old ones") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    CpkItem itA = cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径"));
+    itA.strName = QStringLiteral("直径,\"外\"\n圈");   // 20261109 ZJH 项名里有逗号、引号、换行
+    CpkExportData d;
+    d.strStation = QStringLiteral("=S1");               // 20261109 ZJH 像公式的工位名：csvField 加 '
+    d.strRecipe = QStringLiteral("配方,\"甲\"");
+    d.nFromMs = at(2026, 11, 9, 0, 0);
+    d.nToMs = at(2026, 11, 9, 23, 0);
+    d.vecQueryItems = {itA};
+    QVector<double> vecVals;
+    for (int i = 0; i < 1500; ++i) {   // 20261109 ZJH 多于一次取消检查的间隔
+        const double dV = 10.0 + (i % 7) * 0.01 - 0.03;
+        vecVals << dV;
+        d.vecParts << exportPart(d.nFromMs + i * 1000LL, static_cast<quint64>(i + 1), static_cast<quint64>(i + 1), i % 9 != 0, d.strRecipe, {{dV}});
+    }
+    d.vecRows = {exportRow(itA, spec(9.9, 10.1), vecVals)};
+    d.bTruncated = true;
+    d.nTruncFromMs = d.nFromMs;
+    const QString strSum = dir.filePath(cpkExportDefaultName(d));
+    const QString strDet = cpkExportDetailPath(strSum);
+    CHECK(strSum.endsWith(QStringLiteral("_配方,_甲__20261109-0000-20261109-2300_全部班次_cpk汇总.csv")));
+    {   // 20261109 ZJH 明细已存在：照样覆盖
+        QFile fOld(strDet);
+        REQUIRE(fOld.open(QIODevice::WriteOnly));
+        fOld.write("old");
+    }
+    std::atomic_bool bCancel{false};
+    QString strErr;
+    REQUIRE_MESSAGE(cpkWriteExport(d, strSum, strDet, bCancel, &strErr), strErr.toStdString());
+    QFile fRaw(strSum);
+    REQUIRE(fRaw.open(QIODevice::ReadOnly));
+    const QByteArray baSum = fRaw.readAll();
+    fRaw.close();
+    CHECK(baSum.startsWith("\xEF\xBB\xBF"));
+    CHECK(baSum.contains("\r\n"));
+    CHECK(baSum.contains(foundation::csvField(d.strRecipe).toUtf8()));
+    CHECK(baSum.contains(foundation::csvField(itA.strName).toUtf8()));
+    CHECK(baSum.contains("\"'=S1\""));
+    bool bBom = false;
+    const QVector<QStringList> vecSum = readCsv(strSum, &bBom);
+    CHECK(bBom);
+    REQUIRE(vecSum.size() == 2);   // 20261109 ZJH 表头 + 一项
+    CHECK(vecSum.at(0) == cpkSummaryHeader());
+    REQUIRE(vecSum.at(1).size() == cpkSummaryHeader().size());
+    CHECK(vecSum.at(1).value(sumCol("统计项")) == itA.strName);   // 20261109 ZJH 读回来原样
+    CHECK(vecSum.at(1).value(sumCol("配方")) == d.strRecipe);
+    CHECK(vecSum.at(1).value(sumCol("工位")) == QStringLiteral("'=S1"));
+    CHECK(vecSum.at(1).value(sumCol("n")) == QStringLiteral("1500"));
+    CHECK(vecSum.at(1).value(sumCol("Cpk")) == QString::number(d.vecRows.at(0).result.dCpk, 'g', 10));
+    CHECK(vecSum.at(1).value(sumCol("备注")).startsWith(QStringLiteral("超过 200000 件")));
+    const QVector<QStringList> vecDet = readCsv(strDet, &bBom);
+    CHECK(bBom);
+    REQUIRE(vecDet.size() == 1501);   // 20261109 ZJH 表头 + 每件一行（旧内容被覆盖）
+    CHECK(vecDet.at(0).value(6) == itA.strName + QStringLiteral(" (mm)"));
+    CHECK(vecDet.at(1).value(4) == d.strRecipe);
+    CHECK(vecDet.at(1).value(5) == QStringLiteral("NG"));
+    CHECK(vecDet.at(2).value(5) == QStringLiteral("OK"));
+    CHECK(vecDet.at(1500).value(1) == QStringLiteral("1500"));
+    CHECK(vecDet.at(1500).value(6) == QString::number(vecVals.last(), 'g', 10));
+    // 20261109 ZJH 目录不在：失败、说原因、不留文件
+    const QString strMissing = dir.filePath(QStringLiteral("no/such/x_cpk汇总.csv"));
+    strErr.clear();
+    CHECK_FALSE(cpkWriteExport(d, strMissing, cpkExportDetailPath(strMissing), bCancel, &strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK_FALSE(QFile::exists(strMissing));
+    CHECK_FALSE(QFile::exists(cpkExportDetailPath(strMissing)));
+    // 20261109 ZJH 取消（程序在退出）：两份都不动——之前的文件原样留着
+    const QByteArray baDetBefore = [&] { QFile f(strDet); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }();
+    d.vecRows[0].item.strName = QStringLiteral("改过的名字");
+    bCancel = true;
+    strErr.clear();
+    CHECK_FALSE(cpkWriteExport(d, strSum, strDet, bCancel, &strErr));
+    CHECK(strErr.contains(QStringLiteral("中断")));
+    CHECK([&] { QFile f(strSum); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }() == baSum);
+    CHECK([&] { QFile f(strDet); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }() == baDetBefore);
+    // 20261109 ZJH 一件都没有（明细循环一次不进）也看取消
+    CpkExportData dEmpty = d;
+    dEmpty.vecParts.clear();
+    CHECK_FALSE(cpkWriteExport(dEmpty, strSum, strDet, bCancel, &strErr));
+    CHECK([&] { QFile f(strSum); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }() == baSum);
+    // 20261109 ZJH 两份路径相同：拒
+    bCancel = false;
+    CHECK_FALSE(cpkWriteExport(d, strSum, strSum, bCancel, &strErr));
+    // 20261109 ZJH 目录里只有这两份（QSaveFile 的临时文件不留）
+    CHECK(QDir(dir.path()).entryList(QDir::Files).size() == 2);
 }

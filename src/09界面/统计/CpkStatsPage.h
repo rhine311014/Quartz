@@ -9,7 +9,10 @@
 // 数据：统计页查的是**记录库里的历史**（不接来件、不用页签数据层的实时合并）——读库函数同页签那一个（宿主从 CpkStore 拿），
 // 在本页自己的后台线程上跑（BackgroundIo）；换筛选条件当场作废在途的那一次（取消标志 + 代号）；超 20 万件截断并明说。
 // 只改统计项 / 规格时：统计项的取值变了（加了一条、改了节点）重查，只差规格当场重算（不重查）
+// 20261109 ZJH P4：顶行「导出 CSV…」——按页上此刻那一份（表上的行与那一次 computeCpk 的结果、按班次筛过的件）一次写两份 CSV（汇总 + 明细，CpkExport），
+// 只用系统另存框；写盘在页上第二条后台线程跑（与读库线程分开），没有件 / 查询在途 / 导出在途时置灰并悬停说原因；不加权限、不记审计（照系统页的记录导出）
 // ============================================================================
+#include "CpkExport.h"      // 20261109 ZJH P4：导出的快照与纯函数
 #include "CpkHistogram.h"   // 20261109 ZJH 直方图
 #include "CpkShifts.h"      // 20261109 ZJH 班次与时间段
 #include "CpkStats.h"       // 20261109 ZJH 读库请求 / 结果、能力计算
@@ -66,6 +69,13 @@ public:
     const QVector<CpkPart>& parts() const { return m_vecParts; }      // 20261109 ZJH 读回来、按班次筛过的件（时间升序；带件号、判定、配方）
     const QVector<vision::CpkItem>& queryItems() const { return m_vecItems; }   // 20261109 ZJH 与 parts() 里 vecValues 平行的统计项
     const QVector<vision::CpkItem>& rowItems() const { return m_vecRowItems; }  // 20261109 ZJH 汇总表各行的统计项（按「统计项」下拉筛过）
+    // ---- 20261109 ZJH P4 导出 ----
+    CpkExportData exportSnapshot() const;           // 20261109 ZJH 此刻页上那一份的快照（表上的行 + 那一次 computeCpk 的结果、件、截断；按值）
+    QString exportDefaultName() const;              // 20261109 ZJH 另存框里的缺省文件名（汇总；明细自动写在同一目录）
+    QString exportBlockedWhy() const;               // 20261109 ZJH 此刻不能导出的原因（能导 = 空；按钮置灰时的悬停就是它）
+    // 20261109 ZJH 导出到这个路径（汇总；明细在同一目录）：同按钮那条路，只是不弹另存框（用例口）。不能导 / 已在导交回假
+    bool exportTo(const QString& strSummaryPath);
+    bool exporting() const { return m_bExporting; } // 20261109 ZJH 有导出在途
 
     // ---- 用例口（与用户看到 / 点到的同一份）----
     QComboBox* periodCombo() const { return m_pPeriod; }    // 20261109 ZJH 时间段
@@ -78,6 +88,7 @@ public:
     QPushButton* backButton() const { return m_pBtnBack; }  // 20261109 ZJH 「返回」
     QPushButton* undoButton() const { return m_pBtnUndo; }  // 20261109 ZJH 「撤销」
     QPushButton* redoButton() const { return m_pBtnRedo; }  // 20261109 ZJH 「重做」
+    QPushButton* exportButton() const { return m_pBtnExport; }   // 20261109 ZJH P4：「导出 CSV…」
     int rowCount() const;                                   // 20261109 ZJH 汇总表行数
     QString cellText(int nRow, Column eCol) const;          // 20261109 ZJH 某格的字（越界 = 空）
     QColor rowColor(int nRow) const;                        // 20261109 ZJH 这一行的字色（跟主题的缺省 = 无效色）
@@ -86,7 +97,7 @@ public:
     QString noteText() const;                               // 20261109 ZJH 提示行（读库中 / 出错 / 截断 / 没有件 / 未填规格 / 从几点起才有数据；没有 = 空）
     QString queryText() const;                              // 20261109 ZJH 说明行（工位 · 配方 · 时间段 · 班次 · 几件）
     bool loading() const { return m_bLoading; }             // 20261109 ZJH 有查询在途
-    bool idle() const;                                      // 20261109 ZJH 没有在途查询、后台没有活（用例等它）
+    bool idle() const;                                      // 20261109 ZJH 没有在途查询、后台没有活（用例等它；20261109 ZJH P4：也没有在途导出）
     CpkFetchRequest lastRequest() const { return m_query.req; }   // 20261109 ZJH 上一次发出去的读库请求（用例核时刻段、配方、工位）
     int lastShiftFilter() const { return m_query.nShift; }        // 20261109 ZJH 上一次查询读回来后按哪一班留（-1 = 不筛）
     int fetchCount() const { return m_nFetches; }                 // 20261109 ZJH 发过几次读库（用例核「只改规格不重查」）
@@ -114,6 +125,13 @@ private:
     QVector<vision::CpkItem> stationItems() const;     // 20261109 ZJH 此刻工位的统计项（方案里现读）
     QString itemsSignature() const;                    // 20261109 ZJH 此刻工位统计项的取值签名（种类 + 节点 + 键：变了才重查）
     qint64 nowMs() const;                              // 20261109 ZJH 墙钟毫秒（假钟 / 系统钟）
+    // ---- 20261109 ZJH P4 导出 ----
+    void onExportClicked();                            // 20261109 ZJH 点「导出 CSV…」：取快照 → 另存框 → 开导
+    bool startExport(const CpkExportData& snap, const QString& strSummaryPath);   // 20261109 ZJH 在导出线程上写两份（快照按值带进去）
+    // 20261109 ZJH 导出收尾（界面线程）：放开按钮、提示行说导了几件与两份路径 / 没成的原因
+    void finishExport(bool bOk, const QString& strSummary, const QString& strDetail, int nParts, const QString& strWhy);
+    void syncExportButton();                           // 20261109 ZJH 按此刻的状态摆按钮（可点 / 置灰 + 悬停说原因）
+    void refreshNote();                                // 20261109 ZJH 提示行 = 数据那几句（recompute 记下）+ 导出那一句
 
     vision::Solution& m_sol;                    // 20261109 ZJH 方案（组合根那一份）
     CpkFetchFn m_fnFetch;                       // 20261109 ZJH 读库函数（空 = 库没开）
@@ -133,8 +151,16 @@ private:
     CpkFetchResult m_res;                        // 20261109 ZJH 读回来的结果（出错原因、截断标志）
     bool m_bHasResult = false;                   // 20261109 ZJH 至少回来过一次
     QVector<vision::CpkItem> m_vecRowItems;      // 20261109 ZJH 汇总表各行的统计项（与行平行）
+    QVector<vision::CpkSpec> m_vecRowSpecs;      // 20261109 ZJH P4：汇总表各行的规格（与行平行；导出原样拷）
+    QVector<CpkResult> m_vecRowResults;          // 20261109 ZJH P4：汇总表各行那一次 computeCpk 的结果（导出原样拷：表上的数与文件里的数同源）
+    QString m_strDataNote;                       // 20261109 ZJH P4：提示行里数据那几句（recompute 算好记下）
+    // ---- 20261109 ZJH P4 导出 ----
+    bool m_bExporting = false;                   // 20261109 ZJH 有导出在途
+    QString m_strExportNote;                     // 20261109 ZJH 提示行里导出那一句（正在导出 / 已导出 / 没成；换筛选重查时清掉，在导时留着）
+    QString m_strExportDir;                      // 20261109 ZJH 上一次导出的目录（另存框从这里开；本次运行内记着）
     // ---- 部件 ----
     QPushButton* m_pBtnBack = nullptr;    // 20261109 ZJH 「返回」
+    QPushButton* m_pBtnExport = nullptr;  // 20261109 ZJH P4：「导出 CSV…」
     QPushButton* m_pBtnUndo = nullptr;    // 20261109 ZJH 「撤销」（生产态才露）
     QPushButton* m_pBtnRedo = nullptr;    // 20261109 ZJH 「重做」（同上）
     QComboBox* m_pPeriod = nullptr;       // 20261109 ZJH 时间段
@@ -154,6 +180,8 @@ private:
     SpcChart* m_pIChart = nullptr;        // 20261109 ZJH 单值图
     SpcChart* m_pMrChart = nullptr;       // 20261109 ZJH 移动极差图
     CpkSettingsPanel* m_pSettings = nullptr;   // 20261109 ZJH CPK 设置（第三个实例）
+    // 20261109 ZJH P4：导出线程（第一次导出才起；与读库线程分开：写 20 万件时换筛选照样能查）。同下面那条：放在最后、比部件先析构
+    std::unique_ptr<BackgroundIo> m_pExportIo;
     std::unique_ptr<BackgroundIo> m_pIo;  // 20261109 ZJH 后台读库线程（最后声明 = 最先析构：收尾不再碰上面的成员）
 };
 

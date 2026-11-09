@@ -16,6 +16,9 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDateTimeEdit>
+#include <QDir>          // 20261109 ZJH P4：另存框的起始目录、提示行里的路径
+#include <QFileDialog>   // 20261109 ZJH P4：系统另存框（不另弹自定义窗口）
+#include <QFileInfo>     // 20261109 ZJH P4：记下导出的目录
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -70,6 +73,11 @@ CpkStatsPage::CpkStatsPage(vision::Solution& sol, QWidget* pParent) : QWidget(pP
     pTop->addWidget(new InfoTip(tr("查记录库里的历史件：按时间段、班次、配方、工位筛，算 Cp / Cpk / Pp / Ppk，画直方图与单值 / 移动极差图。"
                                    "统计项与本配方的规格在下面「CPK 统计项」里改：改了就生效、每一步都能撤销（生产态用本页右上的撤销 / 重做）"), this), 0, Qt::AlignVCenter);
     pTop->addStretch(1);                                              // 20261109 ZJH 余宽推开
+    // 20261109 ZJH P4：「导出 CSV…」——一次写两份（汇总 + 明细），两态都露；置灰时悬停说原因（syncExportButton）
+    m_pBtnExport = new QPushButton(themedIcon(QString::fromLatin1(icons::kExport)), tr("导出 CSV…"), this);
+    m_pBtnExport->setObjectName(QStringLiteral("cpkStatsExport"));    // 20261109 ZJH 用例按名字找
+    connect(m_pBtnExport, &QPushButton::clicked, this, &CpkStatsPage::onExportClicked);   // 20261109 ZJH 取快照 → 另存框 → 后台写
+    pTop->addWidget(m_pBtnExport);                                    // 20261109 ZJH 右上，撤销 / 重做左边
     m_pBtnUndo = new QPushButton(themedIcon(QString::fromLatin1(icons::kUndo)), tr("撤销"), this);   // 20261109 ZJH 「撤销」（生产态才露：调机态用顶栏那一对）
     m_pBtnUndo->setObjectName(QStringLiteral("cpkStatsUndo"));        // 20261109 ZJH 用例按名字找
     connect(m_pBtnUndo, &QPushButton::clicked, this, [this] { emit undoRequested(true); });   // 20261109 ZJH 交宿主走顶栏同一条路
@@ -144,6 +152,7 @@ CpkStatsPage::CpkStatsPage(vision::Solution& sol, QWidget* pParent) : QWidget(pP
     m_pNote->setTextFormat(Qt::PlainText);                            // 20261109 ZJH 出错原因可能带路径：纯文本
     m_pNote->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // 20261109 ZJH 横向不报最小宽
     applyFontRole(m_pNote, FontRole::Caption);                        // 20261109 ZJH 辅助字号
+    m_pNote->setTextInteractionFlags(Qt::TextSelectableByMouse);      // 20261109 ZJH P4：导出完成那一句带两份路径，鼠标选中能复制（同记录导出的结果行）
     m_pNote->hide();                                                  // 20261109 ZJH 没话说时藏起
     pRight->addWidget(m_pNote);                                       // 20261109 ZJH 说明行下面
     m_pTableStack = new QStackedWidget(this);                         // 20261109 ZJH 表 / 空状态
@@ -234,6 +243,7 @@ CpkStatsPage::CpkStatsPage(vision::Solution& sol, QWidget* pParent) : QWidget(pP
 CpkStatsPage::~CpkStatsPage() {
     if (m_pCancel) m_pCancel->store(true);   // 20261109 ZJH 读库函数逐行看它，尽快交回
     if (m_pIo) m_pIo->shutdown();            // 20261109 ZJH 限时停
+    if (m_pExportIo) m_pExportIo->shutdown();   // 20261109 ZJH P4：在导的那一份看到停止标志就作废（两份都不提交，不留半截文件）
 }
 
 // 20261109 ZJH 接上读库函数
@@ -345,6 +355,7 @@ qint64 CpkStatsPage::nowMs() const { return m_fnClock ? m_fnClock() : QDateTime:
 
 // 20261109 ZJH 按此刻的筛选查一次（作废在途的那一次）
 void CpkStatsPage::requery() {
+    if (!m_bExporting) m_strExportNote.clear();     // 20261109 ZJH P4：上一次导出的结论说的是上一份数据，换筛选就清掉；在导时留着「正在导出」（导的是快照，照样写完）
     ++m_nGen;                                       // 20261109 ZJH 新一代：之前在途的回来作废
     if (m_pCancel) m_pCancel->store(true);          // 20261109 ZJH 在途那一次尽快交回
     m_pCancel.reset();                              // 20261109 ZJH 不再记它
@@ -423,6 +434,8 @@ void CpkStatsPage::recompute() {
     const QString strOnly = m_pItem->currentData().toString();  // 20261109 ZJH 只看哪一条（空 = 全部）
     const QString strKeepId = selectedRow() >= 0 && selectedRow() < m_vecRowItems.size() ? m_vecRowItems.at(selectedRow()).strId : QString();   // 20261109 ZJH 重填后选回同一条
     m_vecRowItems.clear();                                       // 20261109 ZJH 行从头排
+    m_vecRowSpecs.clear();                                       // 20261109 ZJH P4：与行平行的规格
+    m_vecRowResults.clear();                                     // 20261109 ZJH P4：与行平行的能力数字（导出原样拷）
     QStringList lstNoSpec;                                       // 20261109 ZJH 未填规格的项（提示行点名）
     QStringList lstSince;                                        // 20261109 ZJH 这一段里从中途才有数据的工具字段（提示行点名）
     {
@@ -461,6 +474,8 @@ void CpkStatsPage::recompute() {
                 m_pTable->setItem(nRow, c, pItem);                       // 20261109 ZJH 放进表
             }
             m_vecRowItems.push_back(item);                               // 20261109 ZJH 这一行是哪一条
+            m_vecRowSpecs.push_back(spec);                               // 20261109 ZJH P4：这一行用的规格
+            m_vecRowResults.push_back(r);                                // 20261109 ZJH P4：这一行的字就是从它来的（导出不另算）
             ++nRow;                                                      // 20261109 ZJH 下一行
         }
         int nSel = 0;                                                    // 20261109 ZJH 要选的行（缺省第一行）
@@ -501,10 +516,9 @@ void CpkStatsPage::recompute() {
         if (!lstNoSpec.isEmpty()) lstNote << tr("未填规格：%1——只出 n / 均值 / σ，在下面「CPK 统计项」里填 USL / LSL").arg(lstNoSpec.join(tr("、")));   // 20261109 ZJH 未填规格
         lstNote += lstSince;                                             // 20261109 ZJH 从几点起才有数据
     }
-    const QString strNote = lstNote.join(QLatin1Char('\n'));             // 20261109 ZJH 一行一句
-    m_pNote->setText(strNote);                                           // 20261109 ZJH 字
-    m_pNote->setToolTip(strNote);                                        // 20261109 ZJH 窄了悬停看全
-    m_pNote->setVisible(!strNote.isEmpty());                             // 20261109 ZJH 有话才露
+    m_strDataNote = lstNote.join(QLatin1Char('\n'));                     // 20261109 ZJH 一行一句（P4：先记下，导出那一句另接在后面）
+    refreshNote();                                                       // 20261109 ZJH P4：数据那几句 + 导出那一句
+    syncExportButton();                                                  // 20261109 ZJH P4：表 / 件 / 在途变了，导出按钮跟着
     showSelected();                                                      // 20261109 ZJH 图跟着选中那一行
 }
 
@@ -633,7 +647,127 @@ QString CpkStatsPage::noteText() const { return m_pNote->isHidden() ? QString() 
 // 20261109 ZJH 用例：说明行
 QString CpkStatsPage::queryText() const { return m_pQuery->text(); }
 
-// 20261109 ZJH 没有在途查询、后台没有活
-bool CpkStatsPage::idle() const { return !m_bLoading && (!m_pIo || m_pIo->idle()); }
+// 20261109 ZJH 没有在途查询、后台没有活（P4：也没有在途导出）
+bool CpkStatsPage::idle() const {
+    return !m_bLoading && !m_bExporting && (!m_pIo || m_pIo->idle()) && (!m_pExportIo || m_pExportIo->idle());   // 20261109 ZJH 四样都闲
+}
+
+// ============================================================================
+// 20261109 ZJH P4 导出（设计「P4 定」）
+// ============================================================================
+
+// 20261109 ZJH 此刻页上那一份的快照：表上的行（统计项、规格、那一次 computeCpk 的结果）、按班次筛过的件、与件里各值平行的查询统计项、截断
+CpkExportData CpkStatsPage::exportSnapshot() const {
+    CpkExportData d;                                              // 20261109 ZJH 结果
+    d.strStation = m_query.req.strStation;                        // 20261109 ZJH 工位（上一次查询的）
+    d.strRecipe = m_query.req.strRecipe;                          // 20261109 ZJH 配方筛（空 = 全部）
+    d.nFromMs = m_query.req.nFromMs;                              // 20261109 ZJH 起（含）
+    d.nToMs = m_query.req.nToMs;                                  // 20261109 ZJH 止（含）
+    d.bShift = m_query.nShift >= 0 && m_query.nShift < m_shifts.size();   // 20261109 ZJH 按班筛了（本班 / 选了某一班）
+    if (d.bShift) d.shift = m_shifts.at(m_query.nShift);          // 20261109 ZJH 那一班（名字进文件名、名字 + 起止进汇总）
+    for (int i = 0; i < m_vecRowItems.size() && i < m_vecRowSpecs.size() && i < m_vecRowResults.size(); ++i) {   // 20261109 ZJH 逐行（三张表平行）
+        CpkExportRow row;                                         // 20261109 ZJH 一行
+        row.item = m_vecRowItems.at(i);                           // 20261109 ZJH 统计项
+        row.spec = m_vecRowSpecs.at(i);                           // 20261109 ZJH 规格
+        row.result = m_vecRowResults.at(i);                       // 20261109 ZJH 表上那一次的结果（不另算）
+        d.vecRows.push_back(row);                                 // 20261109 ZJH 收下
+    }
+    d.vecQueryItems = m_vecItems;                                 // 20261109 ZJH 与件里各值平行的统计项
+    d.vecParts = m_vecParts;                                      // 20261109 ZJH 按班次筛过的件（隐式共享：拷得起，之后页上换数据也不影响它）
+    d.bTruncated = m_bHasResult && m_res.bTruncated && !m_res.vecParts.isEmpty();   // 20261109 ZJH 截断了（同提示行的判据）
+    if (d.bTruncated) d.nTruncFromMs = m_res.vecParts.first().nTsMs;   // 20261109 ZJH 留下的最早一件（班次筛之前，同提示行）
+    return d;                                                     // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH 另存框里的缺省文件名
+QString CpkStatsPage::exportDefaultName() const { return cpkExportDefaultName(exportSnapshot()); }
+
+// 20261109 ZJH 此刻不能导出的原因（先后：在导 → 在查 → 没有统计项 → 没有件）
+QString CpkStatsPage::exportBlockedWhy() const {
+    if (m_bExporting) {                                          // 20261109 ZJH 上一份还在写
+        return tr("正在导出上一份：写完再导");
+    }
+    if (m_bLoading) {                                            // 20261109 ZJH 查询在途：表上的数还不是这一段的
+        return tr("正在读记录库：读完再导出");
+    }
+    if (m_vecRowItems.isEmpty()) {                               // 20261109 ZJH 这个工位没有统计项：没有汇总的行
+        return tr("这个工位还没有统计项：没有可导出的");
+    }
+    if (!m_bHasResult || !m_res.bOk || m_vecParts.isEmpty()) {   // 20261109 ZJH 查不了 / 读不成 / 这一段一件没有
+        return tr("这段时间里没有件：没有可导出的（换一个时间段、班次或配方）");
+    }
+    return QString();   // 20261109 ZJH 能导
+}
+
+// 20261109 ZJH 按此刻的状态摆按钮
+void CpkStatsPage::syncExportButton() {
+    const QString strWhy = exportBlockedWhy();   // 20261109 ZJH 不能导的原因
+    m_pBtnExport->setEnabled(strWhy.isEmpty());   // 20261109 ZJH 能导才可点
+    // 20261109 ZJH 悬停：能导说导什么；不能导说为什么
+    m_pBtnExport->setToolTip(strWhy.isEmpty() ? tr("按此刻的筛选导出两份 CSV：汇总（每项一行，与表上同一份数）与明细（每件一行）；明细写在汇总旁边") : strWhy);
+}
+
+// 20261109 ZJH 提示行 = 数据那几句 + 导出那一句
+void CpkStatsPage::refreshNote() {
+    QStringList lst;                                                   // 20261109 ZJH 逐句
+    if (!m_strDataNote.isEmpty()) lst << m_strDataNote;                // 20261109 ZJH 数据那几句（读库中 / 截断 / 没有件 / 未填规格……）
+    if (!m_strExportNote.isEmpty()) lst << m_strExportNote;            // 20261109 ZJH 导出那一句（正在导出 / 已导出 / 没成）
+    const QString strNote = lst.join(QLatin1Char('\n'));               // 20261109 ZJH 一行一句
+    m_pNote->setText(strNote);                                         // 20261109 ZJH 字
+    m_pNote->setToolTip(strNote);                                      // 20261109 ZJH 窄了悬停看全
+    m_pNote->setVisible(!strNote.isEmpty());                           // 20261109 ZJH 有话才露
+}
+
+// 20261109 ZJH 点「导出 CSV…」
+void CpkStatsPage::onExportClicked() {
+    if (!exportBlockedWhy().isEmpty()) return;                        // 20261109 ZJH 置灰时点不到；防御
+    const CpkExportData snap = exportSnapshot();                      // 20261109 ZJH 点下那一刻的快照（另存框开着期间页上的变化不影响它）
+    const QString strDir = m_strExportDir.isEmpty() ? QDir::homePath() : m_strExportDir;   // 20261109 ZJH 从上一次导出的目录开（第一次在用户目录）
+    // 20261109 ZJH 系统另存框（不另弹自定义窗口）：选的是汇总文件，明细自动写在旁边
+    const QString strFile = QFileDialog::getSaveFileName(this, tr("导出 CPK 统计（选汇总文件，明细自动写在同一目录）"), QDir(strDir).filePath(cpkExportDefaultName(snap)),
+                                                         QStringLiteral("CSV (*.csv)"));
+    if (strFile.isEmpty()) return;                                    // 20261109 ZJH 取消：不导
+    startExport(snap, strFile);                                       // 20261109 ZJH 后台写
+}
+
+// 20261109 ZJH 用例口：同按钮那条路，不弹另存框
+bool CpkStatsPage::exportTo(const QString& strSummaryPath) {
+    if (!exportBlockedWhy().isEmpty()) return false;     // 20261109 ZJH 不能导（原因同按钮悬停）
+    return startExport(exportSnapshot(), strSummaryPath);   // 20261109 ZJH 此刻的快照
+}
+
+// 20261109 ZJH 在导出线程上写两份
+bool CpkStatsPage::startExport(const CpkExportData& snap, const QString& strSummaryPath) {
+    if (m_bExporting || strSummaryPath.isEmpty()) return false;   // 20261109 ZJH 已在导 / 没给路径
+    const QString strSum = strSummaryPath;                        // 20261109 ZJH 汇总
+    const QString strDet = cpkExportDetailPath(strSum);           // 20261109 ZJH 明细（同目录、「cpk汇总」换「cpk明细」）
+    m_strExportDir = QFileInfo(strSum).absolutePath();            // 20261109 ZJH 下次另存框从这里开
+    m_bExporting = true;                                          // 20261109 ZJH 在导
+    m_strExportNote = tr("正在导出 2 份 CSV（%1 件）…").arg(snap.vecParts.size());   // 20261109 ZJH 提示行说在做
+    if (!m_pExportIo) m_pExportIo = std::make_unique<BackgroundIo>(QStringLiteral("CpkStatsExport"));   // 20261109 ZJH 第一次导出才起线程
+    CpkStatsPage* pSelf = this;   // 20261109 ZJH 只带进收尾（收尾在界面线程跑、本页析构之后不跑：BackgroundIo 的约定）；活里不碰它
+    // 20261109 ZJH 活：只碰按值抓进去的快照与路径；看停止标志（程序退出时作废，不留半截文件）
+    m_pExportIo->post([pSelf, snap, strSum, strDet](const std::atomic_bool& bShutdown) -> BackgroundIo::Done {
+        QString strErr;                                                                // 20261109 ZJH 没成的原因
+        const bool bOk = cpkWriteExport(snap, strSum, strDet, bShutdown, &strErr);    // 20261109 ZJH 写两份
+        const int nParts = static_cast<int>(snap.vecParts.size());                     // 20261109 ZJH 几件
+        return [pSelf, bOk, strSum, strDet, nParts, strErr] { pSelf->finishExport(bOk, strSum, strDet, nParts, strErr); };   // 20261109 ZJH 收尾回界面线程
+    }, [pSelf, strSum, strDet](const QString& strWhy) {           // 20261109 ZJH 活抛了异常（不该发生）：当成没成
+        pSelf->finishExport(false, strSum, strDet, 0, strWhy);    // 20261109 ZJH 照常收尾（放开按钮）
+    });
+    refreshNote();                                  // 20261109 ZJH 提示行说在导
+    syncExportButton();                             // 20261109 ZJH 置灰（在导）
+    return true;                                    // 20261109 ZJH 开导了
+}
+
+// 20261109 ZJH 导出收尾（界面线程）
+void CpkStatsPage::finishExport(bool bOk, const QString& strSummary, const QString& strDetail, int nParts, const QString& strWhy) {
+    m_bExporting = false;   // 20261109 ZJH 导完了
+    // 20261109 ZJH 成了：几件 + 两份全路径各一行（明细已存在时是覆盖的）；没成：原因
+    m_strExportNote = bOk ? tr("已导出 2 份（%1 件）：\n%2\n%3").arg(nParts).arg(QDir::toNativeSeparators(strSummary), QDir::toNativeSeparators(strDetail))
+                          : tr("导出没成：%1").arg(strWhy);
+    refreshNote();                            // 20261109 ZJH 提示行跟上
+    syncExportButton();                       // 20261109 ZJH 放开按钮
+}
 
 }   // namespace quartz::ui

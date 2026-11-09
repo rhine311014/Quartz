@@ -20079,6 +20079,29 @@ Right-click: Start / Stop / Remove</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::CpkExport</name>
+        <message>
+            <source>汇总与明细的文件路径不对</source>
+            <translation>The summary and detail file paths are not valid</translation>
+        </message>
+        <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>导出被中断（程序在退出）：没有写任何文件</source>
+            <translation>Export interrupted (the program is closing): no file was written</translation>
+        </message>
+        <message>
+            <source>写 %1 失败：%2（两份都没写）</source>
+            <translation>Writing %1 failed: %2 (neither file was written)</translation>
+        </message>
+        <message>
+            <source>明细已写成（%1），汇总没写成：%2</source>
+            <translation>The detail file was written (%1) but the summary was not: %2</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::CpkHistogramView</name>
         <message>
             <source>暂无数据</source>
@@ -20392,6 +20415,10 @@ spec [%7, %8] · target %9</translation>
             <translation>Historical parts from the record database: filter by period, shift, recipe and station, compute Cp / Cpk / Pp / Ppk, plot a histogram and individual / moving range charts. The items and this recipe's limits are changed under CPK items below: changes apply at once and every step can be undone (in production use the undo / redo at the top right of this page)</translation>
         </message>
         <message>
+            <source>导出 CSV…</source>
+            <translation>Export CSV…</translation>
+        </message>
+        <message>
             <source>撤销</source>
             <translation>Undo</translation>
         </message>
@@ -20578,6 +20605,46 @@ spec [%7, %8] · target %9</translation>
         <message>
             <source>%1（当前）</source>
             <translation>%1 (current)</translation>
+        </message>
+        <message>
+            <source>正在导出上一份：写完再导</source>
+            <translation>Exporting the previous one: wait until it is written</translation>
+        </message>
+        <message>
+            <source>正在读记录库：读完再导出</source>
+            <translation>Reading the record database: export once it has finished</translation>
+        </message>
+        <message>
+            <source>这个工位还没有统计项：没有可导出的</source>
+            <translation>This station has no statistic items yet: nothing to export</translation>
+        </message>
+        <message>
+            <source>这段时间里没有件：没有可导出的（换一个时间段、班次或配方）</source>
+            <translation>No parts in this period: nothing to export (try another period, shift or recipe)</translation>
+        </message>
+        <message>
+            <source>按此刻的筛选导出两份 CSV：汇总（每项一行，与表上同一份数）与明细（每件一行）；明细写在汇总旁边</source>
+            <translation>Export two CSV files for the current filter: a summary (one line per item, the same numbers as the table) and a detail file (one line per part), written next to the summary</translation>
+        </message>
+        <message>
+            <source>导出 CPK 统计（选汇总文件，明细自动写在同一目录）</source>
+            <translation>Export CPK statistics (choose the summary file; the detail file is written to the same folder)</translation>
+        </message>
+        <message>
+            <source>正在导出 2 份 CSV（%1 件）…</source>
+            <translation>Exporting 2 CSV files (%1 parts)...</translation>
+        </message>
+        <message>
+            <source>已导出 2 份（%1 件）：
+%2
+%3</source>
+            <translation>Exported 2 files (%1 parts):
+%2
+%3</translation>
+        </message>
+        <message>
+            <source>导出没成：%1</source>
+            <translation>Export failed: %1</translation>
         </message>
     </context>
     <context>

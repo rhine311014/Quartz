@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-11-10]
+
+### 00:27 - CPK 统计第四段（导出 CSV）
+- **修改文件**: `src/00工程底座/CsvField.h/.cpp`（新增）、`00工程底座/CMakeLists.txt`、`src/10应用/存储/RecordExport.h/.cpp`、`src/09界面/统计/CpkExport.h/.cpp`（新增）、`统计/CpkStatsPage.h/.cpp`、`09界面/CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 统计页顶行「导出 CSV…」一次写两份：汇总（每项一行，数原样取表上那一次 computeCpk，不另算）与明细（一件一行的宽表，分穴的项展开成「项名#k」）。数据是点按钮那一刻页上的快照，按值拷进页上第二条后台线程；QSaveFile 明细先提交、成了再提交汇总，失败 / 退出都不留半截文件。没有件、查询在途、导出在途时置灰并悬停说原因。截断说明写在每行的「备注」列。csvField 从 10应用 下沉到 00工程底座（只此一份，老名字留转发）。界面场景 cpkp4 里几处取下标改成取值（行数不对时变红，不弹 Debug 断言框挂住）
+- **关联功能**: CPK 统计（统计页导出）
+
 ## [2026-11-09]
 
 ### 21:52 - 合入模型框旋转（R1）
