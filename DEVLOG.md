@@ -2,6 +2,12 @@
 
 ## [2026-11-09]
 
+### 21:52 - 合入模型框旋转（R1）
+- **修改文件**: `src/01视觉内核/abi/ModelBox.h`（新增）、`abi/CMakeLists.txt`、`取样/RoiBase.cpp`、`TouchObjects.cpp`、`src/06检测工具/02形状匹配/ShapeMatchParams.h/.cpp`、`ShapeMatchTool.h/.cpp`、`33灰度匹配/NccMatchParams.h/.cpp`、`NccMatchTool.h/.cpp`、`34形变匹配/DeformableMatchParams.h/.cpp`、`DeformableMatchTool.h/.cpp`、`06检测工具/README.md`、`src/09界面/模板制作/TemplateAuto.cpp`、`TemplateCandidate.h/.cpp`、`TemplatePage.h/.cpp`、`节点设置/ModelHealth.cpp`、`ModelSetup.cpp`、`NodeSetupWindow.cpp`、`TemplateArtifacts.cpp`、`TemplateList.cpp`、`运行画面/ViewGeometry.cpp`、`src/tests/TestModelBoxRotate.cpp`（新增）、`CMakeLists.txt`、`TestAsmUi.cpp`、`TestPropertyModel.cpp`、`TestShapeMatch.cpp`、`TestTemplateArtifacts.cpp`、`resources/i18n/tools_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-09 15:45「这个矩形不能旋转」（对位 ③ 产品 Mark 模板页）：轮廓 / 灰度 / 形变三种匹配的模型框能转，搜索框照旧轴向。另开工作树并行做（ui-rotbox f5886fda），这里 `--no-ff` 合入。模型框存 rect2 五键（row / col / phi / len1 / len2），老四键原样读写、转角 0 走老路 gen_rectangle1，老配方逐位不变；转了的框训练走 gen_rectangle2，参考点钉在框中心；手柄、摘要、体检、多模板清单、模板窗格都认转框
+- **关联功能**: 模板页、三种匹配工具
+
 ### 21:47 - CPK 统计第三段（统计页与班次）
 - **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`、`src/07适配层/AppSettings.h/.cpp`、`src/09界面/CMakeLists.txt`、`主题/IconNames.h`、`系统页/SystemSettingsPage.h/.cpp`、`统计/CpkStatsPage.h/.cpp`（新增）、`CpkShifts.h/.cpp`（新增）、`CpkHistogram.h/.cpp`（新增）、`CpkPanel.h/.cpp`、`CpkStats.h`、`CpkStore.h/.cpp`、`运行画面/RunWindow.h/.cpp`、`TopBar.h/.cpp`、`src/10应用/AssemblyAssembler.cpp`、`SolutionAssembler.h/.cpp`、`main.cpp`、`存储/CpkRecords.cpp`、`PersistService.cpp`、`src/tests/TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`TestCpk.cpp`、`TestCpkRecords.cpp`、`TestPersistService.cpp`、`TestUiDesignerUi.cpp`、`resources/icons/chart-column.svg`（新增）、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
 - **修改类型**: 新增
