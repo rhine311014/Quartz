@@ -11,7 +11,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRectF>          // 20261109 ZJH T4：遮挡块（像素矩形）
 #include <QTemporaryDir>
+#include <cmath>           // 20261109 ZJH T4：std::hypot
 using namespace quartz::ui;
 using namespace quartz::vision;
 using namespace HalconCpp;
@@ -775,4 +777,86 @@ TEST_CASE("CalibWizardLogic: T3 认板型提示——已改好（无码规则板
         CHECK(static_cast<int>(arr[i]) == i);
         CHECK(calibBoardTypeName(arr[i]) == lstNames[i]);
     }
+}
+
+// 20261109 ZJH T4（用户 11-09「倾斜后都找不到」）：找板结果画在图上——没找到时用警示色（Ng）画出找到的那片格（一眼看出缺在哪一角）；
+// Halcon 风格圆点板部分找到时，找到的照旧绿、缺的格位落在图内的画红叉
+TEST_CASE("CalibWizardLogic: T4 图上画出已经找到的圆——没找到用警示色画最大那片格，部分找到缺的格位画红叉") {
+    using quartz::abi::OverlayColor;
+    using quartz::abi::OverlayItem;
+    using quartz::abi::OverlayKind;
+    // 20261109 ZJH ① 没找到、带回最大那片格 3 个点：3 个警示色小圆 + 一行红字
+    CalibBoardFindResult ng;
+    ng.strError = QStringLiteral("板没拍全：找到 3 个排成格的圆点，要 4 个");
+    ng.vecCluster = {QPointF(100, 50), QPointF(130, 50), QPointF(100, 80)};
+    int nNgCircles = 0, nNgText = 0, nOther = 0;   // 20261109 ZJH 警示色小圆、红字、别的
+    for (const OverlayItem& it : calibFindOverlays(ng, CalibWizardMode::GridBoard, 800, CalibGridBoardType::HalconCircle)) {
+        if (it.kind == OverlayKind::Circle && it.color == OverlayColor::Ng) {
+            ++nNgCircles;
+            CHECK(ng.vecCluster.contains(QPointF(it.dCol, it.dRow)));   // 20261109 ZJH 圆心就是找到的点（x = 列、y = 行）
+        } else if (it.kind == OverlayKind::Text && it.color == OverlayColor::Ng && it.strText.contains(ng.strError)) {
+            ++nNgText;
+        } else {
+            ++nOther;
+        }
+    }
+    CHECK(nNgCircles == 3);
+    CHECK(nNgText == 1);
+    CHECK(nOther == 0);
+    // 20261109 ZJH ② 部分找到：2 个点绿圈、1 个缺位红叉（两笔折线，交点在缺位上）、一行绿字带「板没拍全」
+    CalibBoardFindResult part;
+    part.bOk = true;
+    part.bPartial = true;
+    part.nMissing = 1;
+    part.vecPoints = {QPointF(100, 50), QPointF(130, 50)};
+    part.vecMissing = {QPointF(160, 50)};
+    part.strNote = QStringLiteral("板没拍全：用看得见的 2 / 3 个圆点");
+    int nOkCircles = 0, nNgLines = 0, nOkText = 0;   // 20261109 ZJH 绿圈、红叉的笔数、绿字
+    for (const OverlayItem& it : calibFindOverlays(part, CalibWizardMode::GridBoard, 800, CalibGridBoardType::HalconCircle)) {
+        if (it.kind == OverlayKind::Circle && it.color == OverlayColor::Ok) ++nOkCircles;
+        if (it.kind == OverlayKind::Polyline && it.color == OverlayColor::Ng) {
+            ++nNgLines;
+            REQUIRE(it.pts.size() == 2);
+            const QPointF mid = (it.pts[0] + it.pts[1]) / 2.0;   // 20261109 ZJH 一笔的中点 = 叉的中心
+            CHECK(std::hypot(mid.x() - 160.0, mid.y() - 50.0) < 1e-9);
+        }
+        if (it.kind == OverlayKind::Text && it.color == OverlayColor::Ok && it.strText.contains(QStringLiteral("板没拍全"))) ++nOkText;
+    }
+    CHECK(nOkCircles == 2);
+    CHECK(nNgLines == 2);
+    CHECK(nOkText == 1);
+    // 20261109 ZJH ③ 真找一张：Halcon 风格 10 × 7、右下角那个圆连同到图右下角盖深 → 部分找到，69 个绿圈 + 缺的那一个在图内画红叉
+    quartz::test::SynthCamera cam;   // 20261109 ZJH 同 synthBoardImage
+    cam.dKappa = -2000.0;
+    quartz::test::SynthPose pose;
+    pose.dTz = 0.16; pose.dAlpha = 5.0; pose.dBeta = -5.0; pose.dGamma = 3.0;
+    CalibWizardInput in;
+    in.mode = CalibWizardMode::GridBoard;
+    in.gridBoard.eType = CalibGridBoardType::HalconCircle;
+    in.gridBoard.dPitchMm = 3.0;
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 8.0;
+    in.setup.dPixelSizeUm = 5.0;
+    const QVector<QPointF> vecTruth = quartz::test::synthTruthPoints(in.gridBoard, cam, pose);
+    REQUIRE(vecTruth.size() == 70);
+    const double dP = std::hypot(vecTruth[69].x() - vecTruth[68].x(), vecTruth[69].y() - vecTruth[68].y());   // 20261109 ZJH 那一角的圆心距
+    quartz::test::SynthScene scene;
+    scene.dNoiseSigma = 1.0;
+    scene.vecDarkBlocks = {QRectF(QPointF(vecTruth[69].x() - 0.4 * dP, vecTruth[69].y() - 0.4 * dP), QPointF(cam.nWidth, cam.nHeight))};
+    const CalibBoardFindResult r = calibFindBoardOne(in, quartz::test::renderSynthBoard(in.gridBoard, cam, pose, scene, nullptr));
+    INFO(r.strError.toStdString(), " | ", r.strNote.toStdString());
+    REQUIRE(r.bOk);
+    CHECK(r.bPartial);
+    CHECK(r.vecPoints.size() == 69);
+    REQUIRE(r.vecMissing.size() == 1);
+    CHECK(std::hypot(r.vecMissing[0].x() - vecTruth[69].x(), r.vecMissing[0].y() - vecTruth[69].y()) < 1.0);
+    CHECK(calibFindNote(r, CalibWizardMode::GridBoard, CalibGridBoardType::HalconCircle).contains(QStringLiteral("板没拍全：用看得见的 69 / 70 个圆点")));
+    nOkCircles = 0;
+    nNgLines = 0;
+    for (const OverlayItem& it : calibFindOverlays(r, CalibWizardMode::GridBoard, cam.nWidth, CalibGridBoardType::HalconCircle)) {
+        if (it.kind == OverlayKind::Circle && it.color == OverlayColor::Ok) ++nOkCircles;
+        if (it.kind == OverlayKind::Polyline && it.color == OverlayColor::Ng) ++nNgLines;
+    }
+    CHECK(nOkCircles == 69);
+    CHECK(nNgLines == 2);
 }

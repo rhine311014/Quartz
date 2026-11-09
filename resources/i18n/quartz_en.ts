@@ -5766,16 +5766,28 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Found %1 corners in a grid (%2), but the top-left square's color does not match the Invert setting: is Invert set wrong?</translation>
         </message>
         <message>
-            <source>找到 %1 个排成格的圆点（%2），但看不出定向三角在哪个角（被挡住、反光或拍出了框）：Halcon 风格圆点板靠它定方向，不猜</source>
-            <translation>Found %1 dots in a grid (%2), but cannot tell which corner holds the orientation triangle (occluded, reflecting or out of view): the Halcon-style dot board relies on it for direction, no guessing</translation>
+            <source>定向三角看不出：找到 %1 个排成格的圆点（%2），但三角那一角出了画面或被挡住——Halcon 风格圆点板靠它编号，不猜方向</source>
+            <translation>Orientation triangle not visible: found %1 dots in a grid (%2), but the triangle's corner is out of view or covered — a Halcon-style dot board is numbered by it, so the direction is not guessed</translation>
         </message>
         <message>
-            <source>找到 %1 个排成格的%2，比要的 %3 个（%4）多、放得下不止一种：行列数填少了？数一下板上每行几个、几行</source>
-            <translation>Found %1 %2 in a grid, more than the %3 expected (%4), and the board fits in more than one place: are columns / rows set too small? Count how many per row and how many rows</translation>
+            <source>板没拍全，定向三角那一角也看不见：找到 %1 个排成格的圆点，要 %2 个（%3）——Halcon 风格圆点板靠三角编号，把三角那一角挪回画面里</source>
+            <translation>Board not fully in view, and the orientation triangle's corner is not visible either: found %1 dots in a grid, expected %2 (%3) — a Halcon-style dot board is numbered by the triangle; bring that corner back into view</translation>
         </message>
         <message>
-            <source>找到 %1 个排成格的%2，但排不成 %3 的「%4」：行列数或板型填错了？</source>
-            <translation>Found %1 %2 in a grid, but they do not form the %3 "%4" layout: are columns / rows or the board type wrong?</translation>
+            <source>行列数填多了？找到 %1 个排成格的圆点，要 %2 个（%3），缺的位置上是空白板面——数一下板上每行几个、几行</source>
+            <translation>Too many columns / rows entered? Found %1 dots in a grid, expected %2 (%3), and the missing positions are blank board — count the dots per row and the rows on the board</translation>
+        </message>
+        <message>
+            <source>有圆点没看见：找到 %1 个排成格的圆点，要 %2 个（%3），中间该有圆点的地方是空白——反光、过曝或圆点被擦掉？</source>
+            <translation>Some dots are not visible: found %1 dots in a grid, expected %2 (%3); places inside the grid that should hold a dot are blank — glare, overexposure or a dot wiped off?</translation>
+        </message>
+        <message>
+            <source>行列数填少了？找到 %1 个排成格的%2，比要的 %3 个（%4）多、放得下不止一种——数一下板上每行几个、几行</source>
+            <translation>Too few columns / rows entered? Found %1 %2 in a grid, more than the %3 expected (%4), and the board fits in more than one place — count the dots per row and the rows on the board</translation>
+        </message>
+        <message>
+            <source>行列数或板型不对：找到 %1 个排成格的%2，排不成 %3 的「%4」</source>
+            <translation>Columns / rows or board type wrong: found %1 %2 in a grid, but they do not form a %3 "%4"</translation>
         </message>
         <message>
             <source>没找到像%1的东西（要 %2 个，%3）：板不在画面里、太小或对比太低%4</source>
@@ -5784,6 +5796,14 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>，或反色没选对</source>
             <translation>, or Invert is set wrong</translation>
+        </message>
+        <message>
+            <source>板没拍全：找到 %1 个排成格的圆点，要 %2 个（%3）——板有一角出了画面或被挡住，把板挪回视野里或缩小</source>
+            <translation>Board not fully in view: found %1 dots in a grid, expected %2 (%3) — a corner of the board is out of view or covered; move the board back into view or make it smaller</translation>
+        </message>
+        <message>
+            <source>板没拍全（或有%1被挡住）：找到 %2 个排成格的%1，要 %3 个（%4）——这种板没有方向标记，要整块在画面里，把板挪回视野里或缩小</source>
+            <translation>Board not fully in view (or some %1 covered): found %2 %1 in a grid, expected %3 (%4) — this board has no orientation mark and must be entirely in view; move it back into view or make it smaller</translation>
         </message>
         <message>
             <source>找到 %1 个排成格的%2，要 %3 个（%4）：板没拍全、被遮挡或反光，%5</source>
@@ -5856,6 +5876,14 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>找到 %1 个圆点（%2 列 × %3 行），实测格距 %4 px，直径比约 %5（填的 %6）</source>
             <translation>Found %1 dots (%2 columns × %3 rows), measured pitch %4 px, diameter ratio about %5 (entered %6)</translation>
+        </message>
+        <message>
+            <source>板没拍全：用看得见的 %1 / %2 个圆点（缺的 %3 个出了画面或被挡住，靠定向三角编号）</source>
+            <translation>Board not fully in view: using the %1 / %2 visible dots (the %3 missing are out of view or covered; numbered by the orientation triangle)</translation>
+        </message>
+        <message>
+            <source>找到 %1 / %2 个圆点（%3 列 × %4 行），实测格距 %5 px，直径比约 %6（填的 %7）；%8</source>
+            <translation>Found %1 / %2 dots (%3 columns × %4 rows), measured pitch %5 px, diameter ratio about %6 (entered %7); %8</translation>
         </message>
         <message>
             <source>标定板检测失败：%1</source>
@@ -6170,10 +6198,6 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Not found with the .descr generated by %1 (%2; the frame may differ from the official caltab): found by dot grid + orientation triangle instead</translation>
         </message>
         <message>
-            <source>按 %1 生成的 .descr 没找到（%2）；圆点网格 + 定向三角也没认出：%3</source>
-            <translation>Not found with the .descr generated by %1 (%2); the dot grid + orientation triangle did not recognize it either: %3</translation>
-        </message>
-        <message>
             <source>DM 码棋盘格</source>
             <translation>DM-code chessboard</translation>
         </message>
@@ -6312,6 +6336,14 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>找到 %1 个点，要 %2 个</source>
             <translation>Found %1 points, expected %2</translation>
+        </message>
+        <message>
+            <source>板没拍全：用看得见的 %1 / %2 个圆点（按 %3 生成的 .descr 要整块板，HALCON find_calib_object 没找到；改用圆点网格 + 定向三角编号）</source>
+            <translation>Board not fully in view: using the %1 / %2 visible dots (the .descr generated by %3 needs the whole board, so HALCON find_calib_object did not find it; numbered by dot grid + orientation triangle instead)</translation>
+        </message>
+        <message>
+            <source>%1（按 %2 生成的 .descr 用 HALCON find_calib_object 也没找到：%3）</source>
+            <translation>%1 (HALCON find_calib_object with the .descr generated by %2 did not find it either: %3)</translation>
         </message>
         <message>
             <source>测量面抬高：内部错误，输出为空</source>

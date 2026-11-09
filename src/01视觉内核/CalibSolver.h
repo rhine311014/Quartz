@@ -164,6 +164,11 @@ struct CalibBoardFindResult {
     QVector<QVector<QPointF>> vecContours;  // 20261107 ZJH 圆点板的标志点轮廓（每条一个椭圆，x = 列、y = 行）；编码板与没找到时为空
     // 20261107 ZJH 补一句（找到时）：DM 码棋盘格的码坐标口径（含 P 与填的格距不一致）、Halcon 风格圆点板走了哪条路；没有为空
     QString strNote;
+    // 20261109 ZJH T4 板不全也能用（只限 Halcon 风格圆点板）：找到的只是看得见的那部分（vecPoints 只装它们），定向三角定了编号
+    bool    bPartial = false;
+    int     nMissing = 0;                   // 20261109 ZJH 部分找到时缺几个
+    QVector<QPointF> vecMissing;            // 20261109 ZJH 部分找到时缺的格位按看得见的点推算的像素（只留落在图内的，x = 列、y = 行）——向导画红叉
+    QVector<QPointF> vecCluster;            // 20261109 ZJH 没找到时（无码规则板）最大那片格的点（x = 列、y = 行）——向导用警示色画出来，看得出缺在哪一角
 };
 
 // 20261108 ZJH T3：标定板的全部板型（向导 ② 板型下拉同序，数值只在内存里用、不落盘）。
@@ -237,7 +242,7 @@ public:
     // 20261107 ZJH 无码规则板标定（棋盘格 / 对称圆点 / 非对称圆点）：逐图 CalibGridBoardDetector 找点、排行列，
     // 再走与编码板同一条自定义标定物路（solveCodedBoard 抽出来的那一段），残差 / 质量评估照旧
     static CalibSolveReport solveGridBoard(const CalibGridBoardInput& input, CalibTable* pOut);
-    // 20261107 ZJH 单张图找无码规则板：检测器同 solveGridBoard，「这张能不能用」的判据也是同一个（检出且点数齐）。
+    // 20261107 ZJH 单张图找无码规则板：检测器同 solveGridBoard，「这张能不能用」的判据也是同一个（检出且点数齐；20261109 ZJH T4 Halcon 风格圆点板部分检出也算）。
     // 参数: spec - 板规格；hoImage - 这张板图。返回: 能用 bOk=true 带特征点（行优先，x = 列、y = 行）；否则 bOk=false 并写原因（与求解同一句）
     // 20261107 ZJH Halcon 风格圆点板（HalconCircle）先按 gen_caltab 参数生成 .descr 用 find_calib_object 找（起始内参按 setup 与图幅拼），
     // 找不到再退到检测器的「圆点网格 + 定向三角」；哪条路成了写在 strNote 里。其余板型不看 setup

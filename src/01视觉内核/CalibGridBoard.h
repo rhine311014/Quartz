@@ -64,6 +64,7 @@ QString calibGridBoardDescription(const CalibGridBoardSpec& spec);
 void calibRefineChessCorners(const HalconCpp::HImage& hoImage, QVector<QPointF>* pPts);
 // 20261107 ZJH T2：圆点板实测直径比（同检测器那条：各圆面积折成直径、除以该处局部格距，取中位数）。Halcon 风格圆点板走 find_calib_object 那条路时
 // 按标志点轮廓面积量。参数：spec - 板规格；det - 排好行列的检测结果（行优先，点数齐）；vecAreaPx - 每个圆的面积（px²，与 det 同序）。量不了交回 0
+// （20261109 ZJH T4 部分检出点数不齐，这里一律交回 0；部分检出的直径比由检测器自己按板格找邻点量好写进 dMarkDiameterRatio）
 double calibGridMeasuredDiameterRatio(const CalibGridBoardSpec& spec, const CalibBoardDetection& det, const QVector<double>& vecAreaPx);
 
 // 20261108 ZJH T3 认板型（用户 11-08「还是不行」：板型下拉停在 HALCON 官方板、图是 Halcon 风格圆点板）：一张图上最大一簇成格的点数出来的样子。
@@ -91,7 +92,9 @@ public:
     // 20261107 ZJH 检出一张图上的全部特征点并排好行列。
     // 交回 bOk = true 时 vecCorners 恰好 calibGridBoardPointCount 个、行优先（第 i 行第 j 个在下标 i·每行个数 + j），
     // nCellX / nCellY 是板格坐标（非对称板 nCellX = 2j + i%2），dXMm / dYMm = 格坐标 × 格距；dRow / dCol 亚像素。
-    // 找不全（点数不对 / 排不成格 / 反色没选对）bOk = false，strError 写人话原因（找到 N 个、要 M 个、可能是什么）
+    // 找不全（点数不对 / 排不成格 / 反色没选对）bOk = false，strError 写人话原因（找到 N 个、要 M 个、可能是什么），vecCluster 带回最大那片格的点。
+    // 20261109 ZJH T4 Halcon 风格圆点板只看得见一部分（≥ 一半、跨 3 行 3 列）时：定向三角唯一定出编号、缺的格位都出了图或被挡住（不是干净的板底色）
+    // 就收下——bOk = true、bPartial = true，vecCorners 只装看得见的（板格坐标、行优先），vecMissing 是缺的格位与推算像素，strNote 先说「板没拍全」
     static CalibBoardDetection detect(const HalconCpp::HImage& hoImage, const CalibGridBoardSpec& spec);
     // 20261107 ZJH #8404 追加提示用：图里最大一簇规则排布（成方格网）的圆点有几个（深浅两种极性都试，取大的）。看不出成格的圆点交回 0
     static int largestCircleCluster(const HalconCpp::HImage& hoImage);

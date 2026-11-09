@@ -9,6 +9,7 @@
 #include "CalibSolver.h"
 #include "CalibPlateFiles.h"   // 20261108 ZJH T3：缺省板描述文件写法（#8404 用例拿内置 caltab_100mm 找）
 
+#include <QRectF>          // 20261109 ZJH T4：遮挡块（像素矩形）
 #include <QString>
 #include <algorithm>
 #include <cmath>
@@ -652,6 +653,8 @@ TEST_CASE("T2 Halcon 风格圆点板 检测器: 定向三角被挡住时不猜�
         CHECK_FALSE(det.bOk);
         INFO(det.strError.toStdString());
         CHECK(det.strError.contains(QStringLiteral("要 70 个")));
+        // 20261109 ZJH T4：缺的那个夹在中间、那儿是空白板面（不是被挡住）——部分也不收，先说「有圆点没看见」
+        CHECK(det.strError.startsWith(QStringLiteral("有圆点没看见")));
     }
 }
 
@@ -912,4 +915,485 @@ TEST_CASE("T3 认板型 优先序: Halcon 风格板上对称圆点也找得到 7
     inv.bInvert = true;
     rec = CalibSolver::recognizeBoard(gridImage(inv), CalibBoardType::Chessboard, recogBase(), 1.0, setup);
     CHECK((rec.bOk && rec.eType == CalibBoardType::CircleSymmetric && rec.grid.bInvert && rec.find.vecPoints.size() == 70));
+}
+
+// ============================================================================
+// 20261109 ZJH T4（用户 11-09 07:06「倾斜后都找不到」）：AlignSim 没全屏、板倾斜后一角压在任务栏下 / 出了屏幕，只看得见 96–97 / 98 个圆。
+// ① 定向三角不许被屏幕黑边框冒充（原点圆只沿行向、只沿列向往外 0.6 格那两处要像板底色）；
+// ② 提示先说网格那条路的原因（板没拍全 / 行列数 / 三角看不出），HALCON 那句放后面括号里；
+// ③ Halcon 风格圆点板只看得见一部分时，定向三角唯一定出编号就只用看得见的点（缺的格位要么出了图、要么那儿不是空白板面）
+// ============================================================================
+namespace {
+// 20261109 ZJH 用户那块板：Halcon 风格 14 × 7、圆心距 3 mm（检测相机上约 30 px 一格）
+CalibGridBoardSpec hc14() {
+    CalibGridBoardSpec spec = hcBoard();   // 20261109 ZJH 底子同 AlignSim 缺省 Halcon 风格板
+    spec.nCols = 14;                       // 20261109 ZJH 14 列
+    return spec;                           // 20261109 ZJH 交回
+}
+// 20261109 ZJH 斜放（同用户斜拍显示器：两轴都倾、略转）
+SynthPose slantPose() { SynthPose p; p.dTz = 0.17; p.dAlpha = 20.0; p.dBeta = -18.0; p.dGamma = 4.0; return p; }
+// 20261109 ZJH 第 k 个圆处的局部圆心距（px）：到同行 / 同列相邻圆心距离的最小值
+double localPitchPx(const QVector<QPointF>& vecTruth, int k, int nCols) {
+    double d = 1e300;                                          // 20261109 ZJH 交回值（最小距离）
+    const int i = k % nCols, j = k / nCols;                    // 20261109 ZJH 列号、行号
+    const int nRows = static_cast<int>(vecTruth.size()) / nCols;   // 20261109 ZJH 行数
+    auto fn = [&](int ii, int jj) {                            // 20261109 ZJH 与 (ii, jj) 的距离（越界不算）
+        if (ii < 0 || jj < 0 || ii >= nCols || jj >= nRows) return;
+        const QPointF& q = vecTruth[jj * nCols + ii];
+        d = std::min(d, std::hypot(q.x() - vecTruth[k].x(), q.y() - vecTruth[k].y()));
+    };
+    fn(i - 1, j); fn(i + 1, j); fn(i, j - 1); fn(i, j + 1);    // 20261109 ZJH 四邻
+    return d;   // 20261109 ZJH 交回
+}
+// 20261109 ZJH 一块深色矩形只盖住 vecHide 这几个圆、不碰别的圆（每个圆按圆心 ± 0.3 格的方框算；直径比 0.5 的圆半径 0.25 格）
+bool rectHidesOnly(const QRectF& rc, const QVector<QPointF>& vecTruth, const QVector<int>& vecHide, double dPitch) {
+    for (int k = 0; k < vecTruth.size(); ++k) {   // 20261109 ZJH 逐个圆
+        const QRectF box(vecTruth[k].x() - 0.3 * dPitch, vecTruth[k].y() - 0.3 * dPitch, 0.6 * dPitch, 0.6 * dPitch);   // 20261109 ZJH 圆的方框
+        const bool bHide = vecHide.contains(k);         // 20261109 ZJH 要盖的
+        if (bHide && !rc.contains(box)) return false;   // 20261109 ZJH 要盖的没整个盖住
+        if (!bHide && rc.intersects(box)) return false; // 20261109 ZJH 不该盖的被碰到
+    }
+    return true;   // 20261109 ZJH 只盖住了要盖的
+}
+// 20261109 ZJH 部分检测结果按板格逐点对真值（真值第 j·列数 + i 个）：交回最大像素误差；格坐标越界、重号、物理坐标不是格坐标 × 格距都交回 1e9
+double partialMaxErr(const CalibBoardDetection& det, const QVector<QPointF>& vecTruth, const CalibGridBoardSpec& spec) {
+    double dMax = 0.0;                                 // 20261109 ZJH 最大误差
+    QVector<bool> vecSeen(vecTruth.size(), false);     // 20261109 ZJH 格位出现过没有
+    for (const CalibBoardCorner& c : det.vecCorners) { // 20261109 ZJH 逐个看得见的点
+        if (c.nCellX < 0 || c.nCellY < 0 || c.nCellX >= spec.nCols || c.nCellY >= spec.nRows) return 1e9;   // 20261109 ZJH 编号越界
+        const int k = c.nCellY * spec.nCols + c.nCellX;   // 20261109 ZJH 真值下标
+        if (vecSeen[k]) return 1e9;                       // 20261109 ZJH 重号
+        vecSeen[k] = true;
+        if (std::fabs(c.dXMm - c.nCellX * spec.dPitchMm) > 1e-9 || std::fabs(c.dYMm - c.nCellY * spec.dPitchMm) > 1e-9) return 1e9;   // 20261109 ZJH 物理坐标不对
+        dMax = std::max(dMax, std::hypot(c.dCol - vecTruth[k].x(), c.dRow - vecTruth[k].y()));   // 20261109 ZJH 像素误差
+    }
+    return dMax;   // 20261109 ZJH 交回
+}
+// 20261109 ZJH 14 × 7 斜放、右下角两个圆 (12, 6)、(13, 6) 连同到图右下角的一整块涂深（像压在任务栏下）
+SynthScene coverBottomRight(const QVector<QPointF>& vecTruth, const SynthCamera& cam) {
+    SynthScene scene;                                       // 20261109 ZJH 场景
+    scene.dNoiseSigma = 1.0;                                // 20261109 ZJH 轻噪声
+    const double dP = localPitchPx(vecTruth, 97, 14);       // 20261109 ZJH 那一角的圆心距
+    const QRectF rc(QPointF(std::min(vecTruth[96].x(), vecTruth[97].x()) - 0.4 * dP, std::min(vecTruth[96].y(), vecTruth[97].y()) - 0.4 * dP),
+                    QPointF(cam.nWidth, cam.nHeight));      // 20261109 ZJH 一直盖到图的右下角
+    REQUIRE(rectHidesOnly(rc, vecTruth, {96, 97}, dP));     // 20261109 ZJH 场景本身对：只盖住这两个
+    scene.vecDarkBlocks = {rc};                             // 20261109 ZJH 深色块
+    return scene;                                           // 20261109 ZJH 交回
+}
+// 20261109 ZJH 同上，盖住的是左上定向三角那一角（原点圆 + 三角 + 外框角，到图的左上角）
+SynthScene coverTopLeft(const QVector<QPointF>& vecTruth) {
+    SynthScene scene;                                       // 20261109 ZJH 场景
+    scene.dNoiseSigma = 1.0;                                // 20261109 ZJH 轻噪声
+    const double dP = localPitchPx(vecTruth, 0, 14);        // 20261109 ZJH 那一角的圆心距
+    const QRectF rc(QPointF(0.0, 0.0), QPointF(vecTruth[0].x() + 0.4 * dP, vecTruth[0].y() + 0.4 * dP));   // 20261109 ZJH 从图左上角盖到原点圆外 0.4 格
+    REQUIRE(rectHidesOnly(rc, vecTruth, {0}, dP));          // 20261109 ZJH 只盖住原点那个圆
+    scene.vecDarkBlocks = {rc};                             // 20261109 ZJH 深色块
+    return scene;                                           // 20261109 ZJH 交回
+}
+}   // namespace
+
+// 20261109 ZJH 部分找到：编号与真值逐点相等（门槛同透视 kMaxErrTilt），缺的格位按看得见的点推算、与真值差 < 1 px；单张找板带「部分」与缺位（图内）
+TEST_CASE("T4 部分板: 14×7 斜放、右下角两个圆被深色块盖住（任务栏）→ 用看得见的 96 个，编号与真值逐点相等，缺的格位推算 < 1 px") {
+    const SynthCamera cam = detCamera();
+    const CalibGridBoardSpec spec = hc14();
+    const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, slantPose());
+    REQUIRE(vecTruth.size() == 98);
+    const HImage ho = renderSynthBoard(spec, cam, slantPose(), coverBottomRight(vecTruth, cam), nullptr);
+    const CalibBoardDetection det = CalibGridBoardDetector::detect(ho, spec);
+    INFO(det.strError.toStdString(), " | ", det.strNote.toStdString());
+    REQUIRE(det.bOk);
+    CHECK(det.bPartial);
+    CHECK(det.nMissing == 2);
+    CHECK(det.vecCorners.size() == 96);
+    const double dErr = partialMaxErr(det, vecTruth, spec);
+    INFO("最大 ", dErr, " px");
+    CHECK(dErr < kMaxErrTilt);
+    REQUIRE(det.vecMissing.size() == 2);
+    for (const CalibBoardCorner& m : det.vecMissing) {   // 20261109 ZJH 缺的就是被盖住的那两个，推算位置贴着真值
+        const int k = m.nCellY * spec.nCols + m.nCellX;
+        CHECK((k == 96 || k == 97));
+        if (k == 96 || k == 97) CHECK(std::hypot(m.dCol - vecTruth[k].x(), m.dRow - vecTruth[k].y()) < 1.0);
+    }
+    CHECK(det.strNote.startsWith(QStringLiteral("板没拍全：用看得见的 96 / 98 个圆点")));
+    CHECK(det.vecCluster.isEmpty());
+    // 20261109 ZJH 单张找板（先 find_calib_object、找不到退到网格）：部分找到，缺的两个都在图内（向导画红叉）
+    const CalibBoardFindResult r = CalibSolver::findGridBoardOne(spec, ho, hcSetup());
+    INFO(r.strError.toStdString(), " | ", r.strNote.toStdString());
+    REQUIRE(r.bOk);
+    CHECK(r.bPartial);
+    CHECK(r.nMissing == 2);
+    CHECK(r.vecPoints.size() == 96);
+    CHECK(r.vecMissing.size() == 2);
+    CHECK(r.strNote.startsWith(QStringLiteral("板没拍全：用看得见的 96 / 98 个圆点")));
+}
+
+// 20261109 ZJH 挨着缺位的圆被浅色的东西切掉一块（真图 calib_024 的 (1, 6)、calib_025 的 (12, 0)：任务栏浅色图标、屏幕上沿外的标题栏）：
+// 切剩的仍凸、像椭圆，分割认得出，重心却偏——不用它（算缺位、图上画叉），其余编号照旧与真值逐点相等
+TEST_CASE("T4 部分板: 挨着缺位的圆被浅色东西切掉一块（重心偏）→ 不用它、算缺位；其余与真值逐点相等") {
+    const SynthCamera cam = detCamera();
+    const CalibGridBoardSpec spec = hc14();
+    const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, slantPose());
+    SynthScene scene = coverBottomRight(vecTruth, cam);   // 20261109 ZJH (12, 6)、(13, 6) 盖深
+    const double dP = localPitchPx(vecTruth, 95, 14);     // 20261109 ZJH (11, 6) 处的圆心距
+    // 20261109 ZJH 浅色条（板底色）盖住 (11, 6) 圆心往下 0.05 格以下那截、右边接上深色块：切剩的上半截单独成斑
+    const QRectF rcBright(QPointF(vecTruth[95].x() - 0.45 * dP, vecTruth[95].y() + 0.05 * dP), QPointF(scene.vecDarkBlocks[0].left() + 1.0, vecTruth[95].y() + 0.45 * dP));
+    for (int k = 0; k < vecTruth.size(); ++k) {   // 20261109 ZJH 场景对：浅色条只碰 (11, 6)
+        if (k == 95 || k == 96 || k == 97) continue;
+        REQUIRE_FALSE(rcBright.intersects(QRectF(vecTruth[k].x() - 0.3 * dP, vecTruth[k].y() - 0.3 * dP, 0.6 * dP, 0.6 * dP)));
+    }
+    scene.vecBrightBlocks = {rcBright};
+    const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, slantPose(), scene, nullptr), spec);
+    INFO(det.strError.toStdString(), " | ", det.strNote.toStdString());
+    REQUIRE(det.bOk);
+    CHECK(det.bPartial);
+    const double dErr = partialMaxErr(det, vecTruth, spec);
+    INFO("最大 ", dErr, " px");
+    CHECK(dErr < kMaxErrTilt);   // 20261109 ZJH 切掉一块的那个没混进来（混进来偏约 2 px）
+    CHECK(det.vecCorners.size() == 95);
+    CHECK(det.nMissing == 3);
+    bool bCutIsMissing = false;   // 20261109 ZJH (11, 6) 算缺位
+    for (const CalibBoardCorner& m : det.vecMissing) if (m.nCellX == 11 && m.nCellY == 6) bCutIsMissing = true;
+    CHECK(bCutIsMissing);
+}
+
+TEST_CASE("T4 部分板: 板的一角出了图像边界（平移）→ 部分找到，出了图的格位推算照样贴真值；定向三角那一角被盖住 → 不收、第一句说三角") {
+    const SynthCamera cam = detCamera();
+    const CalibGridBoardSpec spec = hc14();
+    // 20261109 ZJH ① 往右挪：右下角 (13, 6) 的圆心挪到图右边外 0.3 格（斜放时一阶折算不准，按投影迭代几次）
+    {
+        SynthPose pose = slantPose();
+        double dP = 0.0;   // 20261109 ZJH 那一角的圆心距（px）
+        for (int nIter = 0; nIter < 5; ++nIter) {   // 20261109 ZJH 像素差折回板平移，迭代收敛
+            const QVector<QPointF> vecBase = synthTruthPoints(spec, cam, pose);
+            dP = localPitchPx(vecBase, 97, 14);
+            pose.dTx += (cam.nWidth - 1 + 0.3 * dP - vecBase[97].x()) * cam.dSx * pose.dTz / cam.dFocusM;   // 20261109 ZJH 列方向
+        }
+        const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, pose);
+        REQUIRE(vecTruth[97].x() > cam.nWidth - 1);                                           // 20261109 ZJH 场景对：那一角真出了图
+        REQUIRE((vecTruth[0].x() > 2.0 * dP && vecTruth[0].y() > 2.0 * dP));                  // 20261109 ZJH 三角那一角在图里
+        SynthScene scene;
+        scene.dNoiseSigma = 1.0;
+        const HImage ho = renderSynthBoard(spec, cam, pose, scene, nullptr);
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(ho, spec);
+        INFO(det.strError.toStdString(), " | ", det.strNote.toStdString());
+        REQUIRE(det.bOk);
+        CHECK(det.bPartial);
+        CHECK(det.vecCorners.size() >= 49);
+        CHECK(det.vecCorners.size() < 98);
+        CHECK(det.nMissing == 98 - det.vecCorners.size());
+        CHECK(partialMaxErr(det, vecTruth, spec) < kMaxErrTilt);
+        CHECK(det.vecMissing.size() == det.nMissing);
+        int nOut = 0;   // 20261109 ZJH 缺的格位里圆心真出了图的个数
+        for (const CalibBoardCorner& m : det.vecMissing) {   // 20261109 ZJH 缺的都是贴着 / 出了图边的，推算贴真值
+            const int k = m.nCellY * spec.nCols + m.nCellX;
+            REQUIRE((k >= 0 && k < 98));
+            const double dPk = localPitchPx(vecTruth, k, 14);
+            CHECK((vecTruth[k].x() > cam.nWidth - 1 - 0.5 * dPk || vecTruth[k].y() > cam.nHeight - 1 - 0.5 * dPk));
+            CHECK(std::hypot(m.dCol - vecTruth[k].x(), m.dRow - vecTruth[k].y()) < 1.0);
+            if (vecTruth[k].x() > cam.nWidth - 1 || vecTruth[k].y() > cam.nHeight - 1) ++nOut;
+        }
+        CHECK(nOut >= 1);
+        // 20261109 ZJH 单张找板只交回落在图内的缺位
+        const CalibBoardFindResult r = CalibSolver::findGridBoardOne(spec, ho, hcSetup());
+        REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+        CHECK(r.bPartial);
+        CHECK(r.vecMissing.size() == r.nMissing - nOut);
+        for (const QPointF& p : r.vecMissing) CHECK((p.x() >= 0.0 && p.y() >= 0.0 && p.x() <= cam.nWidth - 1 && p.y() <= cam.nHeight - 1));
+    }
+    // 20261109 ZJH ② 左上定向三角那一角被盖住：编号定不了，不收；第一句说板没拍全、三角那一角看不见
+    {
+        const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, slantPose());
+        const HImage ho = renderSynthBoard(spec, cam, slantPose(), coverTopLeft(vecTruth), nullptr);
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(ho, spec);
+        INFO(det.strError.toStdString());
+        CHECK_FALSE(det.bOk);
+        CHECK(det.vecCorners.isEmpty());
+        CHECK(det.strError.startsWith(QStringLiteral("板没拍全")));
+        CHECK(det.strError.contains(QStringLiteral("定向三角")));
+        CHECK(det.strError.contains(QStringLiteral("找到 97 个")));
+        CHECK(det.vecCluster.size() == 97);   // 20261109 ZJH 没找到时带回最大那片格（向导用警示色画）
+        const CalibBoardFindResult r = CalibSolver::findGridBoardOne(spec, ho, hcSetup());
+        INFO(r.strError.toStdString());
+        CHECK_FALSE(r.bOk);
+        CHECK(r.vecPoints.isEmpty());
+        CHECK(r.vecCluster.size() == 97);
+        CHECK(r.strError.startsWith(QStringLiteral("板没拍全")));   // 20261109 ZJH 网格那条路的原因在前
+        CHECK(r.strError.indexOf(QStringLiteral("find_calib_object")) > r.strError.indexOf(QStringLiteral("定向三角")));   // 20261109 ZJH HALCON 那句在后
+    }
+}
+
+// 20261109 ZJH 部分收下的另两条：跨不到 3 行不收（10 × 3 板盖掉最下一行，剩 20 / 30 个、只有 2 行）；
+// 两个角都像三角（底边中间缺一个、右下角外放一块假三角）时不猜编号
+TEST_CASE("T4 部分板: 只剩 2 行（跨不到 3 行 3 列）不收；两个角都像三角分不清不收") {
+    const SynthCamera cam = detCamera();
+    // 20261109 ZJH ① 10 × 3 Halcon 风格板，最下一行连同到图底整块盖深：看得见 20 个（≥ 一半），只跨 2 行
+    {
+        CalibGridBoardSpec spec = hcBoard();
+        spec.nRows = 3;
+        SynthPose pose;    // 20261109 ZJH 正对不转（行水平，深色块的上沿好贴着最下一行放）
+        pose.dTz = 0.16;
+        const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, pose);
+        const double dP = localPitchPx(vecTruth, 20, 10);   // 20261109 ZJH 最下一行的圆心距
+        double dTop = 1e300;                                // 20261109 ZJH 最下一行最靠上的圆心
+        for (int i = 0; i < 10; ++i) dTop = std::min(dTop, vecTruth[20 + i].y());
+        const QRectF rc(QPointF(0.0, dTop - 0.4 * dP), QPointF(cam.nWidth, cam.nHeight));   // 20261109 ZJH 盖到图底
+        REQUIRE(rectHidesOnly(rc, vecTruth, {20, 21, 22, 23, 24, 25, 26, 27, 28, 29}, dP));
+        SynthScene scene;
+        scene.dNoiseSigma = 1.0;
+        scene.vecDarkBlocks = {rc};
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, pose, scene, nullptr), spec);
+        INFO(det.strError.toStdString());
+        CHECK_FALSE(det.bOk);
+        CHECK(det.strError.startsWith(QStringLiteral("板没拍全")));
+        CHECK(det.strError.contains(QStringLiteral("找到 20 个")));
+    }
+    // 20261109 ZJH ② 14 × 7 底边中间 (6, 6) 盖住（两个角都看得见），右下角 (13, 6) 外侧三角位置放一块深色：两个朝向都像三角、分不清——不猜
+    {
+        const CalibGridBoardSpec spec = hc14();
+        const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, slantPose());
+        const double dP = localPitchPx(vecTruth, 90, 14);   // 20261109 ZJH (6, 6) 处的圆心距
+        const QRectF rcHide(QPointF(vecTruth[90].x() - 0.4 * dP, vecTruth[90].y() - 0.4 * dP), QPointF(vecTruth[90].x() + 0.4 * dP, cam.nHeight));   // 20261109 ZJH 往下盖到图底
+        REQUIRE(rectHidesOnly(rcHide, vecTruth, {90}, dP));
+        const QPointF ptFake = vecTruth[97] + (vecTruth[97] - vecTruth[96]) * 0.7 + (vecTruth[97] - vecTruth[83]) * 0.7;   // 20261109 ZJH 右下角的「三角」位置
+        const double dPf = localPitchPx(vecTruth, 97, 14);
+        SynthScene scene;
+        scene.dNoiseSigma = 1.0;
+        scene.vecDarkBlocks = {rcHide, QRectF(ptFake.x() - 0.15 * dPf, ptFake.y() - 0.15 * dPf, 0.3 * dPf, 0.3 * dPf)};
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, slantPose(), scene, nullptr), spec);
+        INFO(det.strError.toStdString(), " | ", det.strNote.toStdString());
+        CHECK_FALSE(det.bOk);
+        CHECK(det.strError.contains(QStringLiteral("定向三角")));
+        // 20261109 ZJH 不放假三角：同一张照样部分收下（证明上面不收是因为分不清）
+        SynthScene plain = scene;
+        plain.vecDarkBlocks = {rcHide};
+        const CalibBoardDetection detOk = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, slantPose(), plain, nullptr), spec);
+        REQUIRE_MESSAGE(detOk.bOk, detOk.strError.toStdString());
+        CHECK(detOk.bPartial);
+        CHECK(partialMaxErr(detOk, vecTruth, spec) < kMaxErrTilt);
+    }
+}
+
+// 20261109 ZJH 部分收下的门槛：看得见的不到一半不收（10 × 7 盖掉下面 4 行、剩 30 / 70）
+TEST_CASE("T4 部分板: 看得见的不到一半（30 / 70）不收") {
+    const SynthCamera cam = detCamera();
+    const CalibGridBoardSpec spec = hcBoard();
+    SynthPose pose;    // 20261109 ZJH 正对不转（行水平，深色块的上沿好贴着第 3 行放）
+    pose.dTz = 0.16;
+    const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, pose);
+    const double dP = localPitchPx(vecTruth, 30, 10);   // 20261109 ZJH 第 3 行的圆心距
+    double dTop = 1e300;                                // 20261109 ZJH 第 3 行最靠上的圆心
+    for (int i = 0; i < 10; ++i) dTop = std::min(dTop, vecTruth[30 + i].y());
+    const QRectF rc(QPointF(0.0, dTop - 0.4 * dP), QPointF(cam.nWidth, cam.nHeight));   // 20261109 ZJH 第 3–6 行盖到图底
+    QVector<int> vecHide;   // 20261109 ZJH 要盖的 40 个
+    for (int k = 30; k < 70; ++k) vecHide << k;
+    REQUIRE(rectHidesOnly(rc, vecTruth, vecHide, dP));
+    SynthScene scene;
+    scene.dNoiseSigma = 1.0;
+    scene.vecDarkBlocks = {rc};
+    const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, pose, scene, nullptr), spec);
+    INFO(det.strError.toStdString(), " | ", det.strNote.toStdString());
+    CHECK_FALSE(det.bOk);
+    CHECK(det.vecCorners.isEmpty());
+    CHECK(det.strError.contains(QStringLiteral("找到 30 个")));
+}
+
+// 20261109 ZJH 编号不出镜像、不出转错：板在图上转 4 个方向（生长用的格向量左手 / 右手都会碰到），各盖住三角对角那个圆 (9, 6)，部分编号与真值逐点相等
+TEST_CASE("T4 部分板: 板在图上转 0° / 90° / 180° / 270°，盖住一个角上的圆 → 部分编号照样与真值逐点相等（手性纠正）") {
+    const SynthCamera cam = detCamera();
+    const CalibGridBoardSpec spec = hcBoard();
+    for (double dGamma : {4.0, 94.0, 184.0, 274.0}) {   // 20261109 ZJH 四个方向
+        SynthPose pose = frontPose();
+        pose.dGamma = dGamma;
+        const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, pose);
+        const double dP = localPitchPx(vecTruth, 69, 10);   // 20261109 ZJH (9, 6) 处的圆心距
+        const QRectF rc(vecTruth[69].x() - 0.4 * dP, vecTruth[69].y() - 0.4 * dP, 0.8 * dP, 0.8 * dP);   // 20261109 ZJH 只盖住 (9, 6) 的一块深色
+        REQUIRE(rectHidesOnly(rc, vecTruth, {69}, dP));
+        SynthScene scene;
+        scene.dNoiseSigma = 1.0;
+        scene.vecDarkBlocks = {rc};
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, pose, scene, nullptr), spec);
+        INFO("γ=", dGamma, "：", det.strError.toStdString(), " | ", det.strNote.toStdString());
+        REQUIRE(det.bOk);
+        CHECK(det.bPartial);
+        CHECK(det.vecCorners.size() == 69);
+        CHECK(partialMaxErr(det, vecTruth, spec) < kMaxErrFront);
+    }
+}
+
+// 20261109 ZJH 缺位按局部射影推（不是整块一个射影）：强桶形畸变（图角约 5%）下整块一个射影在板角偏好几个像素，局部的仍 < 1 px；
+// 畸变下挑偏离的也不误伤（看得见的 96 个一个不少）
+TEST_CASE("T4 部分板: 强桶形畸变下缺位推算仍 < 1 px，挑偏离不误伤好圆") {
+    SynthCamera cam = detCamera();
+    cam.dKappa = -20000.0;   // 20261109 ZJH 强桶形
+    const CalibGridBoardSpec spec = hc14();
+    SynthPose pose = slantPose();
+    pose.dTz = 0.12;         // 20261109 ZJH 板占满画面大半（畸变在板角上才明显）
+    pose.dAlpha = 10.0;
+    pose.dBeta = -8.0;
+    const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, pose);
+    const HImage ho = renderSynthBoard(spec, cam, pose, coverBottomRight(vecTruth, cam), nullptr);
+    const CalibBoardDetection det = CalibGridBoardDetector::detect(ho, spec);
+    INFO(det.strError.toStdString(), " | ", det.strNote.toStdString());
+    REQUIRE(det.bOk);
+    CHECK(det.bPartial);
+    CHECK(det.vecCorners.size() == 96);
+    CHECK(partialMaxErr(det, vecTruth, spec) < kMaxErrTilt);
+    REQUIRE(det.vecMissing.size() == 2);
+    for (const CalibBoardCorner& m : det.vecMissing) {   // 20261109 ZJH 缺的两个推算位置贴真值
+        const int k = m.nCellY * spec.nCols + m.nCellX;
+        REQUIRE((k == 96 || k == 97));
+        const double d = std::hypot(m.dCol - vecTruth[k].x(), m.dRow - vecTruth[k].y());
+        INFO("缺位 ", k, " 推算偏 ", d, " px");
+        CHECK(d < 1.0);
+    }
+}
+
+TEST_CASE("T4 部分板: 画的 10×7、规格填 14×7（整块在画面里、外面是白屏）→ 缺位落在干净的板底色上，不收、说行列数填多了") {
+    const SynthCamera cam = detCamera();
+    SynthScene scene;
+    scene.dNoiseSigma = 1.0;
+    scene.dOutside = scene.dBackground;   // 20261109 ZJH AlignSim 窗口是白底（板外与板底色一样）
+    const HImage ho = renderSynthBoard(hcBoard(), cam, frontPose(), scene, nullptr);
+    const CalibBoardDetection det = CalibGridBoardDetector::detect(ho, hc14());
+    INFO(det.strError.toStdString());
+    CHECK_FALSE(det.bOk);
+    CHECK(det.strError.startsWith(QStringLiteral("行列数填多了")));
+    CHECK(det.strError.contains(QStringLiteral("找到 70 个")));
+    const CalibBoardFindResult r = CalibSolver::findGridBoardOne(hc14(), ho, hcSetup());
+    INFO(r.strError.toStdString());
+    CHECK_FALSE(r.bOk);
+    CHECK(r.strError.startsWith(QStringLiteral("行列数填多了")));
+}
+
+// 20261109 ZJH calib_022 那种：整块板在画面里，左上定向三角那一角落在屏幕黑边框上——原来三角取样落在黑边上被当成三角（方向碰巧对，认反时世界原点转 180°）
+TEST_CASE("T4 定向三角防误判: 三角那一角外侧整片深色（屏幕黑边框）→ 不当三角、说三角看不出；真三角、官方外框照旧认") {
+    const SynthCamera cam = detCamera();
+    const CalibGridBoardSpec spec = hc14();
+    SynthPose pose;          // 20261109 ZJH 近正对、不转（第 0 列竖直，黑边框的右沿好贴着它放）
+    pose.dTz = 0.17;
+    pose.dAlpha = 3.0;
+    const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, pose);
+    const double dP = localPitchPx(vecTruth, 0, 14);   // 20261109 ZJH 圆心距（px）
+    double dMinX = 1e300;    // 20261109 ZJH 第 0 列最靠左的圆心
+    for (int j = 0; j < 7; ++j) dMinX = std::min(dMinX, vecTruth[j * 14].x());
+    const QRectF rc(QPointF(0.0, 0.0), QPointF(dMinX - 0.4 * dP, cam.nHeight));   // 20261109 ZJH 第 0 列左边整片涂深（屏幕边框）
+    REQUIRE(rectHidesOnly(rc, vecTruth, {}, dP));                                 // 20261109 ZJH 一个圆也不碰
+    REQUIRE(vecTruth[0].x() - 0.65 * dP < rc.right());                            // 20261109 ZJH 原点圆往左 0.6 格那处落在深色里（场景本身对）
+    SynthScene scene;
+    scene.dNoiseSigma = 1.0;
+    scene.vecDarkBlocks = {rc};
+    const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, pose, scene, nullptr), spec);
+    INFO(det.strError.toStdString(), " | ", det.strHint.toStdString());
+    CHECK_FALSE(det.bOk);
+    CHECK(det.strError.startsWith(QStringLiteral("定向三角看不出")));
+    CHECK(det.strError.contains(QStringLiteral("找到 98 个")));
+    CHECK(det.vecCluster.size() == 98);
+    // 20261109 ZJH 黑边框换到上边（第 0 行上方整片深色）：这回是列向外那一处落在深色里，同样不当三角
+    {
+        double dMinY = 1e300;    // 20261109 ZJH 第 0 行最靠上的圆心
+        for (int i = 0; i < 14; ++i) dMinY = std::min(dMinY, vecTruth[i].y());
+        const QRectF rcTop(QPointF(0.0, 0.0), QPointF(cam.nWidth, dMinY - 0.4 * dP));   // 20261109 ZJH 第 0 行上方整片涂深
+        REQUIRE(rectHidesOnly(rcTop, vecTruth, {}, dP));                                // 20261109 ZJH 一个圆也不碰
+        REQUIRE(vecTruth[0].y() - 0.65 * dP < rcTop.bottom());                          // 20261109 ZJH 原点圆往上 0.6 格那处落在深色里
+        SynthScene top;
+        top.dNoiseSigma = 1.0;
+        top.vecDarkBlocks = {rcTop};
+        const CalibBoardDetection detTop = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, pose, top, nullptr), spec);
+        INFO("上边框：", detTop.strError.toStdString(), " | ", detTop.strHint.toStdString());
+        CHECK_FALSE(detTop.bOk);
+        CHECK(detTop.strError.startsWith(QStringLiteral("定向三角看不出")));
+    }
+    // 20261109 ZJH 同一位姿不盖：真三角照样认、原点对
+    SynthScene plain;
+    plain.dNoiseSigma = 1.0;
+    const CalibBoardDetection detOk = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, pose, plain, nullptr), spec);
+    REQUIRE_MESSAGE(detOk.bOk, detOk.strError.toStdString());
+    CHECK_FALSE(detOk.bPartial);
+    CHECK(compareToTruth(detOk, vecTruth).dMax < kMaxErrFront);
+    // 20261109 ZJH 官方 caltab 外框几何（框宽 0.25、三角两腿 1 格从框外角起）：两侧取样照样是板底色，认得出
+    SynthScene official = plain;
+    official.bOfficialCaltab = true;
+    const CalibBoardDetection detOff = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, pose, official, nullptr), spec);
+    REQUIRE_MESSAGE(detOff.bOk, detOff.strError.toStdString());
+    CHECK(compareToTruth(detOff, vecTruth).dMax < kMaxErrFront);
+}
+
+// 20261109 ZJH 部分观测进求解：点表取并集、观测带下标（同 DM 码棋盘格），参考姿态那张是部分的也行。门槛同 T2 Halcon 风格求解那条
+TEST_CASE("T4 部分板 求解: 10 姿态里 4 张右下角一个圆被盖住（含参考姿态那张）→ 部分观测直接进求解，焦距 / 主点 / 畸变与真值相符") {
+    const SynthCamera cam = solveCamera();
+    CalibGridBoardSpec spec = hcBoard();
+    spec.dPitchMm = 10.0;   // 20261109 ZJH 同 T2 求解那条
+    const QVector<SynthPose> vecPoses = solvePoses();
+    const QVector<int> vecCover = {0, 1, 5, 6};   // 20261109 ZJH 这几张（都不转，右下角就是 (9, 6)）盖住一个圆
+    CalibGridBoardInput in;
+    in.board = spec;
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 13.0;   // 20261109 ZJH 起始焦距偏 8%
+    in.setup.dPixelSizeUm = cam.dSx * 1e6;
+    for (int i = 0; i < vecPoses.size(); ++i) {
+        SynthScene scene;
+        scene.dNoiseSigma = 1.0;
+        const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, vecPoses[i]);
+        if (vecCover.contains(i)) {   // 20261109 ZJH 从 (9, 6) 往外 0.4 格盖到图右下角
+            const double dP = localPitchPx(vecTruth, 69, 10);
+            const QRectF rc(QPointF(vecTruth[69].x() - 0.4 * dP, vecTruth[69].y() - 0.4 * dP), QPointF(cam.nWidth, cam.nHeight));
+            REQUIRE_MESSAGE(rectHidesOnly(rc, vecTruth, {69}, dP), "姿态 ", i, " 的遮挡块碰到了别的圆");
+            scene.vecDarkBlocks = {rc};
+        }
+        in.vecImages.push_back(renderSynthBoard(spec, cam, vecPoses[i], scene, nullptr));
+    }
+    CalibTable calib;
+    const CalibSolveReport rep = CalibSolver::solveGridBoard(in, &calib);
+    INFO(rep.strError.toStdString(), " ", rep.lstFailedReasons.join(QStringLiteral(" / ")).toStdString());
+    REQUIRE(rep.bOk);
+    CHECK(rep.nUsedPoses == 10);
+    int nPartial = 0;   // 20261109 ZJH 部分收下的张数
+    for (int i = 0; i < rep.vecBoardDetections.size(); ++i) {
+        if (!rep.vecBoardDetections[i].bPartial) continue;
+        ++nPartial;
+        CHECK(vecCover.contains(i));
+        CHECK(rep.vecBoardDetections[i].vecCorners.size() == 69);
+    }
+    CHECK(nPartial == 4);
+    const QVector<double>& vec = calib.plate().vecCamPar;   // 20261109 ZJH 内参
+    REQUIRE(vec.size() == 8);
+    INFO("f ", vec[0], " κ ", vec[1], " cx ", vec[4], " cy ", vec[5], " HALCON 重投影 ", rep.dHalconErrorPx, " 回算 RMS ", rep.residual.dRmsPx);
+    CHECK(std::fabs(vec[0] - cam.dFocusM) / cam.dFocusM < 0.0005);
+    CHECK(std::fabs(vec[1] - cam.dKappa) / std::fabs(cam.dKappa) < 0.01);
+    CHECK(std::fabs(vec[4] - cam.dCx) < 1.0);
+    CHECK(std::fabs(vec[5] - cam.dCy) < 1.0);
+    CHECK(rep.dHalconErrorPx < 0.05);
+    CHECK(rep.residual.nCount == 69);   // 20261109 ZJH 参考姿态（第 0 张）是部分的：残差按看得见的 69 个回算
+}
+
+TEST_CASE("T4 提示: 只差几个时第一句是「板没拍全」；棋盘格 / 对称圆点说没有方向标记要整块在画面里；Halcon 风格板 HALCON 那句在后") {
+    const SynthCamera cam = detCamera();
+    SynthScene scene;
+    scene.dNoiseSigma = 1.0;
+    // 20261109 ZJH 对称圆点 / 棋盘格：最右一列特征点挪到图的最右一列像素上（同「说人话」那条的挪法），少一列
+    for (CalibGridBoardType e : {CalibGridBoardType::CircleSymmetric, CalibGridBoardType::Chessboard}) {
+        const CalibGridBoardSpec spec = boardOf(e);
+        const int nPerRow = (e == CalibGridBoardType::Chessboard) ? spec.nCols - 1 : spec.nCols;   // 20261109 ZJH 每行特征点数
+        SynthPose shifted;
+        shifted.dTz = 0.16;
+        const QVector<QPointF> vecBase = synthTruthPoints(spec, cam, shifted);
+        shifted.dTx += (cam.nWidth - 1 - vecBase[nPerRow - 1].x()) * cam.dSx * shifted.dTz / cam.dFocusM;   // 20261109 ZJH 最右一列落到图边
+        const CalibBoardDetection det = CalibGridBoardDetector::detect(renderSynthBoard(spec, cam, shifted, scene, nullptr), spec);
+        INFO(calibGridBoardTypeName(e).toStdString(), "：", det.strError.toStdString());
+        CHECK_FALSE(det.bOk);
+        CHECK(det.strError.startsWith(QStringLiteral("板没拍全")));
+        CHECK(det.strError.contains(QStringLiteral("没有方向标记")));
+        CHECK(det.strError.contains(QStringLiteral("要整块在画面里")));
+        CHECK_FALSE(det.vecCluster.isEmpty());
+    }
+    // 20261109 ZJH Halcon 风格：三角那一角被盖（部分也收不下）→ 第一句「板没拍全」，HALCON find_calib_object 那句在后面括号里
+    const CalibGridBoardSpec spec = hc14();
+    const QVector<QPointF> vecTruth = synthTruthPoints(spec, cam, slantPose());
+    const CalibBoardFindResult r = CalibSolver::findGridBoardOne(spec, renderSynthBoard(spec, cam, slantPose(), coverTopLeft(vecTruth), nullptr), hcSetup());
+    INFO(r.strError.toStdString());
+    CHECK_FALSE(r.bOk);
+    CHECK(r.strError.startsWith(QStringLiteral("板没拍全")));
+    const qsizetype nHalcon = r.strError.indexOf(QStringLiteral("（按 gen_caltab"));   // 20261109 ZJH HALCON 那句的括号
+    CHECK(nHalcon > 0);
+    CHECK(r.strError.indexOf(QStringLiteral("find_calib_object"), nHalcon) > nHalcon);
 }

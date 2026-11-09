@@ -309,11 +309,22 @@ QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& 
     text.color = r.bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;  // 20261107 ZJH 找到绿、没找到红
     text.pts << QPointF(12.0, 12.0);                                     // 20261107 ZJH 锚点：左上角往里一点（x = 列、y = 行）
     text.strText = calibFindNote(r, mode, eGridType);                    // 20261107 ZJH 写点数或原因
-    if (!r.bOk) {        // 20261107 ZJH 没找到：只有这一行红字
-        vec << text;     // 20261107 ZJH 收下
+    const double dRadius = std::max(2.0, nImageWidth / 300.0);           // 20261107 ZJH 点的小圆半径随图幅放大（5 千万像素的图上 2 px 根本看不见）
+    if (!r.bOk) {        // 20261107 ZJH 没找到：一行红字（20261109 ZJH T4 前面再用警示色画出找到的那片格，一眼看出缺在哪一角）
+        vec.reserve(r.vecCluster.size() + 1);                // 20261109 ZJH 那片格的点、加一行字
+        for (const QPointF& p : r.vecCluster) {              // 20261109 ZJH 逐点
+            abi::OverlayItem dot;                            // 20261109 ZJH 一个小圆
+            dot.kind = abi::OverlayKind::Circle;             // 20261109 ZJH 圆
+            dot.color = abi::OverlayColor::Ng;               // 20261109 ZJH 警示色（语义色只有绿 / 红 / 青三种，红 = 不通过）
+            dot.dRow = p.y();                                // 20261109 ZJH 圆心行
+            dot.dCol = p.x();                                // 20261109 ZJH 圆心列
+            dot.dRadius = dRadius;                           // 20261109 ZJH 半径
+            vec << dot;                                      // 20261109 ZJH 收下
+        }
+        vec << text;     // 20261107 ZJH 字最后画（压在点上面）
         return vec;      // 20261107 ZJH 交回
     }
-    vec.reserve(r.vecContours.size() + r.vecPoints.size() + 1);   // 20261107 ZJH 轮廓或点、加一行字
+    vec.reserve(r.vecContours.size() + r.vecPoints.size() + 2 * r.vecMissing.size() + 1);   // 20261107 ZJH 轮廓或点、缺位红叉（两笔）、加一行字
     if (!r.vecContours.isEmpty()) {   // 20261107 ZJH 圆点板有标志点轮廓：画轮廓（看得出每个点是不是贴着标志点）
         for (const QVector<QPointF>& c : r.vecContours) {   // 20261107 ZJH 逐条轮廓
             abi::OverlayItem poly;                          // 20261107 ZJH 一条折线
@@ -322,8 +333,7 @@ QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& 
             poly.pts = c;                                   // 20261107 ZJH 轮廓点（x = 列、y = 行）
             vec << poly;                                    // 20261107 ZJH 收下
         }
-    } else {   // 20261107 ZJH 没有轮廓（编码板，或圆点板轮廓没取到）：每个点一个小圆
-        const double dRadius = std::max(2.0, nImageWidth / 300.0);   // 20261107 ZJH 半径随图幅放大（5 千万像素的图上 2 px 根本看不见）
+    } else {   // 20261107 ZJH 没有轮廓（编码板，或圆点板轮廓没取到）：每个点一个小圆（半径见上 dRadius）
         for (const QPointF& p : r.vecPoints) {              // 20261107 ZJH 逐点
             abi::OverlayItem dot;                           // 20261107 ZJH 一个小圆
             dot.kind = abi::OverlayKind::Circle;            // 20261107 ZJH 圆
@@ -332,6 +342,17 @@ QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& 
             dot.dCol = p.x();                               // 20261107 ZJH 圆心列
             dot.dRadius = dRadius;                          // 20261107 ZJH 半径
             vec << dot;                                     // 20261107 ZJH 收下
+        }
+    }
+    // 20261109 ZJH T4 部分找到（Halcon 风格圆点板一角出了画面 / 被挡住）：缺的格位落在图内的画红叉（两笔斜线，交点在推算的圆心上）
+    const double dArm = 1.5 * dRadius;                      // 20261109 ZJH 叉的半臂长（比点的小圆大一点，看得出是叉）
+    for (const QPointF& p : r.vecMissing) {                 // 20261109 ZJH 逐个缺位
+        for (int s = -1; s <= 1; s += 2) {                  // 20261109 ZJH 两笔：左上 → 右下、左下 → 右上
+            abi::OverlayItem stroke;                        // 20261109 ZJH 一笔
+            stroke.kind = abi::OverlayKind::Polyline;       // 20261109 ZJH 折线（两点）
+            stroke.color = abi::OverlayColor::Ng;           // 20261109 ZJH 红
+            stroke.pts << QPointF(p.x() - dArm, p.y() - s * dArm) << QPointF(p.x() + dArm, p.y() + s * dArm);   // 20261109 ZJH 关于缺位中心对称
+            vec << stroke;                                  // 20261109 ZJH 收下
         }
     }
     vec << text;   // 20261107 ZJH 字最后画（压在轮廓上面）

@@ -94,6 +94,7 @@ vision::CalibBoardFindResult calibFindBoardOne(const CalibWizardInput& input, co
 QString calibFindNote(const vision::CalibBoardFindResult& r, CalibWizardMode mode,
                       vision::CalibGridBoardType eGridType = vision::CalibGridBoardType::CircleSymmetric);
 // 20261107 ZJH 找板结果画在图上的图元：找到 = 标志点轮廓（没有轮廓时画点）+ 一行绿字写点数；没找到 = 一行红字写原因。
+// 20261109 ZJH T4：没找到时结果里带了最大那片格（vecCluster）就用警示色（Ng）画成小圆；部分找到时缺的格位（vecMissing，图内的）画红叉。
 // nImageWidth：这张图的宽（点的小圆半径随图幅放大，大图上也看得见）
 QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& r, CalibWizardMode mode, int nImageWidth,
                                             vision::CalibGridBoardType eGridType = vision::CalibGridBoardType::CircleSymmetric);

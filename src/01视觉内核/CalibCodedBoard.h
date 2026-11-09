@@ -1,4 +1,5 @@
 #pragma once
+#include <QPointF>   // 20261109 ZJH T4：没找到时最大那片格的点（CalibBoardDetection::vecCluster）
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -168,6 +169,14 @@ struct CalibBoardDetection {
     bool   bCodeUnitsJudged = false;                      // 20261107 ZJH 口径是几何判出来的（假 = 判不出按现有口径，或根本不用判）
     // 20261107 ZJH 给单张找板结果补的一句：DM 码口径判定（含 P 与格距不一致）、Halcon 风格圆点板走了哪条路；没有为空
     QString strNote;
+    // 20261109 ZJH T4 板不全也能用（用户 11-09「倾斜后都找不到」：板一角压在任务栏下 / 出了画面，只看得见 97 / 98 个圆）——只限 Halcon 风格圆点板：
+    // 定向三角唯一定出编号时只用看得见的点。为真时 vecCorners 只装看得见的（nCellX / nCellY 照旧是板格坐标），nMissing = 整块点数 − 看得见的
+    bool bPartial = false;
+    int  nMissing = 0;                       // 20261109 ZJH 缺几个（整块收下时为 0）
+    // 20261109 ZJH 部分收下时缺的那些格位：nCellX / nCellY / dXMm / dYMm = 板格与物理坐标，dRow / dCol = 按看得见的点局部射影拟合推算的像素（可能在图外）
+    QVector<CalibBoardCorner> vecMissing;
+    // 20261109 ZJH 没找到时（无码规则板）：最大那片格的点（圆心 / 角点粗位置，x = 列、y = 行）——向导用警示色画出来，一眼看出缺在哪一角
+    QVector<QPointF> vecCluster;
 };
 
 // 20261031 ZJH 编码棋盘格检测器，只有一个静态入口

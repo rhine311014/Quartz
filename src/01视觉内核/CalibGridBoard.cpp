@@ -4,6 +4,7 @@
 #include <QHash>
 #include <algorithm>
 #include <array>
+#include <climits>      // 20261109 ZJH T4：INT_MAX / INT_MIN（部分编号的外接框初值）
 #include <cmath>
 #include <functional>
 #include <vector>
@@ -38,6 +39,27 @@ constexpr double kTriangleBack = 0.7;
 constexpr double kTriangleSample = 0.05;      // 20261107 ZJH 取样点：中心 + 沿两条格向量 ±0.05 格四点，取中位数（贴近框边的那一两个点不左右结果）
 constexpr double kTriangleMinScore = 0.5;     // 20261107 ZJH 三角得分下限：(取样灰度 − 底色) / (圆点色 − 底色)，三角 ≈ 1、底色 ≈ 0
 constexpr double kTriangleMinGap = 0.3;       // 20261107 ZJH 最高与次高得分至少差这么多才算分得清
+// 20261109 ZJH T4 防定向三角误判（用户 11-09：calib_022 板的三角那一角在屏幕左边框外，三角取样落在黑边框上被当成三角）：原点圆心再只沿行向、
+// 只沿列向各往外退 0.6 格取样，两处都要像板底色。真板几何（格距为单位、图案区左上角为原点、原点圆心在 (1, 1)）：
+//   AlignSim（src/sim/CalibBoard.cpp 第 15 行 s_dHalconFrame = 0.15；第 203–212 行外框四条、三角直角在框内角 (0.15, 0.15)、两腿 0.45 → 斜边 x + y = 0.75）：
+//     行向取样 (0.4, 1)（列向 (1, 0.4) 同理）离框内沿 0.25、离三角斜边远（0.4 + 1 = 1.4 > 0.75）、离直径比上限 0.9 的圆（半径 0.45）边 0.15；
+//   官方 caltab（resources/calib/caltab_100mm.descr：外框外沿离首个圆心 1 格、框宽 w = 0.25 格、三角 t 两腿 1 格从框外角起 → x + y ≤ 1）：
+//     取样点离框内沿 0.15、不在三角里（1.4 > 1）、离圆（直径比 0.5，半径 0.25）边 0.35。
+// 各取 5 点（中心 + 沿两条格向量 ±0.05 格）取中位数，最紧处仍余 0.1 格
+constexpr double kTriangleSideBack = 0.6;   // 20261109 ZJH 两侧取样退 0.6 格（几何见上）
+constexpr double kTriangleSideMax = 0.5;      // 20261109 ZJH 两侧任一处得分（同三角的归一）≥ 0.5 = 更像圆点色（出了画面的黑边、整片桌面杂物）：这种朝向不是三角
+// 20261109 ZJH T4 板不全也能用（只限 Halcon 风格圆点板）：缺的格位按看得见的点局部射影拟合推到图上，判「那儿是不是干净的板底色」
+constexpr int    kLocalFitPoints = 20;        // 20261109 ZJH 局部拟合用最近的几个看得见的点（按板格距离）：够多压噪声，又近得扛得住畸变
+constexpr double kMissCleanSpan = 0.2;        // 20261109 ZJH 缺位处取 3 × 3 点（格坐标 ±0.2 格）：直径比 ≥ 0.4 的圆点盖得住，直径比再小中心那点也落在圆里
+constexpr double kMissCleanMax = 0.35;        // 20261109 ZJH 9 点归一灰度（0 = 板底色、1 = 圆点色）绝对值都 < 0.35 才算干净的板底色
+constexpr double kMissOffImage = 0.5;         // 20261109 ZJH 缺位的格子（±0.5 格）四角有一角出了图 = 这个圆出了图 / 被图边切掉（切掉的斑块本来就不收）
+// 20261109 ZJH T4 部分板挨着缺位的圆可能被浅色的东西（任务栏上的浅色图标、屏幕上沿外的标题栏）切掉一块：切剩的仍凸、像椭圆，分割认得出，
+// 重心却偏几到十几个像素（真图 calib_024 的 (1, 6) 偏 15 px、calib_025 的 (12, 0) 偏 13 px）。每个圆按离它最近的 kOutlierFitPoints 个别的圆
+// 局部射影拟合预测（不含自己），偏离超过 max(kOutlierMinPx, kOutlierRel × 格距) 的去掉（一次去最离谱的一个、再算）。
+// 门槛依据：真图整块的四张（calib_018–021，约 215 px 一格）这样量最大 1.1 px、中位 0.08 px；合成图噪声下 < 0.1 px
+constexpr int    kOutlierFitPoints = 12;   // 20261109 ZJH 挑偏离时局部拟合用最近的 12 个别的圆
+constexpr double kOutlierRel = 0.012;         // 20261109 ZJH 相对格距（215 px 一格时 2.6 px）
+constexpr double kOutlierMinPx = 1.0;         // 20261109 ZJH 下限（小格距的图）
 
 // 20261107 ZJH 一个候选点：圆点斑块的重心或一个鞍点（x = 列、y = 行）
 struct Cand {
@@ -298,6 +320,36 @@ std::vector<std::vector<int>> matchTemplate(const Lattice& lat, const Template& 
     return vecOut;   // 20261107 ZJH 交回
 }
 
+// 20261109 ZJH T4 板不全也能用：一片点数不够整块的格能不能收下（只 Halcon 风格圆点板试）
+enum class PartialVerdict {   // 20261109 ZJH 部分编号的结论
+    NotTried,       // 20261109 ZJH 没试（不是 Halcon 风格板 / 最大一片够整块或不到一半）
+    Accepted,       // 20261109 ZJH 收下：定向三角唯一定出编号、缺的格位都出了图或被挡住
+    TooFew,         // 20261109 ZJH 看得见的不到整块一半，或跨不到 3 行 3 列
+    NoFit,          // 20261109 ZJH 怎么转都塞不进 列 × 行 的框（行列数或板型不对）
+    NoTriangle,     // 20261109 ZJH 塞得进，但哪个角都看不出定向三角（三角那一角出了画面 / 被挡住）：编号定不了
+    CleanOutside,   // 20261109 ZJH 有缺位落在图内、那儿是干净的板底色，且在看得见那片的外面：行列数填多了
+    CleanInside,    // 20261109 ZJH 同上，但缺位夹在看得见的点中间：那儿该有圆点却是空白（反光、过曝？）
+};
+
+// 20261109 ZJH T4 部分编号的结果
+struct PartialFind {   // 20261109 ZJH 部分编号的结果
+    PartialVerdict eVerdict = PartialVerdict::NotTried;   // 20261109 ZJH 结论
+    std::vector<int> vecIdx;                              // 20261109 ZJH 收下时：看得见的点（候选下标，按板格行优先排好）
+    std::vector<std::pair<int, int>> vecCell;             // 20261109 ZJH 与 vecIdx 同序：板格 (列号 i, 行号 j)
+    std::vector<std::pair<int, int>> vecMissCell;         // 20261109 ZJH 缺的格位（行优先）
+    std::vector<QPointF> vecMissPx;                       // 20261109 ZJH 与 vecMissCell 同序：推算的像素（x = 列、y = 行；可能在图外）
+};
+
+// 20261109 ZJH T4 部分编号要用的图与板（findGrid 给了它才试部分）
+struct PartialCtx {   // 20261109 ZJH 部分编号要的图与板
+    const HImage* pGray = nullptr;   // 20261109 ZJH 8 位单通道板图（取三角 / 缺位处灰度）
+    Hlong nW = 0, nH = 0;            // 20261109 ZJH 图幅
+    int   nCols = 0, nRows = 0;      // 20261109 ZJH 板的列数、行数
+};
+
+// 20261109 ZJH T4 一片点数不够整块的格试部分编号（定义在 triangleScoreAt 之后）
+PartialFind findPartial(const Lattice& lat, const std::vector<Cand>& vec, const PartialCtx& ctx);   // 20261109 ZJH 前置声明
+
 // 20261107 ZJH 排格的结果
 struct GridFind {
     std::vector<int> vecIdx;     // 20261107 ZJH 成功时：特征点（行优先）→ 候选点
@@ -306,6 +358,8 @@ struct GridFind {
     bool bShapeMismatch = false; // 20261107 ZJH 点够多却放不下模板（排法对不上：行列数或板型）
     bool bColorMismatch = false; // 20261107 ZJH 棋盘格：放得下，但左上角方格颜色与「反色」不符
     bool bNoOrientation = false; // 20261107 ZJH T2 Halcon 风格圆点板：格认出来了，但看不出定向三角在哪个角（被挡住 / 反光），不猜方向
+    std::vector<QPointF> vecClusterPx;   // 20261109 ZJH T4 最大一片格的点（x = 列、y = 行，粗位置）：没找到时给向导画
+    PartialFind part;                    // 20261109 ZJH T4 部分编号（只 Halcon 风格圆点板、最大一片不够整块时试）
 };
 
 // 20261107 ZJH 在候选点里认出板：长出所有格片 → 大的先试模板 → 唯一一处放法 → 定方向。
@@ -314,10 +368,12 @@ struct GridFind {
 // 给了就按它定方向（得分最高且明显高过其余朝向），不给按「图上最靠左上的点为原点」
 // 20261108 ZJH T3：长出候选点里的全部格片（findGrid 原来的前半段抽出来，认板型数行列也用）。
 // 交回点数 ≥ nMinKeep 的格片、大的在前；*pBestCluster 写最大一片的点数（不论留没留）
-std::vector<Lattice> growLattices(const std::vector<Cand>& vec, bool bArea, size_t nMinKeep, int* pBestCluster) {
+// 20261109 ZJH T4：pBestNodes（可空）写最大一片的候选下标（不论留没留）——没找到时给向导画出来，看得出缺在哪一角
+std::vector<Lattice> growLattices(const std::vector<Cand>& vec, bool bArea, size_t nMinKeep, int* pBestCluster, std::vector<int>* pBestNodes = nullptr) {
     std::vector<Lattice> vecLat;                  // 20261107 ZJH 长出的格片（交回值）
     const int n = static_cast<int>(vec.size());   // 20261107 ZJH 候选点数
     *pBestCluster = 0;                            // 20261108 ZJH 缺省：一片也没有
+    if (pBestNodes) pBestNodes->clear();          // 20261109 ZJH 缺省：没有最大一片
     if (n < 4) { *pBestCluster = n > 0 ? 1 : 0; return vecLat; }   // 20261107 ZJH 太少：排不成格
     // 20261107 ZJH 桶边长：候选点外接框面积 / 点数 开方（均匀分布时的平均点距）
     double dMinX = 1e300, dMinY = 1e300, dMaxX = -1e300, dMaxY = -1e300;   // 20261107 ZJH 外接框
@@ -338,6 +394,10 @@ std::vector<Lattice> growLattices(const std::vector<Cand>& vec, bool bArea, size
         if (vecVisited[static_cast<size_t>(s)]) continue;       // 20261107 ZJH 已在别的片里
         Lattice lat = growLattice(s, vecBasis[static_cast<size_t>(s)], vec, grid, bArea);   // 20261107 ZJH 长
         for (const auto& nd : lat.vecNodes) vecVisited[static_cast<size_t>(lat.mapCand.value(latKey(nd.first, nd.second)))] = 1;   // 20261107 ZJH 标记
+        if (pBestNodes && static_cast<int>(lat.vecNodes.size()) > *pBestCluster) {   // 20261109 ZJH 新的最大一片：记下它的点
+            pBestNodes->clear();   // 20261109 ZJH 换掉上一片
+            for (const auto& nd : lat.vecNodes) pBestNodes->push_back(lat.mapCand.value(latKey(nd.first, nd.second)));   // 20261109 ZJH 候选下标
+        }
         *pBestCluster = std::max(*pBestCluster, static_cast<int>(lat.vecNodes.size()));   // 20261107 ZJH 最大一片
         if (lat.vecNodes.size() >= nMinKeep) vecLat.push_back(std::move(lat));          // 20261107 ZJH 点数够的才留着
     }
@@ -363,12 +423,22 @@ const std::vector<int>* pickTopLeft(const std::vector<std::vector<int>>& vecM, c
     return pBest;   // 20261108 ZJH 交回（vecM 空时为空指针）
 }
 
+// 20261109 ZJH T4 pPart（Halcon 风格圆点板给，可空）：最大一片点数不够整块（但有一半以上）时试部分编号，结论写进 out.part（不在这里收下：
+// 调用方几种分割都试过、没有整块的才用部分的）
 GridFind findGrid(const std::vector<Cand>& vec, const Template& tpl, bool bArea, const std::function<int(const std::vector<int>&)>& fnColor,
-                  const std::function<double(const std::vector<int>&)>& fnOrient = nullptr) {
+                  const std::function<double(const std::vector<int>&)>& fnOrient = nullptr, const PartialCtx* pPart = nullptr) {
     GridFind out;   // 20261107 ZJH 交回值
+    const size_t nF = tpl.vecLat.size();   // 20261109 ZJH 整块的点数
     // 20261108 ZJH T3：长格抽成 growLattices（点数够模板的才留着试模板，大的先试）
-    const std::vector<Lattice> vecLat = growLattices(vec, bArea, tpl.vecLat.size(), &out.nBestCluster);
+    // 20261109 ZJH T4：要试部分编号时一半以上的格片也留着；顺带记下最大一片的点（没找到时画给人看）
+    std::vector<int> vecBestNodes;   // 20261109 ZJH 最大一片的候选下标
+    const std::vector<Lattice> vecLat = growLattices(vec, bArea, pPart ? std::min(nF, (nF + 1) / 2) : nF, &out.nBestCluster, &vecBestNodes);   // 20261109 ZJH 长格（要试部分时一半以上的也留）
+    for (int k : vecBestNodes) out.vecClusterPx.emplace_back(vec[static_cast<size_t>(k)].dCol, vec[static_cast<size_t>(k)].dRow);   // 20261109 ZJH x = 列、y = 行
     for (const Lattice& lat : vecLat) {                         // 20261107 ZJH 逐片
+        if (lat.vecNodes.size() < nF) {   // 20261109 ZJH T4 不够整块（只有给了 pPart 才留得下这种）：最大一片也不够整块时试部分编号，只试最大那片
+            if (pPart && out.part.eVerdict == PartialVerdict::NotTried && out.nBestCluster < static_cast<int>(nF)) out.part = findPartial(lat, vec, *pPart);   // 20261109 ZJH 试部分编号（只试最大那片）
+            continue;   // 20261109 ZJH 整块模板放不下：下一片
+        }
         std::vector<std::vector<int>> vecM = matchTemplate(lat, tpl);   // 20261107 ZJH 所有放法
         if (vecM.empty()) { out.bShapeMismatch = true; continue; }      // 20261107 ZJH 点够却放不下：排法对不上
         if (fnColor) {                                                  // 20261107 ZJH 棋盘格：按左上角方格颜色筛
@@ -686,30 +756,326 @@ double measuredDiameterRatio(const Template& tpl, const CalibBoardDetection& det
     return vecRatio[vecRatio.size() / 2];   // 20261107 ZJH 交回
 }
 
+// 20261109 ZJH T4：部分检出（只装看得见的点）的实测直径比——同 measuredDiameterRatio，邻点按板格找（同行 X ± 1、同列 Y ± 1，看得见的才用），
+// 一个圆两种邻点缺一种就不量它。没有能量的圆交回 0（求解退回手填的直径比）
+double measuredDiameterRatioCells(const CalibBoardDetection& det, const std::vector<double>& vecArea) {
+    QHash<qint64, int> mapCell;   // 20261109 ZJH 板格 → 下标
+    for (int k = 0; k < det.vecCorners.size(); ++k) mapCell.insert(latKey(det.vecCorners[k].nCellX, det.vecCorners[k].nCellY), k);   // 20261109 ZJH 逐个记下
+    std::vector<double> vecRatio;   // 20261109 ZJH 每个圆的直径比
+    for (int f = 0; f < det.vecCorners.size(); ++f) {   // 20261109 ZJH 逐个看得见的圆
+        const CalibBoardCorner& pf = det.vecCorners[f];   // 20261109 ZJH 这个圆
+        int g = mapCell.value(latKey(pf.nCellX + 1, pf.nCellY), -1);         // 20261109 ZJH 同行右邻
+        if (g < 0) g = mapCell.value(latKey(pf.nCellX - 1, pf.nCellY), -1);  // 20261109 ZJH 没有就左邻
+        int h = mapCell.value(latKey(pf.nCellX, pf.nCellY + 1), -1);         // 20261109 ZJH 同列下邻
+        if (h < 0) h = mapCell.value(latKey(pf.nCellX, pf.nCellY - 1), -1);  // 20261109 ZJH 没有就上邻
+        if (g < 0 || h < 0) continue;                                        // 20261109 ZJH 缺一种邻点：不量
+        const CalibBoardCorner& pg = det.vecCorners[g];   // 20261109 ZJH 行邻
+        const CalibBoardCorner& ph = det.vecCorners[h];   // 20261109 ZJH 列邻
+        const double dCrossPx = std::fabs((pg.dCol - pf.dCol) * (ph.dRow - pf.dRow) - (pg.dRow - pf.dRow) * (ph.dCol - pf.dCol));   // 20261109 ZJH 像素平行四边形面积（板格面积恒 1）
+        if (!(dCrossPx > 0.0)) continue;                                     // 20261109 ZJH 退化：跳过
+        vecRatio.push_back(2.0 * std::sqrt(vecArea[static_cast<size_t>(f)] / kPi) / std::sqrt(dCrossPx));   // 20261109 ZJH 直径 / 局部格距
+    }
+    if (vecRatio.empty()) return 0.0;   // 20261109 ZJH 量不了
+    std::nth_element(vecRatio.begin(), vecRatio.begin() + static_cast<std::ptrdiff_t>(vecRatio.size() / 2), vecRatio.end());   // 20261109 ZJH 中位数
+    return vecRatio[vecRatio.size() / 2];   // 20261109 ZJH 交回
+}
+
 // 20261107 ZJH T2 Halcon 风格圆点板：一种朝向（m 行优先、每行 nPerRow 个）的原点旁是不是定向三角——原点圆心沿行、列两条格向量各往外退 0.7 格取样（中位数），
 // 按 (取样 − 底色) / (圆点色 − 底色) 归一（底色取原点与行上邻点的中点，圆点色取原点圆心），反色也一样。像三角 ≈ 1、像底色 ≈ 0；有一点出图算 0
 // 20261108 ZJH T3：原来是 detect 里的 lambda，抽出来给认板型（calibSurveyCircleGrid）共用
-double triangleScore(const HImage& hoGray, Hlong nW, Hlong nH, const std::vector<Cand>& vecCand, const std::vector<int>& m, int nPerRow) {
-    const Cand& p0 = vecCand[static_cast<size_t>(m[0])];                          // 20261107 ZJH 原点
-    const Cand& p1 = vecCand[static_cast<size_t>(m[1])];                          // 20261107 ZJH 行上第二个
-    const Cand& pc = vecCand[static_cast<size_t>(m[static_cast<size_t>(nPerRow)])];   // 20261107 ZJH 下一行第一个
+// 20261109 ZJH T4：拆成按三个点算的 triangleScoreAt（部分编号用：看得见的点不按行优先排），并加两侧底色判据（见 kTriangleSideBack）。
+// p0 = 原点圆、p1 = 行上第二个、pc = 下一行第一个（粗圆心即可）
+double triangleScoreAt(const HImage& hoGray, Hlong nW, Hlong nH, const Cand& p0, const Cand& p1, const Cand& pc) {
     const double ax = p1.dCol - p0.dCol, ay = p1.dRow - p0.dRow;   // 20261107 ZJH 行向格向量
     const double bx = pc.dCol - p0.dCol, by = pc.dRow - p0.dRow;   // 20261107 ZJH 列向格向量
     const double sx = p0.dCol - kTriangleBack * (ax + bx), sy = p0.dRow - kTriangleBack * (ay + by);   // 20261107 ZJH 三角取样中心
-    HTuple htR, htC;   // 20261107 ZJH 取样点：三角 5 点、圆点色 1 点、底色 1 点
+    HTuple htR, htC;   // 20261107 ZJH 取样点：三角 5 点、圆点色 1 点、底色 1 点（20261109 ZJH T4 再加行向外 5 点、列向外 5 点）
     const double arrD[5][2] = {{0, 0}, {kTriangleSample, 0}, {-kTriangleSample, 0}, {0, kTriangleSample}, {0, -kTriangleSample}};
     for (const auto& d : arrD) { htR.Append(HTuple(sy + d[0] * ay + d[1] * by)); htC.Append(HTuple(sx + d[0] * ax + d[1] * bx)); }
     htR.Append(HTuple(p0.dRow)); htC.Append(HTuple(p0.dCol));                              // 20261107 ZJH 圆点色
     htR.Append(HTuple(p0.dRow + 0.5 * ay)); htC.Append(HTuple(p0.dCol + 0.5 * ax));        // 20261107 ZJH 底色（两圆之间）
+    // 20261109 ZJH T4 两侧：原点圆心只沿行向往外 0.6 格、只沿列向往外 0.6 格各 5 点（真板上一定是板底色，见 kTriangleSideBack 的几何）
+    const double rx = p0.dCol - kTriangleSideBack * ax, ry = p0.dRow - kTriangleSideBack * ay;   // 20261109 ZJH 行向外那一处
+    const double cx = p0.dCol - kTriangleSideBack * bx, cy = p0.dRow - kTriangleSideBack * by;   // 20261109 ZJH 列向外那一处
+    for (const auto& d : arrD) { htR.Append(HTuple(ry + d[0] * ay + d[1] * by)); htC.Append(HTuple(rx + d[0] * ax + d[1] * bx)); }   // 20261109 ZJH 行向外 5 点
+    for (const auto& d : arrD) { htR.Append(HTuple(cy + d[0] * ay + d[1] * by)); htC.Append(HTuple(cx + d[0] * ax + d[1] * bx)); }   // 20261109 ZJH 列向外 5 点
     for (Hlong k = 0; k < htR.Length(); ++k) {   // 20261107 ZJH 有一点出图：这种朝向看不了，算 0
         if (htR[k].D() < 0.0 || htC[k].D() < 0.0 || htR[k].D() > nH - 1.0 || htC[k].D() > nW - 1.0) return 0.0;
     }
     const HTuple htG = hoGray.GetGrayvalInterpolated(htR, htC, HString("bilinear")).TupleReal();   // 20261107 ZJH 取灰度
-    std::array<double, 5> arrS = {htG[0].D(), htG[1].D(), htG[2].D(), htG[3].D(), htG[4].D()};   // 20261107 ZJH 三角处 5 点
-    std::nth_element(arrS.begin(), arrS.begin() + 2, arrS.end());                              // 20261107 ZJH 中位数
+    // 20261109 ZJH 第 nFrom 起 5 点的中位数（三角处 0、行向外 7、列向外 12）
+    auto fnMedian5 = [&htG](Hlong nFrom) {   // 20261109 ZJH 5 点中位数
+        std::array<double, 5> arrS = {htG[nFrom].D(), htG[nFrom + 1].D(), htG[nFrom + 2].D(), htG[nFrom + 3].D(), htG[nFrom + 4].D()};   // 20261107 ZJH 5 点
+        std::nth_element(arrS.begin(), arrS.begin() + 2, arrS.end());   // 20261107 ZJH 中位数
+        return arrS[2];                                                  // 20261109 ZJH 交回
+    };
     const double dFg = htG[5].D(), dBg = htG[6].D();                                          // 20261107 ZJH 圆点色、底色
     if (std::fabs(dFg - dBg) < kMinContrast) return 0.0;                                      // 20261107 ZJH 没对比：看不出
-    return (arrS[2] - dBg) / (dFg - dBg);                                                     // 20261107 ZJH 像三角 ≈ 1、像底色 ≈ 0
+    // 20261109 ZJH T4 两侧任一处更像圆点色（黑边框 / 桌面杂物整片深）：三角取样落在的不是三角，这种朝向不算
+    if ((fnMedian5(7) - dBg) / (dFg - dBg) >= kTriangleSideMax) return 0.0;                   // 20261109 ZJH 行向外不是底色
+    if ((fnMedian5(12) - dBg) / (dFg - dBg) >= kTriangleSideMax) return 0.0;                  // 20261109 ZJH 列向外不是底色
+    return (fnMedian5(0) - dBg) / (dFg - dBg);                                                // 20261107 ZJH 像三角 ≈ 1、像底色 ≈ 0
+}
+
+// 20261109 ZJH T4：一种朝向（m 行优先、每行 nPerRow 个）的三角得分（整块排好的格用；三个点取 m[0]、m[1]、m[nPerRow]）
+double triangleScore(const HImage& hoGray, Hlong nW, Hlong nH, const std::vector<Cand>& vecCand, const std::vector<int>& m, int nPerRow) {
+    return triangleScoreAt(hoGray, nW, nH, vecCand[static_cast<size_t>(m[0])], vecCand[static_cast<size_t>(m[1])],
+                           vecCand[static_cast<size_t>(m[static_cast<size_t>(nPerRow)])]);   // 20261109 ZJH 原点、行上第二个、下一行第一个
+}
+
+// 20261109 ZJH T4：板格坐标 → 像素的射影变换（8 参数线性最小二乘，h33 = 1；两边先各自平移到质心、缩放到平均距离 √2，条件数好）。
+// vecSrc：板格 (x = 列号 i, y = 行号 j)；vecDst：像素 (x = 列, y = 行)，同序、至少 4 对。解得出交回真并写 pH（行优先 3 × 3，作用在原始坐标上）
+bool fitHomography(const std::vector<QPointF>& vecSrc, const std::vector<QPointF>& vecDst, double* pH) {
+    const size_t n = vecSrc.size();                        // 20261109 ZJH 点对数
+    if (n < 4 || vecDst.size() != n) return false;         // 20261109 ZJH 不够 4 对 / 不同长：解不了
+    // 20261109 ZJH 一组点的归一化：质心 (mx, my)、缩放 s（平均距离变成 √2）
+    auto fnNorm = [](const std::vector<QPointF>& v, double* pMx, double* pMy, double* pS) {   // 20261109 ZJH 归一化参数
+        double mx = 0.0, my = 0.0;                         // 20261109 ZJH 质心
+        for (const QPointF& p : v) { mx += p.x(); my += p.y(); }   // 20261109 ZJH 累加
+        mx /= static_cast<double>(v.size()); my /= static_cast<double>(v.size());   // 20261109 ZJH 平均
+        double d = 0.0;                                    // 20261109 ZJH 平均距离
+        for (const QPointF& p : v) d += std::hypot(p.x() - mx, p.y() - my);   // 20261109 ZJH 累加到质心的距离
+        d /= static_cast<double>(v.size());   // 20261109 ZJH 平均
+        *pMx = mx; *pMy = my; *pS = d > 1e-12 ? std::sqrt(2.0) / d : 1.0;   // 20261109 ZJH 全重合时不缩放（下面解会退化）
+    };
+    double sMx = 0, sMy = 0, sS = 1, dMx = 0, dMy = 0, dS = 1;   // 20261109 ZJH 两边的归一化参数
+    fnNorm(vecSrc, &sMx, &sMy, &sS);   // 20261109 ZJH 板格那边
+    fnNorm(vecDst, &dMx, &dMy, &dS);   // 20261109 ZJH 像素那边
+    double a[8][9] = {};   // 20261109 ZJH 法方程 [AᵀA | Aᵀb]
+    for (size_t k = 0; k < n; ++k) {   // 20261109 ZJH 每对点两行：x = (h0 X + h1 Y + h2) / (h6 X + h7 Y + 1)，y 同理
+        const double X = (vecSrc[k].x() - sMx) * sS, Y = (vecSrc[k].y() - sMy) * sS;   // 20261109 ZJH 归一化的板格
+        const double x = (vecDst[k].x() - dMx) * dS, y = (vecDst[k].y() - dMy) * dS;   // 20261109 ZJH 归一化的像素
+        const double r1[9] = {X, Y, 1, 0, 0, 0, -x * X, -x * Y, x};   // 20261109 ZJH 第一行（末元是右端）
+        const double r2[9] = {0, 0, 0, X, Y, 1, -y * X, -y * Y, y};   // 20261109 ZJH 第二行
+        for (int i = 0; i < 8; ++i) for (int j = 0; j < 9; ++j) a[i][j] += r1[i] * r1[j] + r2[i] * r2[j];   // 20261109 ZJH 累加
+    }
+    for (int c = 0; c < 8; ++c) {   // 20261109 ZJH 高斯消元（列主元）
+        int p = c;                  // 20261109 ZJH 主元行
+        for (int r = c + 1; r < 8; ++r) if (std::fabs(a[r][c]) > std::fabs(a[p][c])) p = r;   // 20261109 ZJH 找这一列绝对值最大的行
+        if (std::fabs(a[p][c]) < 1e-12) return false;   // 20261109 ZJH 奇异（点共线等）：解不了
+        if (p != c) for (int j = 0; j < 9; ++j) std::swap(a[p][j], a[c][j]);   // 20261109 ZJH 换行
+        for (int r = 0; r < 8; ++r) {   // 20261109 ZJH 消去其余行（约当）
+            if (r == c) continue;   // 20261109 ZJH 主元行不消
+            const double f = a[r][c] / a[c][c];   // 20261109 ZJH 消元系数
+            for (int j = c; j < 9; ++j) a[r][j] -= f * a[c][j];   // 20261109 ZJH 消去
+        }
+    }
+    double hn[9];   // 20261109 ZJH 归一化坐标下的 H
+    for (int i = 0; i < 8; ++i) hn[i] = a[i][8] / a[i][i];   // 20261109 ZJH 回代（已是对角阵）
+    hn[8] = 1.0;   // 20261109 ZJH h33 = 1
+    // 20261109 ZJH 还原到原始坐标：H = Td⁻¹ · Hn · Ts（Ts、Td 是平移 + 缩放）
+    const double ts[9] = {sS, 0, -sS * sMx, 0, sS, -sS * sMy, 0, 0, 1};             // 20261109 ZJH Ts
+    const double tdi[9] = {1.0 / dS, 0, dMx, 0, 1.0 / dS, dMy, 0, 0, 1};           // 20261109 ZJH Td⁻¹
+    double tmp[9] = {};   // 20261109 ZJH Hn · Ts
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) for (int k = 0; k < 3; ++k) tmp[i * 3 + j] += hn[i * 3 + k] * ts[k * 3 + j];   // 20261109 ZJH 矩阵乘
+    for (int i = 0; i < 9; ++i) pH[i] = 0.0;   // 20261109 ZJH 清零
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) for (int k = 0; k < 3; ++k) pH[i * 3 + j] += tdi[i * 3 + k] * tmp[k * 3 + j];   // 20261109 ZJH 矩阵乘
+    return true;   // 20261109 ZJH 解出
+}
+
+// 20261109 ZJH T4：用射影变换把板格 (i, j) 投到像素（x = 列、y = 行）；分母太小（投到无穷远）交回假
+bool applyHomography(const double* pH, double dI, double dJ, QPointF* pOut) {
+    const double w = pH[6] * dI + pH[7] * dJ + pH[8];   // 20261109 ZJH 齐次分量
+    if (std::fabs(w) < 1e-12) return false;            // 20261109 ZJH 投到无穷远
+    *pOut = QPointF((pH[0] * dI + pH[1] * dJ + pH[2]) / w, (pH[3] * dI + pH[4] * dJ + pH[5]) / w);   // 20261109 ZJH 像素
+    return true;   // 20261109 ZJH 投好
+}
+
+// 20261109 ZJH T4：按看得见的点推算缺的格位在图上的位置——每个缺位用离它最近（按板格距离）的 kLocalFitPoints 个看得见的点拟合局部射影变换再投，
+// 局部拟合扛得住镜头畸变（整块一个射影变换在大畸变的图角会偏）。vecCell / vecPx：看得见的点的板格与像素（同序）；交回与 vecMiss 同序的像素（解不了的给 NaN）。
+// pH（可空）：同时交回每个缺位用的那个变换（9 个一组，与 vecMiss 同序；解不了的那组全 0）
+std::vector<QPointF> projectMissing(const std::vector<std::pair<int, int>>& vecCell, const std::vector<QPointF>& vecPx,
+                                    const std::vector<std::pair<int, int>>& vecMiss, std::vector<double>* pH = nullptr) {
+    std::vector<QPointF> vecOut;   // 20261109 ZJH 交回值
+    if (pH) pH->assign(vecMiss.size() * 9, 0.0);   // 20261109 ZJH 每个缺位一组变换，缺省全 0
+    for (size_t m = 0; m < vecMiss.size(); ++m) {   // 20261109 ZJH 逐个缺位
+        std::vector<std::pair<int, size_t>> vecNear;   // 20261109 ZJH （板格距离平方，看得见的点下标）
+        vecNear.reserve(vecCell.size());   // 20261109 ZJH 预留
+        for (size_t k = 0; k < vecCell.size(); ++k) {   // 20261109 ZJH 逐个看得见的点
+            const int di = vecCell[k].first - vecMiss[m].first, dj = vecCell[k].second - vecMiss[m].second;   // 20261109 ZJH 板格差
+            vecNear.emplace_back(di * di + dj * dj, k);   // 20261109 ZJH 收下
+        }
+        const size_t nUse = std::min(vecNear.size(), static_cast<size_t>(kLocalFitPoints));   // 20261109 ZJH 用几个
+        std::partial_sort(vecNear.begin(), vecNear.begin() + static_cast<std::ptrdiff_t>(nUse), vecNear.end());   // 20261109 ZJH 最近的在前
+        std::vector<QPointF> vecS, vecD;   // 20261109 ZJH 拟合用的板格与像素
+        for (size_t t = 0; t < nUse; ++t) {   // 20261109 ZJH 取最近的 nUse 个
+            vecS.emplace_back(vecCell[vecNear[t].second].first, vecCell[vecNear[t].second].second);   // 20261109 ZJH 板格
+            vecD.push_back(vecPx[vecNear[t].second]);   // 20261109 ZJH 像素
+        }
+        double h[9] = {};   // 20261109 ZJH 局部射影变换
+        QPointF pt(std::nan(""), std::nan(""));   // 20261109 ZJH 缺省：解不了
+        if (fitHomography(vecS, vecD, h)) {   // 20261109 ZJH 拟合得出
+            applyHomography(h, vecMiss[m].first, vecMiss[m].second, &pt);   // 20261109 ZJH 投（投不了留 NaN）
+            if (pH) std::copy(h, h + 9, pH->begin() + static_cast<std::ptrdiff_t>(m * 9));   // 20261109 ZJH 交回这个变换
+        }
+        vecOut.push_back(pt);   // 20261109 ZJH 收下
+    }
+    return vecOut;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH T4：部分板里被切掉一块的圆（重心偏）挑出来去掉——留着的标 1。每轮对留着的每个圆，用离它最近（板格距离）的 kOutlierFitPoints 个
+// 别的留着的圆拟合局部射影变换、预测它的位置；最离谱的那个偏离超过门槛就去掉、再来一轮，直到都贴得上（留着的不到 6 个就停：拟合不够点）。
+// vecCell / vecPx：看得见的圆的板格与细化后的圆心（同序）；dPitchPx：实测格距（门槛按它定）
+std::vector<char> partialInliers(const std::vector<std::pair<int, int>>& vecCell, const std::vector<QPointF>& vecPx, double dPitchPx) {
+    std::vector<char> vecKeep(vecCell.size(), 1);   // 20261109 ZJH 交回值：缺省都留
+    const double dThr = std::max(kOutlierMinPx, kOutlierRel * dPitchPx);   // 20261109 ZJH 门槛（px）
+    for (size_t nRound = 0; nRound < vecCell.size(); ++nRound) {   // 20261109 ZJH 一轮去一个，最多去光
+        std::vector<size_t> vecLive;   // 20261109 ZJH 留着的下标
+        for (size_t k = 0; k < vecCell.size(); ++k) if (vecKeep[k]) vecLive.push_back(k);   // 20261109 ZJH 收留着的
+        if (vecLive.size() < 6) break;   // 20261109 ZJH 太少：不再挑（拟合不够点）
+        double dWorst = 0.0;             // 20261109 ZJH 这一轮最大偏离
+        size_t nWorst = 0;               // 20261109 ZJH 那个圆
+        for (size_t k : vecLive) {       // 20261109 ZJH 逐个留着的圆
+            std::vector<std::pair<int, size_t>> vecNear;   // 20261109 ZJH （板格距离平方，下标），不含自己
+            for (size_t q : vecLive) {   // 20261109 ZJH 别的留着的圆
+                if (q == k) continue;   // 20261109 ZJH 不含自己
+                const int di = vecCell[q].first - vecCell[k].first, dj = vecCell[q].second - vecCell[k].second;   // 20261109 ZJH 板格差
+                vecNear.emplace_back(di * di + dj * dj, q);   // 20261109 ZJH 收下
+            }
+            const size_t nUse = std::min(vecNear.size(), static_cast<size_t>(kOutlierFitPoints));   // 20261109 ZJH 用几个
+            std::partial_sort(vecNear.begin(), vecNear.begin() + static_cast<std::ptrdiff_t>(nUse), vecNear.end());   // 20261109 ZJH 最近的在前
+            std::vector<QPointF> vecS, vecD;   // 20261109 ZJH 拟合用的板格与像素
+            for (size_t t = 0; t < nUse; ++t) {   // 20261109 ZJH 取最近的 nUse 个
+                vecS.emplace_back(vecCell[vecNear[t].second].first, vecCell[vecNear[t].second].second);   // 20261109 ZJH 板格
+                vecD.push_back(vecPx[vecNear[t].second]);   // 20261109 ZJH 像素
+            }
+            double h[9] = {};   // 20261109 ZJH 局部射影变换
+            QPointF pt;         // 20261109 ZJH 预测位置
+            if (!fitHomography(vecS, vecD, h) || !applyHomography(h, vecCell[k].first, vecCell[k].second, &pt)) continue;   // 20261109 ZJH 解不了：不判它
+            const double d = std::hypot(pt.x() - vecPx[k].x(), pt.y() - vecPx[k].y());   // 20261109 ZJH 偏离（px）
+            if (d > dWorst) { dWorst = d; nWorst = k; }   // 20261109 ZJH 更离谱
+        }
+        if (dWorst <= dThr) break;   // 20261109 ZJH 都贴得上：停
+        vecKeep[nWorst] = 0;         // 20261109 ZJH 去掉最离谱的那个，再来一轮
+    }
+    return vecKeep;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH T4 一片点数不够整块的格试部分编号（用户 11-09 拍的 B：只限 Halcon 风格圆点板）。依次：
+//   ① 看得见的 ≥ 整块一半；
+//   ② 保持手性的整数格变换（同 matchTemplate：先按格向量叉积纠正镜像，再试行列式 +1 的那些变换——不会编出镜像号）下，这片格塞得进 列 × 行 的框，
+//      且框的左上角（编号 (0, 0)）那个点看得见、它行上 / 列上的邻点也看得见：以它为原点量定向三角（triangleScoreAt，含两侧底色判据）；
+//      最高分像三角（≥ 0.5）且明显高过其余朝向（差 ≥ 0.3，同 findGrid）才定得下编号；
+//   ③ 编号跨得到 3 行 3 列；
+//   ④ 每个缺的格位按局部射影推到图上：要么出了图（格子四角有一角出图），要么那儿不像空白板底色（被任务栏 / 别的东西挡住）；
+//      有一个落在图内且是干净的板底色就不收（在看得见那片外面 = 行列数填多了；夹在中间 = 那儿圆点没了）
+PartialFind findPartial(const Lattice& lat, const std::vector<Cand>& vec, const PartialCtx& ctx) {
+    PartialFind out;   // 20261109 ZJH 交回值
+    const int nAll = ctx.nCols * ctx.nRows;               // 20261109 ZJH 整块的点数
+    const int n = static_cast<int>(lat.vecNodes.size());  // 20261109 ZJH 这片看得见的点数
+    if (2 * n < nAll) { out.eVerdict = PartialVerdict::TooFew; return out; }   // 20261109 ZJH ① 不到一半：不收
+    const int nSign = (lat.basis.ax * lat.basis.by - lat.basis.ay * lat.basis.bx) < 0.0 ? -1 : 1;   // 20261109 ZJH 手性纠正（同 matchTemplate）
+    // 20261109 ZJH ② 每种塞得进框、原点看得见的朝向：(三角得分, 变换, 框左上角)
+    struct Orient { double dScore; std::array<int, 4> u; int nMinM; int nMinN; };   // 20261109 ZJH 一种朝向：三角得分、格变换、框左上角
+    std::vector<Orient> vecOr;   // 20261109 ZJH 候选朝向
+    bool bFit = false;           // 20261109 ZJH 有没有塞得进框的变换
+    for (const std::array<int, 4>& u : unimodularMaps()) {   // 20261109 ZJH 每种格变换
+        QHash<qint64, int> mapS;                              // 20261109 ZJH 变换后的格坐标 → 候选
+        int nMinM = INT_MAX, nMaxM = INT_MIN, nMinN = INT_MAX, nMaxN = INT_MIN;   // 20261109 ZJH 外接框
+        for (const auto& nd : lat.vecNodes) {                 // 20261109 ZJH 逐个格点
+            const int m = nd.first, nn = nSign * nd.second;   // 20261109 ZJH 纠正手性
+            const int m2 = u[0] * m + u[1] * nn, n2 = u[2] * m + u[3] * nn;   // 20261109 ZJH 变换
+            mapS.insert(latKey(m2, n2), lat.mapCand.value(latKey(nd.first, nd.second)));   // 20261109 ZJH 记下
+            nMinM = std::min(nMinM, m2); nMaxM = std::max(nMaxM, m2); nMinN = std::min(nMinN, n2); nMaxN = std::max(nMaxN, n2);   // 20261109 ZJH 撑外接框
+        }
+        if (nMaxM - nMinM + 1 > ctx.nCols || nMaxN - nMinN + 1 > ctx.nRows) continue;   // 20261109 ZJH 塞不进框：不是这种朝向
+        bFit = true;   // 20261109 ZJH 塞得进
+        const auto it0 = mapS.constFind(latKey(nMinM, nMinN));        // 20261109 ZJH 框左上角 = 编号 (0, 0)
+        const auto it1 = mapS.constFind(latKey(nMinM + 1, nMinN));    // 20261109 ZJH (1, 0)
+        const auto itc = mapS.constFind(latKey(nMinM, nMinN + 1));    // 20261109 ZJH (0, 1)
+        if (it0 == mapS.constEnd() || it1 == mapS.constEnd() || itc == mapS.constEnd()) continue;   // 20261109 ZJH 原点那一角看不见：这种朝向编不了号
+        const double d = triangleScoreAt(*ctx.pGray, ctx.nW, ctx.nH, vec[static_cast<size_t>(*it0)], vec[static_cast<size_t>(*it1)], vec[static_cast<size_t>(*itc)]);   // 20261109 ZJH 原点旁像不像三角
+        vecOr.push_back(Orient{d, u, nMinM, nMinN});   // 20261109 ZJH 收下
+    }
+    if (!bFit) { out.eVerdict = PartialVerdict::NoFit; return out; }   // 20261109 ZJH 怎么转都塞不进框：行列数或板型不对
+    const Orient* pTop = nullptr;   // 20261109 ZJH 得分最高的朝向
+    double dTop = -1e9, dSecond = -1e9;   // 20261109 ZJH 最高与次高
+    for (const Orient& o : vecOr) {   // 20261109 ZJH 逐种朝向
+        if (o.dScore > dTop) { dSecond = dTop; dTop = o.dScore; pTop = &o; }   // 20261109 ZJH 新的最高
+        else if (o.dScore > dSecond) dSecond = o.dScore;                       // 20261109 ZJH 新的次高
+    }
+    if (!pTop || dTop < kTriangleMinScore || dTop - dSecond < kTriangleMinGap) { out.eVerdict = PartialVerdict::NoTriangle; return out; }   // 20261109 ZJH 编号定不了
+    // 20261109 ZJH 按选中的朝向给每个看得见的点编号 (i, j) = 变换后的格坐标 − 框左上角（都落在 [0, 列) × [0, 行)）
+    std::vector<std::array<int, 3>> vecLab;   // 20261109 ZJH (j, i, 候选)：按 j、i 排就是行优先
+    QHash<qint64, int> mapLab;                // 20261109 ZJH 板格 → 候选
+    int nMinI = INT_MAX, nMaxI = INT_MIN, nMinJ = INT_MAX, nMaxJ = INT_MIN;   // 20261109 ZJH 看得见那片的编号范围
+    for (const auto& nd : lat.vecNodes) {   // 20261109 ZJH 逐个格点
+        const int m = nd.first, nn = nSign * nd.second;   // 20261109 ZJH 纠正手性
+        const int i = pTop->u[0] * m + pTop->u[1] * nn - pTop->nMinM;   // 20261109 ZJH 列号
+        const int j = pTop->u[2] * m + pTop->u[3] * nn - pTop->nMinN;   // 20261109 ZJH 行号
+        const int c = lat.mapCand.value(latKey(nd.first, nd.second));  // 20261109 ZJH 候选
+        vecLab.push_back({j, i, c});   // 20261109 ZJH 收下
+        mapLab.insert(latKey(i, j), c);   // 20261109 ZJH 记下
+        nMinI = std::min(nMinI, i); nMaxI = std::max(nMaxI, i); nMinJ = std::min(nMinJ, j); nMaxJ = std::max(nMaxJ, j);   // 20261109 ZJH 编号范围
+    }
+    std::sort(vecLab.begin(), vecLab.end());   // 20261109 ZJH 行优先
+    if (nMaxI - nMinI + 1 < kMinSide || nMaxJ - nMinJ + 1 < kMinSide) { out.eVerdict = PartialVerdict::TooFew; return out; }   // 20261109 ZJH ③ 跨不到 3 行 3 列
+    std::vector<std::pair<int, int>> vecCell;   // 20261109 ZJH 看得见的点的板格（行优先）
+    std::vector<QPointF> vecPx;                 // 20261109 ZJH 与之同序的粗圆心
+    std::vector<int> vecIdx;                    // 20261109 ZJH 与之同序的候选下标
+    for (const auto& l : vecLab) {   // 20261109 ZJH 行优先逐个
+        vecCell.emplace_back(l[1], l[0]);   // 20261109 ZJH 板格 (i, j)
+        vecPx.emplace_back(vec[static_cast<size_t>(l[2])].dCol, vec[static_cast<size_t>(l[2])].dRow);   // 20261109 ZJH 粗圆心
+        vecIdx.push_back(l[2]);   // 20261109 ZJH 候选下标
+    }
+    std::vector<std::pair<int, int>> vecMiss;   // 20261109 ZJH 缺的格位（行优先）
+    for (int j = 0; j < ctx.nRows; ++j) for (int i = 0; i < ctx.nCols; ++i) if (!mapLab.contains(latKey(i, j))) vecMiss.emplace_back(i, j);   // 20261109 ZJH 没编到的格位
+    std::vector<double> vecH;   // 20261109 ZJH 每个缺位用的局部变换
+    const std::vector<QPointF> vecMissPx = projectMissing(vecCell, vecPx, vecMiss, &vecH);   // 20261109 ZJH ④ 推到图上
+    bool bCleanOut = false, bCleanIn = false;   // 20261109 ZJH 有落在干净板底色上的缺位（看得见那片外面 / 中间）
+    for (size_t m = 0; m < vecMiss.size(); ++m) {   // 20261109 ZJH 逐个缺位
+        const int i = vecMiss[m].first, j = vecMiss[m].second;   // 20261109 ZJH 板格
+        const double* h = vecH.data() + m * 9;                   // 20261109 ZJH 它的局部变换
+        if (!std::isfinite(vecMissPx[m].x())) continue;          // 20261109 ZJH 推不出（不该发生）：判不了，当挡住
+        bool bOff = false;   // 20261109 ZJH 这个圆出了图 / 被图边切
+        for (int s = 0; s < 4 && !bOff; ++s) {   // 20261109 ZJH 格子四角
+            QPointF q;   // 20261109 ZJH 投到的像素
+            if (!applyHomography(h, i + ((s & 1) ? kMissOffImage : -kMissOffImage), j + ((s & 2) ? kMissOffImage : -kMissOffImage), &q)) { bOff = true; break; }   // 20261109 ZJH 投不出：当出图
+            if (q.x() < 0.0 || q.y() < 0.0 || q.x() > ctx.nW - 1.0 || q.y() > ctx.nH - 1.0) bOff = true;   // 20261109 ZJH 出图
+        }
+        if (bOff) continue;   // 20261109 ZJH 出了图：可以缺
+        // 20261109 ZJH 参照：离它最近（板格距离）的看得见的点——圆点色取它的圆心、板底色取它与一个看得见的四邻之间的中点（局部的，扛屏幕渐晕）
+        size_t kNear = 0;   // 20261109 ZJH 最近的看得见的点
+        int nBest = INT_MAX;   // 20261109 ZJH 最近的板格距离平方
+        for (size_t k = 0; k < vecCell.size(); ++k) {   // 20261109 ZJH 逐个看得见的点
+            const int di = vecCell[k].first - i, dj = vecCell[k].second - j;   // 20261109 ZJH 板格差
+            if (di * di + dj * dj < nBest) { nBest = di * di + dj * dj; kNear = k; }   // 20261109 ZJH 更近
+        }
+        const int ni = vecCell[kNear].first, nj = vecCell[kNear].second;   // 20261109 ZJH 它的板格
+        QPointF ptBg(std::nan(""), std::nan(""));   // 20261109 ZJH 板底色取样处
+        const int arrN[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};   // 20261109 ZJH 四邻
+        for (const auto& d : arrN) {   // 20261109 ZJH 逐个四邻
+            const auto it = mapLab.constFind(latKey(ni + d[0], nj + d[1]));   // 20261109 ZJH 这个邻点
+            if (it == mapLab.constEnd()) continue;   // 20261109 ZJH 这个邻点看不见
+            ptBg = QPointF(0.5 * (vecPx[kNear].x() + vec[static_cast<size_t>(*it)].dCol), 0.5 * (vecPx[kNear].y() + vec[static_cast<size_t>(*it)].dRow));   // 20261109 ZJH 两圆之间
+            break;   // 20261109 ZJH 找到一个就够
+        }
+        if (!std::isfinite(ptBg.x())) continue;   // 20261109 ZJH 没有看得见的四邻（不该发生）：判不了，当挡住
+        HTuple htR, htC;   // 20261109 ZJH 取样：缺位 3 × 3、圆点色、板底色
+        for (int a = -1; a <= 1; ++a) for (int b = -1; b <= 1; ++b) {   // 20261109 ZJH 缺位 3 × 3 取样
+            QPointF q;   // 20261109 ZJH 投到的像素
+            applyHomography(h, i + a * kMissCleanSpan, j + b * kMissCleanSpan, &q);   // 20261109 ZJH 四角都在图内，这里投得出
+            htR.Append(HTuple(q.y())); htC.Append(HTuple(q.x()));   // 20261109 ZJH 收下
+        }
+        htR.Append(HTuple(vecPx[kNear].y())); htC.Append(HTuple(vecPx[kNear].x()));   // 20261109 ZJH 圆点色
+        htR.Append(HTuple(ptBg.y())); htC.Append(HTuple(ptBg.x()));                   // 20261109 ZJH 板底色
+        const HTuple htG = ctx.pGray->GetGrayvalInterpolated(htR, htC, HString("bilinear")).TupleReal();   // 20261109 ZJH 取灰度
+        const double dFg = htG[9].D(), dBg = htG[10].D();   // 20261109 ZJH 圆点色、板底色
+        if (std::fabs(dFg - dBg) < kMinContrast) continue;  // 20261109 ZJH 没对比：判不了，当挡住
+        double dMaxAbs = 0.0;   // 20261109 ZJH 9 点归一灰度绝对值的最大
+        for (Hlong k = 0; k < 9; ++k) dMaxAbs = std::max(dMaxAbs, std::fabs((htG[k].D() - dBg) / (dFg - dBg)));   // 20261109 ZJH 9 点归一灰度
+        if (dMaxAbs >= kMissCleanMax) continue;   // 20261109 ZJH 不像空白板底色（挡住了 / 有东西）：可以缺
+        // 20261109 ZJH 干净的板底色：该有圆点的地方是空的——在看得见那片的编号范围外 = 行列数填多了；在范围内 = 那儿圆点没了
+        if (i < nMinI || i > nMaxI || j < nMinJ || j > nMaxJ) bCleanOut = true; else bCleanIn = true;   // 20261109 ZJH 外面 / 中间
+    }
+    if (bCleanOut) { out.eVerdict = PartialVerdict::CleanOutside; return out; }   // 20261109 ZJH 不收：行列数填多了
+    if (bCleanIn) { out.eVerdict = PartialVerdict::CleanInside; return out; }     // 20261109 ZJH 不收：中间有圆点没了
+    out.eVerdict = PartialVerdict::Accepted;   // 20261109 ZJH 收下
+    out.vecIdx = vecIdx;                       // 20261109 ZJH 看得见的点
+    out.vecCell = vecCell;                     // 20261109 ZJH 它们的板格
+    out.vecMissCell = vecMiss;                 // 20261109 ZJH 缺的格位
+    out.vecMissPx = vecMissPx;                 // 20261109 ZJH 推算的像素（粗圆心推的；细化后调用方再推一遍）
+    return out;   // 20261109 ZJH 交回
 }
 
 // 20261108 ZJH T3 认板型：一片格整块（点数正好）排成「每行 c 个 × r 行」的哪一种——对称排布（方格网）或 AlignSim 非对称（交错）。
@@ -785,22 +1151,46 @@ QString notFoundReason(const CalibGridBoardSpec& spec, const GridFind& gf, int n
         return QCoreApplication::translate("CalibGridBoard", "找到 %1 个排成格的角点（%2），但左上角方格的颜色与「反色」设置不符：反色没选对？")
             .arg(nExpect).arg(strShape);
     }
+    // 20261109 ZJH T4（用户 11-09：提示要先说结论）：下面各句都把结论放最前——定向三角看不出 / 板没拍全 / 行列数填多了 / 行列数填少了 / 行列数或板型不对
     if (gf.bNoOrientation) {   // 20261107 ZJH T2 Halcon 风格圆点板：格认出来了，定向三角看不出
-        return QCoreApplication::translate("CalibGridBoard", "找到 %1 个排成格的圆点（%2），但看不出定向三角在哪个角（被挡住、反光或拍出了框）：Halcon 风格圆点板靠它定方向，不猜")
+        return QCoreApplication::translate("CalibGridBoard", "定向三角看不出：找到 %1 个排成格的圆点（%2），但三角那一角出了画面或被挡住——Halcon 风格圆点板靠它编号，不猜方向")
             .arg(nExpect).arg(strShape);
     }
+    // 20261109 ZJH T4 Halcon 风格圆点板只看得见一部分、没收下的三种
+    if (gf.part.eVerdict == PartialVerdict::NoTriangle) {   // 20261109 ZJH 三角那一角也不在：编号定不了
+        return QCoreApplication::translate("CalibGridBoard", "板没拍全，定向三角那一角也看不见：找到 %1 个排成格的圆点，要 %2 个（%3）——Halcon 风格圆点板靠三角编号，把三角那一角挪回画面里")
+            .arg(gf.nBestCluster).arg(nExpect).arg(strShape);
+    }
+    if (gf.part.eVerdict == PartialVerdict::CleanOutside) {   // 20261109 ZJH 缺位在看得见那片外面、是空白板面
+        return QCoreApplication::translate("CalibGridBoard", "行列数填多了？找到 %1 个排成格的圆点，要 %2 个（%3），缺的位置上是空白板面——数一下板上每行几个、几行")
+            .arg(gf.nBestCluster).arg(nExpect).arg(strShape);
+    }
+    if (gf.part.eVerdict == PartialVerdict::CleanInside) {   // 20261109 ZJH 缺位夹在中间、是空白板面
+        return QCoreApplication::translate("CalibGridBoard", "有圆点没看见：找到 %1 个排成格的圆点，要 %2 个（%3），中间该有圆点的地方是空白——反光、过曝或圆点被擦掉？")
+            .arg(gf.nBestCluster).arg(nExpect).arg(strShape);
+    }
     if (gf.bTooMany) {   // 20261107 ZJH 放得下不止一处
-        return QCoreApplication::translate("CalibGridBoard", "找到 %1 个排成格的%2，比要的 %3 个（%4）多、放得下不止一种：行列数填少了？数一下板上每行几个、几行")
+        return QCoreApplication::translate("CalibGridBoard", "行列数填少了？找到 %1 个排成格的%2，比要的 %3 个（%4）多、放得下不止一种——数一下板上每行几个、几行")
             .arg(gf.nBestCluster).arg(strWhat).arg(nExpect).arg(strShape);
     }
-    if (gf.bShapeMismatch) {   // 20261107 ZJH 点够多却排不成这个形状
-        return QCoreApplication::translate("CalibGridBoard", "找到 %1 个排成格的%2，但排不成 %3 的「%4」：行列数或板型填错了？")
+    if (gf.bShapeMismatch || gf.part.eVerdict == PartialVerdict::NoFit) {   // 20261107 ZJH 点够多却排不成这个形状（20261109 ZJH T4 部分那片怎么转都塞不进框也是）
+        return QCoreApplication::translate("CalibGridBoard", "行列数或板型不对：找到 %1 个排成格的%2，排不成 %3 的「%4」")
             .arg(gf.nBestCluster).arg(strWhat).arg(strShape).arg(calibGridBoardTypeName(spec.eType));
     }
     if (nCand == 0) {   // 20261107 ZJH 一个像样的点都没有
         return QCoreApplication::translate("CalibGridBoard", "没找到像%1的东西（要 %2 个，%3）：板不在画面里、太小或对比太低%4")
             .arg(strWhat).arg(nExpect).arg(strShape)
             .arg(bChess ? QString() : QCoreApplication::translate("CalibGridBoard", "，或反色没选对"));
+    }
+    // 20261109 ZJH T4 只差几个（找到的够一半）：多半是板有一角出了画面或被挡住——先说「板没拍全」
+    if (2 * gf.nBestCluster >= nExpect) {   // 20261109 ZJH 够一半
+        if (spec.eType == CalibGridBoardType::HalconCircle) {   // 20261109 ZJH Halcon 风格圆点板（部分也没收下：跨不到 3 行 3 列）
+            return QCoreApplication::translate("CalibGridBoard", "板没拍全：找到 %1 个排成格的圆点，要 %2 个（%3）——板有一角出了画面或被挡住，把板挪回视野里或缩小")
+                .arg(gf.nBestCluster).arg(nExpect).arg(strShape);
+        }
+        // 20261109 ZJH 棋盘格 / 对称 / 非对称圆点：没有方向标记，缺了哪几个编不了号，要整块
+        return QCoreApplication::translate("CalibGridBoard", "板没拍全（或有%1被挡住）：找到 %2 个排成格的%1，要 %3 个（%4）——这种板没有方向标记，要整块在画面里，把板挪回视野里或缩小")
+            .arg(strWhat).arg(gf.nBestCluster).arg(nExpect).arg(strShape);
     }
     // 20261107 ZJH 找不全：找到 N 个、要 M 个
     return QCoreApplication::translate("CalibGridBoard", "找到 %1 个排成格的%2，要 %3 个（%4）：板没拍全、被遮挡或反光，%5")
@@ -926,19 +1316,34 @@ CalibBoardDetection CalibGridBoardDetector::detect(const HImage& hoImage, const 
                 if (gf.nBestCluster >= gfBest.nBestCluster) { gfBest = gf; nCandBest = static_cast<int>(vec.size()); }   // 20261107 ZJH 记下最好的一次
             }
             out.strError = notFoundReason(spec, gfBest, nCandBest, false);   // 20261107 ZJH 说人话
+            for (const QPointF& p : gfBest.vecClusterPx) out.vecCluster.push_back(p);   // 20261109 ZJH T4 最大那片格（向导用警示色画）
             return out;   // 20261107 ZJH 交回失败
         }
         // 20261107 ZJH ---- 圆点：分割（全局 / 局部阈值）→ 筛斑块 → 排格 → 覆盖率重心
         const bool bDarkFg = !spec.bInvert;   // 20261107 ZJH 不反色 = 黑点白底
         GridFind gfBest;     // 20261107 ZJH 最好的一次失败
         int nCandBest = 0;   // 20261107 ZJH 那一次的候选数
+        const bool bHalcon = (spec.eType == CalibGridBoardType::HalconCircle);   // 20261107 ZJH T2：Halcon 风格圆点板按定向三角定方向
+        // 20261109 ZJH T4 板不全也能用（只 Halcon 风格圆点板）：最大一片不够整块时试部分编号；三种分割都没整块认出才用部分收下的（点最多的那次）
+        PartialCtx ctx;      // 20261109 ZJH 部分编号要的图与板
+        ctx.pGray = &hoGray;   // 20261109 ZJH 板图
+        ctx.nW = nW;   // 20261109 ZJH 图宽
+        ctx.nH = nH;   // 20261109 ZJH 图高
+        ctx.nCols = spec.nCols;   // 20261109 ZJH 列数
+        ctx.nRows = spec.nRows;   // 20261109 ZJH 行数
+        PartialFind partBest;   // 20261109 ZJH 收下的部分编号里点最多的一次
+        Blobs blobsPart;        // 20261109 ZJH 那一次的斑块（细化圆心用）
         for (int nMethod = 0; nMethod < 3; ++nMethod) {   // 20261107 ZJH 三种分割依次试，先成先用
             const Blobs blobs = circleBlobs(hoGray, nW, nH, bDarkFg, nMethod, nExpect);   // 20261107 ZJH 斑块
             if (static_cast<int>(blobs.vecCand.size()) > kMaxCandidates) continue;          // 20261107 ZJH 满屏碎点：这种分割不用
             // 20261107 ZJH T2 Halcon 风格圆点板：一种朝向的原点旁是不是定向三角（20261108 ZJH T3 抽成 triangleScore，认板型也用）
             const auto fnTri = [&](const std::vector<int>& m) -> double { return triangleScore(hoGray, nW, nH, blobs.vecCand, m, tpl.nPerRow); };
-            const bool bHalcon = (spec.eType == CalibGridBoardType::HalconCircle);   // 20261107 ZJH T2：Halcon 风格圆点板按定向三角定方向
-            const GridFind gf = findGrid(blobs.vecCand, tpl, true, nullptr, bHalcon ? std::function<double(const std::vector<int>&)>(fnTri) : nullptr);   // 20261107 ZJH 排格
+            const GridFind gf = findGrid(blobs.vecCand, tpl, true, nullptr, bHalcon ? std::function<double(const std::vector<int>&)>(fnTri) : nullptr,
+                                         bHalcon ? &ctx : nullptr);   // 20261107 ZJH 排格（20261109 ZJH T4 Halcon 风格板顺带试部分编号）
+            if (gf.part.eVerdict == PartialVerdict::Accepted && gf.part.vecIdx.size() > partBest.vecIdx.size()) {   // 20261109 ZJH 部分收下、比之前的多：记下
+                partBest = gf.part;   // 20261109 ZJH 记下
+                blobsPart = blobs;   // 20261109 ZJH 它的斑块
+            }
             if (!gf.vecIdx.empty()) {   // 20261107 ZJH 认出来了
                 out.nRawCorners = static_cast<int>(blobs.vecCand.size());   // 20261107 ZJH 诊断：候选数
                 std::vector<double> vecR, vecC, vecA;                        // 20261107 ZJH 细化后的圆心与覆盖面积
@@ -954,6 +1359,85 @@ CalibBoardDetection CalibGridBoardDetector::detect(const HImage& hoImage, const 
             }
             if (gf.nBestCluster >= gfBest.nBestCluster) { gfBest = gf; nCandBest = static_cast<int>(blobs.vecCand.size()); }   // 20261107 ZJH 记下最好的一次
         }
+        // 20261109 ZJH T4 三种分割都没整块认出、有部分编号收下了：只用看得见的点（vecCorners 只装它们，板格坐标照旧），缺的格位按细化后的圆心再推一遍
+        std::vector<char> vecKeep;   // 20261109 ZJH 部分收下的圆里留哪些（被切掉一块、重心偏的去掉）
+        std::vector<double> vecR, vecC, vecA;   // 20261109 ZJH 细化后的圆心与覆盖面积
+        int nKept = 0;               // 20261109 ZJH 留下几个
+        if (!partBest.vecIdx.empty()) {   // 20261109 ZJH 有部分收下的
+            refineCircleCenters(hoGray, blobsPart, partBest.vecIdx, &vecR, &vecC, &vecA);   // 20261109 ZJH 覆盖率重心（同整块那条）
+            std::vector<QPointF> vecAll;   // 20261109 ZJH 细化后的圆心（x = 列、y = 行）
+            std::vector<double> vecD;      // 20261109 ZJH 同行相邻圆心距（挑偏离的门槛按格距定）
+            for (size_t f = 0; f < partBest.vecIdx.size(); ++f) vecAll.emplace_back(vecC[f], vecR[f]);   // 20261109 ZJH x = 列、y = 行
+            for (size_t f = 0; f + 1 < partBest.vecIdx.size(); ++f) {   // 20261109 ZJH 行优先排好的：下一个在同一行且列号 + 1 就是右邻
+                if (partBest.vecCell[f + 1].second == partBest.vecCell[f].second && partBest.vecCell[f + 1].first == partBest.vecCell[f].first + 1)   // 20261109 ZJH 是右邻
+                    vecD.push_back(std::hypot(vecAll[f + 1].x() - vecAll[f].x(), vecAll[f + 1].y() - vecAll[f].y()));   // 20261109 ZJH 相邻圆心距
+            }
+            double dPitch = 0.0;           // 20261109 ZJH 实测格距（中位数）
+            if (!vecD.empty()) {   // 20261109 ZJH 有相邻对：取中位数
+                std::nth_element(vecD.begin(), vecD.begin() + static_cast<std::ptrdiff_t>(vecD.size() / 2), vecD.end());   // 20261109 ZJH 中位数
+                dPitch = vecD[vecD.size() / 2];   // 20261109 ZJH 记下
+            }
+            vecKeep = partialInliers(partBest.vecCell, vecAll, dPitch);   // 20261109 ZJH 挑出被切掉一块的
+            for (char b : vecKeep) nKept += b ? 1 : 0;   // 20261109 ZJH 数留下的
+        }
+        // 20261109 ZJH 去掉偏的之后仍够一半才收（不够就当没收下，照原因报）
+        if (!partBest.vecIdx.empty() && 2 * nKept >= nExpect) {   // 20261109 ZJH 部分收下
+            out.nRawCorners = static_cast<int>(blobsPart.vecCand.size());   // 20261109 ZJH 诊断：候选数
+            std::vector<double> vecAKept;                                    // 20261109 ZJH 留下的圆的覆盖面积（与 vecCorners 同序）
+            std::vector<std::pair<int, int>> vecCellKept;                    // 20261109 ZJH 留下的圆的板格
+            std::vector<QPointF> vecPx;                                      // 20261109 ZJH 留下的圆心（x = 列、y = 行）
+            std::vector<std::pair<int, int>> vecMissCell = partBest.vecMissCell;   // 20261109 ZJH 缺的格位（加上去掉的）
+            std::vector<double> vecD;                                        // 20261109 ZJH 同行相邻圆心距（实测格距）
+            QHash<qint64, int> mapCell;                                      // 20261109 ZJH 板格 → 下标
+            for (size_t f = 0; f < partBest.vecIdx.size(); ++f) {            // 20261109 ZJH 逐个看得见的圆
+                if (!vecKeep[f]) { vecMissCell.push_back(partBest.vecCell[f]); continue; }   // 20261109 ZJH 去掉的：算缺位（图上画叉，看得出这个没用）
+                CalibBoardCorner c;                                          // 20261109 ZJH 一个点
+                c.dRow = vecR[f];                                            // 20261109 ZJH 亚像素行
+                c.dCol = vecC[f];                                            // 20261109 ZJH 亚像素列
+                c.nCellX = partBest.vecCell[f].first;                        // 20261109 ZJH 板格 X（列号）
+                c.nCellY = partBest.vecCell[f].second;                       // 20261109 ZJH 板格 Y（行号）
+                c.dXMm = c.nCellX * spec.dPitchMm;                           // 20261109 ZJH 物理 X（原点 = 三角旁那个圆，同整块）
+                c.dYMm = c.nCellY * spec.dPitchMm;                           // 20261109 ZJH 物理 Y
+                mapCell.insert(latKey(c.nCellX, c.nCellY), static_cast<int>(out.vecCorners.size()));   // 20261109 ZJH 记下
+                out.vecCorners.push_back(c);                                 // 20261109 ZJH 收下
+                vecAKept.push_back(vecA[f]);                                 // 20261109 ZJH 它的覆盖面积
+                vecCellKept.push_back(partBest.vecCell[f]);                  // 20261109 ZJH 它的板格
+                vecPx.emplace_back(c.dCol, c.dRow);                          // 20261109 ZJH 它的圆心
+            }
+            std::sort(vecMissCell.begin(), vecMissCell.end(), [](const std::pair<int, int>& a, const std::pair<int, int>& b) {   // 20261109 ZJH 去掉的并进来后重排
+                return a.second != b.second ? a.second < b.second : a.first < b.first;   // 20261109 ZJH 缺位行优先
+            });
+            for (const CalibBoardCorner& c : out.vecCorners) {               // 20261109 ZJH 实测格距：同行右邻看得见的才量
+                const int g = mapCell.value(latKey(c.nCellX + 1, c.nCellY), -1);   // 20261109 ZJH 同行右邻
+                if (g >= 0) vecD.push_back(std::hypot(out.vecCorners[g].dCol - c.dCol, out.vecCorners[g].dRow - c.dRow));   // 20261109 ZJH 看得见才量
+            }
+            if (!vecD.empty()) {   // 20261109 ZJH 中位数
+                std::nth_element(vecD.begin(), vecD.begin() + static_cast<std::ptrdiff_t>(vecD.size() / 2), vecD.end());   // 20261109 ZJH 中位数
+                out.dCellPitchPx = vecD[vecD.size() / 2];   // 20261109 ZJH 记下
+            }
+            const std::vector<QPointF> vecMissPx = projectMissing(vecCellKept, vecPx, vecMissCell);   // 20261109 ZJH 缺的格位按留下的细化圆心推
+            for (size_t m = 0; m < vecMissCell.size(); ++m) {                // 20261109 ZJH 逐个缺位
+                CalibBoardCorner c;                                          // 20261109 ZJH 一个缺位
+                c.nCellX = vecMissCell[m].first;                             // 20261109 ZJH 板格 X
+                c.nCellY = vecMissCell[m].second;                            // 20261109 ZJH 板格 Y
+                c.dXMm = c.nCellX * spec.dPitchMm;                           // 20261109 ZJH 物理 X
+                c.dYMm = c.nCellY * spec.dPitchMm;                           // 20261109 ZJH 物理 Y
+                c.dCol = vecMissPx[m].x();                                   // 20261109 ZJH 推算的列（推不出为 NaN）
+                c.dRow = vecMissPx[m].y();                                   // 20261109 ZJH 推算的行
+                out.vecMissing.push_back(c);                                 // 20261109 ZJH 收下
+            }
+            out.bPartial = true;                                             // 20261109 ZJH 部分
+            out.nMissing = nExpect - static_cast<int>(out.vecCorners.size());   // 20261109 ZJH 缺几个（含去掉的）
+            out.dMarkDiameterRatio = measuredDiameterRatioCells(out, vecAKept);  // 20261109 ZJH 实测直径比（按板格找邻点）
+            out.bOk = true;                                                  // 20261109 ZJH 成功（能不能用由 CalibSolver::gridDetectionProblem 判：只 Halcon 风格放行）
+            // 20261109 ZJH 结论在前：板没拍全、用看得见的几个
+            out.strNote = QCoreApplication::translate("CalibGridBoard", "板没拍全：用看得见的 %1 / %2 个圆点（缺的 %3 个出了画面或被挡住，靠定向三角编号）")
+                              .arg(out.vecCorners.size()).arg(nExpect).arg(out.nMissing);
+            out.strHint = QCoreApplication::translate("CalibGridBoard", "找到 %1 / %2 个圆点（%3 列 × %4 行），实测格距 %5 px，直径比约 %6（填的 %7）；%8")
+                              .arg(out.vecCorners.size()).arg(nExpect).arg(spec.nCols).arg(spec.nRows).arg(out.dCellPitchPx, 0, 'f', 1)
+                              .arg(out.dMarkDiameterRatio, 0, 'f', 2).arg(spec.dCircleRatio, 0, 'g', 3).arg(out.strNote);
+            return out;   // 20261109 ZJH 交回：部分收下
+        }
         // 20261107 ZJH 当前极性认不出：反过来试一次——认得出就是反色没选对（不悄悄换极性：反色是现场照板勾的，勾错了要让人知道）
         bool bOther = false;   // 20261107 ZJH 反过来认得出
         for (int nMethod = 0; nMethod < 2 && !bOther; ++nMethod) {   // 20261107 ZJH 全局与粗局部两种
@@ -963,9 +1447,14 @@ CalibBoardDetection CalibGridBoardDetector::detect(const HImage& hoImage, const 
         }
         out.nRawCorners = nCandBest;   // 20261107 ZJH 诊断：候选数
         out.strError = notFoundReason(spec, gfBest, nCandBest, bOther);   // 20261107 ZJH 说人话
+        for (const QPointF& p : gfBest.vecClusterPx) out.vecCluster.push_back(p);   // 20261109 ZJH T4 最大那片格（向导用警示色画，看得出缺在哪一角）
         return out;   // 20261107 ZJH 交回失败
     } catch (HException& e) {   // 20261107 ZJH HALCON 抛了异常
         out.vecCorners.clear();   // 20261107 ZJH 不留半截
+        out.vecMissing.clear();   // 20261109 ZJH T4 部分那几项也不留
+        out.bPartial = false;   // 20261109 ZJH 不是部分
+        out.nMissing = 0;   // 20261109 ZJH 不缺
+        out.bOk = false;   // 20261109 ZJH 失败
         out.strError = QCoreApplication::translate("CalibGridBoard", "标定板检测失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));   // 20261107 ZJH 报 HALCON 原文
         return out;   // 20261107 ZJH 交回失败
     }

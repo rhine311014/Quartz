@@ -266,9 +266,13 @@ QString codedDetectionProblem(const CalibBoardDetection& det) {
 }
 
 // 20261107 ZJH 无码规则板一张图的检测结果能不能用：检出且点数齐（整块板都认出来）才能用。求解（solveGridBoard 逐张）与单张找板（findGridBoardOne）共用
+// 20261109 ZJH T4 板不全也能用（用户 11-09 拍的 B）：Halcon 风格圆点板的部分检出（定向三角定了编号、看得见的 ≥ 一半）放行；其余板型照旧要整块
 QString gridDetectionProblem(const CalibBoardDetection& det, const CalibGridBoardSpec& spec) {
     const int nExpect = calibGridBoardPointCount(spec);   // 20261107 ZJH 应有的点数
     if (det.bOk && det.vecCorners.size() == nExpect) return QString();   // 20261107 ZJH 能用
+    // 20261109 ZJH Halcon 风格圆点板部分检出：标了部分、点数 + 缺数 = 整块、看得见的够一半——能用（求解点表取并集、观测带下标，同 DM 码棋盘格）
+    if (det.bOk && det.bPartial && spec.eType == CalibGridBoardType::HalconCircle && det.nMissing > 0
+        && det.vecCorners.size() + det.nMissing == nExpect && 2 * det.vecCorners.size() >= nExpect) return QString();   // 20261109 ZJH 能用（部分）
     if (!det.strError.isEmpty()) return det.strError;                    // 20261107 ZJH 检测器自己说了原因：照用
     // 20261107 ZJH 检测器没报错但点数不齐（不该发生，兜底说清）
     return QCoreApplication::translate("CalibSolver", "找到 %1 个点，要 %2 个").arg(det.vecCorners.size()).arg(nExpect);
@@ -404,14 +408,22 @@ CalibBoardDetection detectHalconCircle(const CalibGridBoardSpec& spec, const Cal
     }
     // 20261107 ZJH ② 圆点网格 + 定向三角
     CalibBoardDetection det = CalibGridBoardDetector::detect(hoImage, spec);
+    if (det.bOk && det.bPartial) {   // 20261109 ZJH T4 ② 部分收下（板一角出了画面 / 被挡住）：结论在前，① 要整块板才找得到、不报它的原文（那句「对比度太低」误导）
+        det.strNote = QCoreApplication::translate("CalibSolver", "板没拍全：用看得见的 %1 / %2 个圆点（按 %3 生成的 .descr 要整块板，HALCON find_calib_object 没找到；改用圆点网格 + 定向三角编号）")
+                          .arg(det.vecCorners.size()).arg(calibGridBoardPointCount(spec)).arg(genCaltabCall(spec));
+        det.strHint += QCoreApplication::translate("CalibSolver", "；") + det.strNote;   // 20261109 ZJH 诊断里也带上
+        return det;   // 20261109 ZJH 交回
+    }
     if (det.bOk) {   // 20261107 ZJH ② 成了
         det.strNote = QCoreApplication::translate("CalibSolver", "按 %1 生成的 .descr 没找到（%2；外框可能与官方 caltab 不同）：改用圆点网格 + 定向三角找到")
                           .arg(genCaltabCall(spec), strWhyA);
         det.strHint += QCoreApplication::translate("CalibSolver", "；") + det.strNote;   // 20261107 ZJH 诊断里也带上
         return det;   // 20261107 ZJH 交回
     }
-    det.strError = QCoreApplication::translate("CalibSolver", "按 %1 生成的 .descr 没找到（%2）；圆点网格 + 定向三角也没认出：%3")
-                       .arg(genCaltabCall(spec), strWhyA, det.strError);   // 20261107 ZJH 两条路的原因都说
+    // 20261109 ZJH T4（用户 11-09：红字第一句是 HALCON 的「对比度太低」，真正原因「找到 97 个、要 98 个」排在最后——误导）：
+    // 网格那条路的原因在前（板没拍全 / 三角看不出 / 行列数），HALCON 那句放后面括号里
+    det.strError = QCoreApplication::translate("CalibSolver", "%1（按 %2 生成的 .descr 用 HALCON find_calib_object 也没找到：%3）")
+                       .arg(det.strError, genCaltabCall(spec), strWhyA);   // 20261107 ZJH 两条路的原因都说
     return det;   // 20261107 ZJH 交回：两条都没成
 }
 
@@ -1485,10 +1497,20 @@ CalibBoardFindResult CalibSolver::findGridBoardOne(const CalibGridBoardSpec& spe
     const CalibBoardDetection det = detectGridBoardImage(spec, setup, hoImage);   // 20261107 ZJH 检测这一张（T2：Halcon 风格圆点板两条路；检测器自己接 HALCON 异常、查规格）
     out.strError = gridDetectionProblem(det, spec);   // 20261107 ZJH 能用 = 空串；不能用 = 原因（与求解同一句）
     out.bOk = out.strError.isEmpty();                 // 20261107 ZJH 没原因就是能用
-    if (!out.bOk) return out;                         // 20261107 ZJH 交回：没找到（不交半截点）
+    if (!out.bOk) {                                   // 20261107 ZJH 交回：没找到（不交半截点）
+        out.vecCluster = det.vecCluster;              // 20261109 ZJH T4 最大那片格（向导用警示色画，看得出缺在哪一角）
+        return out;                                   // 20261109 ZJH 交回：没找到
+    }
     out.vecPoints.reserve(det.vecCorners.size());     // 20261107 ZJH 按点数预留
     for (const CalibBoardCorner& c : det.vecCorners) out.vecPoints.push_back(QPointF(c.dCol, c.dRow));   // 20261107 ZJH 排好行列的特征点（x = 列、y = 行）
     out.strNote = det.strNote;                        // 20261107 ZJH T2：Halcon 风格圆点板走了哪条路
+    out.bPartial = det.bPartial;                      // 20261109 ZJH T4 部分找到（只 Halcon 风格圆点板放行到这里）
+    out.nMissing = det.nMissing;                      // 20261109 ZJH 缺几个
+    Hlong nW = 0, nH = 0;                             // 20261109 ZJH 图幅（缺位只留落在图内的，给向导画红叉）
+    try { hoImage.GetImageSize(&nW, &nH); } catch (HException&) {}   // 20261109 ZJH 读不了：一个缺位也不留
+    for (const CalibBoardCorner& c : det.vecMissing) {   // 20261109 ZJH 逐个缺位
+        if (std::isfinite(c.dCol) && std::isfinite(c.dRow) && c.dCol >= 0.0 && c.dRow >= 0.0 && c.dCol <= nW - 1.0 && c.dRow <= nH - 1.0) out.vecMissing.push_back(QPointF(c.dCol, c.dRow));
+    }
     return out;   // 20261107 ZJH 交回：找到
 }
 
