@@ -11746,6 +11746,121 @@ int scenarioTplUndo() {
     return g_nFails;
 }
 
+// 20261109 ZJH R1 场景 tplrotbox（用户 11-09 截图：对位③产品 Mark 模板页，斜着的字符，「这个矩形不能旋转」）——照 tplundo 的台架扩：
+// 三种匹配（轮廓 / 灰度 / 形变）的条目选中后模板页的模型框编辑形状都是 rect2；老配方的轴向框（老四键）挂成同一个框、转角 0 的旋转手柄；
+// 拖手柄转过去停住 = 草稿里一步、框带角度；撤销一步回到原框、重做回来；训练（假评估器必过）→ 节点参数 modelRoi 存的是带角度的 rect2 五键；
+// 再撤销一步 → 参数回到老四键原框（逐位）。离屏开内存窗口，手柄挂得上（同 tplmask）
+int scenarioTplRotBox() {
+    HalconView::setBufferWindowForTest(true);   // 20261109 ZJH 离屏开内存窗口：手柄挂得上（大图露面之前设）
+    auto* pRig = new AsmUiRig();   // 20261109 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    QString strWhy;   // 20261109 ZJH 插工具 / 写参数失败的原因
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    // 20261109 ZJH 灰度匹配、形变匹配并列挂在图像源下面（只核编辑形状）
+    const QString strNcc = pRig->pEditor->insertTool(QStringLiteral("NccMatch"), QStringLiteral("灰度匹配"), strSrc, &strWhy, true);
+    const QString strDef = pRig->pEditor->insertTool(QStringLiteral("DeformableMatch"), QStringLiteral("形变匹配"), strSrc, &strWhy, true);
+    pump(200);
+    expect(!strShape.isEmpty() && !strNcc.isEmpty() && !strDef.isEmpty(), "three matching tools inserted", strWhy);
+    if (strShape.isEmpty() || strNcc.isEmpty() || strDef.isEmpty()) return 1;
+    // 20261109 ZJH 三个都给参考图（模板页按它取训练图）与一个老四键的轴向框（老配方的样子）
+    const QVariantMap roiOld{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};
+    for (const QString& strNode : {strShape, strNcc, strDef}) {
+        const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strNode);   // 20261109 ZJH 参考图（相对 recipes）
+        const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+        QDir().mkpath(QFileInfo(strAbs).absolutePath());
+        tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());
+        expect(pRig->sol.setParam(kPlain, strNode, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+        expect(pRig->sol.setParam(kPlain, strNode, QStringLiteral("modelRoi"), roiOld, pRig->registry, &strWhy), "legacy modelRoi set", strWhy);
+    }
+    TemplatePageHooks h;   // 20261109 ZJH 钩子同 tplundo（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261109 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261109 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261109 ZJH 故意不释放（同组合根：活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pCtl->setUndoSession(pSession, [] { return true; });   // 20261109 ZJH 模板页控制器自己接撤销会话（memory ui-scenario-template-ctl-undo-session）
+    static qint64 s_nClock = 2000000;                      // 20261109 ZJH 撤销合并用的假钟：钉住（别赌真钟 1 s 窗口）
+    pSession->setClockFn([] { return s_nClock; });
+    pump(150);
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));
+    expect(pBtnTpl != nullptr, "template segment found");
+    if (!pBtnTpl) return 1;
+    pBtnTpl->click();
+    pump(300);
+    pCtl->setLiveRetrain(false);   // 20261109 ZJH 训练由下面点「训练」触发（不让改框的防抖重训插进栈里）
+    // ---- ① 三种匹配：选中条目、按模型框工具 → 编辑形状是 rect2
+    for (const QString& strNode : {strNcc, strDef, strShape}) {
+        expect(pPage->focusEntry(kPlain, strNode, TplTool::Box), "entry focused with the box tool", strNode);
+        pump(150);
+        expect(pCtl->currentRoiShape() == QStringLiteral("rect2"), "the model box of every matching tool is edited as rect2", strNode + QStringLiteral(" ") + pCtl->currentRoiShape());
+    }
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->lastEval().bRan; }, 10000), "shape match entry: image loaded and evaluated");
+    pump(200);
+    HalconView* pView = pPage->strip()->view();   // 20261109 ZJH 本页的大图
+    // ---- ② 老四键的框挂成旋转手柄：同一个框、转角 0（中心 (200, 250)、半长 150、半宽 100）
+    QVariantMap roiHung;   // 20261109 ZJH 手柄此刻的框
+    expect(pView->roiEditing() && pView->currentRoi(&roiHung), "the box handles are hung");
+    expect(roiHung.contains(QStringLiteral("phi")) && std::abs(roiHung.value(QStringLiteral("phi")).toDouble()) < 1e-9
+               && std::abs(roiHung.value(QStringLiteral("row")).toDouble() - 200.0) < 1e-6 && std::abs(roiHung.value(QStringLiteral("col")).toDouble() - 250.0) < 1e-6
+               && std::abs(roiHung.value(QStringLiteral("len1")).toDouble() - 150.0) < 1e-6 && std::abs(roiHung.value(QStringLiteral("len2")).toDouble() - 100.0) < 1e-6,
+           "the legacy axis box hangs as a rotatable rect2 handle with angle 0",
+           QStringLiteral("%1,%2,%3,%4,%5").arg(roiHung.value(QStringLiteral("row")).toDouble()).arg(roiHung.value(QStringLiteral("col")).toDouble())
+               .arg(roiHung.value(QStringLiteral("phi")).toDouble()).arg(roiHung.value(QStringLiteral("len1")).toDouble()).arg(roiHung.value(QStringLiteral("len2")).toDouble()));
+    expect(pCtl->displayRoi() == roiOld, "nothing written just by hanging the handles (the legacy value stays as it is)");
+    // ---- ③ 拖手柄转过去停住（手柄写到新位置、读回、同视图停住那一份报出去）：草稿里一步、框带角度
+    QVariantMap roiTurn = roiHung;                              // 20261109 ZJH 转 0.5 rad（约 28.6°）
+    roiTurn[QStringLiteral("phi")] = 0.5;
+    expect(pView->setCurrentRoi(roiTurn), "handles turned");
+    QVariantMap roiTurned;                                      // 20261109 ZJH 手柄转完的框（同视图停住时读的那一份）
+    expect(pView->currentRoi(&roiTurned) && std::abs(roiTurned.value(QStringLiteral("phi")).toDouble() - 0.5) < 1e-6, "turned handles readable",
+           QString::number(roiTurned.value(QStringLiteral("phi")).toDouble()));
+    const int nIdx0 = pSession->stack()->index();               // 20261109 ZJH 转之前的栈位
+    emit pView->roiLiveChanged(roiTurned, true);                // 20261109 ZJH 同用户拖完手柄停住：视图报「停住」
+    pump(200);
+    expect(pCtl->draft().dirty() && pSession->stack()->index() == nIdx0 + 1, "turning the box is one step in the draft", QString::number(pSession->stack()->index() - nIdx0));
+    expect(std::abs(pCtl->displayRoi().value(QStringLiteral("phi")).toDouble() - 0.5) < 1e-6, "the drafted box carries the angle");
+    // ---- ④ 撤销一步回到原框、重做回来
+    bool bOk = false;   // 20261109 ZJH 撤销 / 重做成没成
+    QString strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(200);
+    expect(bOk && !pCtl->draft().dirty() && pCtl->displayRoi() == roiOld, "undo takes the turned box out: back to the original box", strMsg);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(200);
+    expect(bOk && pCtl->draft().dirty() && std::abs(pCtl->displayRoi().value(QStringLiteral("phi")).toDouble() - 0.5) < 1e-6, "redo puts the turned box back", strMsg);
+    // ---- ⑤ 训练（假评估器必过）→ 节点参数存的是带角度的 rect2 五键
+    QSignalSpy spyDone(pCtl, &TemplatePageController::trainFinished);
+    expect(pPage->trainButton()->isEnabled(), "train enabled");
+    pPage->trainButton()->click();
+    expect(pumpUntil([&] { return spyDone.count() > 0; }, 30000), "training finished");
+    expect(spyDone.count() == 1 && spyDone.at(0).at(0).toBool(), "training passed the backtest");
+    pump(300);
+    const QVariantMap roiLive = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("modelRoi")).toMap();   // 20261109 ZJH 节点参数
+    expect(std::abs(roiLive.value(QStringLiteral("phi")).toDouble() - 0.5) < 1e-6 && roiLive.contains(QStringLiteral("len1")) && !roiLive.contains(QStringLiteral("r1")),
+           "the node parameter stores the rotated box (rect2 with its angle)",
+           QStringLiteral("phi=%1 keys=%2").arg(roiLive.value(QStringLiteral("phi")).toDouble()).arg(roiLive.keys().join(QLatin1Char(','))));
+    // ---- ⑥ 再撤销一步：参数回到老四键原框（逐位）
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(300);
+    const QVariantMap roiBack = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("modelRoi")).toMap();   // 20261109 ZJH 撤销后的参数
+    expect(bOk && roiBack == roiOld, "undo after training puts the original legacy box back into the parameter", strMsg);
+    return g_nFails;
+}
+
 // 20261104 ZJH P5-6 场景 tplmask（用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」）：照 VisionPro 掩模编辑器涂掩模——
 // 鼠标事件真发给视图（拖画笔、拖矩形 / 椭圆、逐点单击加双击、在手柄外按下接着画、单击落点、右键拖动）；离屏开内存窗口，手柄挂得上
 int scenarioTplMask() {
@@ -16095,6 +16210,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
     else if (strScenario == QStringLiteral("deviceundo")) nRc = scenarioDeviceUndo();       // 20261025 ZJH P2-b3a
     else if (strScenario == QStringLiteral("tplundo")) nRc = scenarioTplUndo();             // 20261025 ZJH P2-b4b2
+    else if (strScenario == QStringLiteral("tplrotbox")) nRc = scenarioTplRotBox();         // 20261109 ZJH R1：三种匹配的模型框能转
     else if (strScenario == QStringLiteral("tplmask")) nRc = scenarioTplMask();             // 20261104 ZJH P5-6 照 VisionPro 涂掩模
     else if (strScenario == QStringLiteral("tplnewbox")) nRc = scenarioTplNewBox();         // 20261102 ZJH P3-1 没训练的模板直接拖就能画
     else if (strScenario == QStringLiteral("nsundo")) nRc = scenarioNsUndo();               // 20261025 ZJH P2-b4c
@@ -16806,6 +16922,15 @@ TEST_CASE("P2-b4b2 template page undo: a drawn box is one step and undo moves th
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplundo")));
+}
+
+// 20261109 ZJH R1（用户 11-09「这个矩形不能旋转」）：模板页三种匹配的模型框按 rect2 编辑、转了进草稿一步、撤销回原框、训练存角度、再撤销回老四键
+TEST_CASE("R1 template page model box rotates: the three matching tools edit the model box as rect2, a legacy axis box hangs as angle 0, turning it is one undoable draft step, training stores the angle and undo restores the legacy box") {
+    QString strOut;   // 20261109 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplrotbox"), &strOut);   // 20261109 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261109 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS tplrotbox")));   // 20261109 ZJH 结论行
 }
 
 // 20261104 ZJH P5-6（用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」）：照 VisionPro 掩模编辑器涂掩模

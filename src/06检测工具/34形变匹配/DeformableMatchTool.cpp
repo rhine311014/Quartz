@@ -69,8 +69,9 @@ bool DeformableMatchTool::train(QString* pErr) {
     try {  // 20261031 ZJH HALCON 调用都在 try 里，异常转成训练失败
         HalconCpp::HImage ref;  // 20261031 ZJH 参考图
         ref.ReadImage(strRef.toUtf8().constData());  // 20261031 ZJH 读参考图（路径转 UTF-8）
-        const DefRect1 r = m_params.modelRoi();      // 20261031 ZJH 模型区域（参考图坐标）
-        HalconCpp::HRegion hoRoi; hoRoi.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2);  // 20261031 ZJH 模型区域转成 HALCON 矩形区域
+        const abi::ModelBox r = m_params.modelRoi(); // 20261031 ZJH 模型区域（参考图坐标；20261109 ZJH R1：能转）
+        // 20261031 ZJH 模型区域转成 HALCON 矩形区域（20261109 ZJH R1：转了 gen_rectangle2，没转 gen_rectangle1(四角原样)，老配方逐像素照旧）
+        const HalconCpp::HRegion hoRoi = abi::modelBoxRegion(r);
         const HalconCpp::HImage tmpl = ref.ReduceDomain(hoRoi);                     // 20261031 ZJH 模板 = 参考图裁到模型区域
         // 20261029 ZJH 全仓审核 A5 第 6 条同款（P2d1 相邻项）：模型原点 = 训练域（模型框离散成像素区域、再与图像域求交）的重心——
         // 三种模型的缺省原点都在这里，查找报的位置也是它。原先取框的端点中点：整数框两者相同，界面拖出来的小数框差到零点几像素，
@@ -83,6 +84,8 @@ bool DeformableMatchTool::train(QString* pErr) {
             // 20261031 ZJH 建描述符模型：检测器取参数，描述符参数用缺省，随机种子 42
             model.CreateUncalibDescriptorModel(tmpl, HalconCpp::HString(m_params.detector().toUtf8().constData()),
                                                HalconCpp::HTuple(), HalconCpp::HTuple(), HalconCpp::HTuple(), HalconCpp::HTuple(), 42);
+            // 20261109 ZJH R1：转了的框把模型原点钉在框中心（原点相对训练域重心给，HALCON 文档；写进 .dsm）；没转不碰（老口径逐位不变）
+            if (r.rotated()) model.SetDescriptorModelOrigin(r.dRow - dCogRow, r.dCol - dCogCol);
             m_descModel = model;  // 20261031 ZJH 建好才写进成员
         } else {                  // 20261031 ZJH 局部 / 透视：建形变模型
             // 形变模型（局部/透视同一个建模入口，找的时候分家）：'auto' 走 HTuple 字符串，数值走 HTuple 数
@@ -109,13 +112,18 @@ bool DeformableMatchTool::train(QString* pErr) {
                     HalconCpp::HTuple("auto"), m_params.scaleColMin(), HalconCpp::HTuple(m_params.scaleColMax()), HalconCpp::HTuple("auto"),
                     HalconCpp::HTuple("auto"), HalconCpp::HString("use_polarity"), htContrast, htMinContrast, HalconCpp::HTuple(), HalconCpp::HTuple());
             }
+            // 20261109 ZJH R1：转了的框把模型原点钉在框中心（局部 / 透视同一入口；原点相对训练域重心给，写进 .dfm）；没转不碰
+            if (r.rotated()) model.SetDeformableModelOrigin(r.dRow - dCogRow, r.dCol - dCogCol);
             m_defModel = model;  // 20261031 ZJH 建好才写进成员
         }
         // 20261029 ZJH 参考点（发 base 用）= 训练域重心，见上（原注释「矩形域即中心」只对整数框成立）
-        m_dRefRow = dCogRow; m_dRefCol = dCogCol;                              // 20261029 ZJH 模型原点 = 训练域重心
+        // 20261109 ZJH R1：转了的框 = 框中心（与上面下发的模型原点同一点）
+        m_dRefRow = r.rotated() ? r.dRow : dCogRow; m_dRefCol = r.rotated() ? r.dCol : dCogCol;   // 20261029 ZJH 模型原点 = 训练域重心
         // 20261029 ZJH 框的端点中点另存一份：写进 .model.json 的 refRow/refCol（模板窗格按「中点 ± 半宽半高」画模型框，语义不变）
-        m_dRoiMidRow = (r.dR1 + r.dR2) * 0.5; m_dRoiMidCol = (r.dC1 + r.dC2) * 0.5;   // 20261029 ZJH 框中点
-        m_dRefLen1 = (r.dC2 - r.dC1) * 0.5; m_dRefLen2 = (r.dR2 - r.dR1) * 0.5;       // 20261031 ZJH 模型区域半宽、半高
+        m_dRoiMidRow = r.rotated() ? r.dRow : (r.dR1 + r.dR2) * 0.5; m_dRoiMidCol = r.rotated() ? r.dCol : (r.dC1 + r.dC2) * 0.5;   // 20261029 ZJH 框中点（20261109 ZJH R1：转框取五键原样）
+        // 20261031 ZJH 模型区域半宽、半高（20261109 ZJH R1：转框取五键原样 len1 / len2）
+        m_dRefLen1 = r.rotated() ? r.dLen1 : (r.dC2 - r.dC1) * 0.5; m_dRefLen2 = r.rotated() ? r.dLen2 : (r.dR2 - r.dR1) * 0.5;
+        m_dRefPhi = r.rotated() ? r.dPhi : 0.0;   // 20261109 ZJH R1：框的转角（透视 / 描述符的四角按它转）
         m_strModelMode = m_params.mode();  // 20261031 ZJH 记下这份模型是按哪种模式训的
         m_bHasModel = true;                // 20261031 ZJH 内存里有可用模型了
         m_strNoModelReason.clear();        // 20261031 ZJH 清掉没有模型的原因
@@ -155,7 +163,10 @@ bool DeformableMatchTool::saveAssets(QString* pErr) const {
     // 20261031 ZJH 模型区域半宽、半高
     o.insert(QStringLiteral("refLen1"), m_dRefLen1); o.insert(QStringLiteral("refLen2"), m_dRefLen2);
     // 20261029 ZJH 全仓审核 A5 第 6 条同款：新键 = 模型原点（训练域重心），装载时有它就用它发 base
+    // 20261109 ZJH R1：转框时这里是框中心（模型文件里的原点已钉在框中心，两边同一点）；键名不改
     o.insert(QStringLiteral("cogRow"), m_dRefRow); o.insert(QStringLiteral("cogCol"), m_dRefCol);   // 20261029 ZJH 训练域重心
+    // 20261109 ZJH R1：转框才写转角（没转不写：老摘要逐字不变）；读回时透视 / 描述符的四角、模板窗格的框都按它转
+    if (m_dRefPhi != 0.0) o.insert(QStringLiteral("refPhi"), m_dRefPhi);
     o.insert(QStringLiteral("refImage"), m_params.refImage());  // 20261031 ZJH 训练用的参考图路径
     QFile f(strTmpJson);  // 20261031 ZJH 元数据先写临时文件
     // 20261031 ZJH 打不开或写不进去：清掉临时文件并报错
@@ -213,6 +224,7 @@ bool DeformableMatchTool::loadAssets(QString* pErr) {
     m_dRoiMidRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRoiMidCol = o.value(QStringLiteral("refCol")).toDouble();   // 20261029 ZJH 框中点（新老格式都有）
     // 20261031 ZJH 模型区域半宽、半高
     m_dRefLen1 = o.value(QStringLiteral("refLen1")).toDouble(); m_dRefLen2 = o.value(QStringLiteral("refLen2")).toDouble();
+    m_dRefPhi = o.value(QStringLiteral("refPhi")).toDouble(0.0);   // 20261109 ZJH R1：框的转角（老摘要没有 = 轴向框）
     // 20261029 ZJH 全仓审核 A5 第 6 条同款：参考点优先取训练域重心 cogRow/cogCol（20261029 起训的模型才有）。
     // **兼容**：老 .model.json 没有这两个键时照旧用框的端点中点——那批模型现场已按中点示教过下游 ROI，
     // 升级后若改用重心，整份配方的 ROI 会静默整体平移零点几像素；重训一次就自动换成重心口径
@@ -430,9 +442,21 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
             }
         } else {                   // 20261031 ZJH 透视 / 描述符：逐个解单应
             // 透视/描述符：每个匹配 9 个数。位置 = 单应把模型原点 (0,0) 映到图上；角度与 base 取自单应在模型区域四角上的最小二乘仿射逼近
-            const HalconCpp::HTuple htRelR = HalconCpp::HTuple(-m_dRefLen2).Append(-m_dRefLen2).Append(m_dRefLen2).Append(m_dRefLen2);
+            HalconCpp::HTuple htRelR = HalconCpp::HTuple(-m_dRefLen2).Append(-m_dRefLen2).Append(m_dRefLen2).Append(m_dRefLen2);
             // 20261031 ZJH 四角相对参考点的列偏移，与上一行的行偏移配对：左上、右上、右下、左下
-            const HalconCpp::HTuple htRelC = HalconCpp::HTuple(-m_dRefLen1).Append(m_dRefLen1).Append(m_dRefLen1).Append(-m_dRefLen1);
+            HalconCpp::HTuple htRelC = HalconCpp::HTuple(-m_dRefLen1).Append(m_dRefLen1).Append(m_dRefLen1).Append(-m_dRefLen1);
+            // 20261109 ZJH R1：转框的四角跟着框转（参考点 = 框中心，四角绕它转 refPhi；同 ModelBox 的几何、顺序不变）。
+            // 仿射逼近两边用的是同一组模型坐标，逼近出的转角仍是「相对训练图」的（不相对框）；没转的框照旧上面那组，逐位不变
+            if (m_dRefPhi != 0.0) {
+                abi::ModelBox boxRel;                                // 20261109 ZJH 以参考点为原点的框
+                boxRel.bRect2 = true;                                // 20261109 ZJH 五键
+                boxRel.dRow = 0.0; boxRel.dCol = 0.0;                // 20261109 ZJH 中心在参考点
+                boxRel.dPhi = m_dRefPhi; boxRel.dLen1 = m_dRefLen1; boxRel.dLen2 = m_dRefLen2;   // 20261109 ZJH 转角、半长、半宽
+                double dRows[4], dCols[4];                           // 20261109 ZJH 四角
+                abi::modelBoxCorners(boxRel, dRows, dCols);          // 20261109 ZJH 算
+                htRelR = HalconCpp::HTuple(dRows[0]).Append(dRows[1]).Append(dRows[2]).Append(dRows[3]);   // 20261109 ZJH 行偏移
+                htRelC = HalconCpp::HTuple(dCols[0]).Append(dCols[1]).Append(dCols[2]).Append(dCols[3]);   // 20261109 ZJH 列偏移
+            }
             for (Hlong i = 0; i < nCount; ++i) {  // 20261031 ZJH 逐个实例
                 const HalconCpp::HHomMat2D hom(htHom.TupleSelectRange(9 * i, 9 * i + 8));                        // 20261031 ZJH 这一个的 9 个数组成单应
                 // 20261029 ZJH 全仓审核 P3a：透视档换成参考点的实际像素位置（见 modelOriginPixel）；描述符档原样（本来就是）

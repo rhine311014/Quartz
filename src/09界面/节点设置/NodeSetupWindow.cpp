@@ -1,4 +1,5 @@
 #include "NodeSetupWindow.h"
+#include "ModelBox.h"    // 20261109 ZJH R1：伴随框是转过的模型框时按四个斜角画
 #include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "ElidedChip.h"    // 20260925 ZJH A6：左下角「本节点」胶囊（会让路的标签）
@@ -2104,6 +2105,15 @@ void NodeSetupWindow::beginRoiEditWith(const QString& strKey, const QVariantMap&
         const double dC2 = roiOther.value(QStringLiteral("c2")).toDouble();  // 20261031 ZJH 右边列
         it.pts = {QPointF(dC1, dR1), QPointF(dC2, dR1), QPointF(dC2, dR2), QPointF(dC1, dR2)};  // 20261031 ZJH 四个角，按列行给坐标
         vecCompanion.push_back(it);  // 20261031 ZJH 加进叠加
+    } else if (roiOther.contains(QStringLiteral("len1"))) {   // 20261109 ZJH R1：另一个框是转过的模型框（rect2 五键）——四个角跟着框转
+        const abi::ModelBox box = abi::modelBoxOf(roiOther);  // 20261109 ZJH 读
+        double dRows[4], dCols[4];                            // 20261109 ZJH 四个角（左上 → 右上 → 右下 → 左下，同 Rect 图元的约定）
+        abi::modelBoxCorners(box, dRows, dCols);              // 20261109 ZJH 算
+        abi::OverlayItem it;                                  // 20261109 ZJH 一个叠加图元
+        it.kind = abi::OverlayKind::Rect;                     // 20261109 ZJH 四角矩形（四个点可以是斜的，同 ToolHelpers::rectOverlay）
+        it.color = abi::OverlayColor::Info;                   // 20261109 ZJH 信息色，与正在编辑的框区分
+        for (int k = 0; k < 4; ++k) it.pts.push_back(QPointF(dCols[k], dRows[k]));   // 20261109 ZJH 按列行给坐标
+        vecCompanion.push_back(it);                           // 20261109 ZJH 加进叠加
     }
     m_pPreview->view()->setStaticOverlays(vecCompanion);  // 20261031 ZJH 把伴随框作为静态叠加画上去，没有时清空
 

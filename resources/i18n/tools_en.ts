@@ -1896,16 +1896,16 @@
             <translation>Region on the reference image where nothing should appear (.hobj). Draw it on the image with the "Edit clutter region" button.</translation>
         </message>
         <message>
-            <source>参考图上框出模板。**NCC 用的是框内每一个像素**（不是边缘），框里的背景也算模板的一部分——框要贴着零件画，背景会变的地方别框进来</source>
-            <translation>Box the template on the reference image. **NCC uses every pixel inside the box** (not edges), so the background inside the box is part of the template too — draw the box tight around the part and keep out background that may change.</translation>
+            <source>参考图上框出模板。**NCC 用的是框内每一个像素**（不是边缘），框里的背景也算模板的一部分——框要贴着零件画，背景会变的地方别框进来；斜着的件拖角上的手柄把框转过去</source>
+            <translation>Box the template on the reference image. **NCC uses every pixel inside the box** (not edges), so the background inside the box is part of the template too — draw the box tight around the part and keep out background that may change; for a slanted part drag the corner handle to rotate the box.</translation>
         </message>
         <message>
-            <source>参考图上框出模板。局部/透视形变吃的是框内的**边缘**，描述符吃的是框内的**角点**——描述符模式下框里至少要有几十个角点（光滑的件、纯色块不行）</source>
-            <translation>Box the template on the reference image. Local/perspective deformation uses the **edges** inside the box, the descriptor mode uses the **corner points** inside the box — in descriptor mode the box needs at least a few dozen corners (smooth parts and plain color patches will not work).</translation>
+            <source>参考图上框出模板。局部/透视形变吃的是框内的**边缘**，描述符吃的是框内的**角点**——描述符模式下框里至少要有几十个角点（光滑的件、纯色块不行）；斜着的件拖角上的手柄把框转过去</source>
+            <translation>Box the template on the reference image. Local/perspective deformation uses the **edges** inside the box, the descriptor mode uses the **corner points** inside the box — in descriptor mode the box needs at least a few dozen corners (smooth parts and plain color patches will not work); for a slanted part drag the corner handle to rotate the box.</translation>
         </message>
         <message>
-            <source>参考图上的模型区域；在图上画或填四个数</source>
-            <translation>Model region on the reference image; draw it on the image or enter the four numbers.</translation>
+            <source>参考图上的模型区域；在图上画，拖角上的手柄可以转——斜着的件框紧了，框外的东西不进模型</source>
+            <translation>Model region on the reference image; draw it on the image, the corner handle rotates it — a slanted part boxed tightly keeps everything outside the box out of the model.</translation>
         </message>
         <message>
             <source>参考图上要忽略的区域（.hobj）。用「编辑掩模」按钮在图上画，一般不用手填</source>

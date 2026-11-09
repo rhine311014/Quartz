@@ -39,6 +39,7 @@ private:
     double                  m_dRefRow = 0.0, m_dRefCol = 0.0;   // 20261029 ZJH 模型原点（发 base 用）：训练域重心的快照；老元数据没有重心时是框中点
     double                  m_dRoiMidRow = 0.0, m_dRoiMidCol = 0.0;   // 20261029 ZJH 模型框端点中点：.model.json 的 refRow/refCol（模板窗格画框用）
     double                  m_dRefLen1 = 0.0, m_dRefLen2 = 0.0;  // 模型区域半宽/半高，画叠加框用
+    double                  m_dRefPhi = 0.0;   // 20261109 ZJH R1：模型框在参考图里的转角（弧度；0 = 轴向框）——叠加框按「找到的角 + 它」画，.model.json 的 refPhi
     QString                 m_strLoadedFrom;                     // 装载只试一次：失败了每帧重试既慢又刷屏
     QString                 m_strNoModelReason;                  // 20261031 ZJH 没有模型时 run 报的原因（空串用通用文案）
 };
