@@ -49,6 +49,9 @@ add_executable(quartz_tests
     # 20260927 ZJH ① P5：记录导出 CSV 与底栏「存图」格（纯函数）
     TestRecordExport.cpp
     TestPersistFooter.cpp
+    # 20261109 ZJH CPK 统计 P1：统计项 / 规格的存取与撤销、能力计算（手算值）、抽值、页签数据层（TestCpk.cpp）；记录库读取（TestCpkRecords.cpp）
+    TestCpk.cpp
+    TestCpkRecords.cpp
     # 20260913 ZJH HC4-T1：帧持有者账。五条判据——与 HC1 的账逐字一致、清单完备性
     # （漏登记一项会被抓到）、无头时界面那几项消失、落盘出口的份额恰好是 容量+1
     # （那正是 HC3 开的洞）、配不够时报告说得出差多少
@@ -642,6 +645,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecordExport.cpp
     # 20261011 ZJH Q2c-T6 最近生产图（同理编进测试目标）
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecentImages.cpp
+    # 20261109 ZJH CPK 统计 P1：从记录库读一个工位的逐件检查项值（同理编进测试目标，见 TestCpkRecords.cpp）
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/CpkRecords.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp

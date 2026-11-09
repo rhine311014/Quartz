@@ -2,6 +2,12 @@
 
 ## [2026-11-09]
 
+### 16:30 - CPK 统计第一段（检测项）
+- **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`（新增）、`RecipeDoc.cpp`、`Solution.cpp`、`CMakeLists.txt`、`src/09界面/统计/CpkStats.h/.cpp`、`CpkStore.h/.cpp`、`CpkPanel.h/.cpp`、`CpkSettingsPanel.h/.cpp`（新增）、`src/09界面/布局/ScreenLayout.h/.cpp`、`UiCatalog.cpp`、`UiDoc.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`StepPages.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/存储/CpkRecords.h/.cpp`（新增）、`src/10应用/main.cpp`、`CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestCpkRecords.cpp`（新增）、`TestUiDesignerUi.cpp`、`TestUiDoc.cpp`、`TestUiP1.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 11-09「还要增加 CPK 统计功能」（三类数据、三处看、存盘按时间段、规格单独填存配方）的 P1：统计项存方案（工位 extra cpkItems）、USL / LSL / 门槛存配方（RecipeDoc extra cpkSpecs，合成带进、存盘写回、流程文件不带、撤销不算结构）；能力计算包 SpcMath（Cp / Cpk 组内 σ、Pp / Ppk 整体 σ，中心取这段均值，单侧、样本少、未填规格、规格无效）；只读连接从记录库 runs.items 读检查项（后台线程、最多 20 万件可取消），启动 / 换方案 / 换配方回填、之后来一件加一件；生产画面右栏页签加「CPK」（低于门槛 NG 色、样本少灰），「设置…」进调机态判定页底「CPK 统计项」（改了就生效、每步可撤销、权限核过）
+- **关联功能**: 生产画面右栏页签、调机态判定页、统计
+
 ### 14:40 - 界面页预览照生产网格分格
 - **修改文件**: `src/09界面/布局/UiGeometry.h/.cpp`、`UiDesignCanvas.h/.cpp`、`UiDesignerPage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/main.cpp`、`src/tests/TestUiGeometry.cpp`、`TestUiDesignerUi.cpp`
 - **修改类型**: 修改

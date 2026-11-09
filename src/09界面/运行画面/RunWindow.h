@@ -105,6 +105,9 @@ class TemplateStatusService;  // 20261015 ZJH Q12c-T3：模板状态服务（后
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;          // 20261031 ZJH 前向声明：SPC 页签面板
+class CpkStore;          // 20261109 ZJH CPK 统计 P1：数据层
+class CpkPanel;          // 20261109 ZJH CPK 统计 P1：右栏页签「CPK」
+class CpkSettingsPanel;  // 20261109 ZJH CPK 统计 P1：调机态判定页下面的 CPK 设置
 class LimitSheetPanel;   // 20260925 ZJH B8：「④ 判定」上下限总表，只在 .cpp 里 new
 
 // 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格（每工位一格，格内各有一个
@@ -336,6 +339,12 @@ public:
     // 只读访问器，不改任何状态；帧是 shared_ptr，取出来的这一份会多钉住一块池块一会儿（设置窗口深拷贝后即释放）
     abi::FramePtr currentFrame(const QString& strStation) const;
     SpcStore* spcStore() { return m_pSpcStore; }   // 20260913 ZJH main.cpp 用它把桥的 recordReady 接过来
+    // ---- 20261109 ZJH CPK 统计 P1（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md）----
+    CpkStore* cpkStore() { return m_pCpkStore; }                        // 20261109 ZJH main.cpp 接桥的 recordReady、注入读库函数；用例喂件
+    CpkPanel* cpkPanel() const { return m_pCpkPanel; }                  // 20261109 ZJH 右栏页签「CPK」（用例读行）
+    CpkSettingsPanel* cpkSettingsPanel() const { return m_pCpkSettings; }   // 20261109 ZJH 调机态判定页下面的 CPK 设置（用例改规格）
+    // 20261109 ZJH 页签「设置…」：进调机态（闸门框）→ 工作台 → 这个工位 →「判定」页、展开 CPK 统计项；不是检测排法就底栏说去哪
+    void openCpkSettings(const QString& strStation);
 
 signals:
     // 20260907 ZJH TopBar::editFlowClicked 原样转发：窗口自己不认识"流程编辑器"是什么（那是 U1-b 的活），
@@ -1107,6 +1116,16 @@ private:
     // **不是** onFlushed（那条每工位只留最新一条、100 ms 一次，会丢件）
     SpcStore* m_pSpcStore = nullptr;
     SpcPanel* m_pSpcPanel = nullptr;       // 20261031 ZJH SPC 页签面板
+    // 20261109 ZJH CPK 统计 P1：数据层（接桥的 recordReady，同 SPC）、右栏页签「CPK」（布局面板 cpk，认 m_pPanelHost 作父）、
+    // 调机态判定页下面的 CPK 设置（接了编辑器后进判定步骤页；没接时藏在中央区）
+    CpkStore* m_pCpkStore = nullptr;
+    CpkPanel* m_pCpkPanel = nullptr;               // 20261109 ZJH 右栏页签「CPK」
+    CpkSettingsPanel* m_pCpkSettings = nullptr;    // 20261109 ZJH CPK 设置
+    UndoSession* m_pCpkHookedFor = nullptr;        // 20261109 ZJH CPK 的撤销还原监听挂在哪个会话上（同一个只挂一次）
+    // 20261109 ZJH 方案里的统计项 / 规格变了（设置页改了、撤销、换配方、别处改参数之后）：数据层与设置页按方案重读
+    void syncCpk();
+    // 20261109 ZJH 设置页的一步：权限 → 核对栈外写入 → 写 → 登记撤销（调机态）→ 重读；交回写成没有
+    bool commitCpkStep(const QString& strText, const QString& strMergeKey, const std::function<bool(QString*)>& fnWrite, QString* pWhy);
     AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）

@@ -14296,6 +14296,25 @@ These tools in the target recipe are not trained yet: %1. Train them before star
         </message>
     </context>
     <context>
+        <name>quartz::app::CpkRecords</name>
+        <message>
+            <source>记录库没开（落盘出口没起来）</source>
+            <translation>The record database is not open (the persistence outlet did not start)</translation>
+        </message>
+        <message>
+            <source>打不开记录库：%1</source>
+            <translation>Cannot open the record database: %1</translation>
+        </message>
+        <message>
+            <source>查记录库失败：%1</source>
+            <translation>Record database query failed: %1</translation>
+        </message>
+        <message>
+            <source>读记录库被取消</source>
+            <translation>Reading the record database was cancelled</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::app::DeviceCommHooks</name>
         <message>
             <source>存盘没成：%1</source>
@@ -20057,6 +20076,207 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>删除通讯实例「%1」</source>
             <translation>Remove communication instance "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkPanel</name>
+        <message>
+            <source>不限</source>
+            <translation>Unlimited</translation>
+        </message>
+        <message>
+            <source>最近 N 件</source>
+            <translation>Last N parts</translation>
+        </message>
+        <message>
+            <source>今天</source>
+            <translation>Today</translation>
+        </message>
+        <message>
+            <source>统计哪一段：最近 N 件，或今天零点以来</source>
+            <translation>Which span to evaluate: the last N parts, or since midnight today</translation>
+        </message>
+        <message>
+            <source> 件</source>
+            <translation> parts</translation>
+        </message>
+        <message>
+            <source>最近多少件</source>
+            <translation>How many recent parts</translation>
+        </message>
+        <message>
+            <source>设置…</source>
+            <translation>Settings…</translation>
+        </message>
+        <message>
+            <source>统计哪几项、本配方的规格与门槛：进调机态，在检测工位「判定」页下面改</source>
+            <translation>Which items to evaluate, and this recipe's limits and target: change them in setup mode, below the Judge page of an inspection station</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>统计项</source>
+            <translation>Item</translation>
+        </message>
+        <message>
+            <source>均值</source>
+            <translation>Mean</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>组内 σ = MR̄/d₂（Cpk 用它）；整体 σ 在每行的悬停里</source>
+            <translation>Within σ = MR̄/d₂ (used by Cpk); the overall σ is in each row's tooltip</translation>
+        </message>
+        <message>
+            <source>Ppk 用整体 σ（样本标准差，n−1）；两者的中心都是这段的均值</source>
+            <translation>Ppk uses the overall σ (sample standard deviation, n−1); both are centred on this span's mean</translation>
+        </message>
+        <message>
+            <source>还没有统计项</source>
+            <translation>No CPK items yet</translation>
+        </message>
+        <message>
+            <source>在调机态检测工位「判定」页下面的「CPK 统计项」里添加</source>
+            <translation>Add them under "CPK items" below the Judge page of an inspection station in setup mode</translation>
+        </message>
+        <message>
+            <source>Cp %1 · Pp %2 · 整体 σ %3
+最小 %4 · 最大 %5 · 超规格 %6
+规格 [%7, %8] · 门槛 %9</source>
+            <translation>Cp %1 · Pp %2 · overall σ %3
+min %4 · max %5 · out of spec %6
+spec [%7, %8] · target %9</translation>
+        </message>
+        <message>
+            <source>正在读记录库…</source>
+            <translation>Reading the record database…</translation>
+        </message>
+        <message>
+            <source>记录库读不了：%1（只统计开着这一页以后来的件）</source>
+            <translation>Cannot read the record database: %1 (only parts arriving from now on are counted)</translation>
+        </message>
+        <message>
+            <source>超过 %1 件：只统计了最近的 %1 件</source>
+            <translation>More than %1 parts: only the latest %1 are counted</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkSettingsPanel</name>
+        <message>
+            <source>展开 / 收起 CPK 统计项</source>
+            <translation>Expand / collapse the CPK items</translation>
+        </message>
+        <message>
+            <source>这个工位见过的检查项（记录库里的、来过的件、最近一次）</source>
+            <translation>Check items seen at this station (in the record database, in arrived parts, in the latest run)</translation>
+        </message>
+        <message>
+            <source>添加</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>把下拉里选的检查项加成统计项（规格在表里填）</source>
+            <translation>Add the selected check item as a CPK item (fill its limits in the table)</translation>
+        </message>
+        <message>
+            <source>统计项</source>
+            <translation>Item</translation>
+        </message>
+        <message>
+            <source>单位</source>
+            <translation>Unit</translation>
+        </message>
+        <message>
+            <source>门槛</source>
+            <translation>Target</translation>
+        </message>
+        <message>
+            <source>规格下限：空着 = 不限（与判 OK / NG 的公差分开填）</source>
+            <translation>Lower spec limit: empty = none (separate from the OK / NG tolerance)</translation>
+        </message>
+        <message>
+            <source>规格上限：空着 = 不限</source>
+            <translation>Upper spec limit: empty = none</translation>
+        </message>
+        <message>
+            <source>Cpk 低于它标红；空着 = 1.33</source>
+            <translation>Cpk below it turns red; empty = 1.33</translation>
+        </message>
+        <message>
+            <source>CPK 统计项（%1）</source>
+            <translation>CPK items (%1)</translation>
+        </message>
+        <message>
+            <source>删除这一条统计项（连同本配方里它的规格）</source>
+            <translation>Delete this CPK item (together with its limits in this recipe)</translation>
+        </message>
+        <message>
+            <source>删除统计项</source>
+            <translation>Delete CPK item</translation>
+        </message>
+        <message>
+            <source>没有可加的检查项（先跑一件）</source>
+            <translation>No check item to add (run a part first)</translation>
+        </message>
+        <message>
+            <source>「%1」不是数：填数字，空着 = 不限</source>
+            <translation>"%1" is not a number: enter a number, empty = none</translation>
+        </message>
+        <message>
+            <source>门槛要大于 0（常用 1.33 / 1.67）</source>
+            <translation>The target must be greater than 0 (1.33 / 1.67 are common)</translation>
+        </message>
+        <message>
+            <source>规格的绝对值要小于 1e9（不限就空着）</source>
+            <translation>Spec limits must be smaller than 1e9 in magnitude (leave empty for none)</translation>
+        </message>
+        <message>
+            <source>改 CPK「%1」的 %2</source>
+            <translation>Change %2 of CPK "%1"</translation>
+        </message>
+        <message>
+            <source>没改成</source>
+            <translation>Not changed</translation>
+        </message>
+        <message>
+            <source>删除 CPK 统计项「%1」</source>
+            <translation>Delete CPK item "%1"</translation>
+        </message>
+        <message>
+            <source>添加 CPK 统计项「%1」</source>
+            <translation>Add CPK item "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkStats</name>
+        <message>
+            <source>没有数据</source>
+            <translation>No data</translation>
+        </message>
+        <message>
+            <source>未填规格</source>
+            <translation>No spec</translation>
+        </message>
+        <message>
+            <source>规格无效</source>
+            <translation>Invalid spec</translation>
+        </message>
+        <message>
+            <source>样本少</source>
+            <translation>Few samples</translation>
+        </message>
+        <message>
+            <source>低于门槛</source>
+            <translation>Below target</translation>
+        </message>
+        <message>
+            <source>达标</source>
+            <translation>OK</translation>
         </message>
     </context>
     <context>
@@ -30156,6 +30376,22 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Switched to "%1"</translation>
         </message>
         <message>
+            <source>没有「改参数」权限：CPK 统计项与规格只能看</source>
+            <translation>No "edit parameters" permission: CPK items and limits are read-only</translation>
+        </message>
+        <message>
+            <source>改 CPK 统计项与规格</source>
+            <translation>Edit CPK items and limits</translation>
+        </message>
+        <message>
+            <source>CPK 统计项与规格在调机态检测工位「判定」页下面改</source>
+            <translation>CPK items and limits are edited below the Judge page of an inspection station in setup mode</translation>
+        </message>
+        <message>
+            <source>CPK 统计项在检测工位「判定」页下面改：先在左栏选一个检测工位</source>
+            <translation>CPK items are edited below the Judge page of an inspection station: pick an inspection station in the left column first</translation>
+        </message>
+        <message>
             <source>没接上：编辑器（「新建 PLC 通道」的框在它里面）</source>
             <translation>Not connected: the editor (the “New PLC channel” dialog lives there)</translation>
         </message>
@@ -30602,6 +30838,10 @@ Starting now will judge every part NG. Start anyway?</translation>
         <message>
             <source>右栏页签</source>
             <translation>Side tabs</translation>
+        </message>
+        <message>
+            <source>CPK</source>
+            <translation>CPK</translation>
         </message>
         <message>
             <source>数值</source>
@@ -36362,6 +36602,10 @@ Click → back to Live</translation>
             <translation>Side tabs</translation>
         </message>
         <message>
+            <source>CPK</source>
+            <translation>CPK</translation>
+        </message>
+        <message>
             <source>数值</source>
             <translation>Value</translation>
         </message>
@@ -37811,6 +38055,21 @@ Click → back to Live</translation>
         <message>
             <source>写文件失败：%1</source>
             <translation>Failed to write file: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::vision::CpkConfig</name>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>统计项「%1」没有 id</source>
+            <translation>CPK item "%1" has no id</translation>
+        </message>
+        <message>
+            <source>统计项 id「%1」重复</source>
+            <translation>CPK item id "%1" is duplicated</translation>
         </message>
     </context>
     <context>

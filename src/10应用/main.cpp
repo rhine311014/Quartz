@@ -122,6 +122,8 @@
 #include "PersistService.h"          // 20260927 ZJH ① 结果落库与按条件存图：落盘出口（写图 / 写库 / 清盘）
 #include "RecordExport.h"            // 20260927 ZJH ① 记录库导出 CSV
 #include "RecentImages.h"            // 20261011 ZJH Q2c-T9：记录库里最近的生产图（模板制作页的回测样本）
+#include "CpkRecords.h"              // 20261109 ZJH CPK 统计 P1：从记录库读一个工位的逐件检查项值（页签数据层的读库函数）
+#include "CpkStore.h"                // 20261109 ZJH CPK 统计 P1：window.cpkStore() 的返回类型，connect 处要见到完整定义
 #include "TemplateAccess.h"          // 20261023 ZJH P2-f1：isNodeTrained（向导第 3 步问标定来源的 Mark 训没训）
 #include "TemplateEval.h"            // 20261011 ZJH Q2c-T9：模板制作页的离线评估器
 #include "TemplatePage.h"            // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
@@ -795,6 +797,16 @@ int main(int argc, char* argv[]) {
     // 线速高于 10 件/秒会丢件，而 SPC 图漏件会少报违规（H2 设计 D-1）
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady,
                      window.spcStore(), &quartz::ui::SpcStore::onRecord);
+    // 20261109 ZJH CPK 统计 P1：页签「CPK」也接**桥**（来一件加一件；节流器每工位只留最新一条会漏件，同 SPC 的理由）
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, window.cpkStore(), &quartz::ui::CpkStore::onRecord);
+    {
+        // 20261109 ZJH 读库函数：库路径此刻定下（落盘出口在前面已起，数据根 start() 时定下、之后不变），按值抓进去——
+        // 函数在页签数据层的后台线程上跑，不碰 persist 对象本身；出口没起来 / 关了写库时路径为空，读库那头说原因
+        const QString strCpkDb = persist.dbPath();
+        window.cpkStore()->setFetchFn([strCpkDb](const quartz::ui::CpkFetchRequest& req, const std::atomic_bool& bCancel) {
+            return quartz::app::fetchCpkRecords(strCpkDb, req, bCancel);   // 20261109 ZJH 只读连接、建在调用线程上
+        });
+    }
     // 20261011 ZJH Q3-T5：模板节点的连续定位失败也接**桥**（每件都到；节流器每工位只留最新一条，漏一件计数就错）
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &window, &quartz::ui::RunWindow::noteTemplateRecord);
     // 20261019 ZJH Q14e（设计 R3 / R5）：函数图「最近 N 件」也接**桥**（每件都到；节流器每工位只留最新一条会漏件）

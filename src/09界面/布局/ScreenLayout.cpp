@@ -61,6 +61,7 @@ QString panelTitle(const QString& strId) {
     if (strId == QLatin1String(PanelId::kAsmBoard))  return QCoreApplication::translate("quartz::ui::ScreenLayout", "装配看板");   // 20261011 ZJH Q3
     if (strId == QLatin1String(PanelId::kTplStatus)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "模板状态");   // 20261011 ZJH Q3
     if (strId == QLatin1String(PanelId::kSideTabs))  return QCoreApplication::translate("quartz::ui::ScreenLayout", "右栏页签");   // 20261022 ZJH 界面 P1-b
+    if (strId == QLatin1String(PanelId::kCpk))       return QCoreApplication::translate("quartz::ui::ScreenLayout", "CPK");        // 20261109 ZJH CPK 统计 P1（页签名）
     // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
     // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
     return strId;

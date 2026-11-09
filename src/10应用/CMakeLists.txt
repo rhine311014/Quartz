@@ -94,6 +94,9 @@ add_executable(quartz
     # 20261011 ZJH Q2c-T6 记录库里最近的生产图（模板制作页回测样本、最近一张 NG 图；只读连接）
     存储/RecentImages.h
     存储/RecentImages.cpp
+    # 20261109 ZJH CPK 统计 P1：从记录库读一个工位的逐件检查项值（只读连接、后台线程上调；见 TestCpkRecords.cpp）
+    存储/CpkRecords.h
+    存储/CpkRecords.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalConfig.h
     评测/EvalConfig.cpp

@@ -86,6 +86,7 @@ constexpr const char* kHistory = "history";  // 20260915 ZJH M3-T4：历史与 N
 constexpr const char* kAsmBoard  = "asmBoard";   // 20261011 ZJH Q3：装配看板（装配出厂占满右栏；检测出厂不上屏）
 constexpr const char* kTplStatus = "tplStatus";  // 20261011 ZJH Q3：模板状态（检测出厂右下，取代统计那一格）
 constexpr const char* kSideTabs  = "sideTabs";   // 20261022 ZJH 界面 P1-b：右栏页签（模板状态 / 历史 / 报警 收进一块页签；检测出厂右下，取代单独的模板状态）
+constexpr const char* kCpk       = "cpk";        // 20261109 ZJH CPK 统计 P1：过程能力表（出厂不单独摆，进右栏页签最后一页）
 // 20260915 ZJH M8-T3 第三刀：可多实例的控件种类（id = 种类#序号）
 constexpr const char* kNumeric   = "numeric";    // 数值：一个检查项的当前值放大显示
 constexpr const char* kIndicator = "indicator";  // 指示灯：工位 / 某项的 OK-NG 大灯

@@ -188,6 +188,11 @@
 #include <HalconCpp.h>           // 造一帧（喂图像显示）
 #include "HalconView.h"          // 20261104 ZJH P3d：判定页自己的图（场景 judgepage 核它画的帧与叠加）
 #include "SpcStore.h"            // 20261104 ZJH P3d：喂产线实测（场景 judgerecent「按最近 20 件」）
+#include "CpkConfig.h"           // 20261109 ZJH CPK P1：统计项与规格（场景 cpkp1）
+#include "CpkStats.h"            // 20261109 ZJH CPK P1：页签那一行与纯函数对账（场景 cpkp1）
+#include "CpkStore.h"            // 20261109 ZJH CPK P1：喂件（场景 cpkp1）
+#include "CpkPanel.h"            // 20261109 ZJH CPK P1 被测：右栏页签「CPK」（场景 cpkp1）
+#include "CpkSettingsPanel.h"    // 20261109 ZJH CPK P1 被测：CPK 设置（场景 cpkp1）
 #include <cmath>                 // 20261104 ZJH P3d：std::abs
 #include <QGridLayout>           // 20261104 ZJH P3d：中央区网格（判定页摆在哪一格）
 #include <QAbstractButton>
@@ -9398,6 +9403,160 @@ int scenarioDesignerGrid(const QString& strRoot) {
     return g_nFails;   // 20261109 ZJH 失败条数（expect 只计数）
 }
 
+// ============================================================================
+// 20261109 ZJH CPK 统计 P1 场景 cpkp1（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5）：
+// 方案 S1 带一条检查项统计项（找圆 · 直径）+ 本配方规格 [9.5, 10.5] → 生产出厂右栏页签最后一页是「CPK」→ 喂 40 件 →
+// 那一行 n / 均值 / Cpk / Ppk 与纯函数 computeCpk 逐项一致、Cpk 低于门槛是主题的 NG 色；调机态在设置页改 USL → 页签当场重算、不红了；
+// 撤销一步 → 规格回原值、页签跟着回、又红；重做再来；从候选里加一条（样本少灰色）、删掉再撤回；「最近 N 件」改 20 → 只剩 20 件；
+// 生产态点「设置…」→ 进调机态
+// ============================================================================
+namespace {
+// 20261109 ZJH 一件：找圆 · 直径 = dDiameter、卡尺 · 宽度 = dWidth
+RecordView cpkView(double dDiameter, double dWidth) {
+    RecordView v;                         // 20261109 ZJH 一件
+    v.strStation = QStringLiteral("S1");  // 20261109 ZJH 工位
+    v.bHasFrame = true;                   // 20261109 ZJH 有帧（没帧的不算一件）
+    auto pPack = std::make_shared<qv::DisplayPack>();   // 20261109 ZJH 显示包
+    quartz::abi::CheckItem a;             // 20261109 ZJH 找圆 · 直径
+    a.strNode = QStringLiteral("找圆");
+    a.strName = QStringLiteral("直径");
+    a.strUnit = QStringLiteral("mm");
+    a.dValue = dDiameter;
+    quartz::abi::CheckItem b;             // 20261109 ZJH 卡尺 · 宽度
+    b.strNode = QStringLiteral("卡尺");
+    b.strName = QStringLiteral("宽度");
+    b.strUnit = QStringLiteral("mm");
+    b.dValue = dWidth;
+    pPack->items = {a, b};
+    v.pDisplay = pPack;
+    return v;
+}
+}   // namespace
+
+int scenarioCpkP1() {
+    auto* pRig = new DesignUiRig();   // 20261109 ZJH 故意不释放（进程收尾一把杀）
+    // 20261109 ZJH 方案：S1 一条统计项 + 规格 [9.5, 10.5]（门槛缺省 1.33）
+    const auto fnCpk = [](qv::Solution& sol) {
+        qv::CpkItem it;
+        it.strId = QStringLiteral("cA");
+        it.strStation = QStringLiteral("S1");
+        it.eKind = qv::CpkKind::CheckItem;
+        it.strNode = QStringLiteral("找圆");
+        it.strKey = QStringLiteral("直径");
+        it.strUnit = QStringLiteral("mm");
+        QString strErr;
+        qv::setCpkItems(sol, QStringLiteral("S1"), {it}, &strErr);
+        qv::CpkSpecMap m;
+        qv::CpkSpec s;
+        s.dLsl = 9.5;
+        s.dUsl = 10.5;
+        m.insert(QStringLiteral("cA"), s);
+        qv::setCpkSpecs(sol, m);
+    };
+    expect(pRig->setUp(false, QString(), fnCpk), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261109 ZJH 工程师：改规格要「改参数」、进调机要「进入调机」
+    pWin->setUiDoc(UiDoc());   // 20261109 ZJH 检测出厂（右栏页签）
+    pump(200);
+    SideTabsPanel* pSide = pWin->sideTabsPanel();
+    CpkPanel* pPanel = pWin->cpkPanel();
+    CpkSettingsPanel* pSet = pWin->cpkSettingsPanel();
+    QTabWidget* pTabs = pSide ? pSide->findChild<QTabWidget*>() : nullptr;
+    expect(pSide && pPanel && pSet && pTabs && pWin->cpkStore(), "side tabs, cpk panel, settings and store exist");
+    if (!pSide || !pPanel || !pSet || !pTabs || !pWin->cpkStore()) return g_nFails;
+    // ---- ① 出厂：CPK 是右栏页签的最后一页，面板住在页签里 ----
+    expect(pSide->hasPage(QStringLiteral("cpk")) && pTabs->tabText(pTabs->count() - 1) == QStringLiteral("CPK"), "factory: CPK is the last side tab",
+           pTabs->tabText(pTabs->count() - 1));
+    expect(pSide->isAncestorOf(pPanel), "factory: the cpk panel lives in the side tabs");
+    expect(pPanel->rowCount() == 1 && pPanel->cellText(0, CpkPanel::Column::Item).contains(QStringLiteral("找圆 · 直径")), "one row for the configured item",
+           pPanel->cellText(0, CpkPanel::Column::Item));
+    expect(!pPanel->stationColumnShown(), "one station: no station column");
+    expect(pPanel->cellText(0, CpkPanel::Column::Status) == QStringLiteral("没有数据"), "no part yet: no data", pPanel->cellText(0, CpkPanel::Column::Status));
+    // ---- ② 喂 40 件：偏上限（均值 10.2），Cpk 低于 1.33 ----
+    QVector<double> vecVals;   // 20261109 ZJH 喂进去的直径
+    for (int i = 0; i < 40; ++i) {
+        const double d = 10.2 + ((i % 4) - 1.5) * 0.12;   // 20261109 ZJH 10.02 / 10.14 / 10.26 / 10.38 循环
+        vecVals << d;
+        pWin->cpkStore()->onRecord(cpkView(d, 2.0));
+    }
+    pump(400);   // 20261109 ZJH 合并定时器 200 ms
+    const qv::CpkSpec spec0 = qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA"));   // 20261109 ZJH 此刻的规格
+    const CpkResult r0 = computeCpk(vecVals, spec0);   // 20261109 ZJH 纯函数
+    expect(pPanel->cellText(0, CpkPanel::Column::N) == QStringLiteral("40"), "n = 40", pPanel->cellText(0, CpkPanel::Column::N));
+    expect(pPanel->cellText(0, CpkPanel::Column::Mean) == QString::number(r0.dMean, 'g', 6), "mean equals the pure function", pPanel->cellText(0, CpkPanel::Column::Mean));
+    expect(pPanel->cellText(0, CpkPanel::Column::Sigma) == QString::number(r0.dSigmaWithin, 'g', 6), "sigma equals the pure function (within)",
+           pPanel->cellText(0, CpkPanel::Column::Sigma));
+    expect(r0.bHasCpk && pPanel->cellText(0, CpkPanel::Column::Cpk) == QString::number(r0.dCpk, 'f', 2), "Cpk equals the pure function",
+           pPanel->cellText(0, CpkPanel::Column::Cpk) + QStringLiteral(" vs ") + QString::number(r0.dCpk, 'f', 4));
+    expect(r0.bHasPpk && pPanel->cellText(0, CpkPanel::Column::Ppk) == QString::number(r0.dPpk, 'f', 2), "Ppk equals the pure function",
+           pPanel->cellText(0, CpkPanel::Column::Ppk));
+    expect(r0.eStatus == CpkStatus::BelowTarget && pPanel->cellText(0, CpkPanel::Column::Status) == QStringLiteral("低于门槛"), "below the 1.33 target",
+           pPanel->cellText(0, CpkPanel::Column::Status));
+    expect(pPanel->rowColor(0) == Theme::instance().tokens().colorNgText, "the row below target uses the theme NG text colour", pPanel->rowColor(0).name());
+    // ---- ③ 调机态改 USL：页签当场重算、不再标红 ----
+    auto* pSession = new UndoSession(pRig->sol);   // 20261109 ZJH 方案会话（不释放）
+    pWin->setUndoSession(pSession);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(150);
+    pSet->setStation(QStringLiteral("S1"));   // 20261109 ZJH 台架没接编辑器：没有判定页去设它，直接给工位
+    pSet->setExpanded(true);
+    expect(pSet->rowCount() == 1 && pSet->cellText(0, CpkSettingsPanel::Column::Usl) == QStringLiteral("10.5")
+               && pSet->cellText(0, CpkSettingsPanel::Column::Lsl) == QStringLiteral("9.5") && pSet->cellText(0, CpkSettingsPanel::Column::Target) == QStringLiteral("1.33"),
+           "settings show the item with its spec", pSet->cellText(0, CpkSettingsPanel::Column::Usl));
+    expect(pSet->titleText().contains(QStringLiteral("1")), "the title counts the items", pSet->titleText());
+    pRig->sol.clearDirty();   // 20261109 ZJH 台架建方案时写过统计项：先清掉，下面看改规格置没置脏
+    expect(pSet->editCell(0, CpkSettingsPanel::Column::Usl, QStringLiteral("11.5")), "USL cell takes the input");
+    const qv::CpkSpec spec1 = qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA"));   // 20261109 ZJH 改后
+    expect(spec1.dUsl == 11.5 && spec1.dLsl == 9.5, "the new USL is in the solution", QString::number(spec1.dUsl));
+    expect(pRig->sol.isDirty(), "the solution is dirty after the edit");
+    const CpkResult r1 = computeCpk(vecVals, spec1);
+    expect(pPanel->cellText(0, CpkPanel::Column::Cpk) == QString::number(r1.dCpk, 'f', 2) && r1.dCpk != r0.dCpk, "the tab recomputes on the spot",
+           pPanel->cellText(0, CpkPanel::Column::Cpk));
+    expect(r1.eStatus == CpkStatus::Ok && !pPanel->rowColor(0).isValid(), "now above target: not red", pPanel->rowColor(0).name());
+    expect(pSession->canUndo() && pSession->undoText().contains(QStringLiteral("USL")), "the edit is one undo step", pSession->undoText());
+    // ---- ④ 撤销一步：规格回原值、页签跟着回 ----
+    bool bOk = false;
+    const QString strUndo = pWin->undoRedo(true, &bOk);
+    expect(bOk, "undo succeeds", strUndo);
+    expect(qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA")) == spec0, "undo puts the spec back", QString::number(qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA")).dUsl));
+    expect(pPanel->cellText(0, CpkPanel::Column::Cpk) == QString::number(r0.dCpk, 'f', 2), "the tab follows the undo", pPanel->cellText(0, CpkPanel::Column::Cpk));
+    expect(pPanel->rowColor(0) == Theme::instance().tokens().colorNgText, "red again after the undo");
+    expect(pSet->cellText(0, CpkSettingsPanel::Column::Usl) == QStringLiteral("10.5"), "the settings table follows the undo", pSet->cellText(0, CpkSettingsPanel::Column::Usl));
+    pWin->undoRedo(false, &bOk);
+    expect(bOk && qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA")) == spec1, "redo brings the edit back");
+    // ---- ⑤ 从候选里加一条（卡尺 · 宽度）：样本少灰色；删掉、撤回 ----
+    expect(pSet->candidateTexts() == QStringList{QStringLiteral("卡尺 · 宽度 (mm)")}, "the station's seen check items not yet added are the candidates",
+           pSet->candidateTexts().join(QLatin1Char('|')));
+    expect(pSet->addCandidate(0), "add the candidate");
+    expect(qv::cpkItemsOf(pRig->sol).size() == 2 && pPanel->rowCount() == 2, "two items now", QString::number(pPanel->rowCount()));
+    for (int i = 0; i < 5; ++i) pWin->cpkStore()->onRecord(cpkView(10.2, 2.0 + 0.01 * i));
+    pump(400);
+    expect(pPanel->cellText(1, CpkPanel::Column::N) == QStringLiteral("5") && pPanel->cellText(1, CpkPanel::Column::Status) == QStringLiteral("未填规格"),
+           "the new item counts parts from now on and has no spec yet", pPanel->cellText(1, CpkPanel::Column::Status));
+    expect(pSet->editCell(1, CpkSettingsPanel::Column::Lsl, QStringLiteral("1.5")), "give the new item a lower limit");
+    expect(pPanel->cellText(1, CpkPanel::Column::Status) == QStringLiteral("样本少") && pPanel->rowColor(1) == Theme::instance().tokens().colorTextDim,
+           "few samples: grey, not red", pPanel->rowColor(1).name());
+    expect(pSet->editCell(1, CpkSettingsPanel::Column::Usl, QStringLiteral("abc")) && pSet->hintText().contains(QStringLiteral("abc")), "a non-number is refused with a hint",
+           pSet->hintText());
+    expect(pSet->removeRow(1), "remove the new item");
+    expect(qv::cpkItemsOf(pRig->sol).size() == 1 && pPanel->rowCount() == 1 && qv::cpkSpecsOf(pRig->sol).size() == 1, "item and its spec are gone",
+           QString::number(qv::cpkSpecsOf(pRig->sol).size()));
+    pWin->undoRedo(true, &bOk);
+    expect(bOk && qv::cpkItemsOf(pRig->sol).size() == 2 && pPanel->rowCount() == 2 && qv::cpkSpecsOf(pRig->sol).size() == 2, "one undo brings item and spec back");
+    // ---- ⑥ 最近 N 件改成 20：窗口只剩 20 件 ----
+    pPanel->lastNSpin()->setValue(20);
+    pump(50);
+    expect(pPanel->cellText(0, CpkPanel::Column::N) == QStringLiteral("20"), "last 20 parts", pPanel->cellText(0, CpkPanel::Column::N));
+    // ---- ⑦ 生产态点「设置…」：进调机态 ----
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(150);
+    expect(pSide->isVisible() && pSide->isAncestorOf(pPanel), "back in production the tab holds the cpk panel again");
+    pPanel->settingsButton()->click();
+    pump(300);
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup, "settings... enters setup mode");
+    return g_nFails;
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -9463,6 +9622,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("newsolchips")) nRc = scenarioNewSolutionChips(strRoot);   // 20261104 ZJH P4：新建方案框相机小签
     else if (strScenario == QStringLiteral("newsolmarks")) nRc = scenarioNewSolutionMarks(strRoot);   // 20261107 ZJH S1：对位行按对位方式 + Mark 数
     else if (strScenario == QStringLiteral("designergrid")) nRc = scenarioDesignerGrid(strRoot);       // 20261109 ZJH G1：工位画面骨架照生产网格
+    else if (strScenario == QStringLiteral("cpkp1")) nRc = scenarioCpkP1();                           // 20261109 ZJH CPK 统计 P1：右栏页签与设置
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -9764,4 +9924,13 @@ TEST_CASE("G1 designergrid: the designer's station grid skeleton draws the produ
     INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261109 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS designergrid")));   // 20261109 ZJH 结论行
+}
+
+// 20261109 ZJH CPK 统计 P1：右栏页签最后一页「CPK」、那一行与纯函数一致、低于门槛 NG 色；改 USL 当场重算、撤销一步规格回原值；加 / 删统计项进栈；最近 N 件；「设置…」进调机态
+TEST_CASE("CPK1 cpkp1: the CPK side tab shows the configured item with n / Cpk equal to the pure function and NG colour below target, a USL edit recomputes on the spot and one undo restores it") {
+    QString strOut;   // 20261109 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("cpkp1"), &strOut);   // 20261109 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261109 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS cpkp1")));   // 20261109 ZJH 结论行
 }

@@ -581,6 +581,16 @@ add_library(quartz_ui STATIC
     # 20260913 ZJH H2 P2：右栏 SPC 页签，含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理
     统计/SpcPanel.h
     统计/SpcPanel.cpp
+    # 20261109 ZJH CPK 统计 P1（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md）：能力计算与取值的纯函数（复用 SpcMath）、
+    # 页签数据层（异步回填 + 来一件加一件）、右栏页签「CPK」、调机态判定页下面的 CPK 设置。见 TestCpk.cpp 与界面场景 cpkp1
+    统计/CpkStats.h
+    统计/CpkStats.cpp
+    统计/CpkStore.h
+    统计/CpkStore.cpp
+    统计/CpkPanel.h
+    统计/CpkPanel.cpp
+    统计/CpkSettingsPanel.h
+    统计/CpkSettingsPanel.cpp
 
     # 20260914 ZJH M1-T1：应用态（Run/Setup + 换型忙态）。含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理。
     # 不含任何部件，所以测试进程只有 QCoreApplication 也能完整覆盖它（见 TestAppMode.cpp）
