@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>   // 20261109 ZJH 拒绝原因的翻译
 #include <QJsonArray>
+#include <QJsonDocument>      // 20261109 ZJH P3：解析撤销快照（cpkOnlyStep）
 #include <QJsonValue>
 #include <QSet>
 #include <QUuid>              // 20261109 ZJH 新统计项 id 的随机串
@@ -353,6 +354,20 @@ void applyCpkStep(Solution& cur, const Solution& from, const Solution& to) {
         else pCur->extra.insert(QLatin1String(kCpkItemsKey), vItemsTo);                // 20261109 ZJH 之后有：换成那份
         cur.notifyCpkItemsChanged(stTo.strName);                // 20261109 ZJH P2：通知（撤 / 重做加删工具字段，运行器的选中组跟着换）
     }
+}
+
+// 20261109 ZJH P3：一步撤销是不是只差 CPK 两键（见头文件）
+bool cpkOnlyStep(const QByteArray& baBefore, const QByteArray& baAfter) {
+    if (baBefore == baAfter) return false;                // 20261109 ZJH 没改：不是「只改了 CPK」
+    const QJsonDocument docBefore = QJsonDocument::fromJson(baBefore);   // 20261109 ZJH 改前
+    const QJsonDocument docAfter = QJsonDocument::fromJson(baAfter);     // 20261109 ZJH 改后
+    if (!docBefore.isObject() || !docAfter.isObject()) return false;    // 20261109 ZJH 读不出：不放行
+    QJsonObject oBefore = docBefore.object();             // 20261109 ZJH 改前的方案对象
+    QJsonObject oAfter = docAfter.object();               // 20261109 ZJH 改后的方案对象
+    if (oBefore == oAfter) return false;                  // 20261109 ZJH 内容一样（字节不同）：同上
+    cpkStripForStructure(&oBefore);                       // 20261109 ZJH 去掉 CPK 两键
+    cpkStripForStructure(&oAfter);                        // 20261109 ZJH 同上
+    return oBefore == oAfter;                             // 20261109 ZJH 去掉之后一样 = 只改了 CPK
 }
 
 }   // namespace quartz::vision

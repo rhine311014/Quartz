@@ -51,7 +51,8 @@ ui::CpkFetchResult fetchCpkRecords(const QString& strDbPath, const ui::CpkFetchR
             q.setForwardOnly(true);   // 20261109 ZJH 只往前读，不整批缓存（今天可能有十几万件）
             // 20261109 ZJH 这个工位、没中止、有帧（同运行时来一件加一件的口径）；走 runs_station_ts 索引。
             // 20261109 ZJH P2：多取 run_seq（与 ts_ms 一起认件：页签回填与来件交界去重）与 vals（工具字段 / 对位结果）
-            QString strSql = QStringLiteral("SELECT ts_ms, run_seq, items, %1 FROM runs WHERE station = ? AND aborted = 0 AND has_frame = 1")
+            // 20261109 ZJH P3：再多取 part_no、ok、recipe（统计页的配方下拉按读回来的件收；P4 明细导出要件号、配方、OK）——都是建表时就有的列
+            QString strSql = QStringLiteral("SELECT ts_ms, run_seq, items, %1, part_no, ok, recipe FROM runs WHERE station = ? AND aborted = 0 AND has_frame = 1")
                                  .arg(bHasVals ? QStringLiteral("vals") : QStringLiteral("NULL"));   // 20261109 ZJH 老库没有这一列：读 NULL
             if (req.nFromMs > 0) strSql += QStringLiteral(" AND ts_ms >= ?");   // 20261109 ZJH 起（含）
             if (req.nToMs > 0) strSql += QStringLiteral(" AND ts_ms <= ?");     // 20261109 ZJH 止（含）
@@ -78,6 +79,9 @@ ui::CpkFetchResult fetchCpkRecords(const QString& strDbPath, const ui::CpkFetchR
                     part.nRunSeq = static_cast<quint64>(q.value(1).toLongLong());   // 20261109 ZJH P2：运行序号（老行可能是 NULL：读成 0）
                     // 20261109 ZJH P2：三类一起抽——检查项从 items、工具字段与对位结果从 vals；顺带记见过的检查项
                     part.vecValues = ui::cpkValuesOfRow(q.value(2).toString(), q.value(3).toString(), req.vecItems, &res.vecSeen);
+                    part.nPartNo = static_cast<quint64>(q.value(4).toLongLong());   // 20261109 ZJH P3：件号（老行 NULL 读成 0）
+                    part.bOk = q.value(5).toInt() != 0;                             // 20261109 ZJH P3：这一件的判定
+                    part.strRecipe = q.value(6).toString();                          // 20261109 ZJH P3：装配时的配方名（NULL 读成空）
                     res.vecParts.push_back(part);                // 20261109 ZJH 收下
                 }
                 if (bCancelled) {                                // 20261109 ZJH 取消了：结果作废

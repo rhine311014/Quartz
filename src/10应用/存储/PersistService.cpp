@@ -304,9 +304,11 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
         si = m_mapStations.value(rec.strStation);    // 20261031 ZJH 本工位的登记信息，没登记就是缺省值
         strRecipe = m_strRecipe;                     // 20261031 ZJH 方案名
         nAssembledK = m_nAssembledK;                 // 20261031 ZJH 装配时的在途上限
-        if (rec.pFrame) {  // 20261031 ZJH 有帧：按帧所属相机定
+        // 20261109 ZJH CPK 统计 P3：有帧、且帧是这个工位登记的相机来的（或工位没登记相机）才按帧定；对位工位的节拍帧（相机名「装配节拍」，
+        // 不是任何一台登记过的相机）按下面工位登记的相机定——它登记的是拍照位置用的相机（SolutionAssembler），有一台真相机就是 camera
+        if (rec.pFrame && (si.lstCameras.isEmpty() || si.lstCameras.contains(rec.pFrame->strCamera))) {
             bCamSim = m_setSimCameras.contains(rec.pFrame->strCamera);  // 20261031 ZJH 相机登记为模拟就算模拟
-        } else {           // 20261031 ZJH 没有帧（超时记录）
+        } else {           // 20261031 ZJH 没有帧（超时记录）；20261109 ZJH P3：或帧不是工位登记的相机来的（对位工位的节拍帧）
             // 20260927 ZJH 超时记录没有帧：按工位消费的相机定——全是模拟才算模拟
             bCamSim = !si.lstCameras.isEmpty();
             for (const QString& strCam : si.lstCameras) {  // 20261031 ZJH 逐台看工位消费的相机

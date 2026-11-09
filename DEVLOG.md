@@ -2,6 +2,12 @@
 
 ## [2026-11-09]
 
+### 21:47 - CPK 统计第三段（统计页与班次）
+- **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`、`src/07适配层/AppSettings.h/.cpp`、`src/09界面/CMakeLists.txt`、`主题/IconNames.h`、`系统页/SystemSettingsPage.h/.cpp`、`统计/CpkStatsPage.h/.cpp`（新增）、`CpkShifts.h/.cpp`（新增）、`CpkHistogram.h/.cpp`（新增）、`CpkPanel.h/.cpp`、`CpkStats.h`、`CpkStore.h/.cpp`、`运行画面/RunWindow.h/.cpp`、`TopBar.h/.cpp`、`src/10应用/AssemblyAssembler.cpp`、`SolutionAssembler.h/.cpp`、`main.cpp`、`存储/CpkRecords.cpp`、`PersistService.cpp`、`src/tests/TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`TestCpk.cpp`、`TestCpkRecords.cpp`、`TestPersistService.cpp`、`TestUiDesignerUi.cpp`、`resources/icons/chart-column.svg`（新增）、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 顶栏加「统计」入口（只留图标、两态都露），开主窗口里的统计页（与系统设置页同挂法、只藏不换父、两页互斥）：左栏按时间段（今天 / 本班 / 昨天 / 近 7 天 / 自定义）、班次、配方、工位、统计项筛；右边 13 列汇总表（复用 computeCpk）、直方图（Sturges 分箱，叠正态曲线与 USL / LSL / 均值线）、单值图 / 移动极差图（复用 SpcChart）、第三份 CPK 设置。查询直接读库、在页自己的后台线程跑，换筛选作废在途那次；截断、没件、没填规格、工具字段从几点起才有数据都有提示。三份设置改的是同一份数据、改完互相同步；统计页上那份生产态也进撤销栈，撤销闸只放行「只差 CPK 两键」的那一步并核「改参数」权限。页签「设置…」改成开统计页。班次一到三班存机台设置（系统页「常规」可改、可跨零点），页签范围加「本班」。对位工位行原来一律记 origin=file，现在按拍照位置用的相机补登，有真相机就记 camera
+- **关联功能**: 生产画面顶栏、统计页、系统页常规、记录库落盘来源
+
 ### 19:20 - CPK 统计第二段（对位与工具字段落盘）
 - **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`、`RunRecord.h`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`装配/AsmTrunk.h/.cpp`、`src/07适配层/RecordView.h`、`SignalBridge.cpp`、`src/09界面/统计/CpkPanel.cpp`、`CpkSettingsPanel.h/.cpp`、`CpkStats.h/.cpp`、`CpkStore.h/.cpp`、`src/09界面/装配/AsmWizardPage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/AssemblyAssembler.cpp`、`SolutionAssembler.cpp`、`存储/CpkRecords.h/.cpp`、`PersistService.cpp`、`RecordStore.h/.cpp`、`src/tests/TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`TestCpk.cpp`、`TestCpkRecords.cpp`、`TestPersistService.cpp`、`TestRecordStore.cpp`、`TestSignalBridge.cpp`、`TestSolutionAssembler.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
 - **修改类型**: 新增

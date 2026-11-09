@@ -83,6 +83,10 @@ struct CpkPart {
     qint64 nTsMs = 0;                    // 20261109 ZJH 墙钟毫秒（库里 ts_ms；运行时 = 记录发布那一刻 RecordView::nWallMs，没有时 = 收到那一刻）
     quint64 nRunSeq = 0;                 // 20261109 ZJH P2：运行序号（库里 run_seq；与时刻一起认件：回填与来件交界去重）
     QVector<QVector<double>> vecValues;  // 20261109 ZJH 第 i 个 = 第 i 条统计项在这一件里的值
+    // 20261109 ZJH P3：库里这一行的件号、判定、配方（统计页的配方下拉按读回来的件收；P4 明细导出「时间、件号、工位、配方、值、OK」也要）。运行时的件不填
+    quint64 nPartNo = 0;                 // 20261109 ZJH 件号（库里 part_no；真相机恒 0，回放才递增）
+    bool bOk = false;                    // 20261109 ZJH 这一件的工位判定（库里 ok）
+    QString strRecipe;                   // 20261109 ZJH 这一件装配时的配方名（库里 recipe）
 };
 
 // 20261109 ZJH 读记录库的请求（后台线程上用；按值拷进去）

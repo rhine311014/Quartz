@@ -115,6 +115,7 @@ public:
     // 生产态藏起（栈不清，回到调机态还能撤）。能不能按、悬停写哪一步由 RunWindow 按会话给
     void setUndoAvailable(bool bAvailable);
     void setUndoState(bool bCanUndo, const QString& strUndoText, bool bCanRedo, const QString& strRedoText);  // 20261031 ZJH 两颗按钮能不能按、悬停里写撤销 / 重做的是哪一步
+    QPushButton* statsButton() const { return m_pBtnStats; }   // 20261109 ZJH CPK 统计 P3 用例：「统计」入口
     QPushButton* undoButton() const { return m_pBtnUndo; }   // 20261025 ZJH 用例
     QPushButton* redoButton() const { return m_pBtnRedo; }   // 20261025 ZJH 用例
     // 20261029 ZJH P3 终审修 F1（用户 10-29「退出键出屏幕了」）：顶栏按宽度让路。宽度够时保持「图标加字」（用户 10-28 选的原型 A）；
@@ -163,6 +164,7 @@ signals:
     void themeToggleClicked();           // 20261031 ZJH 用户点了「主题」（深浅切换由外层接线做）
     void exitClicked();       // 20260916 ZJH 用户要求：主窗口去掉系统标题栏、开机全屏，退出改由顶栏这颗按钮发起
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
+    void statsClicked();      // 20261109 ZJH CPK 统计 P3：「统计」按钮：RunWindow 开统计页
     void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
     void aboutClicked();      // 20260915 ZJH M8-T4：版本 chip 被点：RunWindow 开关于框
     void undoClicked();       // 20261025 ZJH P2-b：点了「↶ 撤销」（闸与执行在 RunWindow / 会话）
@@ -252,6 +254,7 @@ private:
     QPushButton* m_pBtnTheme     = nullptr;   // 20261031 ZJH 「主题」深浅切换按钮
     QPushButton* m_pBtnExit      = nullptr;   // 20260916 ZJH 「退出」：顶栏最右
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
+    QPushButton* m_pBtnStats     = nullptr;   // 20261109 ZJH CPK 统计 P3：「统计」（两态都露）
     ElidedChip*  m_pUserChip     = nullptr;   // 20260915 ZJH M8-T1：当前用户（20261028 ZJH P3-c：改 ElidedChip，左边挂用户图标）
     QPushButton* m_pBtnLogin     = nullptr;   // 20260915 ZJH M8-T1：「登录 / 注销」
 

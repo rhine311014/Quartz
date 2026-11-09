@@ -9,9 +9,13 @@
 // 用例名以「CPK1 」开头（ASCII，变异脚本按它过滤）
 // 20261109 ZJH P2 加「CPK2 」开头的：三类取值（检查项 / 工具字段 / 对位结果）、随件落盘的数（抄值口径、选中组）、方案的「统计项变了」回调、
 // 页签按件的墙钟认件（今天窗口）、回填与来件交界不丢不重
+// 20261109 ZJH P3 加「CPK3 」开头的：班次（合法性、存取、某时刻属于哪班——跨零点 / 跨日 / 三班 / 空档、某班某日的时刻段）、
+// 统计页筛选 → 读库请求（时刻段、配方、工位、班次）、直方图（Sturges 分箱、正态曲线的均值与 σ）、只差 CPK 的撤销步、页签「本班」范围
 #include <doctest/doctest.h>
 
 #include "CpkConfig.h"     // 被测：统计项 / 规格
+#include "CpkHistogram.h"  // 20261109 ZJH P3 被测：直方图分箱与正态曲线
+#include "CpkShifts.h"     // 20261109 ZJH P3 被测：班次、时间段 → 读库请求
 #include "CpkStats.h"      // 被测：能力计算、抽值
 #include "CpkStore.h"      // 被测：页签数据层
 #include "DisplayPack.h"   // 记录里的检查项
@@ -886,4 +890,343 @@ TEST_CASE("CPK2 CpkStore backfill boundary: parts in the window that the databas
     store.setRange(r);
     REQUIRE(waitIdle(store));
     CHECK(store.partRunSeqs(QStringLiteral("S1")) == QVector<quint64>{4, 5, 6});
+}
+
+// ============================================================================
+// 20261109 ZJH CPK 统计 P3：班次、统计页的查询、直方图、只差 CPK 的撤销步、页签「本班」
+// ============================================================================
+
+namespace {
+// 20261109 ZJH 本地时刻 → 墙钟毫秒（班次按本地钟认）
+qint64 at(int nY, int nM, int nD, int nH, int nMin, int nS = 0) { return QDateTime(QDate(nY, nM, nD), QTime(nH, nMin, nS)).toMSecsSinceEpoch(); }
+// 20261109 ZJH 一班（名字、起止的时:分）
+CpkShift shift(const QString& strName, int nStartH, int nStartM, int nEndH, int nEndM) { return CpkShift{strName, nStartH * 60 + nStartM, nEndH * 60 + nEndM}; }
+// 20261109 ZJH 一件：只有时刻（班次筛只看时刻）
+CpkPart partAt(qint64 nTs, double dValue = 1.0) {
+    CpkPart p;
+    p.nTsMs = nTs;
+    p.vecValues = {QVector<double>{dValue}};
+    return p;
+}
+}   // namespace
+
+TEST_CASE("CPK3 shifts: the default is day 08:00-20:00 and night 20:00-08:00; validity refuses none, more than three, blank or duplicate names, start == end, out of range and overlaps (also across midnight) but allows gaps") {
+    const CpkShiftTable def = cpkDefaultShifts();
+    REQUIRE(def.size() == 2);
+    CHECK(def[0].nStartMin == 8 * 60);
+    CHECK(def[0].nEndMin == 20 * 60);
+    CHECK_FALSE(def[0].crossesMidnight());
+    CHECK(def[1].nStartMin == 20 * 60);
+    CHECK(def[1].nEndMin == 8 * 60);
+    CHECK(def[1].crossesMidnight());
+    QString strWhy;
+    CHECK(cpkShiftsValid(def, &strWhy));
+    CHECK_FALSE(cpkShiftsValid({}, &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK_FALSE(cpkShiftsValid({shift(QStringLiteral("A"), 0, 0, 6, 0), shift(QStringLiteral("B"), 6, 0, 12, 0), shift(QStringLiteral("C"), 12, 0, 18, 0),
+                                shift(QStringLiteral("D"), 18, 0, 0, 0)}, &strWhy));   // 20261109 ZJH 四班
+    CHECK_FALSE(cpkShiftsValid({shift(QString(), 8, 0, 20, 0)}, &strWhy));             // 20261109 ZJH 没名字
+    CHECK_FALSE(cpkShiftsValid({shift(QStringLiteral("A"), 0, 0, 8, 0), shift(QStringLiteral("A"), 8, 0, 16, 0)}, &strWhy));   // 20261109 ZJH 重名
+    CHECK_FALSE(cpkShiftsValid({shift(QStringLiteral("甲"), 8, 0, 8, 0)}, &strWhy));   // 20261109 ZJH 起 = 止
+    CHECK(strWhy.contains(QStringLiteral("甲")));
+    // 20261109 ZJH 越界：先看止 = 1440（判据坏了也不越界取下标），钉住了再看起 = −1（判据坏了会拿 −1 当下标，所以用 REQUIRE 挡在前面）
+    REQUIRE_FALSE(cpkShiftsValid({CpkShift{QStringLiteral("A"), 0, kCpkMinutesPerDay}}, &strWhy));
+    CHECK_FALSE(cpkShiftsValid({CpkShift{QStringLiteral("A"), -1, 480}}, &strWhy));
+    // 20261109 ZJH 重叠：白班到 20:00、夜班 19:00 起
+    CHECK_FALSE(cpkShiftsValid({shift(QStringLiteral("白班"), 8, 0, 20, 0), shift(QStringLiteral("夜班"), 19, 0, 8, 0)}, &strWhy));
+    CHECK((strWhy.contains(QStringLiteral("白班")) && strWhy.contains(QStringLiteral("夜班"))));
+    // 20261109 ZJH 跨零点的那一班次日早上那一段压到白班：夜班到 09:00
+    CHECK_FALSE(cpkShiftsValid({shift(QStringLiteral("白班"), 8, 0, 20, 0), shift(QStringLiteral("夜班"), 20, 0, 9, 0)}, &strWhy));
+    CHECK(cpkShiftsValid({shift(QStringLiteral("早"), 6, 0, 14, 0), shift(QStringLiteral("中"), 14, 0, 22, 0)}, &strWhy));   // 20261109 ZJH 22:00–06:00 空档：合法
+    CHECK(cpkShiftsValid({shift(QStringLiteral("早"), 0, 0, 8, 0), shift(QStringLiteral("中"), 8, 0, 16, 0), shift(QStringLiteral("晚"), 16, 0, 0, 0)}, &strWhy));   // 20261109 ZJH 三班，末班到零点
+}
+
+TEST_CASE("CPK3 shifts JSON: round trip with HH:mm times; empty means the defaults (ok); broken JSON, a bad time or an invalid table falls back to the defaults (not ok); texts") {
+    const CpkShiftTable three{shift(QStringLiteral("早"), 6, 0, 14, 0), shift(QStringLiteral("中"), 14, 0, 22, 0), shift(QStringLiteral("夜"), 22, 0, 6, 0)};
+    const QString strJson = cpkShiftsToJson(three);
+    CHECK(strJson.contains(QStringLiteral("\"06:00\"")));
+    CHECK(strJson.contains(QStringLiteral("\"22:00\"")));
+    bool bOk = false;
+    CHECK(cpkShiftsFromJson(strJson, &bOk) == three);
+    CHECK(bOk);
+    CHECK(cpkShiftsFromJson(QString(), &bOk) == cpkDefaultShifts());
+    CHECK(bOk);   // 20261109 ZJH 没设过不算坏
+    CHECK(cpkShiftsFromJson(QStringLiteral("not json"), &bOk) == cpkDefaultShifts());
+    CHECK_FALSE(bOk);
+    CHECK(cpkShiftsFromJson(QStringLiteral("[{\"name\":\"A\",\"start\":\"8点\",\"end\":\"20:00\"}]"), &bOk) == cpkDefaultShifts());
+    CHECK_FALSE(bOk);
+    CHECK(cpkShiftsFromJson(QStringLiteral("[{\"name\":\"A\",\"start\":\"08:00\",\"end\":\"08:00\"}]"), &bOk) == cpkDefaultShifts());
+    CHECK_FALSE(bOk);
+    CHECK(cpkMinuteText(0) == QStringLiteral("00:00"));
+    CHECK(cpkMinuteText(23 * 60 + 59) == QStringLiteral("23:59"));
+    CHECK(cpkShiftText(three[2]) == QStringLiteral("夜 22:00–06:00"));
+    CHECK(cpkShiftsText(three).contains(QStringLiteral("中 14:00–22:00")));
+}
+
+TEST_CASE("CPK3 shift of a moment: start is in, end is out; the night shift's half after midnight belongs to the previous shift day (also across month and year); a gap is no shift; three shifts") {
+    const CpkShiftTable def = cpkDefaultShifts();
+    QDate day;
+    CHECK(cpkShiftAt(def, at(2026, 11, 9, 8, 0), &day) == 0);
+    CHECK(day == QDate(2026, 11, 9));
+    CHECK(cpkShiftAt(def, at(2026, 11, 9, 19, 59, 59), &day) == 0);
+    CHECK(cpkShiftAt(def, at(2026, 11, 9, 20, 0), &day) == 1);
+    CHECK(day == QDate(2026, 11, 9));
+    CHECK(cpkShiftAt(def, at(2026, 11, 9, 23, 59), &day) == 1);
+    CHECK(day == QDate(2026, 11, 9));
+    CHECK(cpkShiftAt(def, at(2026, 11, 10, 0, 0), &day) == 1);   // 20261109 ZJH 过了零点：仍是 11-09 开的夜班
+    CHECK(day == QDate(2026, 11, 9));
+    CHECK(cpkShiftAt(def, at(2026, 11, 10, 7, 59, 59), &day) == 1);
+    CHECK(day == QDate(2026, 11, 9));
+    CHECK(cpkShiftAt(def, at(2026, 11, 10, 8, 0), &day) == 0);
+    CHECK(day == QDate(2026, 11, 10));
+    CHECK(cpkShiftAt(def, at(2027, 1, 1, 3, 0), &day) == 1);     // 20261109 ZJH 跨年：前一年最后一天的夜班
+    CHECK(day == QDate(2026, 12, 31));
+    CHECK(cpkShiftAt(def, at(2026, 12, 1, 7, 0), &day) == 1);    // 20261109 ZJH 跨月
+    CHECK(day == QDate(2026, 11, 30));
+    const CpkShiftTable gap{shift(QStringLiteral("早"), 6, 0, 14, 0), shift(QStringLiteral("中"), 14, 0, 22, 0)};
+    CHECK(cpkShiftAt(gap, at(2026, 11, 9, 23, 0), &day) == -1);
+    CHECK(cpkShiftAt(gap, at(2026, 11, 9, 5, 59), &day) == -1);
+    CHECK(cpkShiftAt(gap, at(2026, 11, 9, 22, 0), &day) == -1);   // 20261109 ZJH 止不含
+    CHECK(cpkShiftAt(gap, at(2026, 11, 9, 21, 59), &day) == 1);
+    const CpkShiftTable three{shift(QStringLiteral("早"), 0, 0, 8, 0), shift(QStringLiteral("中"), 8, 0, 16, 0), shift(QStringLiteral("晚"), 16, 0, 0, 0)};
+    CHECK(cpkShiftAt(three, at(2026, 11, 9, 23, 59), &day) == 2);
+    CHECK(day == QDate(2026, 11, 9));
+    CHECK(cpkShiftAt(three, at(2026, 11, 10, 0, 0), &day) == 0);
+    CHECK(day == QDate(2026, 11, 10));
+    CHECK(cpkShiftAt(three, at(2026, 11, 10, 8, 0), &day) == 1);
+}
+
+TEST_CASE("CPK3 shift spans: a day shift lies in its day, a night shift ends the next morning, a shift ending at 00:00 ends at the next midnight; the current shift of a moment; outside every shift is an empty span") {
+    const CpkShiftTable def = cpkDefaultShifts();
+    REQUIRE(def.size() == 2);   // 20261109 ZJH 先钉住两班再取下标（越界取下标在 Debug 下弹断言框、进程挂住）
+    CpkSpan sp = cpkShiftSpan(def[0], QDate(2026, 11, 9));
+    CHECK(sp.nFromMs == at(2026, 11, 9, 8, 0));
+    CHECK(sp.nToMs == at(2026, 11, 9, 20, 0));
+    sp = cpkShiftSpan(def[1], QDate(2026, 11, 9));
+    CHECK(sp.nFromMs == at(2026, 11, 9, 20, 0));
+    CHECK(sp.nToMs == at(2026, 11, 10, 8, 0));
+    CHECK(sp.contains(at(2026, 11, 10, 7, 59)));
+    CHECK_FALSE(sp.contains(at(2026, 11, 10, 8, 0)));
+    sp = cpkShiftSpan(shift(QStringLiteral("晚"), 16, 0, 0, 0), QDate(2026, 12, 31));
+    CHECK(sp.nToMs == at(2027, 1, 1, 0, 0));
+    int nShift = -2;
+    sp = cpkCurrentShift(def, at(2026, 11, 10, 3, 0), &nShift);
+    CHECK(nShift == 1);
+    CHECK(sp.nFromMs == at(2026, 11, 9, 20, 0));
+    CHECK(sp.nToMs == at(2026, 11, 10, 8, 0));
+    sp = cpkCurrentShift(def, at(2026, 11, 10, 12, 0), &nShift);
+    CHECK(nShift == 0);
+    CHECK(sp.nFromMs == at(2026, 11, 10, 8, 0));
+    const CpkShiftTable gap{shift(QStringLiteral("早"), 6, 0, 14, 0), shift(QStringLiteral("中"), 14, 0, 22, 0)};
+    sp = cpkCurrentShift(gap, at(2026, 11, 9, 23, 0), &nShift);
+    CHECK(nShift == -1);
+    CHECK(sp.isEmpty());
+}
+
+TEST_CASE("CPK3 stats query: each period becomes the right inclusive time range with recipe and station; this shift filters by the current shift; a picked shift filters; invalid filters say why") {
+    const CpkShiftTable def = cpkDefaultShifts();
+    const qint64 nNow = at(2026, 11, 10, 3, 30);   // 20261109 ZJH 11-09 开的夜班里
+    CpkStatsFilter f;
+    f.strStation = QStringLiteral("S1");
+    f.strRecipe = QStringLiteral("配方甲");
+    f.ePeriod = CpkPeriod::Today;
+    CpkStatsQuery q = cpkStatsQueryOf(f, def, nNow);
+    REQUIRE(q.bValid);
+    CHECK(q.req.strStation == QStringLiteral("S1"));
+    CHECK(q.req.strRecipe == QStringLiteral("配方甲"));
+    CHECK(q.req.nFromMs == at(2026, 11, 10, 0, 0));
+    CHECK(q.req.nToMs == nNow);
+    CHECK(q.req.nLastN == 0);
+    CHECK(q.req.nMaxRows == kCpkMaxRows);
+    CHECK(q.nShift == -1);
+    CHECK(q.span.nFromMs == at(2026, 11, 10, 0, 0));
+    CHECK(q.span.nToMs == nNow + 1);
+    f.ePeriod = CpkPeriod::Shift;   // 20261109 ZJH 本班：此刻那一班开始以来，只留这一班
+    q = cpkStatsQueryOf(f, def, nNow);
+    REQUIRE(q.bValid);
+    CHECK(q.req.nFromMs == at(2026, 11, 9, 20, 0));
+    CHECK(q.req.nToMs == nNow);
+    CHECK(q.nShift == 1);
+    f.ePeriod = CpkPeriod::Yesterday;   // 20261109 ZJH 昨天：整天，止含 = 今天零点前一毫秒
+    q = cpkStatsQueryOf(f, def, nNow);
+    REQUIRE(q.bValid);
+    CHECK(q.req.nFromMs == at(2026, 11, 9, 0, 0));
+    CHECK(q.req.nToMs == at(2026, 11, 10, 0, 0) - 1);
+    CHECK(q.span.nToMs == at(2026, 11, 10, 0, 0));
+    f.ePeriod = CpkPeriod::Last7Days;   // 20261109 ZJH 近 7 天：6 天前零点起
+    q = cpkStatsQueryOf(f, def, nNow);
+    REQUIRE(q.bValid);
+    CHECK(q.req.nFromMs == at(2026, 11, 4, 0, 0));
+    CHECK(q.req.nToMs == nNow);
+    f.ePeriod = CpkPeriod::Custom;      // 20261109 ZJH 自定义：原样（都含）+ 选了白班
+    f.nCustomFromMs = at(2026, 11, 1, 6, 0);
+    f.nCustomToMs = at(2026, 11, 2, 6, 0);
+    f.nShift = 0;
+    q = cpkStatsQueryOf(f, def, nNow);
+    REQUIRE(q.bValid);
+    CHECK(q.req.nFromMs == at(2026, 11, 1, 6, 0));
+    CHECK(q.req.nToMs == at(2026, 11, 2, 6, 0));
+    CHECK(q.nShift == 0);
+    f.strRecipe.clear();                // 20261109 ZJH 全部配方：不筛
+    CHECK(cpkStatsQueryOf(f, def, nNow).req.strRecipe.isEmpty());
+    f.nCustomFromMs = at(2026, 11, 3, 0, 0);   // 20261109 ZJH 起比止晚：不查、说原因
+    q = cpkStatsQueryOf(f, def, nNow);
+    CHECK_FALSE(q.bValid);
+    CHECK_FALSE(q.strWhy.isEmpty());
+    f.nCustomFromMs = at(2026, 11, 1, 6, 0);
+    f.nShift = 5;                       // 20261109 ZJH 没有这一班
+    CHECK_FALSE(cpkStatsQueryOf(f, def, nNow).bValid);
+    f.nShift = -1;
+    f.strStation.clear();               // 20261109 ZJH 没选工位
+    CHECK_FALSE(cpkStatsQueryOf(f, def, nNow).bValid);
+    f.strStation = QStringLiteral("S1");
+    f.ePeriod = CpkPeriod::Shift;       // 20261109 ZJH 本班但此刻在空档里
+    const CpkShiftTable gap{shift(QStringLiteral("早"), 6, 0, 14, 0), shift(QStringLiteral("中"), 14, 0, 22, 0)};
+    q = cpkStatsQueryOf(f, gap, at(2026, 11, 9, 23, 0));
+    CHECK_FALSE(q.bValid);
+    CHECK_FALSE(q.strWhy.isEmpty());
+}
+
+TEST_CASE("CPK3 parts in a shift: keeps the parts whose own time is in that shift, both halves of a night shift; -1 keeps all") {
+    const CpkShiftTable def = cpkDefaultShifts();
+    const QVector<CpkPart> vecParts{partAt(at(2026, 11, 9, 7, 59), 1), partAt(at(2026, 11, 9, 8, 0), 2), partAt(at(2026, 11, 9, 19, 59), 3),
+                                    partAt(at(2026, 11, 9, 20, 0), 4), partAt(at(2026, 11, 9, 23, 0), 5), partAt(at(2026, 11, 10, 2, 0), 6)};
+    auto fnValues = [](const QVector<CpkPart>& vec) {
+        QVector<double> v;
+        for (const CpkPart& p : vec) v << p.vecValues.at(0).at(0);
+        return v;
+    };
+    CHECK(fnValues(cpkPartsInShift(vecParts, def, 0)) == QVector<double>{2, 3});
+    CHECK(fnValues(cpkPartsInShift(vecParts, def, 1)) == QVector<double>{1, 4, 5, 6});
+    CHECK(cpkPartsInShift(vecParts, def, -1).size() == 6);
+}
+
+TEST_CASE("CPK3 histogram: Sturges bins, equal width from min to max with the max in the last bin, counts add up, NaN skipped; the normal curve uses the mean and the n-1 sigma") {
+    CHECK(cpkSturgesBins(0) == 0);
+    CHECK(cpkSturgesBins(1) == 1);
+    CHECK(cpkSturgesBins(2) == 2);
+    CHECK(cpkSturgesBins(8) == 4);
+    CHECK(cpkSturgesBins(9) == 5);
+    CHECK(cpkSturgesBins(30) == 6);
+    CHECK(cpkSturgesBins(200000) == 19);
+    const double dNan = std::numeric_limits<double>::quiet_NaN();
+    // 20261109 ZJH 1..8：4 箱、宽 1.75 → [1, 2.75) [2.75, 4.5) [4.5, 6.25) [6.25, 8]，各 2 件；均值 4.5、离差平方和 42 → σ = √6
+    const CpkHistogram h = cpkHistogramOf({1, 2, 3, 4, 5, 6, 7, 8, dNan});
+    CHECK(h.n == 8);
+    REQUIRE(h.nBins == 4);
+    CHECK(h.dLo == doctest::Approx(1.0));
+    CHECK(h.dWidth == doctest::Approx(1.75));
+    CHECK(h.vecCounts == QVector<int>{2, 2, 2, 2});
+    CHECK(h.dMean == doctest::Approx(4.5));
+    CHECK(h.dSigma == doctest::Approx(std::sqrt(6.0)));
+    CHECK(h.bCurve);
+    const double dPeak = 8 * 1.75 / (std::sqrt(2.0 * 3.14159265358979323846) * std::sqrt(6.0));   // 20261109 ZJH n·w·φ(0)/σ
+    CHECK(cpkNormalCountAt(h, 4.5) == doctest::Approx(dPeak).epsilon(1e-9));
+    CHECK(cpkNormalCountAt(h, 4.5 + std::sqrt(6.0)) == doctest::Approx(dPeak * std::exp(-0.5)).epsilon(1e-9));
+    // 20261109 ZJH 不等分的一组：最大值落进最后一箱，合计 = n
+    const CpkHistogram h2 = cpkHistogramOf({0.0, 0.1, 0.1, 0.2, 9.0});
+    CHECK(h2.nBins == 4);
+    CHECK(h2.vecCounts == QVector<int>{4, 0, 0, 1});
+    // 20261109 ZJH 与能力计算同一个整体 σ（偏心那一组）
+    CHECK(cpkHistogramOf(kOffCentre).dSigma == doctest::Approx(computeCpk(kOffCentre, spec(9.0, 11.0)).dSigmaOverall));
+    // 20261109 ZJH 全同值：一箱、宽度看得见、不画曲线
+    const CpkHistogram hc = cpkHistogramOf({5.0, 5.0, 5.0});
+    CHECK(hc.nBins == 1);
+    CHECK(hc.vecCounts == QVector<int>{3});
+    CHECK(hc.dWidth > 0.0);
+    CHECK(hc.dLo < 5.0);
+    CHECK(hc.binLeft(1) > 5.0);
+    CHECK_FALSE(hc.bCurve);
+    CHECK(cpkNormalCountAt(hc, 5.0) == 0.0);
+    const CpkHistogram he = cpkHistogramOf({dNan});   // 20261109 ZJH 没有有限值
+    CHECK(he.n == 0);
+    CHECK(he.nBins == 0);
+}
+
+TEST_CASE("CPK3 cpkOnlyStep: a step that only changes the spec table or a station's CPK items is CPK-only; any other change, a mixed step, no change or unreadable JSON is not") {
+    Solution sol = twoStations();
+    QString strErr;
+    REQUIRE(setCpkItems(sol, QStringLiteral("S1"), {cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径"))}, &strErr));
+    UndoSession session(sol);
+    const QByteArray b0 = session.currentSnapshot();
+    CpkSpecMap m;
+    m.insert(QStringLiteral("cA"), spec(9.5, 10.5));
+    setCpkSpecs(sol, m);
+    const QByteArray b1 = session.currentSnapshot();
+    CHECK(cpkOnlyStep(b0, b1));   // 20261109 ZJH 只改规格
+    CHECK(cpkOnlyStep(b1, b0));   // 20261109 ZJH 反过来（撤销方向）同样
+    REQUIRE(setCpkItems(sol, QStringLiteral("S1"), {cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径")),
+                                                    cpkItem(QStringLiteral("cB"), QStringLiteral("S1"), QStringLiteral("卡尺"), QStringLiteral("宽度"))}, &strErr));
+    const QByteArray b2 = session.currentSnapshot();
+    CHECK(cpkOnlyStep(b1, b2));   // 20261109 ZJH 只加统计项
+    sol.stations[1].trigger = TriggerMode::Hardware;   // 20261109 ZJH 改了别的（工位触发）
+    const QByteArray b3 = session.currentSnapshot();
+    CHECK_FALSE(cpkOnlyStep(b2, b3));
+    m.insert(QStringLiteral("cB"), spec(1.0, 2.0));
+    setCpkSpecs(sol, m);
+    sol.stations[1].trigger = TriggerMode::Software;   // 20261109 ZJH 一步里 CPK 与别的一起改
+    const QByteArray b4 = session.currentSnapshot();
+    CHECK_FALSE(cpkOnlyStep(b3, b4));
+    CHECK_FALSE(cpkOnlyStep(b4, b4));                  // 20261109 ZJH 没改
+    CHECK_FALSE(cpkOnlyStep(QByteArrayLiteral("not json"), b4));
+}
+
+TEST_CASE("CPK3 CpkStore this-shift range: keeps the parts since the current shift began, rolls over at the shift change, is empty outside every shift; the fetch asks from the shift start") {
+    Solution sol = twoStations();
+    QString strErr;
+    REQUIRE(setCpkItems(sol, QStringLiteral("S1"), {cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径"))}, &strErr));
+    CpkStore store(sol);
+    qint64 nNow = at(2026, 11, 9, 19, 58);
+    store.setClockFn([&nNow] { return nNow; });
+    CpkFetchRequest lastReq;   // 20261109 ZJH 最后一次请求
+    std::atomic_int nCalls{0};
+    store.setFetchFn([&](const CpkFetchRequest& req, const std::atomic_bool&) {
+        ++nCalls;
+        lastReq = req;
+        CpkFetchResult res;
+        res.bOk = true;
+        return res;
+    });
+    REQUIRE(waitIdle(store));
+    store.setShifts(cpkDefaultShifts());
+    CpkRange r;
+    r.eKind = CpkRange::Kind::Shift;
+    store.setRange(r);
+    REQUIRE(waitIdle(store));
+    CHECK(store.currentShift() == 0);
+    CHECK(lastReq.nFromMs == at(2026, 11, 9, 8, 0));   // 20261109 ZJH 白班开始
+    CHECK(lastReq.nLastN == 0);
+    const auto fnPart = [](qint64 nTs, quint64 nSeq, double d) { return keyedView(QStringLiteral("S1"), nTs, nSeq, {chk(QStringLiteral("找圆"), QStringLiteral("直径"), d)}); };
+    store.onRecord(fnPart(at(2026, 11, 9, 7, 59), 1, 1.0));   // 20261109 ZJH 夜班的件：不算本班
+    store.onRecord(fnPart(at(2026, 11, 9, 8, 0), 2, 2.0));
+    store.onRecord(fnPart(at(2026, 11, 9, 19, 58), 3, 3.0));
+    CHECK(store.valuesOf(QStringLiteral("S1"), QStringLiteral("cA")) == QVector<double>{2.0, 3.0});
+    nNow = at(2026, 11, 9, 20, 1);   // 20261109 ZJH 换班：来一件就只剩夜班的
+    store.onRecord(fnPart(at(2026, 11, 9, 20, 1), 4, 4.0));
+    CHECK(store.currentShift() == 1);
+    CHECK(store.valuesOf(QStringLiteral("S1"), QStringLiteral("cA")) == QVector<double>{4.0});
+    // 20261109 ZJH 系统页换了班次表（三班，16:00 起是晚班）：本班按新表、从新的班头重查，窗口里同一班的件留着
+    int nBefore = nCalls.load();
+    store.setShifts({shift(QStringLiteral("早"), 0, 0, 8, 0), shift(QStringLiteral("中"), 8, 0, 16, 0), shift(QStringLiteral("晚"), 16, 0, 0, 0)});
+    REQUIRE(waitIdle(store));
+    CHECK(nCalls.load() == nBefore + 1);
+    CHECK(lastReq.nFromMs == at(2026, 11, 9, 16, 0));
+    CHECK(store.currentShift() == 2);
+    CHECK(store.valuesOf(QStringLiteral("S1"), QStringLiteral("cA")) == QVector<double>{4.0});
+    // 20261109 ZJH 换成有空档的班次表、此刻在空档里：窗口空，不查（没有「本班」可查）
+    nNow = at(2026, 11, 9, 23, 0);
+    nBefore = nCalls.load();
+    store.setShifts({shift(QStringLiteral("早"), 6, 0, 14, 0), shift(QStringLiteral("中"), 14, 0, 22, 0)});
+    REQUIRE(waitIdle(store));
+    CHECK(store.currentShift() == -1);
+    CHECK(store.partCount(QStringLiteral("S1")) == 0);
+    CHECK(nCalls.load() == nBefore);
+    // 20261109 ZJH 范围不是本班时换班次表不重查
+    r.eKind = CpkRange::Kind::LastN;
+    store.setRange(r);
+    REQUIRE(waitIdle(store));
+    const int nAfter = nCalls.load();
+    store.setShifts(cpkDefaultShifts());
+    REQUIRE(waitIdle(store));
+    CHECK(nCalls.load() == nAfter);
 }

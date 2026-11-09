@@ -11,6 +11,7 @@
 // 纯数据，不碰界面；用例 TestCpk.cpp
 // 20261109 ZJH P2：加「随件落盘的数」（RecordValueSpec、对位固定键、工具字段 → 选中组）；改统计项经方案回调通知（Solution::setCpkItemsChanged）
 // ============================================================================
+#include <QByteArray>    // 20261109 ZJH P3：撤销快照（cpkOnlyStep）
 #include <QJsonObject>
 #include <QMap>
 #include <QString>
@@ -119,5 +120,9 @@ void cpkStripForStructure(QJsonObject* pSolutionJson);   // 20261109 ZJH 方案 
 // 20261109 ZJH 只差参数（及 CPK）的一步：from → to 改过的 CPK 键套到 cur（顶层规格表、按名字认的工位统计项；cur 里已没有的工位跳过）。
 // P2：换过统计项的工位经 cur 的「统计项变了」回调通知（撤 / 重做加删工具字段，运行器的选中组跟着换）
 void applyCpkStep(Solution& cur, const Solution& from, const Solution& to);
+// 20261109 ZJH P3：一步撤销的改前 / 改后（UndoSession 的紧凑 JSON 快照）是不是**只**差 CPK 两键（顶层规格表、各工位统计项）——
+// 是 = 这一步只改了 CPK（撤 / 重做走 applyCpkStep 热换，不碰产线），生产态统计页开着时放行撤它（见设计「P3 定」撤销）。
+// 两份完全相同（没改）、读不出 JSON 对象、去掉 CPK 键以后还有别的差别都交回假
+bool cpkOnlyStep(const QByteArray& baBefore, const QByteArray& baAfter);
 
 }   // namespace quartz::vision

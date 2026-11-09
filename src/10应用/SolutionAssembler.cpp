@@ -428,7 +428,10 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 pRunner->setTriggerFn([pClockRaw] { return pClockRaw->tick(); });  // 20261031 ZJH 触发函数改成推节拍器出一帧
             }
             m_mapClocks[def.strName] = std::move(pClock);                     // 20261031 ZJH 节拍器归本表持有
-            if (m_pPersist) m_pPersist->noteStation(def.strName, true, {});   // 20260927 ZJH ① 文件来源：图进 images_replay、行里 origin=file
+            // 20260927 ZJH ① 文件来源：图进 images_replay、行里 origin=file。
+            // 20261109 ZJH CPK 统计 P3（设计「P3 定」origin）：装配节拍来源（对位工位）这里先按文件来源登记，AssemblyAssembler::build 再按它拍照位置用的相机补登
+            //（本装配器不认识装配定义：本文件还编进 quartz_host，那里不链装配库）
+            if (m_pPersist) m_pPersist->noteStation(def.strName, true, {});   // 20261109 ZJH 先登文件来源（对位工位由组合根补登，见上）
             pRunner->setCommAccess(makeStationComm(pRunner.get()));   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入（20261011 ZJH Q2d：包了一层，加触发工位）
             m_vecRunners.push_back(std::move(pRunner));               // 20261031 ZJH 收进工位表
             continue;   // 20260909 ZJH 整段相机装配跳过；节拍器的启动在 startAll()（build() 只组装，不起任何线程）

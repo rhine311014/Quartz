@@ -63,6 +63,7 @@
 #include "CpkStore.h"            // 20261109 ZJH CPK 统计 P2：喂件（场景 cpkasm）
 #include "CpkPanel.h"            // 20261109 ZJH CPK 统计 P2 被测：右栏页签「CPK」对位工位一行（场景 cpkasm）
 #include "CpkSettingsPanel.h"    // 20261109 ZJH CPK 统计 P2 被测：对位工位的 CPK 设置（场景 cpkasm）
+#include "CpkStatsPage.h"        // 20261109 ZJH CPK 统计 P3：「设置…」开统计页（场景 cpkasm）
 #include <QDateTime>             // 20261109 ZJH CPK 统计 P2：喂件的墙钟、工具字段从几点起
 #include "AsmStepStrip.h"        // 20261103 ZJH P5 被测：六步步骤条
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 被测：一排 Mark 卡
@@ -16001,7 +16002,7 @@ int scenarioQuickTools() {
 // 20261109 ZJH CPK 统计 P2 场景 cpkasm（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5「P2 定」）：
 // 对位工位的 CPK 设置挂在六步页「④ 闭环试对」页底（同一个类，缺省收起）、跟着六步页的工位；候选三类（对位结果键九个、主干节点的数值输出；
 // 检查项要见过才有）；加对位键 → 页签对位工位一行、喂 40 件（随件落盘的数）→ n / Cpk 与纯函数一致；加工具字段 → 记下从几点起、提示行说；
-// 检测工位的那一块照旧在判定页；生产态点「设置…」对位工位 → 进调机态、到 ④、展开
+// 检测工位的那一块照旧在判定页；生产态点「设置…」对位工位 → 进调机态、到 ④、展开（20261109 ZJH P3：改成开统计页、选对位工位、展开页上那一块）
 // ============================================================================
 int scenarioCpkAsm() {
     auto* pRig = new AsmUiRig();   // 20261109 ZJH 故意不释放（_Exit 退出）
@@ -16136,7 +16137,8 @@ int scenarioCpkAsm() {
         expect(pPanel->rowCount() == 2 && pPanel->cellText(1, CpkPanel::Column::Status).contains(strHhMm), "the tab says from when the field has data",
                pPanel->cellText(1, CpkPanel::Column::Status));
     }
-    // ---- ⑥ 生产态点「设置…」（对位工位那一行）→ 进调机态、到 ④、展开 ----
+    // ---- ⑥ 生产态点「设置…」（对位工位那一行）→ 20261109 ZJH P3 起：开统计页、选对位工位、展开页上的 CPK 统计项（不进调机态）；
+    //      页上那一块与 ④ 页底那一块是同一份数据（两条统计项）、候选同样是三类（还没加的对位键在里面）----
     pSet->setExpanded(false);
     pWiz->goToStep(AsmStep::Shots);
     pump(300);
@@ -16144,9 +16146,16 @@ int scenarioCpkAsm() {
     pump(200);
     pRig->pWin->openCpkSettings(kAsm);
     pump(500);
-    expect(AppMode::instance().mode() == AppMode::Mode::Setup, "settings... enters setup mode");
-    expect(pWiz->currentStep() == AsmStep::Loop && pSet->expanded() && pSet->isVisible(), "the assembly station goes to ④ with the CPK items expanded",
-           QString::number(static_cast<int>(pWiz->currentStep())));
+    CpkStatsPage* pStats = pRig->pWin->cpkStatsPage();
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "settings... stays in production (P3: the stats page)");
+    expect(pStats && pRig->pWin->cpkStatsPageOpen() && pStats->isVisible() && pStats->station() == kAsm, "settings... opens the stats page on the assembly station",
+           pStats ? pStats->station() : QString());
+    CpkSettingsPanel* pSetStats = pStats ? pStats->settingsPanel() : nullptr;
+    expect(pSetStats && pSetStats->expanded() && pSetStats->isVisible() && pSetStats->station() == kAsm && pSetStats->rowCount() == 2
+               && pSetStats->cellText(0, CpkSettingsPanel::Column::Item) == QStringLiteral("对位 · 产品偏差 ΔX"),
+           "the page's CPK items are expanded with the same two items as the ④ block", pSetStats ? pSetStats->titleText() : QString());
+    expect(pSetStats && pSetStats->candidateTexts().contains(strRckX) && !pSetStats->candidateTexts().contains(strAsmDx),
+           "the page offers the same three kinds of candidates (added keys left out)", pSetStats ? pSetStats->candidateTexts().join(QLatin1Char('|')) : QString());
     return g_nFails;   // 20261109 ZJH 失败条数（expect 只计数）
 }
 
@@ -17286,7 +17295,7 @@ TEST_CASE("audit P3b2 SPC compare table: a cavity whose baseline has no variatio
 
 // 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置在六步页 ④ 页底、候选三类（对位键九个 + 主干数值输出）、页签对位工位一行 n / Cpk 与纯函数一致、
 // 工具字段写明从几点起有数据、「设置…」对位工位到 ④ 并展开
-TEST_CASE("CPK2 cpkasm: the assembly station's CPK settings sit at the foot of step 4 with three kinds of candidates, the tab shows an assembly row whose Cpk equals the pure function, settings... goes to step 4") {
+TEST_CASE("CPK2 cpkasm: the assembly station's CPK settings sit at the foot of step 4 with three kinds of candidates, the tab shows an assembly row whose Cpk equals the pure function, settings... opens the stats page on it") {
     QString strOut;   // 20261109 ZJH 子进程输出
     const int nRc = runAsmUiChildProcess(QStringLiteral("cpkasm"), &strOut);   // 20261109 ZJH 跑场景
     INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出

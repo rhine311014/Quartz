@@ -14,6 +14,7 @@
 //     之后来的件窗口里已有同一件（库里先读到了）就不再加（不重）。换方案 / 配方重查时窗口也不清空，同样按件合并。
 //     没有墙钟的件（用例直接造的、老的发布方）认不了，照旧按收到那一刻记、不去重
 // ============================================================================
+#include "CpkShifts.h"   // 20261109 ZJH P3：班次（范围「本班」）
 #include "CpkStats.h"
 #include "RecordView.h"
 
@@ -36,8 +37,9 @@ namespace quartz::ui {
 class BackgroundIo;   // 20261109 ZJH 后台读库线程（模板制作/BackgroundIo.h）
 
 // 20261109 ZJH 页签的统计范围
+// 20261109 ZJH P3：加「本班」——此刻这一班开始以来（班次表见 setShifts；跨零点的夜班零点以后照样是同一班；此刻不在任何一班 = 窗口空）
 struct CpkRange {
-    enum class Kind { LastN, Today };     // 20261109 ZJH 最近 N 件 / 今天
+    enum class Kind { LastN, Today, Shift };   // 20261109 ZJH 最近 N 件 / 今天 / 本班
     Kind eKind = Kind::LastN;             // 20261109 ZJH 缺省最近 N 件
     int nLastN = kCpkDefaultLastN;        // 20261109 ZJH N（缺省 125）
     bool operator==(const CpkRange& o) const { return eKind == o.eKind && nLastN == o.nLastN; }   // 20261109 ZJH 逐项比
@@ -73,6 +75,11 @@ public:
     int partCount(const QString& strStation) const;   // 20261109 ZJH 用例：窗口里有几件
     QVector<quint64> partRunSeqs(const QString& strStation) const;   // 20261109 ZJH P2 用例：窗口里各件的运行序号（先后；核交界不丢不重）
     void setClockFn(std::function<qint64()> fn) { m_fnClock = std::move(fn); }   // 20261109 ZJH 墙钟毫秒（用例钉「今天」与件的时刻；缺省系统时钟）
+    // ---- 20261109 ZJH CPK 统计 P3 ----
+    const CpkFetchFn& fetchFn() const { return m_fnFetch; }   // 20261109 ZJH 读库函数（统计页查历史用同一个；空 = 库没开）
+    void setShifts(const CpkShiftTable& shifts);              // 20261109 ZJH 换班次表（系统页改了）：范围是「本班」时按新表删窗口外的、重查
+    const CpkShiftTable& shifts() const { return m_shifts; }  // 20261109 ZJH 此刻的班次表
+    int currentShift() const;                                 // 20261109 ZJH 此刻（数据层的钟）属于哪一班（-1 = 不在任何一班）
 
 public slots:
     void onRecord(const quartz::ui::RecordView& view);   // 20261109 ZJH 来一件：有统计项的工位加一件、记见过的检查项
@@ -122,6 +129,7 @@ private:
     static LivePart toLive(const QVector<vision::CpkItem>& vecItems, const QVector<QVector<double>>& vecValues, qint64 nTsMs);   // 20261109 ZJH 平行表换成按 id 收
     qint64 nowMs() const;                          // 20261109 ZJH 墙钟毫秒（假钟 / 系统钟）
     qint64 todayStartMs() const;                   // 20261109 ZJH 今天本地零点的墙钟毫秒
+    qint64 windowStartMs() const;                  // 20261109 ZJH P3：按时刻的范围（今天 / 本班）窗口从哪一刻起（本班但不在班内 = 此刻之后：窗口空）
     void scheduleChanged();                        // 20261109 ZJH 排一次 changed（合并）
 
     const vision::Solution& m_sol;                 // 20261109 ZJH 方案（只读）
@@ -132,6 +140,7 @@ private:
     QHash<QString, QVector<CpkSeenItem>> m_mapSeen;   // 20261109 ZJH 工位 → 见过的检查项（不论有没有统计项都记：设置页添加时的候选）
     vision::CpkSpecMap m_specs;                    // 20261109 ZJH 此刻的规格表（比较「规格变没变」）
     std::function<qint64()> m_fnClock;             // 20261109 ZJH 假钟（空 = 系统钟）
+    CpkShiftTable m_shifts = cpkDefaultShifts();   // 20261109 ZJH P3：班次表（组合根按系统页的设置给；缺省两班）
     QTimer m_changedTimer;                         // 20261109 ZJH 合并来件的 changed（单发 200 ms）
     std::unique_ptr<BackgroundIo> m_pIo;           // 20261109 ZJH 后台读库线程（最后声明 = 最先析构：收尾不再碰上面的成员）
 };

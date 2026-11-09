@@ -274,3 +274,51 @@ TEST_CASE("CPK2 fetchCpkRecords: a schema-1 database without the vals column (wr
     CHECK(res.vecParts.at(0).vecValues.at(0) == QVector<double>{10.5});
     CHECK(res.vecParts.at(0).vecValues.at(1).isEmpty());
 }
+
+// 20261109 ZJH CPK 统计 P3（设计「P3 定」）：统计页查历史——每件带回件号、判定、配方名（配方下拉按读到的收；P4 明细导出要这几列），
+// 起止时刻段两端都含；配方 + 时刻段一起筛
+TEST_CASE("CPK3 fetchCpkRecords: each part comes back with its part number, verdict and recipe; the time range is inclusive at both ends and combines with the recipe filter") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    RecordStore::Config cfg;
+    cfg.strDbPath = strDb;
+    cfg.nRecordDays = 0;   // 20261109 ZJH 不修剪
+    RecordStore store(cfg);
+    REQUIRE(store.start());
+    // 20261109 ZJH S1 写 6 件：件号 500+n，第 1、4 件 NG；前 3 件配方甲、后 3 件配方乙
+    for (int n = 0; n < 6; ++n) {
+        RunRow r = cpkRow(QStringLiteral("S1"), ts(n), {rec(QStringLiteral("找圆"), QStringLiteral("直径"), val(n))});
+        r.nPartNo = static_cast<quint64>(500 + n);
+        r.bOk = n != 1 && n != 4;
+        r.strRecipe = n < 3 ? QStringLiteral("配方甲") : QStringLiteral("配方乙");
+        r.nRunSeq = static_cast<quint64>(n + 1);
+        REQUIRE(store.submit(RecordOp::insert(r)));
+    }
+    store.stop();
+    ui::CpkFetchRequest req;
+    req.strStation = QStringLiteral("S1");
+    req.vecItems = {item(QStringLiteral("cA"), QStringLiteral("找圆"), QStringLiteral("直径"))};
+    const std::atomic_bool bNoCancel{false};
+    const ui::CpkFetchResult res = fetchCpkRecords(strDb, req, bNoCancel);
+    INFO(res.strError.toStdString());
+    REQUIRE(res.bOk);
+    REQUIRE(res.vecParts.size() == 6);
+    for (int n = 0; n < 6; ++n) {   // 20261109 ZJH 逐件对
+        const ui::CpkPart& p = res.vecParts.at(n);
+        CHECK(p.nPartNo == static_cast<quint64>(500 + n));                                          // 20261109 ZJH 件号
+        CHECK(p.bOk == (n != 1 && n != 4));                                                       // 20261109 ZJH 判定
+        CHECK(p.strRecipe == (n < 3 ? QStringLiteral("配方甲") : QStringLiteral("配方乙")));       // 20261109 ZJH 配方名
+    }
+    // 20261109 ZJH 时刻段 [第 2 件, 第 4 件]（两端都含）+ 配方乙 → 第 3、4 件
+    ui::CpkFetchRequest reqR = req;
+    reqR.nFromMs = ts(2);
+    reqR.nToMs = ts(4);
+    reqR.strRecipe = QStringLiteral("配方乙");
+    const ui::CpkFetchResult resR = fetchCpkRecords(strDb, reqR, bNoCancel);
+    REQUIRE(resR.bOk);
+    REQUIRE(resR.vecParts.size() == 2);
+    CHECK(resR.vecParts.at(0).nPartNo == 503U);
+    CHECK(resR.vecParts.at(1).nPartNo == 504U);
+    CHECK(resR.vecParts.at(1).vecValues.at(0) == QVector<double>{val(4)});
+}

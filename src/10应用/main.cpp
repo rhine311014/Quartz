@@ -3361,7 +3361,10 @@ int main(int argc, char* argv[]) {
     deviceWin.setUndoRedoFn([&window](bool bUndo, bool* pOk) { return window.undoRedo(bUndo, pOk); });
     // 20261025 ZJH 闸（P2b-5）：调机态 → 编辑器没在框选 / 掩模编辑 → 产线闸（还原可能要重装：受控没接管、产线忙都拒，同改工位）
     undoSession.setGateFn([&window, &editor, &lineRt](QString* pWhy) {
-        if (!window.undoGate(pWhy)) return false;       // 20261025 ZJH 生产态不撤
+        bool bCpkOnly = false;                          // 20261109 ZJH CPK 统计 P3：是不是「生产态统计页开着、只差 CPK」那一种放行
+        if (!window.undoGate(pWhy, &bCpkOnly)) return false;   // 20261025 ZJH 生产态不撤
+        // 20261109 ZJH 只差 CPK 的一步撤销走热换（applyCpkStep），不重装、不碰产线：编辑器框选 / 产线受控 / 产线忙这几道闸都不用核（见 RunWindow::undoGate）
+        if (bCpkOnly) return true;
         if (!editor.undoAllowed(pWhy)) return false;    // 20261025 ZJH 框选 / 掩模编辑中
         // 20261025 ZJH P2-b4b：模板页训练 / 回测 / 撤回在途的闸由模板页自己挂在会话上（setUndoSession）
         if (!lineRt.uiMayControl(pWhy)) return false;   // 20261025 ZJH 受 PLC 控制没接管

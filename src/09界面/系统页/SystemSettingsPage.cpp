@@ -2,6 +2,8 @@
 #include "SystemSettingsPage.h"
 #include "AppSettings.h"
 #include "Audit.h"   // 20260915 ZJH M8-T1：改设置记审计
+#include "CpkShifts.h"   // 20261109 ZJH CPK 统计 P3：班次表的解析、校验、缺省两班
+#include "UiMetrics.h"   // 20261109 ZJH CPK 统计 P3：班次行的间隔取刻度令牌
 #include "PermGuard.h"   // 20261027 ZJH 评审 1：写之前再核「系统设置」能力
 #include "I18n.h"    // 20260929 ZJH P6a：界面语言（认得的语言、下拉里的名字）
 #include "StorageSettingsPanel.h"
@@ -16,10 +18,12 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>   // 20261109 ZJH CPK 统计 P3：班次名
 #include <QListWidget>
 #include <QPushButton>
 #include <QSpinBox>   // 20260925 ZJH B6：闲置分钟数
 #include <QStackedWidget>
+#include <QTimeEdit>   // 20261109 ZJH CPK 统计 P3：班次起止
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -81,6 +85,61 @@ GeneralSettingsPanel::GeneralSettingsPanel(QWidget* pParent) : QWidget(pParent) 
         pRowLang->addWidget(m_pComboLang);                  // 20261031 ZJH 下拉放在说明后面
         pRowLang->addStretch(1);  // 20261031 ZJH 余宽推到右边
         pLayout->addLayout(pRowLang);                       // 20261031 ZJH 语言一行放进整节
+    }
+    // 20261109 ZJH CPK 统计 P3（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5「班次」）：一到三班，每班名字 + 起止（可跨零点）。
+    // 机台级（AppSettings stats/shifts），不随方案 / 配方走；改了就生效、记审计——同本节其余各项，不进调机的撤销（要回去就改回去）
+    {
+        auto* pRowCount = new QHBoxLayout;                                     // 20261109 ZJH 「班次 ⓘ  N 班」一行
+        pRowCount->addWidget(new QLabel(tr("班次"), this));                   // 20261109 ZJH 字段名
+        // 20261109 ZJH 说明收进 ⓘ（原字原样）
+        pRowCount->addWidget(new InfoTip(tr("统计页与右栏 CPK 页签的「本班」、统计页按班筛都按这里分。一到三班；止早于起 = 跨零点到次日（如夜班 20:00–08:00）；"
+                                            "班与班不能重叠，可以留空档。这是这台机器的设置，不随方案 / 配方走；改了就生效、记审计，要回去就改回去。"), this), 0, Qt::AlignVCenter);
+        m_pSpinShifts = new QSpinBox(this);                                    // 20261109 ZJH 几班
+        m_pSpinShifts->setObjectName(QStringLiteral("shiftCount"));            // 20261109 ZJH 用例按名字找
+        m_pSpinShifts->setRange(1, kCpkMaxShifts);                             // 20261109 ZJH 一到三班
+        m_pSpinShifts->setSuffix(tr(" 班"));                                   // 20261109 ZJH 单位
+        m_pSpinShifts->setKeyboardTracking(false);                             // 20261109 ZJH 敲完才算
+        m_pSpinShifts->setFocusPolicy(Qt::StrongFocus);                        // 20261109 ZJH 滚轮扫过不改（同闲置分钟）
+        m_pSpinShifts->installEventFilter(this);                               // 20261109 ZJH 没焦点不吃滚轮
+        pRowCount->addWidget(m_pSpinShifts);                                   // 20261109 ZJH 放在说明后面
+        pRowCount->addStretch(1);                                              // 20261109 ZJH 余宽推到右边
+        pLayout->addLayout(pRowCount);                                         // 20261109 ZJH 放进整节
+        for (int i = 0; i < kCpkMaxShifts; ++i) {                              // 20261109 ZJH 每班一行
+            auto* pRow = new QWidget(this);                                    // 20261109 ZJH 这一行（按几班露 / 藏）
+            auto* pRowL = new QHBoxLayout(pRow);                               // 20261109 ZJH 横排：名字、起、到、止
+            pRowL->setContentsMargins(0, 0, 0, 0);                             // 20261109 ZJH 不留边
+            pRowL->setSpacing(uiTokens().nSpace1);                             // 20261109 ZJH 控件之间 4
+            auto* pName = new QLineEdit(pRow);                                 // 20261109 ZJH 名字
+            pName->setObjectName(QStringLiteral("shiftName%1").arg(i));        // 20261109 ZJH 用例按名字找
+            pName->setPlaceholderText(tr("班次名"));                           // 20261109 ZJH 空着时的提示
+            pName->setMaxLength(16);                                           // 20261109 ZJH 名字不长（下拉、说明行里要放得下）
+            auto* pStart = new QTimeEdit(pRow);                                // 20261109 ZJH 起
+            auto* pEnd = new QTimeEdit(pRow);                                  // 20261109 ZJH 止
+            for (QTimeEdit* pTime : {pStart, pEnd}) {                          // 20261109 ZJH 两个框同样设
+                pTime->setDisplayFormat(QStringLiteral("HH:mm"));              // 20261109 ZJH 到分钟
+                pTime->setKeyboardTracking(false);                             // 20261109 ZJH 敲完才算（敲一位数不写设置）
+                pTime->setFocusPolicy(Qt::StrongFocus);                        // 20261109 ZJH 滚轮扫过不改
+                pTime->installEventFilter(this);                               // 20261109 ZJH 没焦点不吃滚轮
+                // 20261109 ZJH 起止改了：交（回显中不算）
+                connect(pTime, &QTimeEdit::timeChanged, this, [this](QTime) { commitShifts(); });
+            }
+            connect(pName, &QLineEdit::editingFinished, this, &GeneralSettingsPanel::commitShifts);   // 20261109 ZJH 名字敲完：交
+            pRowL->addWidget(pName);                                           // 20261109 ZJH 名字
+            pRowL->addWidget(pStart);                                          // 20261109 ZJH 起
+            pRowL->addWidget(new QLabel(tr("到"), pRow));                      // 20261109 ZJH 「到」
+            pRowL->addWidget(pEnd);                                            // 20261109 ZJH 止
+            pRowL->addStretch(1);                                              // 20261109 ZJH 余宽推到右边
+            pLayout->addWidget(pRow);                                          // 20261109 ZJH 放进整节
+            m_arrShiftRow[i] = pRow;                                           // 20261109 ZJH 记下
+            m_arrShiftName[i] = pName;                                         // 20261109 ZJH 记下
+            m_arrShiftStart[i] = pStart;                                       // 20261109 ZJH 记下
+            m_arrShiftEnd[i] = pEnd;                                           // 20261109 ZJH 记下
+        }
+        // 20261109 ZJH 几班改了：露 / 藏行、交（多出来那一班要先填好才合法，结果行说差什么）
+        connect(m_pSpinShifts, qOverload<int>(&QSpinBox::valueChanged), this, [this] {
+            syncShiftRows();   // 20261109 ZJH 露 / 藏
+            commitShifts();    // 20261109 ZJH 交
+        });
     }
     m_pNote = new QLabel(this);   // 20261031 ZJH 结果行
     m_pNote->setObjectName(QStringLiteral("generalNote"));  // 20261031 ZJH 对象名，给用例认
@@ -192,8 +251,50 @@ void GeneralSettingsPanel::reload() {
     m_pSpinIdle->setValue(AppSettings::idleLogoutMinutes());    // 20261031 ZJH 闲置分钟数
     m_pSpinIdle->setEnabled(m_pChkIdle->isChecked());           // 20261031 ZJH 勾选框关着时分钟数置灰
     m_pComboLang->setCurrentIndex(std::max(0, m_pComboLang->findData(i18n::normalized(AppSettings::language()))));   // 回显当前设置
+    // 20261109 ZJH CPK 统计 P3：班次按设置回显（没设过 / 读坏了 = 缺省两班）；没露的那几行预填「第 N 班」，多加一班时只要改时刻
+    const CpkShiftTable shifts = cpkShiftsFromJson(AppSettings::shiftsJson());   // 20261109 ZJH 此刻生效的班次表
+    m_pSpinShifts->setValue(static_cast<int>(shifts.size()));                   // 20261109 ZJH 几班
+    for (int i = 0; i < kCpkMaxShifts; ++i) {                                   // 20261109 ZJH 逐行
+        const bool bUsed = i < shifts.size();                                   // 20261109 ZJH 这一行有没有班
+        const CpkShift s = bUsed ? shifts.at(i) : CpkShift{tr("第 %1 班").arg(i + 1), 0, 0};   // 20261109 ZJH 没有：预填名字、时刻 00:00
+        m_arrShiftName[i]->setText(s.strName);                                  // 20261109 ZJH 名字
+        m_arrShiftStart[i]->setTime(QTime(s.nStartMin / 60, s.nStartMin % 60)); // 20261109 ZJH 起
+        m_arrShiftEnd[i]->setTime(QTime(s.nEndMin / 60, s.nEndMin % 60));       // 20261109 ZJH 止
+    }
+    syncShiftRows();     // 20261109 ZJH 按几班露 / 藏
     m_bFilling = false;  // 20261031 ZJH 回显结束，之后的控件信号算改动
     setNote(QString());  // 20261031 ZJH 清掉结果行
+}
+
+// 20261109 ZJH CPK 统计 P3：按几班露 / 藏三行
+void GeneralSettingsPanel::syncShiftRows() {
+    for (int i = 0; i < kCpkMaxShifts; ++i) m_arrShiftRow[i]->setVisible(i < m_pSpinShifts->value());   // 20261109 ZJH 前 N 行露
+}
+
+// 20261109 ZJH CPK 统计 P3：交班次——拼表 → 校验 → 合法且变了才写设置、记审计、发 shiftsChanged
+void GeneralSettingsPanel::commitShifts() {
+    if (m_bFilling) return;                                   // 20261109 ZJH 回显中：不是用户改的
+    CpkShiftTable shifts;                                     // 20261109 ZJH 界面上的班次表
+    for (int i = 0; i < m_pSpinShifts->value(); ++i) {        // 20261109 ZJH 露着的那几行
+        const QTime tStart = m_arrShiftStart[i]->time();      // 20261109 ZJH 起
+        const QTime tEnd = m_arrShiftEnd[i]->time();          // 20261109 ZJH 止
+        shifts.push_back(CpkShift{m_arrShiftName[i]->text().trimmed(), tStart.hour() * 60 + tStart.minute(), tEnd.hour() * 60 + tEnd.minute()});   // 20261109 ZJH 一班
+    }
+    QString strWhy;                                           // 20261109 ZJH 不合法的原因
+    if (!cpkShiftsValid(shifts, &strWhy)) {                   // 20261109 ZJH 不合法：不写，说差什么（收页时回显已生效的）
+        setNote(tr("班次没存：%1").arg(strWhy));              // 20261109 ZJH 结果行
+        return;
+    }
+    const CpkShiftTable old = cpkShiftsFromJson(AppSettings::shiftsJson());   // 20261109 ZJH 此刻生效的
+    if (shifts == old) {                                      // 20261109 ZJH 没变（改了又改回去）
+        setNote(QString());                                   // 20261109 ZJH 上一句「没存」作废
+        return;
+    }
+    if (!mayWrite()) return;                                  // 20261109 ZJH 没有「系统设置」能力：回显、不写
+    foundation::Audit::record(QStringLiteral("设置/班次"), cpkShiftsText(old), cpkShiftsText(shifts));   // 20261109 ZJH 记审计：从原表到新表
+    AppSettings::setShiftsJson(cpkShiftsToJson(shifts));      // 20261109 ZJH 写设置
+    setNote(tr("已生效"));                                     // 20261109 ZJH 告诉用户已生效
+    emit shiftsChanged();                                     // 20261109 ZJH 宿主让页签与统计页按新表算
 }
 
 // 20261031 ZJH 结果行当前的字，给用例看

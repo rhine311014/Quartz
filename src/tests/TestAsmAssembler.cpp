@@ -16,6 +16,7 @@
 #include "AsmTrunk.h"             // 主干生成、位置工位
 #include "AssemblyAssembler.h"    // 被测：组合根
 #include "FakePlc.h"              // PLC 命令字端到端
+#include "IRunPersist.h"          // 20261109 ZJH CPK 统计 P3：假落盘出口（看对位工位怎么登记）
 #include "PluginHost.h"           // 插件（图像源、粗定位、条件）
 #include "SimCamera.h"            // SimCameraConfig
 #include "SolutionAssembler.h"    // 装配器
@@ -166,6 +167,48 @@ TEST_CASE("CPK2 assembly station: each part's record carries its own alignment n
     CHECK(rF.mapVals.value(kSx) == vecRes.last().dX);
     CHECK_FALSE(rF.mapVals.contains(kDx));
     CHECK(rF.mapVals.size() == 6);                   // 20261109 ZJH 复检偏差三个 + 贴合残差三个
+}
+
+namespace {
+// 20261109 ZJH CPK 统计 P3：记下装配器告诉落盘出口的工位 / 相机（同 TestSolutionAssembler 的假出口，只记不写）
+struct NotePersist : quartz::app::IRunPersist {
+    QMutex m;                // 20261109 ZJH 装配在调用线程上，保险起见加锁
+    QStringList lstCalls;    // 20261109 ZJH 调用记录
+    void beginAssembly(const QString&) override {}
+    void noteStation(const QString& strStation, bool bFile, const QStringList& lstCams) override {
+        QMutexLocker l(&m);
+        lstCalls << QStringLiteral("station:%1:file=%2:%3").arg(strStation).arg(bFile ? 1 : 0).arg(lstCams.join(QLatin1Char(',')));
+    }
+    void noteCamera(const QString& strCam, bool bSim) override {
+        QMutexLocker l(&m);
+        lstCalls << QStringLiteral("camera:%1:sim=%2").arg(strCam).arg(bSim ? 1 : 0);
+    }
+    int inFlightReserve() const override { return 0; }
+    void onRecord(const quartz::vision::RunRecord&) override {}
+};
+}   // namespace
+
+// 20261109 ZJH CPK 统计 P3（设计「P3 定」origin）：对位工位（装配节拍来源）不再按「文件来源」登记——组合根按它拍照位置用的相机补登，
+// 落盘出口据此定来源（真相机 = camera，关了「模拟 / 回放也落盘」照样落库；全是模拟 = sim）。本夹具的拍照位置是文件夹回放的模拟相机
+TEST_CASE("CPK3 assembler: the assembly station is noted to the persist outlet with its positions' cameras instead of as a file source") {
+    NotePersist persist;   // 20261109 ZJH 先建后拆：比夹具里的装配器活得久
+    ImageRig rig(1);
+    rig.pSa = std::make_unique<SolutionAssembler>(rig.registry);
+    rig.pAsm = std::make_unique<AssemblyAssembler>(rig.pDir);
+    rig.pAsm->setDataRoot(rig.strRoot);
+    rig.pSa->setPersist(&persist);
+    QString strErr;
+    REQUIRE_MESSAGE(rig.pAsm->prepare(rig.sol, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pSa->build(rig.sol, quartz::vision::SimCameraConfig(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(rig.pAsm->build(rig.sol, *rig.pSa, &strErr), strErr.toStdString());   // 20261109 ZJH 组合根按装配定义补登
+    QMutexLocker l(&persist.m);
+    INFO(persist.lstCalls.join(QStringLiteral(" | ")).toStdString());
+    QString strLast;   // 20261109 ZJH 装配1 最后一次登记（出口按工位名覆盖：以最后那一次为准）
+    for (const QString& s : persist.lstCalls) {
+        if (s.startsWith(QStringLiteral("station:装配1:"))) strLast = s;
+    }
+    CHECK(strLast == QStringLiteral("station:装配1:file=0:相机1"));                   // 20261109 ZJH 两个位置共用一台相机：只列一次
+    CHECK(persist.lstCalls.contains(QStringLiteral("camera:相机1:sim=1")));           // 20261109 ZJH 文件夹回放 = 模拟（出口据此记 sim）
 }
 
 TEST_CASE("Q1-11 组合根: 主干被改过的方案装配期点名拒绝；位置工位不在方案里点名拒绝") {

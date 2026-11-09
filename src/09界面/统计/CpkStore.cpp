@@ -201,8 +201,15 @@ void CpkStore::issueFetch(const QString& strStation) {
     req.strStation = strStation;                 // 20261109 ZJH 工位
     req.vecItems = it->vecItems;                 // 20261109 ZJH 统计项（回来的值与它平行）
     req.nToMs = nowMs();                         // 20261109 ZJH 只读到此刻（之后的件运行时一路来）
-    if (m_range.eKind == CpkRange::Kind::Today) req.nFromMs = todayStartMs();   // 20261109 ZJH 今天：零点起
-    else req.nLastN = m_range.nLastN;            // 20261109 ZJH 最近 N 件
+    if (m_range.eKind == CpkRange::Kind::LastN) {   // 20261109 ZJH 最近 N 件
+        req.nLastN = m_range.nLastN;             // 20261109 ZJH N
+    } else {                                     // 20261109 ZJH 今天：零点起；P3 本班：班头起
+        req.nFromMs = windowStartMs();           // 20261109 ZJH 窗口起点
+        if (req.nFromMs > req.nToMs) {           // 20261109 ZJH 本班但此刻在空档里：没有可查的（窗口已按范围删空）
+            it->bLoading = false;                // 20261109 ZJH 不在回填
+            return;                              // 20261109 ZJH 不查
+        }
+    }
     req.nMaxRows = kCpkMaxRows;                  // 20261109 ZJH 上限
     const quint64 nGen = it->nGen;               // 20261109 ZJH 这一代
     const CpkFetchFn fn = m_fnFetch;             // 20261109 ZJH 读库函数（拷一份：活里不碰本对象）
@@ -296,8 +303,8 @@ void CpkStore::trim(StationData& d) const {
     const qsizetype nParts = d.vecParts.size();            // 20261109 ZJH 窗口里几件
     if (m_range.eKind == CpkRange::Kind::LastN) {          // 20261109 ZJH 最近 N 件：多出来的从最旧删
         if (nParts > m_range.nLastN) nDrop = nParts - m_range.nLastN;   // 20261109 ZJH 多几件删几件
-    } else {                                               // 20261109 ZJH 今天：零点以前的删
-        const qint64 nStart = todayStartMs();              // 20261109 ZJH 今天零点
+    } else {                                               // 20261109 ZJH 今天：零点以前的删；P3 本班：班头以前的删
+        const qint64 nStart = windowStartMs();             // 20261109 ZJH 窗口起点（今天零点 / 本班的班头）
         while (nDrop < nParts && d.vecParts.at(nDrop).nTsMs < nStart) ++nDrop;   // 20261109 ZJH 从最旧数到第一件今天的
     }
     if (nDrop == 0) return;                                // 20261109 ZJH 没有要删的
@@ -335,6 +342,35 @@ qint64 CpkStore::nowMs() const {
 // 20261109 ZJH 今天本地零点
 qint64 CpkStore::todayStartMs() const {
     return QDateTime::fromMSecsSinceEpoch(nowMs()).date().startOfDay().toMSecsSinceEpoch();   // 20261109 ZJH 本地日期的零点
+}
+
+// 20261109 ZJH P3：换班次表——范围是「本班」才动窗口：按新表的班头删窗口外的、重查（别的范围与班次无关）
+void CpkStore::setShifts(const CpkShiftTable& shifts) {
+    if (shifts == m_shifts) return;                       // 20261109 ZJH 没变：不动
+    m_shifts = shifts;                                    // 20261109 ZJH 记下
+    if (m_range.eKind != CpkRange::Kind::Shift) return;   // 20261109 ZJH 不是本班：窗口不受影响
+    for (auto it = m_mapStations.begin(); it != m_mapStations.end(); ++it) {   // 20261109 ZJH 逐个工位
+        trim(it.value());                            // 20261109 ZJH 新的班头以前的删掉
+        issueFetch(it.key());                        // 20261109 ZJH 按新表的班头重查
+    }
+    emit changed();   // 20261109 ZJH 当场重画
+}
+
+// 20261109 ZJH P3：此刻（数据层的钟）属于哪一班
+int CpkStore::currentShift() const {
+    int nShift = -1;                                  // 20261109 ZJH 不在任何一班
+    cpkCurrentShift(m_shifts, nowMs(), &nShift);      // 20261109 ZJH 算
+    return nShift;                                    // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH P3：按时刻的范围窗口从哪一刻起——今天 = 本地零点；本班 = 此刻这一班的班头（空档里 = 此刻之后：窗口空）
+qint64 CpkStore::windowStartMs() const {
+    if (m_range.eKind == CpkRange::Kind::Shift) {     // 20261109 ZJH 本班
+        int n = -1;                                   // 20261109 ZJH 此刻那一班
+        const CpkSpan sp = cpkCurrentShift(m_shifts, nowMs(), &n);   // 20261109 ZJH 这一班的段
+        return n >= 0 ? sp.nFromMs : nowMs() + 1;   // 20261109 ZJH 在班内：班头；空档：此刻之后（窗口空）
+    }
+    return todayStartMs();                            // 20261109 ZJH 今天：零点
 }
 
 // 20261109 ZJH 排一次 changed（没排着才排：合并）

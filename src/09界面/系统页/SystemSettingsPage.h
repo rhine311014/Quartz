@@ -8,11 +8,15 @@
 #include "LogPanel.h"
 
 #include <QWidget>
+#include <algorithm>   // 20261109 ZJH std::clamp（班次行的用例口）
+#include <array>       // 20261109 ZJH 三行班次
 #include <functional>
 
 class QCheckBox;  // 20261031 ZJH 前置声明，成员只存指针
 class QComboBox;  // 20261031 ZJH 前置声明，成员只存指针
 class QLabel;     // 20261031 ZJH 前置声明，成员只存指针
+class QLineEdit;  // 20261109 ZJH CPK 统计 P3：班次名
+class QTimeEdit;  // 20261109 ZJH CPK 统计 P3：班次起止
 class QListWidget;  // 20261031 ZJH 前置声明，左栏分节列表
 class QPushButton;  // 20261031 ZJH 前置声明，成员只存指针
 class QSpinBox;     // 20261031 ZJH 前置声明，闲置分钟数字框
@@ -42,11 +46,21 @@ public:
     QCheckBox* chkIdle() const { return m_pChkIdle; }            // 20261031 ZJH 「闲置退回操作员」勾选框，给用例用
     QSpinBox*  spinIdle() const { return m_pSpinIdle; }          // 20261031 ZJH 闲置分钟数字框，给用例用
     QComboBox* comboLang() const { return m_pComboLang; }        // 20261031 ZJH 界面语言下拉，给用例用
+    // 20261109 ZJH CPK 统计 P3：班次（一到三班，名字 + 起止，可跨零点）——用例口
+    QSpinBox*  spinShiftCount() const { return m_pSpinShifts; }                     // 20261109 ZJH 几班
+    QLineEdit* shiftNameEdit(int i) const { return m_arrShiftName[std::clamp(i, 0, 2)]; }    // 20261109 ZJH 第 i 班的名字
+    QTimeEdit* shiftStartEdit(int i) const { return m_arrShiftStart[std::clamp(i, 0, 2)]; }  // 20261109 ZJH 第 i 班的起
+    QTimeEdit* shiftEndEdit(int i) const { return m_arrShiftEnd[std::clamp(i, 0, 2)]; }      // 20261109 ZJH 第 i 班的止
+
+signals:
+    void shiftsChanged();   // 20261109 ZJH CPK 统计 P3：班次表写进了设置（宿主据此让页签「本班」、统计页按新表算）
 
 private:
     void setNote(const QString& strText);                        // 20261031 ZJH 写一行结果，空串时藏起
     bool mayWrite();         // 20261027 ZJH 评审 1：此刻还有「系统设置」能力（没有就回显当前值、不写）
     void commitIdleMinutes();   // 20261027 ZJH 评审 2：闲置分钟停手 0.4 s 才写（箭头连按一条审计）
+    void commitShifts();     // 20261109 ZJH CPK 统计 P3：按界面上的几班拼表 → 校验 → 合法且变了才写设置、记审计、发 shiftsChanged；不合法在结果行说原因、不写
+    void syncShiftRows();    // 20261109 ZJH 按「几班」露 / 藏三行
     bool       m_bFilling = false;   // 20261027 ZJH 回显时控件信号不算改动
     QTimer*    m_pIdleTimer = nullptr;   // 20261027 ZJH 评审 2：闲置分钟去抖
     QCheckBox* m_pChkAutoStart = nullptr;   // 20261031 ZJH 启动后自动运行工位
@@ -55,6 +69,12 @@ private:
     QSpinBox*  m_pSpinIdle     = nullptr;   // 20260925 ZJH B6：闲置多少分钟
     QComboBox* m_pComboLang    = nullptr;   // 20260929 ZJH P6a：界面语言（重启生效）
     QLabel*    m_pNote         = nullptr;   // 20261027 ZJH 一行结果
+    // 20261109 ZJH CPK 统计 P3：班次（几班 + 每班一行：名字、起、止）
+    QSpinBox*  m_pSpinShifts   = nullptr;   // 20261109 ZJH 几班（1–3）
+    std::array<QWidget*, 3>   m_arrShiftRow{};     // 20261109 ZJH 每班一行（按几班露 / 藏）
+    std::array<QLineEdit*, 3> m_arrShiftName{};    // 20261109 ZJH 名字
+    std::array<QTimeEdit*, 3> m_arrShiftStart{};   // 20261109 ZJH 起
+    std::array<QTimeEdit*, 3> m_arrShiftEnd{};     // 20261109 ZJH 止（≤ 起 = 跨零点到次日）
 };
 
 // 20261031 ZJH 系统设置页：左栏分节，右边是这一节的内容，改一项就生效
