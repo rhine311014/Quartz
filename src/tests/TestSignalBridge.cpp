@@ -189,3 +189,24 @@ TEST_CASE("Q13c-T2 SignalBridge: exposed values travel with the record to the UI
     CHECK(last.vecExposed[0].value.toFloat() == 3.25f);
     CHECK(last.vecExposed[0].nFlags == (exposeflag::kValid | exposeflag::kComputed));
 }
+
+// 20261109 ZJH CPK 统计 P2：随件落盘的数与发布那一刻的墙钟随记录原样到界面线程（页签按键取工具字段 / 对位结果、按「墙钟 + 运行序号」认件去重）
+TEST_CASE("CPK2 SignalBridge: the part's values and its wall clock travel with the record to the UI thread") {
+    quartz::ui::SignalBridge bridge;
+    quartz::ui::RecordView last;   // 20261109 ZJH 收到的最后一条
+    int nCalls = 0;                // 20261109 ZJH 收到几条
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &bridge, [&](const quartz::ui::RecordView& v) { ++nCalls; last = v; });
+    RunRecord rec;
+    rec.strStation = QStringLiteral("装配1");
+    rec.nRunSeq = 42;
+    rec.nWallMs = 1762650000123LL;
+    rec.mapVals = {{QStringLiteral("asm.dx"), 0.012}, {QStringLiteral("卡尺.width"), 2.5}};
+    bridge.publisher()(rec);       // 20261109 ZJH 本线程发布也走排队信号
+    QElapsedTimer timer;
+    timer.start();
+    while (nCalls < 1 && timer.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);   // 20261109 ZJH 泵事件
+    REQUIRE(nCalls == 1);
+    CHECK(last.nWallMs == 1762650000123LL);
+    CHECK(last.nRunSeq == 42U);
+    CHECK(last.mapVals == rec.mapVals);
+}

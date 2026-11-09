@@ -7,6 +7,12 @@
 //   · 回填途中来的件先记下，回填回来之后接在库里那一份后面（库那一份只读到发请求那一刻）；
 //   · 范围：最近 N 件（缺省 125）/ 今天（本地零点起）。窗口外的件随来随删。
 // 中止的、没帧的那一轮不算一件（读库同口径：aborted = 0、has_frame = 1）。不含部件，QCoreApplication 下可测（TestCpk.cpp）
+// 20261109 ZJH P2：
+//   · 三类统计项一起取值：检查项从显示包的检查项、工具字段与对位结果从这一件随件落盘的数（RecordView::mapVals；库里 runs.vals）；
+//   · 补 P1 的交界缺口（回填与来件几百毫秒内丢 / 重一两件）：一件按「墙钟时刻 + 运行序号」认（库里 ts_ms + run_seq = RecordView 的 nWallMs + nRunSeq）。
+//     回填回来时窗口 = 库里那一份 ∪ 此刻窗口里库里没有的件（还在写库队列里没落盘的、没落库的——不丢），按时刻排好再按范围删；
+//     之后来的件窗口里已有同一件（库里先读到了）就不再加（不重）。换方案 / 配方重查时窗口也不清空，同样按件合并。
+//     没有墙钟的件（用例直接造的、老的发布方）认不了，照旧按收到那一刻记、不去重
 // ============================================================================
 #include "CpkStats.h"
 #include "RecordView.h"
@@ -14,6 +20,8 @@
 #include <QHash>
 #include <QMap>
 #include <QObject>
+#include <QPair>        // 20261109 ZJH P2：件的身份
+#include <QSet>         // 20261109 ZJH P2：窗口里认得出的件
 #include <QStringList>
 #include <QTimer>
 #include <functional>
@@ -52,7 +60,7 @@ public:
     void setFetchFn(CpkFetchFn fn);              // 20261109 ZJH 接上读库函数（接上即按范围重查一遍；空 = 只收运行时的件）
     void setRange(const CpkRange& range);        // 20261109 ZJH 换范围：窗口外的当场删、按新范围重查
     CpkRange range() const { return m_range; }   // 20261109 ZJH 此刻的范围
-    void reload();                               // 20261109 ZJH 全部重查（启动 / 换方案 / 换配方）：数据清空、按方案重建工位表、逐工位回填
+    void reload();                               // 20261109 ZJH 全部重查（启动 / 换方案 / 换配方）：按方案重建工位表、逐工位回填（P2：窗口不清空，回来时按件合并）
     void syncFromSolution();                     // 20261109 ZJH 方案里的统计项 / 规格改了（设置页、撤销）：统计项变了的工位重查，规格变了当场发 changed
     QVector<CpkRow> rows() const;                // 20261109 ZJH 现算的表（按工位先后、工位内按统计项先后）
     int stationCount() const { return static_cast<int>(m_lstOrder.size()); }   // 20261109 ZJH 有统计项的工位数（多于一个时页签加工位列）
@@ -63,6 +71,7 @@ public:
     bool idle() const;                           // 20261109 ZJH 后台没有活、没有排着的 changed（用例等它）
     QVector<double> valuesOf(const QString& strStation, const QString& strId) const;   // 20261109 ZJH 用例：某条统计项窗口里的值（先后）
     int partCount(const QString& strStation) const;   // 20261109 ZJH 用例：窗口里有几件
+    QVector<quint64> partRunSeqs(const QString& strStation) const;   // 20261109 ZJH P2 用例：窗口里各件的运行序号（先后；核交界不丢不重）
     void setClockFn(std::function<qint64()> fn) { m_fnClock = std::move(fn); }   // 20261109 ZJH 墙钟毫秒（用例钉「今天」与件的时刻；缺省系统时钟）
 
 public slots:
@@ -77,27 +86,39 @@ private:
         QVector<double> vecValues;   // 20261109 ZJH 值（件的先后，件内按出现先后）
         QVector<quint64> vecPart;    // 20261109 ZJH 与值平行：属于第几件（站内单调序号）
     };
+    // 20261109 ZJH P2：一件的身份（墙钟时刻 + 运行序号；库里 ts_ms + run_seq）
+    using PartKey = QPair<qint64, quint64>;
     // 20261109 ZJH 一件（按统计项 id 收值：统计项在回填途中改了也对得上）
     struct LivePart {
         qint64 nTsMs = 0;                              // 20261109 ZJH 时刻
+        quint64 nRunSeq = 0;                           // 20261109 ZJH P2：运行序号
+        bool bKeyed = false;                           // 20261109 ZJH P2：认得出是哪一件（库里的、带墙钟的来件）——认得出才去重
         QHash<QString, QVector<double>> mapValues;     // 20261109 ZJH 统计项 id → 这一件里的值
+    };
+    // 20261109 ZJH P2：窗口里一件的身份（与值分开存：值按统计项成串，算能力时不必逐件拼）
+    struct PartMeta {
+        qint64 nTsMs = 0;       // 20261109 ZJH 时刻
+        quint64 nRunSeq = 0;    // 20261109 ZJH 运行序号
+        bool bKeyed = false;    // 20261109 ZJH 认得出
     };
     // 20261109 ZJH 一个工位
     struct StationData {
         QVector<vision::CpkItem> vecItems;    // 20261109 ZJH 这个工位的统计项
         QHash<QString, Series> mapSeries;     // 20261109 ZJH 统计项 id → 窗口里的值
-        QVector<qint64> vecPartTs;            // 20261109 ZJH 窗口里各件的时刻（第 k 个 = 第 nFirstPart + k 件）
+        QVector<PartMeta> vecParts;           // 20261109 ZJH 窗口里各件的身份（第 k 个 = 第 nFirstPart + k 件）（P2：原来只记时刻）
+        QSet<PartKey> setKeys;                // 20261109 ZJH P2：窗口里认得出的件（来件去重）
         quint64 nFirstPart = 0;               // 20261109 ZJH 窗口里第一件的序号
         quint64 nGen = 0;                     // 20261109 ZJH 回填代号（回来的结果代号对不上 = 作废）
         bool bLoading = false;                // 20261109 ZJH 正在回填
-        QVector<LivePart> vecPending;         // 20261109 ZJH 回填途中来的件（回来后接在库里那一份后面）
         bool bTruncated = false;              // 20261109 ZJH 上一次回填被截断
         QString strError;                     // 20261109 ZJH 上一次回填出错的原因
     };
+    void syncStations(bool bRefetchAll);          // 20261109 ZJH P2：按方案重建工位表（syncFromSolution / reload 共用；bRefetchAll = 每个工位都重查一次）
     void issueFetch(const QString& strStation);   // 20261109 ZJH 给一个工位排一次回填（没有读库函数 = 什么都不排）
     void onFetched(const QString& strStation, quint64 nGen, const QVector<vision::CpkItem>& vecReqItems, const CpkFetchResult& res);   // 20261109 ZJH 回填回来（界面线程）
     void appendPart(StationData& d, const LivePart& part, bool bTrim);   // 20261109 ZJH 加一件（bTrim = 加完按范围删窗口外的）
     void trim(StationData& d) const;               // 20261109 ZJH 按范围删窗口外的件
+    static QVector<LivePart> partsOf(const StationData& d);   // 20261109 ZJH P2：把窗口拆回逐件（回填合并用）
     static LivePart toLive(const QVector<vision::CpkItem>& vecItems, const QVector<QVector<double>>& vecValues, qint64 nTsMs);   // 20261109 ZJH 平行表换成按 id 收
     qint64 nowMs() const;                          // 20261109 ZJH 墙钟毫秒（假钟 / 系统钟）
     qint64 todayStartMs() const;                   // 20261109 ZJH 今天本地零点的墙钟毫秒

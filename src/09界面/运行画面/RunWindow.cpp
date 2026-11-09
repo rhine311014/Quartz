@@ -469,18 +469,12 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pCpkPanel, &CpkPanel::settingsRequested, this, &RunWindow::openCpkSettings, Qt::QueuedConnection);
     m_pCpkSettings = new CpkSettingsPanel(m_solution, m_pPanelHost);
     m_pCpkSettings->hide();                                   // 20261109 ZJH 先藏起（没接编辑器时一直藏着）
-    // 20261109 ZJH 改一步经本窗口提交（权限、撤销登记、通知页签）
-    m_pCpkSettings->setCommitFn([this](const QString& strText, const QString& strMergeKey, const CpkSettingsPanel::WriteFn& fnWrite, QString* pWhy) {
-        return commitCpkStep(strText, strMergeKey, fnWrite, pWhy);   // 20261109 ZJH 交回写成没有
-    });
-    // 20261109 ZJH 添加的候选：数据层见过的（记录库里 + 来过的件）并上最近一次的检查项（试跑 / 产线）
-    m_pCpkSettings->setCandidatesFn([this](const QString& strStation) {
-        QVector<CpkSeenItem> vec = m_pCpkStore ? m_pCpkStore->seenItems(strStation) : QVector<CpkSeenItem>();   // 20261109 ZJH 数据层见过的
-        QVector<CpkSeenItem> vecLatest;                        // 20261109 ZJH 最近一次的
-        for (const abi::CheckItem& c : latestCheckItems(strStation)) vecLatest.push_back(CpkSeenItem{c.strNode, c.strName, c.strUnit});   // 20261109 ZJH 逐项
-        cpkMergeSeen(&vec, vecLatest);                         // 20261109 ZJH 并起来（去重）
-        return vec;                                            // 20261109 ZJH 交回
-    });
+    wireCpkSettings(m_pCpkSettings);                          // 20261109 ZJH 改一步经本窗口提交（权限、撤销登记、通知页签）、候选（P2 起三类）
+    // 20261109 ZJH CPK 统计 P2：对位工位那一块（同一个类的另一个实例）——接了六步页后换父进「④ 闭环试对」页底；之前藏在中央区
+    m_pCpkSettingsAsm = new CpkSettingsPanel(m_solution, m_pPanelHost);
+    m_pCpkSettingsAsm->setObjectName(QStringLiteral("cpkSettingsPanelAsm"));   // 20261109 ZJH 用例按名字找（与检测那一块分开）
+    m_pCpkSettingsAsm->hide();                                // 20261109 ZJH 先藏起
+    wireCpkSettings(m_pCpkSettingsAsm);                       // 20261109 ZJH 同一套提交与候选
     // 20261022 ZJH 界面 P1-b：报警 / 日志 / 历史三块原来以窗口为父、从没换到中央区——Q14a 改成自由摆放之后（只 setGeometry、不换父），
     // 把它们摆上屏会按窗口坐标落位、整体偏上偏左（被顶栏的高度错开）；出厂都不上屏所以一直没人看见。与其余面板同一条纪律：换父到中央区、先藏起
     for (QWidget* w : {static_cast<QWidget*>(m_pAlarmPanel), static_cast<QWidget*>(m_pLogPanel),
@@ -805,6 +799,7 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // 20261109 ZJH CPK 统计 P1：换了方案 / 配方（统计项、规格都可能换了）——页签按新方案从记录库异步回填，设置页按新方案重读
     if (m_pCpkStore) m_pCpkStore->reload();
     if (m_pCpkSettings) m_pCpkSettings->refresh();
+    if (m_pCpkSettingsAsm) m_pCpkSettingsAsm->refresh();   // 20261109 ZJH P2：对位那一块同样按新方案重读
 
     // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
     // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
@@ -2272,6 +2267,54 @@ void RunWindow::requestCalibration(const QString& strStation) {
 void RunWindow::syncCpk() {
     if (m_pCpkStore) m_pCpkStore->syncFromSolution();   // 20261109 ZJH 页签跟上
     if (m_pCpkSettings) m_pCpkSettings->syncFromSolution();   // 20261109 ZJH 设置页跟上（真变了才重填：改参数也走这里，别冲掉添加下拉里正选着的）
+    if (m_pCpkSettingsAsm) m_pCpkSettingsAsm->syncFromSolution();   // 20261109 ZJH P2：对位那一块同样跟上
+}
+
+// 20261109 ZJH CPK 统计 P2：一块 CPK 设置接上本窗口的提交与候选（见头文件）
+void RunWindow::wireCpkSettings(CpkSettingsPanel* pPanel) {
+    if (!pPanel) return;   // 20261109 ZJH 没有：不接
+    // 20261109 ZJH 改一步经本窗口提交（权限、撤销登记、通知页签）
+    pPanel->setCommitFn([this](const QString& strText, const QString& strMergeKey, const CpkSettingsPanel::WriteFn& fnWrite, QString* pWhy) {
+        return commitCpkStep(strText, strMergeKey, fnWrite, pWhy);   // 20261109 ZJH 交回写成没有
+    });
+    pPanel->setCandidatesFn([this](const QString& strStation) { return cpkCandidates(strStation); });   // 20261109 ZJH 添加的候选（三类）
+}
+
+// 20261109 ZJH CPK 统计 P2：一块 CPK 设置跟着这个工位、按权限设只读（同上下限总表的口径）
+void RunWindow::syncCpkSettingsStation(CpkSettingsPanel* pPanel, const QString& strStation) {
+    if (!pPanel) return;   // 20261109 ZJH 没有：不做
+    pPanel->setStation(strStation);                                          // 20261109 ZJH 换工位（同一个不重填）
+    const bool bCanEdit = PermGuard::instance().can(Capability::EditParams);  // 20261109 ZJH 有没有改参数权限
+    pPanel->setReadOnly(!bCanEdit, bCanEdit ? QString() : tr("没有「改参数」权限：CPK 统计项与规格只能看"));   // 20261109 ZJH 只读与原因
+}
+
+// 20261109 ZJH CPK 统计 P2：这个工位可加的取值（见头文件）
+QVector<CpkSeenItem> RunWindow::cpkCandidates(const QString& strStation) const {
+    // 20261109 ZJH ① 检查项：数据层见过的（记录库里 + 来过的件）并上最近一次的（试跑 / 产线）
+    QVector<CpkSeenItem> vec = m_pCpkStore ? m_pCpkStore->seenItems(strStation) : QVector<CpkSeenItem>();   // 20261109 ZJH 数据层见过的
+    QVector<CpkSeenItem> vecLatest;                        // 20261109 ZJH 最近一次的
+    for (const abi::CheckItem& c : latestCheckItems(strStation)) vecLatest.push_back(CpkSeenItem{c.strNode, c.strName, c.strUnit});   // 20261109 ZJH 逐项
+    cpkMergeSeen(&vec, vecLatest);                         // 20261109 ZJH 并起来（去重）
+    const vision::StationDef* pDef = m_solution.station(strStation);   // 20261109 ZJH 方案里的这个工位
+    if (!pDef) return vec;                                 // 20261109 ZJH 工位不在：只有检查项
+    // 20261109 ZJH ② 对位结果键：对位工位每件都存（产品偏差 / 复检偏差 / 贴合残差）
+    if (vision::isAssemblyStation(*pDef)) {
+        for (const QString& strKey : vision::cpkAsmKeys()) {   // 20261109 ZJH 九个固定键
+            vec.push_back(CpkSeenItem{QString(), strKey, vision::cpkAsmKeyUnit(strKey), vision::CpkKind::Assembly, vision::cpkAsmKeyName(strKey)});   // 20261109 ZJH 显示键的显示名
+        }
+    }
+    // 20261109 ZJH ③ 工具字段：流程里各节点的数值输出（注册表的输出规格；结果表的键 = 节点.字段）——单值的整数 / 浮点，不含 ok / err（判定与错误码不是测量值）
+    for (const vision::FlowNode& node : pDef->flow.nodes) {   // 20261109 ZJH 按节点先后
+        for (const abi::FieldDesc& f : m_registry.outputFields(node.strType)) {   // 20261109 ZJH 这个节点的输出
+            const bool bNumber = f.nType == QMetaType::Double || f.nType == QMetaType::Float || f.nType == QMetaType::Int || f.nType == QMetaType::UInt
+                                 || f.nType == QMetaType::LongLong || f.nType == QMetaType::ULongLong || f.nType == QMetaType::Short || f.nType == QMetaType::UShort;   // 20261109 ZJH 是数
+            if (!bNumber || f.bMultiRow || f.nElemType != 0) continue;   // 20261109 ZJH 不是单值的数：随件落盘只认单值
+            if (f.strName == QLatin1String(abi::kFieldOk) || f.strName == QLatin1String("err")) continue;   // 20261109 ZJH 判定 / 错误码不是测量值
+            const QString strDisp = node.strName + QStringLiteral(" · ") + trToolField(f.strDisplay.isEmpty() ? f.strName : f.strDisplay);   // 20261109 ZJH 「节点 · 字段显示名」（按界面语言）
+            vec.push_back(CpkSeenItem{node.strName, f.strName, f.strUnit, vision::CpkKind::ToolField, strDisp});   // 20261109 ZJH 收一个
+        }
+    }
+    return vec;   // 20261109 ZJH 交回
 }
 
 // 20261109 ZJH CPK 统计 P1：设置页的一步（见头文件）
@@ -2306,7 +2349,15 @@ void RunWindow::openCpkSettings(const QString& strStation) {
     // 20261109 ZJH 要去的工位：给了且在方案里就切过去（编辑器的草稿仲裁照旧：脏了会问）
     if (!strStation.isEmpty() && m_solution.station(strStation) && m_pFlowEditor->currentStation() != strStation) m_pFlowEditor->openStation(strStation, QString());
     if (!m_bInspectionLayout) {   // 20261109 ZJH 不是检测排法（对位工位）：没有判定页
-        m_pFooter->showHint(tr("CPK 统计项在检测工位「判定」页下面改：先在左栏选一个检测工位"), 5000);   // 20261109 ZJH 说去哪
+        // 20261109 ZJH CPK 统计 P2：对位工位——六步页「④ 闭环试对」、展开页底的 CPK 统计项（对位结果出在这一步的计算与复检）
+        if (m_pAsmWizard && m_pAsmRail && m_pCpkSettingsAsm && m_pCpkSettingsAsm->parentWidget() && m_pAsmWizard->isAncestorOf(m_pCpkSettingsAsm)) {
+            if (m_bAsmNodeView) setAsmNodeView(false);                    // 20261109 ZJH 正看着某个工步的工作区：先退回六步页
+            m_pAsmWizard->goToStep(AsmStep::Loop);                        // 20261109 ZJH 去 ④（宿主下一拍按这一步重摆中间）
+            syncCpkSettingsStation(m_pCpkSettingsAsm, m_pAsmWizard->station());   // 20261109 ZJH 跟着六步页此刻的对位工位
+            m_pCpkSettingsAsm->setExpanded(true);                         // 20261109 ZJH 展开 CPK 统计项
+            return;
+        }
+        m_pFooter->showHint(tr("CPK 统计项在检测工位「判定」页、对位工位「④ 闭环试对」页下面改"), 5000);   // 20261109 ZJH 说去哪（没接六步页）
         return;
     }
     onStepClicked(InspectStep::Judge);   // 20261109 ZJH 开「判定」页（总表与 CPK 设置按此刻的工位重建）
@@ -2871,6 +2922,8 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
         m_pAsmRail->hide();                            // 20261103 ZJH 先藏起（调机态装配排法才摆）
     }
     pPage->setTrunkRail(m_pAsmRail);   // 20261103 ZJH 交给六步页驱动
+    // 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置换父进「④ 闭环试对」页底（缺省收起，只占一行；同检测工位挂在「判定」页底）
+    if (m_pCpkSettingsAsm) pPage->setLoopFootBlock(m_pCpkSettingsAsm);
     connect(m_pAsmRail, &AsmTrunkRail::viewModeRequested, this, &RunWindow::setAsmCanvas, Qt::UniqueConnection);   // 20261104 ZJH P5-3「主干 | 画布」
     // 20261104 ZJH P5-3 点了主干卡：正看着某个节点的工作区就退回来——同一步时六步页不发「换了一步」（从 ④ 关键参数卡 / 画布进的节点，点 ④ 的卡要能回来）。
     // 排队：六步页先按卡去那一步（换了步时它那一声先到、已退回来，这里就不再动）
@@ -5322,6 +5375,8 @@ void RunWindow::placeSetupCenter(bool bForce) {
         QScopedValueRollback<bool> openGuard(m_bOpeningAsm, true);   // 20261104 ZJH 评审 1：换工位会先生效上一个工位的改动，那一跳的重铺不在这里面摆
         m_pAsmWizard->openStation(strStation);
     }
+    // 20261109 ZJH CPK 统计 P2：④ 页底的 CPK 设置跟着这个对位工位（同一个不重填）、按「改参数」权限设只读
+    syncCpkSettingsStation(m_pCpkSettingsAsm, strStation);
     if (m_bCenterRedo) {            // 20261104 ZJH 上面那一跳重铺过：部件可能被摘下、左栏可能换过——按此刻强制重摆一次（这一次同工位不再生效什么）
         m_bCenterRedo = false;
         m_bHeldForce = true;
@@ -5777,11 +5832,7 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
     if (m_pLimitRefreshTimer) m_pLimitRefreshTimer->stop();     // 20261102 ZJH 排着的那一次不用了：这一回已按此刻的数据建
     const QString strStation = currentStation();  // 20261031 ZJH 按当前选中的工位建表
     // 20261109 ZJH CPK 统计 P1：判定页底的 CPK 设置跟着这个工位（同一个不重填）；没有改参数权限只读（同上下限总表的口径）
-    if (m_pCpkSettings) {
-        m_pCpkSettings->setStation(strStation);                                  // 20261109 ZJH 换工位
-        const bool bCanEdit = PermGuard::instance().can(Capability::EditParams);  // 20261109 ZJH 有没有改参数权限
-        m_pCpkSettings->setReadOnly(!bCanEdit, bCanEdit ? QString() : tr("没有「改参数」权限：CPK 统计项与规格只能看"));   // 20261109 ZJH 只读与原因
-    }
+    syncCpkSettingsStation(m_pCpkSettings, strStation);   // 20261109 ZJH P2：抽成一处（对位那一块同一套）
     const vision::StationDef* pDef = m_solution.station(strStation);  // 20261031 ZJH 方案里的这个工位
     if (!pDef) {  // 20261031 ZJH 工位不在方案里
         m_pLimitSheet->setRows(strStation, {}, tr("方案里没有这个工位"));      // 20261031 ZJH 空表并说明原因

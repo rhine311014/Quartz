@@ -9,6 +9,7 @@
 #include <QBrush>             // 20261109 ZJH 行的字色读回
 #include <QComboBox>
 #include <QCoreApplication>   // 20261109 ZJH 匿名空间里的帮手函数用 translate
+#include <QDateTime>          // 20261109 ZJH P2：工具字段从几点起有数据
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -64,7 +65,8 @@ CpkPanel::CpkPanel(CpkStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     pTop->addStretch(1);                                            // 20261109 ZJH 余宽推开
     m_pBtnSettings = new QPushButton(tr("设置…"), this);            // 20261109 ZJH 「设置…」
     m_pBtnSettings->setObjectName(QStringLiteral("cpkSettings"));   // 20261109 ZJH 用例按名字找
-    m_pBtnSettings->setToolTip(tr("统计哪几项、本配方的规格与门槛：进调机态，在检测工位「判定」页下面改"));   // 20261109 ZJH 悬停说去哪
+    // 20261109 ZJH 悬停说去哪（P2：对位工位挂在「④ 闭环试对」页下面）
+    m_pBtnSettings->setToolTip(tr("统计哪几项、本配方的规格与门槛：进调机态改——检测工位在「判定」页下面，对位工位在「④ 闭环试对」页下面"));
     pTop->addWidget(m_pBtnSettings);                                // 20261109 ZJH 右上
     pLay->addLayout(pTop);                                          // 20261109 ZJH 顶行在最上
     m_pNote = new QLabel(this);                                     // 20261109 ZJH 状态小字
@@ -91,7 +93,8 @@ CpkPanel::CpkPanel(CpkStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     m_pTable->setColumnHidden(static_cast<int>(Column::Station), true);   // 20261109 ZJH 工位列先藏（多工位才露）
     m_pStack->addWidget(m_pTable);                                  // 20261109 ZJH 第 0 页：表
     m_pEmpty = new EmptyState(m_pStack);                            // 20261109 ZJH 空状态
-    m_pEmpty->setContent(QString::fromLatin1(icons::kTable), tr("还没有统计项"), tr("在调机态检测工位「判定」页下面的「CPK 统计项」里添加"));   // 20261109 ZJH 说去哪加
+    // 20261109 ZJH 说去哪加（P2：对位工位在「④ 闭环试对」页下面）
+    m_pEmpty->setContent(QString::fromLatin1(icons::kTable), tr("还没有统计项"), tr("在调机态检测工位「判定」页、对位工位「④ 闭环试对」页下面的「CPK 统计项」里添加"));
     m_pStack->addWidget(m_pEmpty);                                  // 20261109 ZJH 第 1 页：空状态
     pLay->addWidget(m_pStack, 1);                                   // 20261109 ZJH 吃满余下高度
 
@@ -147,22 +150,28 @@ void CpkPanel::refresh() {
         const bool bHasData = r.n > 0;                      // 20261109 ZJH 有没有值
         QString strName = row.item.displayName();           // 20261109 ZJH 统计项名
         if (!row.item.strUnit.isEmpty()) strName += QStringLiteral(" (") + row.item.strUnit + QLatin1Char(')');   // 20261109 ZJH 带单位
+        // 20261109 ZJH P2：工具字段只存选进来之后的件——还没有数据时状态写「从 HH:MM 起有数据」（不让人以为库里该有却读不到）
+        const bool bFieldSince = row.item.eKind == vision::CpkKind::ToolField && row.item.nSinceMs > 0;   // 20261109 ZJH 工具字段且知道从几点起
+        const QString strSince = bFieldSince ? QDateTime::fromMSecsSinceEpoch(row.item.nSinceMs).toString(QStringLiteral("HH:mm")) : QString();   // 20261109 ZJH 几点起
+        const QString strStatus = (r.eStatus == CpkStatus::NoData && bFieldSince) ? tr("从 %1 起有数据").arg(strSince) : cpkStatusText(r.eStatus);   // 20261109 ZJH 状态格的字
         // 20261109 ZJH 八格的字（没有值的数字格写「—」）
         const QStringList lstText{row.item.strStation, strName, QString::number(r.n),
                                   bHasData ? numText(r.dMean) : QStringLiteral("—"),
                                   r.n >= 2 ? numText(r.dSigmaWithin) : QStringLiteral("—"),
-                                  indexText(r.bHasCpk, r.dCpk), indexText(r.bHasPpk, r.dPpk), cpkStatusText(r.eStatus)};
+                                  indexText(r.bHasCpk, r.dCpk), indexText(r.bHasPpk, r.dPpk), strStatus};
         // 20261109 ZJH 这一行的字色：低于门槛 NG 色、样本少次要字色、规格无效琥珀；别的跟主题缺省
         QColor col;   // 20261109 ZJH 无效色 = 不设
         if (r.eStatus == CpkStatus::BelowTarget) col = t.colorNgText;        // 20261109 ZJH 标红
         else if (r.eStatus == CpkStatus::FewSamples) col = t.colorTextDim;  // 20261109 ZJH 灰色（不标红）
         else if (r.eStatus == CpkStatus::BadSpec) col = t.colorWarnText;    // 20261109 ZJH 规格无效：提示色
         // 20261109 ZJH 悬停：整体 σ、Cp、Pp、最小 / 最大、超规格数、规格与门槛（现场抄数在这里）
-        const QString strTip = tr("Cp %1 · Pp %2 · 整体 σ %3\n最小 %4 · 最大 %5 · 超规格 %6\n规格 [%7, %8] · 门槛 %9")
-                                   .arg(indexText(r.bHasCp, r.dCp), indexText(r.bHasPp, r.dPp), r.n >= 2 ? numText(r.dSigmaOverall) : QStringLiteral("—"),
-                                        bHasData ? numText(r.dMin) : QStringLiteral("—"), bHasData ? numText(r.dMax) : QStringLiteral("—"))
-                                   .arg(r.nOutOfSpec)
-                                   .arg(specSideText(row.spec.hasLsl(), row.spec.dLsl), specSideText(row.spec.hasUsl(), row.spec.dUsl), QString::number(row.spec.dTarget, 'f', 2));
+        QString strTip = tr("Cp %1 · Pp %2 · 整体 σ %3\n最小 %4 · 最大 %5 · 超规格 %6\n规格 [%7, %8] · 门槛 %9")
+                             .arg(indexText(r.bHasCp, r.dCp), indexText(r.bHasPp, r.dPp), r.n >= 2 ? numText(r.dSigmaOverall) : QStringLiteral("—"),
+                                  bHasData ? numText(r.dMin) : QStringLiteral("—"), bHasData ? numText(r.dMax) : QStringLiteral("—"))
+                             .arg(r.nOutOfSpec)
+                             .arg(specSideText(row.spec.hasLsl(), row.spec.dLsl), specSideText(row.spec.hasUsl(), row.spec.dUsl), QString::number(row.spec.dTarget, 'f', 2));
+        // 20261109 ZJH P2：工具字段在悬停末尾补一句从几点起有数据（日期也带上：跨天看得出）
+        if (bFieldSince) strTip += QLatin1Char('\n') + tr("工具输出：从 %1 起有数据").arg(QDateTime::fromMSecsSinceEpoch(row.item.nSinceMs).toString(QStringLiteral("MM-dd HH:mm")));
         for (int c = 0; c < kColCount; ++c) {               // 20261109 ZJH 逐格
             QTableWidgetItem* pItem = m_pTable->item(i, c);   // 20261109 ZJH 已有的格子
             if (!pItem) {                                   // 20261109 ZJH 没有：建一个

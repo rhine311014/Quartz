@@ -1355,8 +1355,23 @@ QWidget* AsmWizardPage::buildLoopPage() {
     pV->addWidget(m_pTeachRow);                 // 20261031 ZJH 加进页面
     // 20261106 ZJH 现场简化 P4（用户 11-06「试跑也撤掉，按钮太多现场都分不清」）：试跑一行去掉——对位让 PLC 发「计算」/「全流程」试，模板在模板页「测试」
     pV->addStretch(1);  // 20261031 ZJH 余下的高推到下面
+    m_pLoopLay = pV;    // 20261109 ZJH CPK 统计 P2：记下这一页的竖排（宿主给的页底那一块插在弹簧之前）
     for (QAbstractSpinBox* p : pPage->findChildren<QAbstractSpinBox*>()) guardWheel(p);   // 20261103 ZJH 数框不吃滚轮（同 ①）
     return pPage;  // 20261103 ZJH 交给页栈
+}
+
+// 20261109 ZJH CPK 统计 P2：④ 页底一块（见头文件）
+void AsmWizardPage::setLoopFootBlock(QWidget* pFoot) {
+    if (pFoot == m_pLoopFoot) return;              // 20261109 ZJH 同一个：不动
+    if (m_pLoopFoot && m_pLoopLay) {               // 20261109 ZJH 有旧的
+        m_pLoopLay->removeWidget(m_pLoopFoot);     // 20261109 ZJH 摘下
+        m_pLoopFoot->hide();                       // 20261109 ZJH 藏起
+    }
+    m_pLoopFoot = pFoot;                           // 20261109 ZJH 记下
+    if (!pFoot || !m_pLoopLay) return;             // 20261109 ZJH 清空 / 页还没建：到此为止
+    pFoot->setParent(m_pLoopLay->parentWidget());  // 20261109 ZJH 换父进 ④ 页（普通部件，没有原生窗口）
+    m_pLoopLay->insertWidget(m_pLoopLay->count() - 1, pFoot, 0);   // 20261109 ZJH 插在末尾弹簧之前、不伸缩（拾取示教下面）
+    pFoot->show();                                 // 20261109 ZJH 露出（页本身藏着时它跟着不可见）
 }
 
 // 20261103 ZJH P5 ⑥ 运行：还差什么 / 全部就绪、精度体检（阶段板与工步追踪由运行画面摆在这一页下面，不在本页里）

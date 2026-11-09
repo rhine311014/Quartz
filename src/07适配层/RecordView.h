@@ -3,6 +3,7 @@
 #include "DisplayPack.h"
 #include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：vecExposed 的元素类型（轻头文件）
 #include "Frame.h"
+#include <QMap>            // 20261109 ZJH CPK 统计 P2：mapVals
 #include <QMetaType>
 #include <QString>
 #include <QVector>         // 20261015 ZJH Q13c-T2：vecExposed
@@ -50,6 +51,10 @@ struct RecordView {
         std::shared_ptr<const DisplayImage> pReduced;    // 20261026 ZJH 缩图（缩失败为空）
     };
     QVector<PeerImage>                         vecPeers;  // 20261031 ZJH 同组其它相机的显示图
+    // 20261109 ZJH CPK 统计 P2：发布那一刻的墙钟（RunRecord::nWallMs 原样；库里 ts_ms 就是它）——页签按「时刻 + 运行序号」认件，回填与来件交界去重。尾部追加
+    qint64                                     nWallMs = 0;
+    // 20261109 ZJH CPK 统计 P2：这一件随件落盘的数（RunRecord::mapVals 原样，隐式共享）——页签的工具字段 / 对位结果统计项按键取值。尾部追加
+    QMap<QString, double>                      mapVals;
 };
 
 // 20260903 ZJH 节流器给界面的计数快照：nPass 判定口径，nNotOk = 有帧、未中止、判定不通过

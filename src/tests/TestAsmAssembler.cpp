@@ -89,6 +89,85 @@ TEST_CASE("Q1-11 图像级全流程: N = 1 / 2 / 4（每点一台相机管目标
     }
 }
 
+// 20261109 ZJH CPK 统计 P2（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §4「P2 定」）：对位工位每件的记录带着自己的对位数（随件落盘 → runs.vals）——
+// 「计算」那一件带产品偏差 P（= 中枢回的 poseDev），不带复检的；超容差判 NG 的「复检」带复检偏差、不带贴合残差；OK 的「全流程」两样都带、与中枢的残差环最后一个相等、不带 P。
+// 走真图像链（虚拟场景 → 位置工位 → 主干），数是工位线程从同一张结果表抄的，与中枢回给 PLC 的逐位相等
+TEST_CASE("CPK2 assembly station: each part's record carries its own alignment numbers — product offset on a compute, recheck deviation on every recheck, fit residual only on an OK one") {
+    ImageRig rig(2);
+    rig.start();
+    const QString strSt = QStringLiteral("装配1");
+    quartz::vision::StationRunner* pRunner = rig.pSa->runner(strSt);
+    REQUIRE(pRunner != nullptr);
+    CHECK(pRunner->fixedRecordValues() == asmRecordValueSpecs());   // 20261109 ZJH 组合根注入了对位的固定组
+    QMutex m;                                         // 20261109 ZJH 护下面的记录表（工位线程写、测试线程读）
+    QVector<quartz::vision::RunRecord> vecRecs;       // 20261109 ZJH 装配1 发布的记录
+    rig.pSa->setPublisher([&m, &vecRecs, strSt](const quartz::vision::RunRecord& r) {
+        if (r.strStation != strSt) return;            // 20261109 ZJH 位置工位的记录不要
+        quartz::vision::RunRecord c = r;
+        c.pFrame.reset();                             // 20261109 ZJH 不囤帧
+        QMutexLocker l(&m);
+        vecRecs << c;
+    });
+    // 20261109 ZJH 等某一轮的记录（发布排在回复之后：中枢回了，记录可能还差一拍）
+    const auto recOf = [&m, &vecRecs](quint64 nSeq) {
+        quartz::vision::RunRecord got;
+        const bool bFound = waitFor([&] {
+            QMutexLocker l(&m);
+            for (const quartz::vision::RunRecord& r : vecRecs) {
+                if (r.nRunSeq == nSeq) { got = r; return true; }
+            }
+            return false;
+        }, 10000);
+        REQUIRE(bFound);
+        return got;
+    };
+    const QString kDx = QString::fromLatin1(quartz::vision::kCpkAsmDx), kDy = QString::fromLatin1(quartz::vision::kCpkAsmDy), kDt = QString::fromLatin1(quartz::vision::kCpkAsmDtheta);
+    const QString kRx = QString::fromLatin1(quartz::vision::kCpkAsmRckDx), kRy = QString::fromLatin1(quartz::vision::kCpkAsmRckDy), kRd = QString::fromLatin1(quartz::vision::kCpkAsmRckDd);
+    const QString kSx = QString::fromLatin1(quartz::vision::kCpkAsmResX), kSy = QString::fromLatin1(quartz::vision::kCpkAsmResY), kSt = QString::fromLatin1(quartz::vision::kCpkAsmResTheta);
+    // 20261109 ZJH ① 拍目标、拍对象、计算：放偏 (0.2, −0.15, 0.5°) 的来料——这一件带产品偏差 P
+    rig.fire(AsmAction::Target);
+    rig.fire(AsmAction::Object);
+    const AsmCompletion cC = rig.fire(AsmAction::Compute);
+    INFO("计算：", cC.strErr.toStdString());
+    REQUIRE(cC.bOk);
+    REQUIRE(cC.bHasDev);
+    const quartz::vision::RunRecord rC = recOf(cC.nRunSeq);
+    CHECK(rC.mapVals.value(kDx) == cC.poseDev.dX);   // 20261109 ZJH 同一张结果表抄的：逐位相等
+    CHECK(rC.mapVals.value(kDy) == cC.poseDev.dY);
+    CHECK(rC.mapVals.value(kDt) == cC.poseDev.dDeg);
+    CHECK(std::fabs(rC.mapVals.value(kDx)) > 0.05);  // 20261109 ZJH 真是来料偏差（放偏 0.2 mm 量级），不是零
+    CHECK_FALSE(rC.mapVals.contains(kRx));           // 20261109 ZJH 计算不跑复检
+    CHECK_FALSE(rC.mapVals.contains(kSx));
+    // 20261109 ZJH ② 不走位直接复检：残差就是来料偏差、超容差判 NG——复检偏差记、贴合残差不记
+    const AsmCompletion cR = rig.fire(AsmAction::Recheck);
+    INFO("复检：", cR.strErr.toStdString());
+    CHECK_FALSE(cR.bOk);
+    CHECK(cR.eErr == AsmErr::RecheckOutOfTol);
+    REQUIRE(cR.bHasDev);
+    const quartz::vision::RunRecord rR = recOf(cR.nRunSeq);
+    CHECK_FALSE(rR.bOk);
+    CHECK(rR.mapVals.value(kRx) == cR.poseDev.dX);
+    CHECK(rR.mapVals.value(kRy) == cR.poseDev.dY);
+    CHECK(rR.mapVals.value(kRd) == cR.poseDev.dDeg);
+    CHECK_FALSE(rR.mapVals.contains(kSx));           // 20261109 ZJH NG 件：没有贴合残差
+    CHECK_FALSE(rR.mapVals.contains(kDx));           // 20261109 ZJH 复检不跑判定工步
+    // 20261109 ZJH ③ 全流程收敛、复检 OK：复检偏差与贴合残差都记、相等，且就是中枢残差环的最后一个；没有 P（闭环里的不记）
+    const AsmCompletion cF = rig.fire(AsmAction::Full);
+    INFO("全流程：", cF.strErr.toStdString());
+    REQUIRE(cF.bOk);
+    REQUIRE(cF.bHasDev);
+    const quartz::vision::RunRecord rF = recOf(cF.nRunSeq);
+    CHECK(rF.mapVals.value(kRx) == cF.poseDev.dX);
+    CHECK(rF.mapVals.value(kSx) == cF.poseDev.dX);
+    CHECK(rF.mapVals.value(kSy) == cF.poseDev.dY);
+    CHECK(rF.mapVals.value(kSt) == cF.poseDev.dDeg);
+    const QVector<quartz::align::Pose> vecRes = rig.pAsm->hub(strSt)->residualHistory();
+    REQUIRE(vecRes.size() == 1);                     // 20261109 ZJH 中枢的残差环只收了这一个（NG 的复检不进）
+    CHECK(rF.mapVals.value(kSx) == vecRes.last().dX);
+    CHECK_FALSE(rF.mapVals.contains(kDx));
+    CHECK(rF.mapVals.size() == 6);                   // 20261109 ZJH 复检偏差三个 + 贴合残差三个
+}
+
 TEST_CASE("Q1-11 组合根: 主干被改过的方案装配期点名拒绝；位置工位不在方案里点名拒绝") {
     ImageRig rig(1);
     // 20261010 ZJH 删掉复检（20261011 ZJH Q2a-T5：按名字删——标定段接在复检后面，最后一个已不是复检）

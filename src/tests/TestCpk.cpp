@@ -7,6 +7,8 @@
 //   · 改规格要能撤销，又不能因为它重装整条线（撤 / 重做只差 CPK 键时不算结构）；
 //   · 页签的数据层：最近 N 件的窗口、今天零点的窗口、回填途中来的件接在库数据后面、改规格当场重算。
 // 用例名以「CPK1 」开头（ASCII，变异脚本按它过滤）
+// 20261109 ZJH P2 加「CPK2 」开头的：三类取值（检查项 / 工具字段 / 对位结果）、随件落盘的数（抄值口径、选中组）、方案的「统计项变了」回调、
+// 页签按件的墙钟认件（今天窗口）、回填与来件交界不丢不重
 #include <doctest/doctest.h>
 
 #include "CpkConfig.h"     // 被测：统计项 / 规格
@@ -16,7 +18,9 @@
 #include "PluginHost.h"    // 真算子注册表（合成要按规格补参数）
 #include "RecipeDoc.h"     // 合成 / 存盘 / 装载
 #include "RecordView.h"    // 运行时的一件
+#include "ResultTable.h"   // 20261109 ZJH P2：随件落盘的数从结果表抄
 #include "Solution.h"
+#include "StationRunner.h" // 20261109 ZJH P2 被测：captureRecordValues
 #include "ToolRegistry.h"
 #include "UndoSession.h"   // 撤销
 
@@ -644,4 +648,242 @@ TEST_CASE("CPK1 CpkStore backfill: the fetch runs off the UI thread with the ran
     });
     REQUIRE(waitIdle(store));
     CHECK(store.lastError() == QStringLiteral("盘掉了"));
+}
+
+// ============================================================================
+// 20261109 ZJH CPK 统计 P2：三类取值、随件落盘的数、方案回调、页签数据层（对位 / 工具字段、交界不丢不重）
+// ============================================================================
+
+namespace {
+// 20261109 ZJH 一条别的种类的统计项
+CpkItem kindItem(const QString& strId, CpkKind eKind, const QString& strNode, const QString& strKey) {
+    CpkItem it = cpkItem(strId, QStringLiteral("S1"), strNode, strKey);   // 20261109 ZJH 先按检查项造
+    it.eKind = eKind;                                                      // 20261109 ZJH 换种类
+    return it;
+}
+// 20261109 ZJH 带墙钟与运行序号的一件（认得出是哪一件）
+RecordView keyedView(const QString& strStation, qint64 nWallMs, quint64 nSeq, const QVector<abi::CheckItem>& vecItems, const QMap<QString, double>& mapVals = {}) {
+    RecordView v = view(strStation, vecItems);   // 20261109 ZJH 先按 P1 造
+    v.nWallMs = nWallMs;                         // 20261109 ZJH 墙钟
+    v.nRunSeq = nSeq;                            // 20261109 ZJH 运行序号
+    v.mapVals = mapVals;                         // 20261109 ZJH 随件落盘的数
+    return v;
+}
+}   // namespace
+
+TEST_CASE("CPK2 three kinds: check items come from items, tool fields by node.field and assembly keys by key from vals; null / NaN skipped; a check item never takes a vals value") {
+    const QVector<CpkItem> vecItems{cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("卡尺"), QStringLiteral("width")),   // 20261109 ZJH 检查项（同名）
+                                    kindItem(QStringLiteral("cF"), CpkKind::ToolField, QStringLiteral("卡尺"), QStringLiteral("width")),
+                                    kindItem(QStringLiteral("cX"), CpkKind::Assembly, QString(), QStringLiteral("asm.dx")),
+                                    kindItem(QStringLiteral("cR"), CpkKind::Assembly, QString(), QStringLiteral("asm.res.x"))};
+    // 20261109 ZJH items：检查项本身 + 两条名字恰好像 vals 键的检查项（只能喂检查项类：工具字段 / 对位类不认 items）
+    const QString strItems = QStringLiteral(R"([{"n":"卡尺","i":"width","v":1.5,"ok":1},{"n":"卡尺","i":"卡尺.width","v":8,"ok":1},{"n":"别处","i":"asm.dx","v":7,"ok":1}])");
+    // 20261109 ZJH vals：工具字段键、对位键、一个 null、一个只叫 width 的键（不是 节点.字段：谁都不认）
+    const QString strVals = QStringLiteral(R"({"卡尺.width":2.5,"asm.dx":0.01,"asm.res.x":null,"width":9})");
+    QVector<CpkSeenItem> vecSeen;
+    const QVector<QVector<double>> out = cpkValuesOfRow(strItems, strVals, vecItems, &vecSeen);
+    REQUIRE(out.size() == 4);
+    CHECK(out.at(0) == QVector<double>{1.5});    // 20261109 ZJH 检查项只从 items 来
+    CHECK(out.at(1) == QVector<double>{2.5});    // 20261109 ZJH 工具字段按 节点.字段
+    CHECK(out.at(2) == QVector<double>{0.01});   // 20261109 ZJH 对位键按键
+    CHECK(out.at(3).isEmpty());                  // 20261109 ZJH null 跳过
+    REQUIRE(vecSeen.size() == 3);                // 20261109 ZJH 只记检查项（items 里的三条）
+    CHECK(vecSeen.at(0).eKind == CpkKind::CheckItem);
+    // 20261109 ZJH 运行时那一路同口径（NaN 跳过；检查项里像 vals 键的名字同样不喂另两类）
+    const QMap<QString, double> mapVals{{QStringLiteral("卡尺.width"), 2.5}, {QStringLiteral("asm.dx"), 0.01},
+                                        {QStringLiteral("asm.res.x"), std::numeric_limits<double>::quiet_NaN()}, {QStringLiteral("width"), 9.0}};
+    CHECK(cpkValuesOfRecord({chk(QStringLiteral("卡尺"), QStringLiteral("width"), 1.5), chk(QStringLiteral("卡尺"), QStringLiteral("卡尺.width"), 8.0),
+                             chk(QStringLiteral("别处"), QStringLiteral("asm.dx"), 7.0)}, mapVals, vecItems) == out);
+    CHECK(cpkValuesOfVals(mapVals, vecItems).at(0).isEmpty());   // 20261109 ZJH 检查项不吃 vals
+    // 20261109 ZJH 坏的 / 不是对象的 vals：全空，不崩
+    CHECK(cpkValuesOfValsJson(QStringLiteral("{bad"), vecItems) == QVector<QVector<double>>(4));
+    CHECK(cpkValuesOfValsJson(QStringLiteral("[1,2]"), vecItems) == QVector<QVector<double>>(4));
+    CHECK(cpkValuesOfValsJson(QString(), vecItems) == QVector<QVector<double>>(4));
+}
+
+TEST_CASE("CPK2 item JSON and keys: since round-trips, assembly items show the key's display name and unit, field specs come from tool-field items only and once per key") {
+    CpkItem f = kindItem(QStringLiteral("c1"), CpkKind::ToolField, QStringLiteral("卡尺"), QStringLiteral("width"));
+    f.nSinceMs = 1762650000123LL;
+    const QJsonObject o = f.toJson();
+    CHECK(o.value(QStringLiteral("since")).toDouble() == 1762650000123.0);   // 20261109 ZJH 按数写
+    CpkItem back;
+    REQUIRE(CpkItem::fromJson(o, &back));
+    back.strStation = f.strStation;
+    CHECK(back == f);
+    CHECK(back.nSinceMs == 1762650000123LL);
+    CHECK_FALSE(cpkItem(QStringLiteral("c2"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径")).toJson().contains(QStringLiteral("since")));   // 20261109 ZJH P1 的条目逐字不变
+    // 20261109 ZJH 对位键：九个、按显示先后；显示名与单位
+    CHECK(cpkAsmKeys() == QStringList{QStringLiteral("asm.dx"), QStringLiteral("asm.dy"), QStringLiteral("asm.dtheta"), QStringLiteral("asm.rck.dx"), QStringLiteral("asm.rck.dy"),
+                                      QStringLiteral("asm.rck.dd"), QStringLiteral("asm.res.x"), QStringLiteral("asm.res.y"), QStringLiteral("asm.res.theta")});
+    const CpkItem a = kindItem(QStringLiteral("c3"), CpkKind::Assembly, QString(), QStringLiteral("asm.dx"));
+    CHECK(a.displayName() == QStringLiteral("对位 · 产品偏差 ΔX"));
+    CHECK(cpkAsmKeyUnit(QStringLiteral("asm.dtheta")) == QStringLiteral("°"));
+    CHECK(cpkAsmKeyUnit(QStringLiteral("asm.res.y")) == QStringLiteral("mm"));
+    CHECK(cpkAsmKeyName(QStringLiteral("asm.future")) == QStringLiteral("asm.future"));   // 20261109 ZJH 认不出：原样
+    CHECK(cpkFieldValueKey(QStringLiteral("卡尺"), QStringLiteral("width")) == QStringLiteral("卡尺.width"));
+    // 20261109 ZJH 选中组：只要工具字段、同一个键一条、坏条目跳过
+    CpkItem f2 = f;
+    f2.strId = QStringLiteral("c4");
+    CpkItem bad = kindItem(QStringLiteral("c5"), CpkKind::ToolField, QString(), QStringLiteral("x"));
+    // 20261109 ZJH 变异 F7 存活后补：检查项用别的节点 / 项名（与工具字段同名时去重会把它盖住，看不出检查项混进来了）
+    const RecordValueSpecs specs = cpkFieldValueSpecs(QVector<CpkItem>{cpkItem(QStringLiteral("c6"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径")), f, f2, a, bad});
+    REQUIRE(specs.size() == 1);
+    CHECK(specs.at(0) == RecordValueSpec{QStringLiteral("卡尺.width"), QStringLiteral("卡尺"), QStringLiteral("width"), false});
+}
+
+TEST_CASE("CPK2 solution callback: setCpkItems and an undo step that changes items notify with the solution and the station; unchanged writes and specs do not; replaceContent keeps it") {
+    Solution sol = twoStations();
+    QStringList lstStations;            // 20261109 ZJH 收到通知的工位
+    const Solution* pLast = nullptr;    // 20261109 ZJH 最后一次通知带的方案
+    sol.setCpkItemsChanged([&lstStations, &pLast](const Solution& s, const QString& strStation) {
+        lstStations << strStation;
+        pLast = &s;
+    });
+    QString strErr;
+    const CpkItem it = kindItem(QStringLiteral("cF"), CpkKind::ToolField, QStringLiteral("卡尺"), QStringLiteral("width"));
+    REQUIRE(setCpkItems(sol, QStringLiteral("S1"), {it}, &strErr));
+    CHECK(lstStations == QStringList{QStringLiteral("S1")});
+    CHECK(pLast == &sol);
+    REQUIRE(setCpkItems(sol, QStringLiteral("S1"), {it}, &strErr));   // 20261109 ZJH 没变：不通知
+    CpkSpecMap m;
+    m.insert(QStringLiteral("cF"), spec(1.0, 3.0));
+    setCpkSpecs(sol, m);                                              // 20261109 ZJH 规格不是统计项：不通知
+    CHECK(lstStations.size() == 1);
+    // 20261109 ZJH 副本上改：通知带的是副本（接收方据此认出不是自己绑的那一份）
+    Solution copy = sol;
+    REQUIRE(setCpkItems(copy, QStringLiteral("S2"), {kindItem(QStringLiteral("cG"), CpkKind::ToolField, QStringLiteral("卡尺"), QStringLiteral("h"))}, &strErr));
+    CHECK(lstStations.size() == 2);
+    CHECK(pLast == &copy);
+    // 20261109 ZJH 撤 / 重做只差统计项的一步：applyCpkStep 换回 S1 的统计项并通知 S1（S2 没变不通知）
+    const Solution from = sol;
+    Solution to = sol;
+    REQUIRE(setCpkItems(to, QStringLiteral("S1"), {}, &strErr));
+    lstStations.clear();
+    applyCpkStep(sol, from, to);
+    CHECK(lstStations == QStringList{QStringLiteral("S1")});
+    CHECK(pLast == &sol);
+    CHECK(cpkItemsOf(sol).isEmpty());
+    // 20261109 ZJH 换内容（换型 / 回滚）保留回调
+    sol.replaceContent(twoStations());
+    lstStations.clear();
+    REQUIRE(setCpkItems(sol, QStringLiteral("S2"), {it}, &strErr));
+    CHECK(lstStations == QStringList{QStringLiteral("S2")});
+}
+
+TEST_CASE("CPK2 captureRecordValues: a missing key or a list writes nothing, a single number is written, a non-number is NaN, only-if-OK specs need an OK part") {
+    abi::ResultTable table;
+    table.setScalar(QStringLiteral("复检"), QStringLiteral("dX"), {0.004});
+    table.setScalar(QStringLiteral("卡尺"), QStringLiteral("width"), {qlonglong(64)});
+    table.setScalar(QStringLiteral("卡尺"), QStringLiteral("name"), {QStringLiteral("abc")});
+    table.setScalar(QStringLiteral("卡尺"), QStringLiteral("widths"), {1.0, 2.0});
+    const RecordValueSpecs specs{{QStringLiteral("asm.rck.dx"), QStringLiteral("复检"), QStringLiteral("dX"), false},
+                                 {QStringLiteral("asm.res.x"), QStringLiteral("复检"), QStringLiteral("dX"), true},
+                                 {QStringLiteral("卡尺.width"), QStringLiteral("卡尺"), QStringLiteral("width"), false},
+                                 {QStringLiteral("卡尺.name"), QStringLiteral("卡尺"), QStringLiteral("name"), false},
+                                 {QStringLiteral("卡尺.widths"), QStringLiteral("卡尺"), QStringLiteral("widths"), false},
+                                 {QStringLiteral("判定.dX"), QStringLiteral("超限与精度判定"), QStringLiteral("dX"), false},
+                                 {QString(), QStringLiteral("卡尺"), QStringLiteral("width"), false}};
+    const QMap<QString, double> mapOk = captureRecordValues(specs, table, true);
+    CHECK(mapOk.value(QStringLiteral("asm.rck.dx")) == 0.004);
+    CHECK(mapOk.value(QStringLiteral("asm.res.x")) == 0.004);        // 20261109 ZJH 判 OK：贴合残差也有
+    CHECK(mapOk.value(QStringLiteral("卡尺.width")) == 64.0);
+    REQUIRE(mapOk.contains(QStringLiteral("卡尺.name")));
+    CHECK(std::isnan(mapOk.value(QStringLiteral("卡尺.name"))));      // 20261109 ZJH 不是数：NaN（库里 null）
+    CHECK_FALSE(mapOk.contains(QStringLiteral("卡尺.widths")));       // 20261109 ZJH 多值：不写
+    CHECK_FALSE(mapOk.contains(QStringLiteral("判定.dX")));           // 20261109 ZJH 节点没跑（结果表里没有）：不写
+    CHECK(mapOk.size() == 4);                                         // 20261109 ZJH 没有键的坏条目也不写
+    const QMap<QString, double> mapNg = captureRecordValues(specs, table, false);
+    CHECK(mapNg.contains(QStringLiteral("asm.rck.dx")));              // 20261109 ZJH NG 件：复检偏差照记
+    CHECK_FALSE(mapNg.contains(QStringLiteral("asm.res.x")));         // 20261109 ZJH 贴合残差只要 OK 件
+}
+
+TEST_CASE("CPK2 CpkStore: tool-field and assembly items take their values from the part's vals; the part's own wall clock is its time (today window)") {
+    Solution sol = twoStations();
+    QString strErr;
+    REQUIRE(setCpkItems(sol, QStringLiteral("S1"), {kindItem(QStringLiteral("cF"), CpkKind::ToolField, QStringLiteral("卡尺"), QStringLiteral("width")),
+                                                    kindItem(QStringLiteral("cX"), CpkKind::Assembly, QString(), QStringLiteral("asm.dx"))}, &strErr));
+    CpkStore store(sol);
+    const qint64 nMidnight = QDateTime(QDate(2026, 11, 9), QTime(0, 0)).toMSecsSinceEpoch();   // 20261109 ZJH 本地零点
+    qint64 nNow = nMidnight + 60 * 1000;     // 20261109 ZJH 00:01（store 的钟）
+    store.setClockFn([&nNow] { return nNow; });
+    CpkRange r;
+    r.eKind = CpkRange::Kind::Today;
+    store.setRange(r);
+    // 20261109 ZJH 一件昨天 23:59 发布、此刻才到（墙钟在零点前）：不算今天
+    store.onRecord(keyedView(QStringLiteral("S1"), nMidnight - 60 * 1000, 1, {}, {{QStringLiteral("卡尺.width"), 99.0}, {QStringLiteral("asm.dx"), 9.0}}));
+    CHECK(store.partCount(QStringLiteral("S1")) == 0);
+    for (int i = 0; i < 5; ++i) {   // 20261109 ZJH 今天五件
+        store.onRecord(keyedView(QStringLiteral("S1"), nMidnight + 1000 * (i + 1), static_cast<quint64>(10 + i), {},
+                                 {{QStringLiteral("卡尺.width"), 2.0 + i}, {QStringLiteral("asm.dx"), 0.01 * i}}));
+    }
+    CHECK(store.partCount(QStringLiteral("S1")) == 5);
+    CHECK(store.valuesOf(QStringLiteral("S1"), QStringLiteral("cF")) == QVector<double>{2.0, 3.0, 4.0, 5.0, 6.0});
+    QVector<double> vecDx;   // 20261109 ZJH 喂进去的对位键（同一个算式，逐位相等）
+    for (int i = 0; i < 5; ++i) vecDx << 0.01 * i;
+    CHECK(store.valuesOf(QStringLiteral("S1"), QStringLiteral("cX")) == vecDx);
+    const QVector<CpkRow> rows = store.rows();
+    REQUIRE(rows.size() == 2);
+    CHECK(rows.at(1).item.displayName() == QStringLiteral("对位 · 产品偏差 ΔX"));
+    CHECK(rows.at(1).result.n == 5);
+    REQUIRE(waitIdle(store));
+}
+
+TEST_CASE("CPK2 CpkStore backfill boundary: parts in the window that the database does not have yet are kept, parts it already has are not counted twice, a late duplicate is dropped, a reload keeps the window") {
+    Solution sol = twoStations();
+    QString strErr;
+    REQUIRE(setCpkItems(sol, QStringLiteral("S1"), {cpkItem(QStringLiteral("cA"), QStringLiteral("S1"), QStringLiteral("找圆"), QStringLiteral("直径"))}, &strErr));
+    CpkStore store(sol);
+    qint64 nNow = 1'000'000;
+    store.setClockFn([&nNow] { return nNow; });
+    const auto part = [](quint64 nSeq, double d) {   // 20261109 ZJH 第 nSeq 件：墙钟 1000 × nSeq、直径 d
+        return keyedView(QStringLiteral("S1"), 1000LL * static_cast<qint64>(nSeq), nSeq, {chk(QStringLiteral("找圆"), QStringLiteral("直径"), d)});
+    };
+    // 20261109 ZJH 读库之前来了四件（第 1–4 件）
+    for (quint64 k = 1; k <= 4; ++k) store.onRecord(part(k, static_cast<double>(k)));
+    REQUIRE(store.partCount(QStringLiteral("S1")) == 4);
+    // 20261109 ZJH 库里：更早的第 0 件 + 已落盘的第 1–3 件 + 第 5 件（读库那一刻它已落盘）；第 4 件还在写库队列里没落盘
+    std::atomic_bool bRelease{false};
+    std::atomic_int nCalls{0};   // 20261109 ZJH 读库次数（重查真的发生了）
+    QVector<quint64> vecDb{0, 1, 2, 3, 5};
+    const auto fnDb = [&vecDb, &bRelease, &nCalls](const CpkFetchRequest&, const std::atomic_bool& bCancel) {
+        ++nCalls;
+        while (!bRelease.load() && !bCancel.load()) QThread::msleep(2);
+        CpkFetchResult res;
+        res.bOk = true;
+        for (quint64 k : vecDb) {
+            CpkPart p;
+            p.nTsMs = k == 0 ? 500 : 1000LL * static_cast<qint64>(k);
+            p.nRunSeq = k;
+            p.vecValues = {QVector<double>{k == 0 ? 0.5 : static_cast<double>(k)}};
+            res.vecParts << p;
+        }
+        return res;
+    };
+    store.setFetchFn(fnDb);
+    CHECK(store.loading());
+    store.onRecord(part(5, 5.0));   // 20261109 ZJH 回填途中第 5 件也到了（库里已有它）
+    bRelease = true;
+    REQUIRE(waitIdle(store));
+    // 20261109 ZJH 不丢（第 4 件还在）、不重（第 5 件只一次）、按时刻排
+    CHECK(store.valuesOf(QStringLiteral("S1"), QStringLiteral("cA")) == QVector<double>{0.5, 1.0, 2.0, 3.0, 4.0, 5.0});
+    CHECK(store.partRunSeqs(QStringLiteral("S1")) == QVector<quint64>{0, 1, 2, 3, 4, 5});
+    // 20261109 ZJH 晚到的重复件（库里先读到了第 3 件，来件这才到）：不再加；新的第 6 件照加
+    store.onRecord(part(3, 3.0));
+    CHECK(store.partCount(QStringLiteral("S1")) == 6);
+    store.onRecord(part(6, 6.0));
+    CHECK(store.partCount(QStringLiteral("S1")) == 7);
+    // 20261109 ZJH 换方案 / 配方重查：窗口不清空——库里此刻有 0–5，第 6 件还没落盘：合并后 0–6 一件不少、不重
+    vecDb = {0, 1, 2, 3, 4, 5};
+    const int nCallsBefore = nCalls.load();
+    store.reload();
+    REQUIRE(waitIdle(store));
+    CHECK(nCalls.load() == nCallsBefore + 1);   // 20261109 ZJH 重查了一次（统计项没变也查）
+    CHECK(store.partRunSeqs(QStringLiteral("S1")) == QVector<quint64>{0, 1, 2, 3, 4, 5, 6});
+    CHECK(store.valuesOf(QStringLiteral("S1"), QStringLiteral("cA")) == QVector<double>{0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0});
+    // 20261109 ZJH 最近 N 件照旧按件数删（合并之后再删）
+    CpkRange r;
+    r.nLastN = 3;
+    store.setRange(r);
+    REQUIRE(waitIdle(store));
+    CHECK(store.partRunSeqs(QStringLiteral("S1")) == QVector<quint64>{4, 5, 6});
 }

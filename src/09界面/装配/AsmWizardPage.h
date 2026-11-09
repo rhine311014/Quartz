@@ -86,6 +86,10 @@ public:
     // 20261104 ZJH P5-2：宿主说下面就地开着哪一条模板（位置工位 + Mark 节点；空 = 收了）——两排 Mark 卡里对得上的那张框出来、按钮写「收起」
     void setTemplateOpen(const QString& strStation, const QString& strNode);
     const assembly::AssemblyDef& appliedDef() const { return m_defApplied; }   // 20261103 ZJH 方案里现行那份定义（运行画面摆第 ⑥ 步的阶段板用）
+    // 20261109 ZJH CPK 统计 P2：「④ 闭环试对」页底一块（宿主给 CPK 设置：可折叠，收起时只占一行）——换父进来、摆在拾取示教下面、末尾弹簧之上。
+    // 同检测工位「判定」页的 JudgeStepPage::setFootBlock：对位结果（产品偏差 / 复检偏差 / 贴合残差）就出在这一步的计算与复检；空 = 摘下藏起
+    void setLoopFootBlock(QWidget* pFoot);
+    QWidget* loopFootBlock() const { return m_pLoopFoot; }   // 20261109 ZJH 用例：④ 页底那一块
 
     // ---- 20261011 ZJH 用例与截图夹具（与用户点控件同一条路）----
     int step() const { return static_cast<int>(m_eStep) + 1; }   // 20261103 ZJH P5：第几步（1–6，与圈号一致）
@@ -478,6 +482,8 @@ private:
     QCheckBox* m_pRecheck = nullptr;         // 复检（20261103 ZJH P5 这里也能改，与 ① 的复检芯片同一处）
     AsmKeyParams* m_pKeyParams = nullptr;    // 20261104 ZJH P5-3 ④ 关键参数卡
     QWidget* m_pKeyTitle = nullptr;          // 20261104 ZJH P5-3 评审：「关键参数」标题与 ⓘ（没有卡时一起藏）
+    QVBoxLayout* m_pLoopLay = nullptr;       // 20261109 ZJH CPK 统计 P2：④ 页的竖排（页底那一块插在末尾弹簧之前）
+    QWidget* m_pLoopFoot = nullptr;          // 20261109 ZJH CPK 统计 P2：④ 页底那一块（宿主给的 CPK 设置；没给 = 空）
 
     // ---- ② ----
     QTableWidget* m_pCalib = nullptr;        // 标定表

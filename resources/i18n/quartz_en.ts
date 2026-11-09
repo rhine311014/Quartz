@@ -20109,8 +20109,16 @@ Right-click: Start / Stop / Remove</translation>
             <translation>Settings…</translation>
         </message>
         <message>
-            <source>统计哪几项、本配方的规格与门槛：进调机态，在检测工位「判定」页下面改</source>
-            <translation>Which items to evaluate, and this recipe's limits and target: change them in setup mode, below the Judge page of an inspection station</translation>
+            <source>统计哪几项、本配方的规格与门槛：进调机态改——检测工位在「判定」页下面，对位工位在「④ 闭环试对」页下面</source>
+            <translation>Which items to track and this recipe's specs and targets: change them in setup mode, below the "Judge" page for inspection stations and below the "④ Closed-loop trial" page for alignment stations</translation>
+        </message>
+        <message>
+            <source>在调机态检测工位「判定」页、对位工位「④ 闭环试对」页下面的「CPK 统计项」里添加</source>
+            <translation>Add them under "CPK items" below the "Judge" page of an inspection station or the "④ Closed-loop trial" page of an alignment station in setup mode</translation>
+        </message>
+        <message>
+            <source>从 %1 起有数据</source>
+            <translation>Data from %1</translation>
         </message>
         <message>
             <source>工位</source>
@@ -20141,16 +20149,16 @@ Right-click: Start / Stop / Remove</translation>
             <translation>No CPK items yet</translation>
         </message>
         <message>
-            <source>在调机态检测工位「判定」页下面的「CPK 统计项」里添加</source>
-            <translation>Add them under "CPK items" below the Judge page of an inspection station in setup mode</translation>
-        </message>
-        <message>
             <source>Cp %1 · Pp %2 · 整体 σ %3
 最小 %4 · 最大 %5 · 超规格 %6
 规格 [%7, %8] · 门槛 %9</source>
             <translation>Cp %1 · Pp %2 · overall σ %3
 min %4 · max %5 · out of spec %6
 spec [%7, %8] · target %9</translation>
+        </message>
+        <message>
+            <source>工具输出：从 %1 起有数据</source>
+            <translation>Tool output: data from %1</translation>
         </message>
         <message>
             <source>正在读记录库…</source>
@@ -20172,16 +20180,16 @@ spec [%7, %8] · target %9</translation>
             <translation>Expand / collapse the CPK items</translation>
         </message>
         <message>
-            <source>这个工位见过的检查项（记录库里的、来过的件、最近一次）</source>
-            <translation>Check items seen at this station (in the record database, in arrived parts, in the latest run)</translation>
-        </message>
-        <message>
             <source>添加</source>
             <translation>Add</translation>
         </message>
         <message>
-            <source>把下拉里选的检查项加成统计项（规格在表里填）</source>
-            <translation>Add the selected check item as a CPK item (fill its limits in the table)</translation>
+            <source>可加的取值：这个工位见过的检查项（记录库里的、来过的件、最近一次）、工具的数值输出、对位工位的对位结果</source>
+            <translation>Values you can add: check items seen at this station (in the record database, from incoming parts, the latest run), numeric tool outputs, and alignment results of an alignment station</translation>
+        </message>
+        <message>
+            <source>把下拉里选的取值加成统计项（规格在表里填）</source>
+            <translation>Add the selected value as a CPK item (fill in the spec in the table)</translation>
         </message>
         <message>
             <source>统计项</source>
@@ -20212,6 +20220,14 @@ spec [%7, %8] · target %9</translation>
             <translation>CPK items (%1)</translation>
         </message>
         <message>
+            <source>工具输出 %1：从 %2 起有数据（工具字段只存选进统计项之后的件）</source>
+            <translation>Tool output %1: data from %2 (tool fields are stored only for parts after they were selected)</translation>
+        </message>
+        <message>
+            <source>对位结果 %1：对位工位每件都存</source>
+            <translation>Alignment result %1: stored for every part of the alignment station</translation>
+        </message>
+        <message>
             <source>删除这一条统计项（连同本配方里它的规格）</source>
             <translation>Delete this CPK item (together with its limits in this recipe)</translation>
         </message>
@@ -20220,8 +20236,12 @@ spec [%7, %8] · target %9</translation>
             <translation>Delete CPK item</translation>
         </message>
         <message>
-            <source>没有可加的检查项（先跑一件）</source>
-            <translation>No check item to add (run a part first)</translation>
+            <source>没有可加的取值（检查项要先跑一件）</source>
+            <translation>Nothing to add (check items appear after one part has run)</translation>
+        </message>
+        <message>
+            <source>「%1」从 %2 起有数据：工具字段只存选进统计项之后的件</source>
+            <translation>"%1" has data from %2: tool fields are stored only for parts after they were selected</translation>
         </message>
         <message>
             <source>「%1」不是数：填数字，空着 = 不限</source>
@@ -29802,6 +29822,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Acknowledge all (%1)</translation>
         </message>
         <message>
+            <source>CPK 统计项在检测工位「判定」页、对位工位「④ 闭环试对」页下面改</source>
+            <translation>CPK items are edited below the "Judge" page of an inspection station or the "④ Closed-loop trial" page of an alignment station</translation>
+        </message>
+        <message>
             <source>整线：等第一件（%1）</source>
             <translation>Line: waiting for the first part (%1)</translation>
         </message>
@@ -30386,10 +30410,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>CPK 统计项与规格在调机态检测工位「判定」页下面改</source>
             <translation>CPK items and limits are edited below the Judge page of an inspection station in setup mode</translation>
-        </message>
-        <message>
-            <source>CPK 统计项在检测工位「判定」页下面改：先在左栏选一个检测工位</source>
-            <translation>CPK items are edited below the Judge page of an inspection station: pick an inspection station in the left column first</translation>
         </message>
         <message>
             <source>没接上：编辑器（「新建 PLC 通道」的框在它里面）</source>
@@ -38059,6 +38079,42 @@ Click → back to Live</translation>
     </context>
     <context>
         <name>quartz::vision::CpkConfig</name>
+        <message>
+            <source>对位 · 产品偏差 ΔX</source>
+            <translation>Alignment · product offset ΔX</translation>
+        </message>
+        <message>
+            <source>对位 · 产品偏差 ΔY</source>
+            <translation>Alignment · product offset ΔY</translation>
+        </message>
+        <message>
+            <source>对位 · 产品偏差 Δθ</source>
+            <translation>Alignment · product offset Δθ</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 X</source>
+            <translation>Alignment · recheck deviation X</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 Y</source>
+            <translation>Alignment · recheck deviation Y</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 D</source>
+            <translation>Alignment · recheck deviation D</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 X（只计 OK 件）</source>
+            <translation>Alignment · fit residual X (OK parts only)</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 Y（只计 OK 件）</source>
+            <translation>Alignment · fit residual Y (OK parts only)</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 θ（只计 OK 件）</source>
+            <translation>Alignment · fit residual θ (OK parts only)</translation>
+        </message>
         <message>
             <source>方案里没有工位「%1」</source>
             <translation>The solution has no station "%1"</translation>

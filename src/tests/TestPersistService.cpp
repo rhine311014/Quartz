@@ -134,6 +134,26 @@ TEST_CASE("落盘出口 ①: NG 存图、OK 不存；行里带图路径与状态
     CHECK(rd.scalar(QStringLiteral("SELECT origin FROM runs WHERE run_seq = 2")).toString() == QStringLiteral("camera"));
 }
 
+// 20261109 ZJH CPK 统计 P2：这一件随件落盘的数（RunRecord::mapVals，工位线程上抄好）随同一行进库的 vals 列；没有的行写 NULL
+TEST_CASE("CPK2 persist: a part's own values (RunRecord::mapVals) land in the vals column of that part's row; a part without values writes NULL") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    PersistService ps(baseCfg(), true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("配方甲"));
+    ps.noteStation(QStringLiteral("装配1"), true, {});   // 20261109 ZJH 对位工位按文件来源登记（同 SolutionAssembler：节拍器来源）
+    RunRecord rec = makeRec(QStringLiteral("装配1"), QStringLiteral("节拍"), 1, true);
+    rec.mapVals = {{QStringLiteral("asm.rck.dx"), 0.002}, {QStringLiteral("asm.res.x"), 0.002}};   // 20261109 ZJH 一次 OK 的复检
+    ps.onRecord(rec);
+    ps.onRecord(makeRec(QStringLiteral("装配1"), QStringLiteral("节拍"), 2, true));   // 20261109 ZJH 没有随件落盘的数
+    REQUIRE(waitUntil([&ps] { return ps.status().nRowsSubmitted == 2; }, 10000));
+    ps.stop();
+    Reader rd(dbOf(tmp.path()));
+    CHECK(rd.scalar(QStringLiteral("SELECT vals FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("{\"asm.rck.dx\":0.002,\"asm.res.x\":0.002}"));
+    CHECK(rd.scalar(QStringLiteral("SELECT vals FROM runs WHERE run_seq = 2")).isNull());
+    CHECK(rd.scalar(QStringLiteral("SELECT recipe FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("配方甲"));   // 20261109 ZJH recipe 列 = 装配时给的名字（分层方案 = 配方名）
+}
+
 // 20260929 ZJH 16 位图（先红后绿）：出口在写之前按格式算好相对路径记进库——格式换成 png 必须在算路径之前定，
 // 否则库里记 .bmp、盘上是 .png，追溯时点开是空的（修之前更糟：bmp 写 16 位图直接失败）
 TEST_CASE("落盘出口 ⑨: 16 位图按 bmp 配置存 NG——库里的路径与盘上的文件都是 .png，读回来仍是 16 位") {

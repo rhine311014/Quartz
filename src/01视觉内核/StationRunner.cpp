@@ -2,6 +2,7 @@
 #include "CalibTable.h"
 #include "CheckItem.h"
 #include "Clock.h"
+#include "CpkConfig.h"      // 20261109 ZJH CPK 统计 P2：构造时按统计项读选中的工具字段（cpkFieldValueSpecs）
 #include "CrashGuard.h"
 #include "FrameBuilder.h"   // 20260929 ZJH M9 C6c：buildFrameGroup（多帧采集拼帧组）
 #include "HalconEngine.h"
@@ -12,6 +13,7 @@
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：开放结果清单（读流程）与抄值
 #include "StationFrameSource.h"  // 20261026 ZJH P2-c1：相机来源的工位才凑组
 #include <algorithm>   // 20261026 ZJH P2-c1：std::max
+#include <limits>      // 20261109 ZJH CPK 统计 P2：随件落盘的数转不成数时写 NaN
 #include <QDateTime>   // 20260927 ZJH ① 结果落库：RunRecord::nWallMs
 #include <QSet>        // 20261005 ZJH BV 对位 P1-4A：回传节点集合
 #include <QThread>
@@ -73,6 +75,10 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
     QStringList lstExposeWarn;   // 20261015 ZJH Q13c 评审 B-I3：读不了的开放项（以后版本写的、手改坏的）——记日志，不再静默
     m_vecExposes = exposesRunnableOn(flowResultExposes(def.strName, def.flow, &lstExposeWarn), def.flow, registry);  // 20261015 ZJH 从本工位流程读开放结果，再按这份流程与注册表筛掉抄不到的
     for (const QString& strWarn : lstExposeWarn) QZ_LOGW("Station", QStringLiteral("工位 %1：%2").arg(def.strName, strWarn));   // i18n: skip（日志）
+    // 20261109 ZJH CPK 统计 P2：随件落盘的两组。固定组先放空（对位工位由装配器注入）；选中组按工位定义里的统计项读——
+    // 同开放结果：凡是从工位定义建的运行器都有，之后改统计项由装配器经方案回调热换（setSelectedRecordValues）
+    m_pFixedVals.store(std::make_shared<const RecordValueSpecs>());                          // 20261109 ZJH 固定组：空
+    m_pSelectedVals.store(std::make_shared<const RecordValueSpecs>(cpkFieldValueSpecs(def)));   // 20261109 ZJH 选中组：这个工位此刻选中的工具字段
     // 20261026 ZJH P2-c1（裁定 P2c-2）：相机来源、两台及以上相机、不是多帧采集（那是一台拍 N 步）——要凑组。文件 / 文件夹来源的帧来自节拍器、不分相机。
     // 评审 m3：相机表去空去重（同名两次时原来第二个槽永远空、持续超时）——与装配器戳的、体检戳的同一张表
     const QStringList lstTrig = stationTriggerCameras(def);   // 20261026 ZJH 一次触发要戳的相机
@@ -285,6 +291,47 @@ QVector<ExposeItem> StationRunner::exposedResults() const {
     if (m_bPoisoned.load()) return {};   // 20261015 ZJH Q13c 评审 A-M7：中毒后不取锁（线程可能卡在锁里）
     QMutexLocker locker(&m_mutex);  // 20261015 ZJH 与热换互斥
     return m_vecExposes;  // 20261015 ZJH 返回拷贝（隐式共享），出函数即放锁
+}
+
+// 20261109 ZJH CPK 统计 P2：换固定组（整份新快照原子换上；工位线程下一轮读到的就是它）
+void StationRunner::setFixedRecordValues(const RecordValueSpecs& vecSpecs) {
+    if (m_bPoisoned.load()) return;   // 20261109 ZJH 中毒后同别的设置直接返回
+    m_pFixedVals.store(std::make_shared<const RecordValueSpecs>(vecSpecs));   // 20261109 ZJH 新快照（旧的那份由还在读它的一方放掉）
+}
+
+// 20261109 ZJH CPK 统计 P2：换选中组（与此刻那份逐字相同就不换：方案回调每改一次统计项都来，多半没碰工具字段）
+void StationRunner::setSelectedRecordValues(const RecordValueSpecs& vecSpecs) {
+    if (m_bPoisoned.load()) return;   // 20261109 ZJH 中毒后直接返回
+    const std::shared_ptr<const RecordValueSpecs> pCur = m_pSelectedVals.load();   // 20261109 ZJH 此刻那份
+    if (pCur && *pCur == vecSpecs) return;                                         // 20261109 ZJH 没变：不换
+    m_pSelectedVals.store(std::make_shared<const RecordValueSpecs>(vecSpecs));     // 20261109 ZJH 整份换上（下一轮生效）
+}
+
+// 20261109 ZJH CPK 统计 P2：此刻的固定组（拷一份）
+RecordValueSpecs StationRunner::fixedRecordValues() const {
+    const std::shared_ptr<const RecordValueSpecs> p = m_pFixedVals.load();   // 20261109 ZJH 原子读指针
+    return p ? *p : RecordValueSpecs();                                     // 20261109 ZJH 没有 = 空
+}
+
+// 20261109 ZJH CPK 统计 P2：此刻的选中组（拷一份）
+RecordValueSpecs StationRunner::selectedRecordValues() const {
+    const std::shared_ptr<const RecordValueSpecs> p = m_pSelectedVals.load();   // 20261109 ZJH 原子读指针
+    return p ? *p : RecordValueSpecs();                                        // 20261109 ZJH 没有 = 空
+}
+
+// 20261109 ZJH CPK 统计 P2：按一组「随件落盘的数」从结果表抄值（口径见头文件）
+QMap<QString, double> captureRecordValues(const RecordValueSpecs& vecSpecs, const abi::ResultTable& table, bool bPartOk) {
+    QMap<QString, double> map;   // 20261109 ZJH 结果
+    for (const RecordValueSpec& s : vecSpecs) {   // 20261109 ZJH 逐条
+        if (s.strKey.isEmpty()) continue;                 // 20261109 ZJH 没有存盘键：不抄（坏条目）
+        if (s.bOnlyIfPartOk && !bPartOk) continue;        // 20261109 ZJH 只要判 OK 的件（贴合残差）：这一件 NG，不抄
+        const QVariantList lst = table.scalar(abi::ResultTable::keyOf(s.strNode, s.strField));   // 20261109 ZJH 结果表里的值（缺键 = 空表）
+        if (lst.size() != 1) continue;                    // 20261109 ZJH 没有（节点没跑 / 门没开）或多值（逐个检测）：不写
+        bool bNum = false;                                // 20261109 ZJH 能不能转成数
+        const double d = lst.first().toDouble(&bNum);     // 20261109 ZJH 转数（整数、浮点都行；布尔 / 文本看 Qt 的转换）
+        map.insert(s.strKey, bNum ? d : std::numeric_limits<double>::quiet_NaN());   // 20261109 ZJH 转不成写 NaN（库里存 null）
+    }
+    return map;   // 20261109 ZJH 交回
 }
 
 // 20261031 ZJH 软触发：上膛并戳一下相机
@@ -891,6 +938,17 @@ void StationRunner::runOne(const abi::FramePtr& pFrame, quint64 nTriggerPartNo) 
             QHash<QString, abi::ToolStatus> mapStatus;   // 20261015 ZJH Q13c 评审 A-Q3：这一轮各节点的状态（没跑成的值不可信）
             for (const NodeReport& nr : rec.report.nodes) mapStatus.insert(nr.strName, nr.status);   // 20261015 ZJH 节点 → 状态
             markFailedNodeValues(rec.vecExposed, vecExposes, mapStatus);  // 20261015 ZJH 节点没跑成的，它的值摘掉有效位
+        }
+    }
+    // 20261109 ZJH CPK 统计 P2：随件落盘的数——同开放结果，结果表只活在本函数栈上，回复与发布之前抄；工位判定（rec.bOk）上面已定（贴合残差只要判 OK 的）。
+    // 两组各原子读一次指针（不取锁：界面线程改统计项时整份换，这里读到的不是旧的就是新的，不会半截）；诊断运行也抄（只随回复，不发布）
+    {
+        const std::shared_ptr<const RecordValueSpecs> pFixed = m_pFixedVals.load();         // 20261109 ZJH 固定组（对位结果键）
+        const std::shared_ptr<const RecordValueSpecs> pSelected = m_pSelectedVals.load();   // 20261109 ZJH 选中组（工具字段）
+        if (pFixed && !pFixed->isEmpty()) rec.mapVals = captureRecordValues(*pFixed, table, rec.bOk);   // 20261109 ZJH 先抄固定组
+        if (pSelected && !pSelected->isEmpty()) {   // 20261109 ZJH 再抄选中组（键与固定组重复时以它为准：同一个数，抄哪份都一样）
+            const QMap<QString, double> mapSel = captureRecordValues(*pSelected, table, rec.bOk);   // 20261109 ZJH 选中的工具字段
+            for (auto it = mapSel.cbegin(); it != mapSel.cend(); ++it) rec.mapVals.insert(it.key(), it.value());   // 20261109 ZJH 并进去
         }
     }
     rec.nDoneTsUs = foundation::nowUs();                 // 20261031 ZJH 完成时刻

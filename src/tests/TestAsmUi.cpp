@@ -58,6 +58,12 @@
 #include "AsmTrunk.h"            // 主干
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
+#include "CpkConfig.h"           // 20261109 ZJH CPK 统计 P2：统计项与对位键（场景 cpkasm）
+#include "CpkStats.h"            // 20261109 ZJH CPK 统计 P2：页签那一行与纯函数对账（场景 cpkasm）
+#include "CpkStore.h"            // 20261109 ZJH CPK 统计 P2：喂件（场景 cpkasm）
+#include "CpkPanel.h"            // 20261109 ZJH CPK 统计 P2 被测：右栏页签「CPK」对位工位一行（场景 cpkasm）
+#include "CpkSettingsPanel.h"    // 20261109 ZJH CPK 统计 P2 被测：对位工位的 CPK 设置（场景 cpkasm）
+#include <QDateTime>             // 20261109 ZJH CPK 统计 P2：喂件的墙钟、工具字段从几点起
 #include "AsmStepStrip.h"        // 20261103 ZJH P5 被测：六步步骤条
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 被测：一排 Mark 卡
 #include "PathExpand.h"     // 20261104 ZJH P5-4 资产相对路径展开（abi::resolveRecipePath）
@@ -15991,6 +15997,159 @@ int scenarioQuickTools() {
     return g_nFails;
 }
 
+// ============================================================================
+// 20261109 ZJH CPK 统计 P2 场景 cpkasm（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5「P2 定」）：
+// 对位工位的 CPK 设置挂在六步页「④ 闭环试对」页底（同一个类，缺省收起）、跟着六步页的工位；候选三类（对位结果键九个、主干节点的数值输出；
+// 检查项要见过才有）；加对位键 → 页签对位工位一行、喂 40 件（随件落盘的数）→ n / Cpk 与纯函数一致；加工具字段 → 记下从几点起、提示行说；
+// 检测工位的那一块照旧在判定页；生产态点「设置…」对位工位 → 进调机态、到 ④、展开
+// ============================================================================
+int scenarioCpkAsm() {
+    auto* pRig = new AsmUiRig();   // 20261109 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261109 ZJH 六步页要的钩子（同 scenarioAlignGrid）
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261109 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    CpkSettingsPanel* pSet = pRig->pWin->cpkSettingsPanelAsm();   // 20261109 ZJH 对位那一块
+    CpkSettingsPanel* pSetInsp = pRig->pWin->cpkSettingsPanel();  // 20261109 ZJH 检测那一块
+    CpkPanel* pPanel = pRig->pWin->cpkPanel();
+    expect(pSet && pSetInsp && pPanel && pSet != pSetInsp, "both settings panels and the tab exist, two instances");
+    if (!pSet || !pSetInsp || !pPanel) return g_nFails;
+    // ---- ① 换父进 ④ 页底；检测那一块仍在判定页 ----
+    expect(pWiz->loopFootBlock() == pSet && pWiz->isAncestorOf(pSet), "the assembly CPK settings live at the foot of the ④ page");
+    expect(pRig->pWin->judgeStepPage() && pRig->pWin->judgeStepPage()->isAncestorOf(pSetInsp), "the inspection one stays on the judge page");
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pump(300);
+    pWiz->goToStep(AsmStep::Loop);
+    pump(400);
+    expect(pWiz->currentStep() == AsmStep::Loop && pSet->isVisible(), "on ④ the CPK settings are visible", QString::number(static_cast<int>(pWiz->currentStep())));
+    expect(pSet->station() == kAsm, "they follow the wizard's station", pSet->station());
+    expect(!pSet->expanded() && pSet->titleText().contains(QStringLiteral("0")), "collapsed by default, no items yet", pSet->titleText());
+    // ---- ② 候选三类：见过的检查项在前（这里喂一件带「复检 · dX」检查项的：与工具字段 复检.dX 同节点同名、种类不同），
+    //      再是九个对位键（按显示先后）、主干节点的数值输出（复检 · 残差 X）；ok / err 不列 ----
+    {
+        RecordView vSeen;                             // 20261109 ZJH 一件：只为让数据层见过这条检查项（工位还没有统计项：不算件）
+        vSeen.strStation = kAsm;
+        vSeen.bHasFrame = true;
+        auto pPack = std::make_shared<qv::DisplayPack>();
+        quartz::abi::CheckItem c;
+        c.strNode = QStringLiteral("复检");
+        c.strName = QStringLiteral("dX");
+        c.strUnit = QStringLiteral("mm");
+        c.dValue = 0.001;
+        pPack->items = {c};
+        vSeen.pDisplay = pPack;
+        pRig->pWin->cpkStore()->onRecord(vSeen);
+    }
+    pSet->setExpanded(true);
+    pump(50);
+    const QStringList lstCand = pSet->candidateTexts();
+    const QString strCheckDx = QStringLiteral("复检 · dX (mm)");
+    const QString strAsmDx = QStringLiteral("对位 · 产品偏差 ΔX (mm)");
+    const QString strRckX = QStringLiteral("对位 · 复检偏差 X (mm)");
+    const QString strResT = QStringLiteral("对位 · 贴合残差 θ（只计 OK 件） (°)");
+    const QString strFieldRx = QStringLiteral("复检 · 残差 X (mm)");
+    QStringList lstAsmTexts;   // 20261109 ZJH 九个对位键的候选字（按显示先后）
+    for (const QString& strKey : qv::cpkAsmKeys()) lstAsmTexts << qv::cpkAsmKeyName(strKey) + QStringLiteral(" (") + qv::cpkAsmKeyUnit(strKey) + QLatin1Char(')');
+    expect(lstCand.size() > 10 && lstCand.at(0) == strCheckDx && lstCand.mid(1, 9) == lstAsmTexts && lstAsmTexts.at(0) == strAsmDx
+               && lstAsmTexts.contains(strRckX) && lstAsmTexts.contains(strResT), "the seen check item, then the nine assembly keys in order",
+           lstCand.mid(0, 10).join(QLatin1Char('|')));
+    expect(lstCand.contains(strFieldRx), "tool fields: the trunk nodes' numeric outputs", lstCand.join(QLatin1Char('|')));
+    bool bOkErr = false;   // 20261109 ZJH 候选里有没有 ok / err（判定与错误码不是测量值）
+    for (const QString& s : lstCand) {
+        if (s.endsWith(QStringLiteral(" · 通过")) || s.contains(QStringLiteral(" · 错误码"))) bOkErr = true;
+    }
+    expect(!bOkErr, "no ok / err fields among the candidates");
+    // ---- ③ 加对位键「产品偏差 ΔX」：种类对、显示名照键取；本配方规格 [−0.3, 0.3] ----
+    expect(pSet->addCandidate(static_cast<int>(lstCand.indexOf(strAsmDx))), "add the product offset ΔX");
+    const QVector<qv::CpkItem> vecAfterAsm = qv::cpkItemsOf(*pRig->sol.station(kAsm));
+    expect(vecAfterAsm.size() == 1 && vecAfterAsm.at(0).eKind == qv::CpkKind::Assembly && vecAfterAsm.at(0).strKey == QStringLiteral("asm.dx")
+               && vecAfterAsm.at(0).strNode.isEmpty() && vecAfterAsm.at(0).strName.isEmpty() && vecAfterAsm.at(0).nSinceMs == 0,
+           "an assembly item: kind asm, key asm.dx, no node, no stored name, no since");
+    expect(pSet->rowCount() == 1 && pSet->cellText(0, CpkSettingsPanel::Column::Item) == QStringLiteral("对位 · 产品偏差 ΔX"), "the row shows the key's name",
+           pSet->cellText(0, CpkSettingsPanel::Column::Item));
+    expect(!pSet->candidateTexts().contains(strAsmDx), "an added key leaves the list");
+    expect(pSet->editCell(0, CpkSettingsPanel::Column::Lsl, QStringLiteral("-0.3")) && pSet->editCell(0, CpkSettingsPanel::Column::Usl, QStringLiteral("0.3")), "fill the spec");
+    // ---- ④ 页签对位工位一行：喂 40 件（随件落盘的数）→ n / Cpk 与纯函数一致 ----
+    QVector<double> vecVals;   // 20261109 ZJH 喂进去的 ΔX
+    const qint64 nBase = QDateTime::currentMSecsSinceEpoch() - 100000;   // 20261109 ZJH 墙钟（今天、此刻之前）
+    for (int i = 0; i < 40; ++i) {
+        const double d = 0.05 + ((i % 5) - 2) * 0.02;   // 20261109 ZJH 0.01 / 0.03 / 0.05 / 0.07 / 0.09 循环
+        vecVals << d;
+        RecordView v;
+        v.strStation = kAsm;
+        v.bHasFrame = true;
+        v.pDisplay = std::make_shared<qv::DisplayPack>();
+        v.nWallMs = nBase + i;
+        v.nRunSeq = static_cast<quint64>(1000 + i);
+        v.mapVals.insert(QStringLiteral("asm.dx"), d);
+        pRig->pWin->cpkStore()->onRecord(v);
+    }
+    pump(400);   // 20261109 ZJH 合并定时器 200 ms
+    const qv::CpkSpec spec = qv::cpkSpecsOf(pRig->sol).value(vecAfterAsm.at(0).strId);
+    const CpkResult res = computeCpk(vecVals, spec);
+    expect(pPanel->rowCount() == 1 && pPanel->cellText(0, CpkPanel::Column::Item).contains(QStringLiteral("产品偏差 ΔX")), "the tab has the assembly row",
+           pPanel->cellText(0, CpkPanel::Column::Item));
+    expect(pPanel->cellText(0, CpkPanel::Column::N) == QStringLiteral("40"), "n = 40", pPanel->cellText(0, CpkPanel::Column::N));
+    expect(res.bHasCpk && pPanel->cellText(0, CpkPanel::Column::Cpk) == QString::number(res.dCpk, 'f', 2), "Cpk equals the pure function",
+           pPanel->cellText(0, CpkPanel::Column::Cpk) + QStringLiteral(" vs ") + QString::number(res.dCpk, 'f', 4));
+    // ---- ⑤ 加工具字段「复检 · 残差 X」：名字照候选、记下从几点起、提示行说；页签状态写「从 HH:MM 起有数据」 ----
+    const QStringList lstCand2 = pSet->candidateTexts();
+    const qint64 nBeforeAdd = QDateTime::currentMSecsSinceEpoch();
+    expect(pSet->addCandidate(static_cast<int>(lstCand2.indexOf(strFieldRx))), "add the trunk recheck's dX as a tool field");
+    const QVector<qv::CpkItem> vecAfterField = qv::cpkItemsOf(*pRig->sol.station(kAsm));
+    const bool bField = vecAfterField.size() == 2 && vecAfterField.at(1).eKind == qv::CpkKind::ToolField && vecAfterField.at(1).strNode == QStringLiteral("复检")
+                        && vecAfterField.at(1).strKey == QStringLiteral("dX") && vecAfterField.at(1).strName == QStringLiteral("复检 · 残差 X")
+                        && vecAfterField.at(1).nSinceMs >= nBeforeAdd;
+    expect(bField, "a tool-field item: node 复检, key dX, the candidate's name, since = now");
+    // 20261109 ZJH 已加的按种类认：同节点同名的检查项「复检 · dX」还在候选里
+    expect(pSet->candidateTexts().contains(strCheckDx) && !pSet->candidateTexts().contains(strFieldRx), "the same-named check item is still a candidate, the field is gone",
+           pSet->candidateTexts().join(QLatin1Char('|')));
+    if (bField) {
+        const QString strHhMm = QDateTime::fromMSecsSinceEpoch(vecAfterField.at(1).nSinceMs).toString(QStringLiteral("HH:mm"));
+        expect(pSet->hintText().contains(strHhMm), "the hint says from when it has data", pSet->hintText());
+        pump(400);
+        expect(pPanel->rowCount() == 2 && pPanel->cellText(1, CpkPanel::Column::Status).contains(strHhMm), "the tab says from when the field has data",
+               pPanel->cellText(1, CpkPanel::Column::Status));
+    }
+    // ---- ⑥ 生产态点「设置…」（对位工位那一行）→ 进调机态、到 ④、展开 ----
+    pSet->setExpanded(false);
+    pWiz->goToStep(AsmStep::Shots);
+    pump(300);
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    pRig->pWin->openCpkSettings(kAsm);
+    pump(500);
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup, "settings... enters setup mode");
+    expect(pWiz->currentStep() == AsmStep::Loop && pSet->expanded() && pSet->isVisible(), "the assembly station goes to ④ with the CPK items expanded",
+           QString::number(static_cast<int>(pWiz->currentStep())));
+    return g_nFails;   // 20261109 ZJH 失败条数（expect 只计数）
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -16030,6 +16189,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardmount")) nRc = scenarioWizardMount();   // 20261014 ZJH Q10b-T6
     else if (strScenario == QStringLiteral("aligngrid")) nRc = scenarioAlignGrid();       // 20261103 ZJH P5 对位工位调机三栏
     else if (strScenario == QStringLiteral("alignswitch")) nRc = scenarioAlignSwitch();   // 20261104 ZJH P5-1 评审：带着改动换工位、记住每个工位那一步、没权限停 ⑥
+    else if (strScenario == QStringLiteral("cpkasm")) nRc = scenarioCpkAsm();             // 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置与页签
     else if (strScenario == QStringLiteral("inspector")) nRc = scenarioInspector();   // 20261011 ZJH Q2a-T8
     else if (strScenario == QStringLiteral("slot")) nRc = scenarioSlot();             // 20261011 ZJH Q2a-T11
     else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
@@ -17122,4 +17282,14 @@ TEST_CASE("audit P3b2 SPC compare table: a cavity whose baseline has no variatio
     INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261029 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS spccompare")));   // 20261029 ZJH 结论行
+}
+
+// 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置在六步页 ④ 页底、候选三类（对位键九个 + 主干数值输出）、页签对位工位一行 n / Cpk 与纯函数一致、
+// 工具字段写明从几点起有数据、「设置…」对位工位到 ④ 并展开
+TEST_CASE("CPK2 cpkasm: the assembly station's CPK settings sit at the foot of step 4 with three kinds of candidates, the tab shows an assembly row whose Cpk equals the pure function, settings... goes to step 4") {
+    QString strOut;   // 20261109 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("cpkasm"), &strOut);   // 20261109 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261109 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS cpkasm")));   // 20261109 ZJH 结论行
 }

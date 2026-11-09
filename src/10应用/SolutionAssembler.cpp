@@ -816,6 +816,16 @@ void SolutionAssembler::bindSolution(Solution& solution) {
         if (pRunner) pRunner->setExposedResults(vecResults);   // 20261015 ZJH 锁内换，下一轮用；本机不跑它（远程工位、没装配）不是错误
         if (m_fnExposesListener) m_fnExposesListener();   // 20261015 ZJH Q13d-T4：组合根重算结果区清单
     });
+    // 20261109 ZJH CPK 统计 P2（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §4「P2 定」）：统计项改了（设置页加 / 删工具字段、撤 / 重做）→
+    // 按此刻的方案热换这个工位运行器的「选中组」（只存被选进统计项的工具字段；整份快照原子换，不重装，下一件生效）。
+    // 只认绑定的这一份方案（按对象地址比，不解引用存下的指针）：方案拷贝时回调跟着拷，在副本上试改不会经这条路动运行器
+    const vision::Solution* pBound = &solution;   // 20261109 ZJH 绑定的方案（只拿来比地址）
+    solution.setCpkItemsChanged([this, pBound](const vision::Solution& sol, const QString& strStation) {
+        if (&sol != pBound) return;                              // 20261109 ZJH 副本发的：不管
+        StationRunner* pRunner = runner(strStation);             // 20261109 ZJH 本机的运行实例
+        const vision::StationDef* pSt = sol.station(strStation);   // 20261109 ZJH 此刻方案里的这个工位
+        if (pRunner && pSt) pRunner->setSelectedRecordValues(vision::cpkFieldValueSpecs(*pSt));   // 20261109 ZJH 本机不跑它 / 工位没了：不是错误
+    });
 }
 
 // 20261031 ZJH 起一台相机的检测取流：按工位触发模式下发触发特征，再按扇出回调取流（调用方已持控制锁）

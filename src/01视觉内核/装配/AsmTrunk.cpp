@@ -290,6 +290,24 @@ QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def) {
     return vec;   // 20261010 ZJH 返回
 }
 
+// 20261109 ZJH CPK 统计 P2：对位工位每件随件落盘的固定键（见头文件）
+vision::RecordValueSpecs asmRecordValueSpecs() {
+    // 20261109 ZJH 产品偏差 P：判定工步只在「计算」里跑（全流程走闭环，闭环里的「最后偏差」是收敛后的余量，不是来料偏差，不记）
+    // 20261109 ZJH 复检偏差：复检工步写了就记（超容差判 NG 的那一件也记——算能力要全体，不能只看合格的）
+    // 20261109 ZJH 贴合残差：同一组数只在这一件判 OK 时记（同触发中枢的残差环 / A 面看板的散点）
+    return {
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmDx), trunk::kJudge, QStringLiteral("dX"), false},        // 20261109 ZJH 产品偏差 ΔX
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmDy), trunk::kJudge, QStringLiteral("dY"), false},        // 20261109 ZJH 产品偏差 ΔY
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmDtheta), trunk::kJudge, QStringLiteral("dD"), false},    // 20261109 ZJH 产品偏差 Δθ
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmRckDx), trunk::kRecheck, QStringLiteral("dX"), false},   // 20261109 ZJH 复检偏差 X
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmRckDy), trunk::kRecheck, QStringLiteral("dY"), false},   // 20261109 ZJH 复检偏差 Y
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmRckDd), trunk::kRecheck, QStringLiteral("dD"), false},   // 20261109 ZJH 复检偏差 D
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmResX), trunk::kRecheck, QStringLiteral("dX"), true},     // 20261109 ZJH 贴合残差 X（只 OK 件）
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmResY), trunk::kRecheck, QStringLiteral("dY"), true},     // 20261109 ZJH 贴合残差 Y
+        vision::RecordValueSpec{QLatin1String(vision::kCpkAsmResTheta), trunk::kRecheck, QStringLiteral("dD"), true},   // 20261109 ZJH 贴合残差 θ
+    };
+}
+
 // 20261031 ZJH 按定义生成主干流程，pOld 给出时同名同类型节点的参数与位置照留
 vision::Flow generateTrunk(const AssemblyDef& def, const vision::Flow* pOld) {
     // 20261010 ZJH 结构由模板定；20261011 ZJH Q2e：再按可选工段过滤

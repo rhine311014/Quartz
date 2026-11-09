@@ -564,6 +564,9 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         pRunner->setNodeStartFn([pRt](quint64 nSeq, const QString& strNode) { pRt->noteNodeStart(nSeq, strNode); });
         // 20261031 ZJH 一轮跑完由运行时成条
         pRunner->setRunDoneFn([pRt](const vision::RunRecord& rec) { pRt->finishRun(rec); });
+        // 20261109 ZJH CPK 统计 P2：对位结果每件随件落盘（产品偏差 / 复检偏差 / 贴合残差，进记录库 runs.vals）——
+        // 工位线程跑完一轮、回复与发布之前从结果表抄，同一件的记录带着自己的对位数进落盘出口，不另开跨线程的共享状态
+        pRunner->setFixedRecordValues(assembly::asmRecordValueSpecs());
         vecNew.push_back(std::move(pSlot));  // 20261031 ZJH 收进这一代
     }
     // 20261012 ZJH Q9a 评审 A-I2：文本通道一条只给一个用处——跨装配工位也核（一问一答发前丢旧、对端主动来的行要被取走，共用就互相抢）

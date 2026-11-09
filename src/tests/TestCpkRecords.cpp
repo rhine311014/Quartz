@@ -8,6 +8,9 @@
 #include "RecordStore.h"  // 造库
 
 #include <QDateTime>
+#include <QDir>           // 20261109 ZJH P2：造老库的目录
+#include <QSqlDatabase>   // 20261109 ZJH P2：按 schema 1 手造老库
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <atomic>
 #include <cmath>
@@ -170,4 +173,104 @@ TEST_CASE("CPK1 fetchCpkRecords: no database file yet is an empty success; no pa
     const ui::CpkFetchResult resNoPath = fetchCpkRecords(QString(), req, bNoCancel);
     CHECK_FALSE(resNoPath.bOk);
     CHECK_FALSE(resNoPath.strError.isEmpty());
+}
+
+// ============================================================================
+// 20261109 ZJH CPK 统计 P2：vals 列（随件落盘的数）与配方筛选、运行序号
+// ============================================================================
+
+namespace {
+// 20261109 ZJH 一条工具字段 / 对位类统计项
+vision::CpkItem kindItem(const QString& strId, vision::CpkKind eKind, const QString& strNode, const QString& strKey) {
+    vision::CpkItem it = item(strId, strNode, strKey);   // 20261109 ZJH 先按检查项造
+    it.eKind = eKind;                                     // 20261109 ZJH 换种类
+    return it;
+}
+}   // namespace
+
+TEST_CASE("CPK2 fetchCpkRecords: tool fields and assembly keys are read from vals, check items still from items; run_seq comes back; the recipe filter keeps only that recipe") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    RecordStore::Config cfg;
+    cfg.strDbPath = strDb;
+    cfg.nRecordDays = 0;   // 20261109 ZJH 不修剪
+    RecordStore store(cfg);
+    REQUIRE(store.start());
+    const double dNan = std::numeric_limits<double>::quiet_NaN();
+    // 20261109 ZJH S1 写 6 件：前 4 件配方甲、后 2 件配方乙；检查项 找圆·直径 + vals {卡尺.width, asm.dx}（第 2 件 width 量不到 = NaN → null；第 3 件没有 asm.dx）
+    for (int n = 0; n < 6; ++n) {
+        RunRow r = cpkRow(QStringLiteral("S1"), ts(n), {rec(QStringLiteral("找圆"), QStringLiteral("直径"), val(n))});
+        r.strRecipe = n < 4 ? QStringLiteral("配方甲") : QStringLiteral("配方乙");
+        r.nRunSeq = static_cast<quint64>(100 + n);
+        r.mapVals.insert(QStringLiteral("卡尺.width"), n == 2 ? dNan : 2.0 + n);
+        if (n != 3) r.mapVals.insert(QStringLiteral("asm.dx"), 0.01 * n);
+        REQUIRE(store.submit(RecordOp::insert(r)));
+    }
+    store.stop();
+    ui::CpkFetchRequest req;
+    req.strStation = QStringLiteral("S1");
+    // 20261109 ZJH 三类各一条 + 一条工具字段选了库里没有的键（全空）
+    req.vecItems = {item(QStringLiteral("cA"), QStringLiteral("找圆"), QStringLiteral("直径")),
+                    kindItem(QStringLiteral("cF"), vision::CpkKind::ToolField, QStringLiteral("卡尺"), QStringLiteral("width")),
+                    kindItem(QStringLiteral("cX"), vision::CpkKind::Assembly, QString(), QStringLiteral("asm.dx")),
+                    kindItem(QStringLiteral("cN"), vision::CpkKind::ToolField, QStringLiteral("卡尺"), QStringLiteral("height"))};
+    const std::atomic_bool bNoCancel{false};
+    const ui::CpkFetchResult res = fetchCpkRecords(strDb, req, bNoCancel);
+    INFO(res.strError.toStdString());
+    REQUIRE(res.bOk);
+    REQUIRE(res.vecParts.size() == 6);
+    for (int n = 0; n < 6; ++n) {   // 20261109 ZJH 逐件对
+        const ui::CpkPart& p = res.vecParts.at(n);
+        CHECK(p.nRunSeq == static_cast<quint64>(100 + n));                                    // 20261109 ZJH 运行序号读回
+        REQUIRE(p.vecValues.size() == 4);
+        CHECK(p.vecValues.at(0) == QVector<double>{val(n)});                                  // 20261109 ZJH 检查项照旧从 items
+        CHECK(p.vecValues.at(1) == (n == 2 ? QVector<double>() : QVector<double>{2.0 + n}));   // 20261109 ZJH 工具字段从 vals（null 跳过）
+        CHECK(p.vecValues.at(2) == (n == 3 ? QVector<double>() : QVector<double>{0.01 * n})); // 20261109 ZJH 对位键从 vals（没写的件没有）
+        CHECK(p.vecValues.at(3).isEmpty());                                                   // 20261109 ZJH 库里没有的键：空
+    }
+    // 20261109 ZJH 配方筛选：只要配方乙（recipe 列 = 配方名）
+    ui::CpkFetchRequest reqB = req;
+    reqB.strRecipe = QStringLiteral("配方乙");
+    const ui::CpkFetchResult resB = fetchCpkRecords(strDb, reqB, bNoCancel);
+    REQUIRE(resB.bOk);
+    REQUIRE(resB.vecParts.size() == 2);
+    CHECK(resB.vecParts.at(0).nRunSeq == 104U);
+    CHECK(resB.vecParts.at(1).nRunSeq == 105U);
+    reqB.strRecipe = QStringLiteral("没有这个配方");
+    CHECK(fetchCpkRecords(strDb, reqB, bNoCancel).vecParts.isEmpty());
+}
+
+TEST_CASE("CPK2 fetchCpkRecords: a schema-1 database without the vals column (writer not opened yet) reads fine with every vals value empty") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    REQUIRE(QDir().mkpath(tmp.path() + QStringLiteral("/db")));
+    {   // 20261109 ZJH 按 schema 1 造库（没有 vals 列）：写库线程还没开过它
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("cpk2_old"));
+        db.setDatabaseName(strDb);
+        REQUIRE(db.open());
+        QSqlQuery q(db);
+        REQUIRE(q.exec(QStringLiteral("CREATE TABLE runs(id INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, day TEXT NOT NULL, station TEXT NOT NULL, "
+                                      "recipe TEXT, run_seq INTEGER, frame_id INTEGER, part_no INTEGER, ok INTEGER NOT NULL, aborted INTEGER NOT NULL, "
+                                      "has_frame INTEGER NOT NULL, origin TEXT, trig TEXT, total_us INTEGER, image TEXT, "
+                                      "image_state INTEGER NOT NULL DEFAULT 0, items TEXT, fails TEXT, skips TEXT)")));
+        REQUIRE(q.exec(QStringLiteral("INSERT INTO runs(ts_ms, day, station, run_seq, ok, aborted, has_frame, items) "
+                                      "VALUES(5, '2026-11-09', 'S1', 3, 1, 0, 1, '[{\"n\":\"找圆\",\"i\":\"直径\",\"v\":10.5,\"ok\":1}]')")));
+        q.finish();
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("cpk2_old"));
+    ui::CpkFetchRequest req;
+    req.strStation = QStringLiteral("S1");
+    req.vecItems = {item(QStringLiteral("cA"), QStringLiteral("找圆"), QStringLiteral("直径")),
+                    kindItem(QStringLiteral("cF"), vision::CpkKind::ToolField, QStringLiteral("卡尺"), QStringLiteral("width"))};
+    const std::atomic_bool bNoCancel{false};
+    const ui::CpkFetchResult res = fetchCpkRecords(strDb, req, bNoCancel);
+    INFO(res.strError.toStdString());
+    REQUIRE(res.bOk);   // 20261109 ZJH 不报「没有 vals 列」
+    REQUIRE(res.vecParts.size() == 1);
+    CHECK(res.vecParts.at(0).nRunSeq == 3U);
+    CHECK(res.vecParts.at(0).vecValues.at(0) == QVector<double>{10.5});
+    CHECK(res.vecParts.at(0).vecValues.at(1).isEmpty());
 }

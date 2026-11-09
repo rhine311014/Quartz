@@ -404,6 +404,9 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
             row.items = rec.pDisplay->items;   // 20260927 ZJH 隐式共享的 O(1) 拷贝；DisplayPack 建好后只读，跨线程只读安全
             row.nodes = rec.pDisplay->nodes;   // 20261031 ZJH 各节点简况
         }
+        // 20261109 ZJH CPK 统计 P2：这一件随件落盘的数（对位结果键 + 选中的工具字段；工位线程上已抄好，隐式共享的 O(1) 拷贝）——
+        // 同一件的记录带着自己的数一起入写库队列，与 items 同一行落库
+        row.mapVals = rec.mapVals;
         // 20261021 ZJH HC13-P3（设计 R3-2）：漏检记录（硬触发丢帧）没有显示包——在「没通过的节点」一栏写明原因，
         // 库里 / 导出的 CSV 里看得出这一行 NG 不是检出来的，而是没检（与软触发超时那种无帧行区分开）
         if (rec.bMissed) {

@@ -13,6 +13,7 @@
 #include "CheckItem.h"
 #include "DisplayPack.h"
 #include <QDate>
+#include <QMap>      // 20261109 ZJH CPK 统计 P2：RunRow::mapVals
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -50,6 +51,8 @@ struct RunRow {
     ImageState imageState = ImageState::None;  // 20261031 ZJH 图的落盘状态，回报到来后由 UPDATE 改写
     QVector<abi::CheckItem>    items;   // 20261031 ZJH 检查项列表，序列化成 items 列的 JSON
     QVector<vision::NodeBrief> nodes;   // 只序列化没通过的节点（fails 列）
+    // 20261109 ZJH CPK 统计 P2：随件落盘的数（RunRecord::mapVals 原样，隐式共享）——序列化成 vals 列的 JSON 对象 {键: 值}，NaN 写 null，空写 NULL
+    QMap<QString, double>      mapVals;
 };
 
 // 20260927 ZJH 写库队列里的一条：插一行 / 回报一张图的状态 / 清盘删掉的一批图。三种走**同一条 FIFO**——
@@ -106,7 +109,10 @@ public:
     Stats stats() const;            // 20261031 ZJH 任意线程取一份统计快照
     void  setRecordDays(int nDays);  // 任意线程；下一次修剪起生效
 
-    static const int kSchemaVersion = 1;  // 20261031 ZJH 库结构版本号，写进 meta 表，旧版遇到更新的版本就不写
+    // 20261031 ZJH 库结构版本号，写进 meta 表，旧版遇到更新的版本就不写。
+    // 20261109 ZJH CPK 统计 P2：1 → 2（runs 加 vals 列：随件落盘的数）。老库开库时自动 ALTER（老行 vals 为空）、版本号改写成 2——
+    // 代价：升过的库，回滚到 schema 1 的旧程序就不写了（旧程序见到更新的版本一行不写）；要回滚得换数据根
+    static const int kSchemaVersion = 2;
 
 private:
     class Impl;  // 20261031 ZJH 实现细节藏在 cpp 里（连接、事务、修剪）

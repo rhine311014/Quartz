@@ -2,6 +2,12 @@
 
 ## [2026-11-09]
 
+### 19:20 - CPK 统计第二段（对位与工具字段落盘）
+- **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`、`RunRecord.h`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`装配/AsmTrunk.h/.cpp`、`src/07适配层/RecordView.h`、`SignalBridge.cpp`、`src/09界面/统计/CpkPanel.cpp`、`CpkSettingsPanel.h/.cpp`、`CpkStats.h/.cpp`、`CpkStore.h/.cpp`、`src/09界面/装配/AsmWizardPage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/AssemblyAssembler.cpp`、`SolutionAssembler.cpp`、`存储/CpkRecords.h/.cpp`、`PersistService.cpp`、`RecordStore.h/.cpp`、`src/tests/TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`TestCpk.cpp`、`TestCpkRecords.cpp`、`TestPersistService.cpp`、`TestRecordStore.cpp`、`TestSignalBridge.cpp`、`TestSolutionAssembler.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 记录库 schema 2 加 vals 列（老库幂等补列）；工位线程在判定定了之后从结果表抄这一件要存的数进 RunRecord::mapVals（对位工位固定一组：产品偏差 P、复检偏差、贴合残差；检测工位只抄被选进统计项的工具字段，选中集合原子换、改了不重装、下一件生效），随记录进库与界面桥；统计项三类分发（检查项 / 工具字段 / 对位结果）；读库可按配方筛（核实 recipe 列即配方名，不另加列）；对位工位的 CPK 设置挂在六步页 ④ 页底；回填与来件按（墙钟, 运行序号）去重，交界不丢不重
+- **关联功能**: 统计、记录库、对位六步页
+
 ### 16:30 - CPK 统计第一段（检测项）
 - **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`（新增）、`RecipeDoc.cpp`、`Solution.cpp`、`CMakeLists.txt`、`src/09界面/统计/CpkStats.h/.cpp`、`CpkStore.h/.cpp`、`CpkPanel.h/.cpp`、`CpkSettingsPanel.h/.cpp`（新增）、`src/09界面/布局/ScreenLayout.h/.cpp`、`UiCatalog.cpp`、`UiDoc.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`StepPages.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/存储/CpkRecords.h/.cpp`（新增）、`src/10应用/main.cpp`、`CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestCpkRecords.cpp`（新增）、`TestUiDesignerUi.cpp`、`TestUiDoc.cpp`、`TestUiP1.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`（新增）
 - **修改类型**: 新增

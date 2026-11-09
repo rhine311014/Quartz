@@ -41,17 +41,21 @@ void CpkStore::setRange(const CpkRange& range) {
     emit changed();   // 20261109 ZJH 当场重画
 }
 
-// 20261109 ZJH 全部重查：数据清空、按方案重建工位表、逐工位回填
+// 20261109 ZJH 全部重查：按方案重建工位表、逐工位回填
+// 20261109 ZJH P2：窗口不清空——换方案 / 配方那一刻还在写库队列里的件（发布了、没落盘）清了就丢；回填回来按件合并（库里有的换成库里那份）
 void CpkStore::reload() {
-    m_mapStations.clear();   // 20261109 ZJH 旧数据作废（换了方案 / 配方：统计项与工位都可能不同）
-    m_lstOrder.clear();      // 20261109 ZJH 工位表也重建
     m_mapSeen.clear();       // 20261109 ZJH 见过的检查项随方案重收
-    syncFromSolution();      // 20261109 ZJH 按方案建工位表（新工位逐个排回填）
-    emit changed();          // 20261109 ZJH 先画成空表（回填回来再画）
+    syncStations(true);      // 20261109 ZJH 按方案建工位表，每个工位重查一次
+    emit changed();          // 20261109 ZJH 先按此刻的窗口画（回填回来再画）
 }
 
 // 20261109 ZJH 方案里的统计项 / 规格改了：统计项取值变了的工位重查；改名 / 删项不重查；规格变了当场重画
 void CpkStore::syncFromSolution() {
+    syncStations(false);     // 20261109 ZJH P2：与 reload 共用一份，只是不全查
+}
+
+// 20261109 ZJH P2：按方案重建工位表（规则同 P1 的 syncFromSolution；bRefetchAll 时没变的工位也重查）
+void CpkStore::syncStations(bool bRefetchAll) {
     bool bChanged = false;                                    // 20261109 ZJH 要不要当场重画
     const vision::CpkSpecMap specs = vision::cpkSpecsOf(m_sol);   // 20261109 ZJH 此刻的规格表
     if (specs != m_specs) {                                   // 20261109 ZJH 规格变了（设置页改了 / 撤销 / 换配方）
@@ -72,7 +76,10 @@ void CpkStore::syncFromSolution() {
             bChanged = true;                                  // 20261109 ZJH 多了行
             continue;
         }
-        if (it->vecItems == vecItems) continue;               // 20261109 ZJH 没变
+        if (it->vecItems == vecItems) {                       // 20261109 ZJH 没变
+            if (bRefetchAll) issueFetch(st.strName);          // 20261109 ZJH P2：全查（换方案 / 配方）：照样重查
+            continue;
+        }
         // 20261109 ZJH 变了：有没有「取值的键」是新的（新加的项、改了节点 / 项名）——有才要库里的数；只改名 / 单位 / 删项 / 换先后不重查
         bool bNewKey = false;                                 // 20261109 ZJH 有新的取值键
         for (const vision::CpkItem& itNew : vecItems) {       // 20261109 ZJH 逐条新的
@@ -82,7 +89,7 @@ void CpkStore::syncFromSolution() {
             if (itOld == it->vecItems.cend()) bNewKey = true;  // 20261109 ZJH 原来没有这条取值
         }
         it->vecItems = vecItems;                              // 20261109 ZJH 换上新的统计项（被删的那条数据留在表里也不显示）
-        if (bNewKey) issueFetch(st.strName);                  // 20261109 ZJH 有新取值：按范围重查这个工位
+        if (bNewKey || bRefetchAll) issueFetch(st.strName);   // 20261109 ZJH 有新取值（或全查）：按范围重查这个工位
         bChanged = true;                                      // 20261109 ZJH 行变了
     }
     for (auto it = m_mapStations.begin(); it != m_mapStations.end();) {   // 20261109 ZJH 统计项全删了的工位
@@ -148,7 +155,14 @@ QVector<double> CpkStore::valuesOf(const QString& strStation, const QString& str
 
 // 20261109 ZJH 用例：窗口里有几件
 int CpkStore::partCount(const QString& strStation) const {
-    return static_cast<int>(m_mapStations.value(strStation).vecPartTs.size());   // 20261109 ZJH 没有 = 0
+    return static_cast<int>(m_mapStations.value(strStation).vecParts.size());   // 20261109 ZJH 没有 = 0
+}
+
+// 20261109 ZJH P2 用例：窗口里各件的运行序号（先后）
+QVector<quint64> CpkStore::partRunSeqs(const QString& strStation) const {
+    QVector<quint64> vec;   // 20261109 ZJH 结果
+    for (const PartMeta& m : m_mapStations.value(strStation).vecParts) vec.push_back(m.nRunSeq);   // 20261109 ZJH 逐件
+    return vec;             // 20261109 ZJH 交回
 }
 
 // 20261109 ZJH 来一件
@@ -158,11 +172,17 @@ void CpkStore::onRecord(const RecordView& view) {
     auto it = m_mapStations.find(view.strStation);   // 20261109 ZJH 这个工位有没有统计项
     const QVector<vision::CpkItem> vecItems = it != m_mapStations.end() ? it->vecItems : QVector<vision::CpkItem>();   // 20261109 ZJH 没有 = 空（只记见过的）
     QVector<CpkSeenItem>& seen = m_mapSeen[view.strStation];   // 20261109 ZJH 这个工位见过的检查项
-    const QVector<QVector<double>> vecValues = cpkValuesOfCheckItems(view.pDisplay->items, vecItems, &seen);   // 20261109 ZJH 抽值 + 记见过
+    // 20261109 ZJH P2：三类一起抽——检查项从显示包、工具字段与对位结果从随件落盘的数（同库里 items + vals 的口径）
+    const QVector<QVector<double>> vecValues = cpkValuesOfRecord(view.pDisplay->items, view.mapVals, vecItems, &seen);   // 20261109 ZJH 抽值 + 记见过
     if (it == m_mapStations.end()) return;           // 20261109 ZJH 没有统计项：到此为止
-    const LivePart part = toLive(vecItems, vecValues, nowMs());   // 20261109 ZJH 这一件（时刻 = 收到那一刻）
-    if (it->bLoading) it->vecPending.push_back(part);   // 20261109 ZJH 正在回填：记下（回来后接在库里那一份后面）
-    appendPart(it.value(), part, true);              // 20261109 ZJH 先加进此刻的窗口（回填途中表照样跟着来件动）
+    // 20261109 ZJH P2：时刻用记录自己的墙钟（库里 ts_ms 就是它：回填合并、「今天」窗口都按同一个数）；没有墙钟时按收到那一刻（认不出是哪一件）
+    const bool bKeyed = view.nWallMs != 0;           // 20261109 ZJH 带墙钟 = 认得出
+    LivePart part = toLive(vecItems, vecValues, bKeyed ? view.nWallMs : nowMs());   // 20261109 ZJH 这一件
+    part.nRunSeq = view.nRunSeq;                     // 20261109 ZJH 运行序号
+    part.bKeyed = bKeyed;                            // 20261109 ZJH 认不认得出
+    // 20261109 ZJH P2 交界不重：窗口里已有同一件（回填时库里先读到了它，来件这才到）——不再加
+    if (bKeyed && it->setKeys.contains(PartKey(part.nTsMs, part.nRunSeq))) return;
+    appendPart(it.value(), part, true);              // 20261109 ZJH 加进此刻的窗口（回填途中表照样跟着来件动；回来时按件合并）
     scheduleChanged();                               // 20261109 ZJH 排一次重画
 }
 
@@ -171,7 +191,6 @@ void CpkStore::issueFetch(const QString& strStation) {
     auto it = m_mapStations.find(strStation);   // 20261109 ZJH 这个工位
     if (it == m_mapStations.end()) return;       // 20261109 ZJH 不在表里：不排
     ++it->nGen;                                  // 20261109 ZJH 新一代（之前排的回来也作废）
-    it->vecPending.clear();                      // 20261109 ZJH 之前记下的途中件由这一次的库数据覆盖
     if (!m_fnFetch) {                            // 20261109 ZJH 没有读库函数（库没开、用例）：只收运行时的件
         it->bLoading = false;                    // 20261109 ZJH 不在回填
         return;
@@ -199,7 +218,9 @@ void CpkStore::issueFetch(const QString& strStation) {
     });
 }
 
-// 20261109 ZJH 回填回来：换成库里那一份 + 途中来的件
+// 20261109 ZJH 回填回来：换成库里那一份 + 窗口里库里没有的件
+// 20261109 ZJH P2 交界不丢不重：P1 是「清窗口 → 库里那一份 → 途中件」，发请求之前到的、还在写库队列里没落盘的件就丢了；途中件里库里已读到的又重了一次。
+// 改成按件合并：窗口 = 库里那一份 ∪ 此刻窗口里库里没有的件（认不出的件一律留下），按（时刻, 运行序号）排好，再按范围删
 void CpkStore::onFetched(const QString& strStation, quint64 nGen, const QVector<vision::CpkItem>& vecReqItems, const CpkFetchResult& res) {
     auto it = m_mapStations.find(strStation);              // 20261109 ZJH 这个工位
     if (it == m_mapStations.end() || it->nGen != nGen) return;   // 20261109 ZJH 工位没了 / 又排过更新的一代：作废
@@ -208,20 +229,57 @@ void CpkStore::onFetched(const QString& strStation, quint64 nGen, const QVector<
     d.bTruncated = res.bOk && res.bTruncated;              // 20261109 ZJH 截断了没有
     d.strError = res.bOk ? QString() : res.strError;       // 20261109 ZJH 出错原因
     cpkMergeSeen(&m_mapSeen[strStation], res.vecSeen);     // 20261109 ZJH 库里见过的检查项并进候选
+    QVector<LivePart> vecAll;                              // 20261109 ZJH 合并后的全部件
+    vecAll.reserve(res.vecParts.size() + d.vecParts.size());   // 20261109 ZJH 预留
+    QSet<PartKey> setDb;                                   // 20261109 ZJH 库里那一份的件
+    for (const CpkPart& p : res.vecParts) {                // 20261109 ZJH 库里那一份（时间升序；读不成时是空的）
+        LivePart lp = toLive(vecReqItems, p.vecValues, p.nTsMs);   // 20261109 ZJH 换成按 id 收
+        lp.nRunSeq = p.nRunSeq;                            // 20261109 ZJH 运行序号
+        lp.bKeyed = true;                                  // 20261109 ZJH 库里的件都认得出
+        setDb.insert(PartKey(lp.nTsMs, lp.nRunSeq));       // 20261109 ZJH 记下
+        vecAll.push_back(lp);                              // 20261109 ZJH 收下
+    }
+    for (const LivePart& p : partsOf(d)) {                 // 20261109 ZJH 此刻窗口里的件（含回填途中来的）
+        if (p.bKeyed && setDb.contains(PartKey(p.nTsMs, p.nRunSeq))) continue;   // 20261109 ZJH 库里有：用库里那份（统计项是请求时的全套）
+        vecAll.push_back(p);                               // 20261109 ZJH 库里没有（没落盘 / 没落库 / 认不出）：留下，不丢
+    }
+    // 20261109 ZJH 按（时刻, 运行序号）排：库里的与来件交错时移动极差按真实先后算；稳定排序，同刻同号的保持原先后
+    std::stable_sort(vecAll.begin(), vecAll.end(), [](const LivePart& a, const LivePart& b) {
+        return a.nTsMs != b.nTsMs ? a.nTsMs < b.nTsMs : a.nRunSeq < b.nRunSeq;   // 20261109 ZJH 先比时刻再比序号
+    });
     d.mapSeries.clear();                                   // 20261109 ZJH 窗口从头建
-    d.vecPartTs.clear();                                   // 20261109 ZJH 件的时刻也从头
+    d.vecParts.clear();                                    // 20261109 ZJH 件的身份也从头
+    d.setKeys.clear();                                     // 20261109 ZJH 认得出的件也从头
     d.nFirstPart = 0;                                      // 20261109 ZJH 序号从 0
-    for (const CpkPart& p : res.vecParts) appendPart(d, toLive(vecReqItems, p.vecValues, p.nTsMs), false);   // 20261109 ZJH 库里那一份（时间升序）
-    for (const LivePart& p : d.vecPending) appendPart(d, p, false);   // 20261109 ZJH 途中来的接在后面
-    d.vecPending.clear();                                  // 20261109 ZJH 用掉了
+    for (const LivePart& p : vecAll) appendPart(d, p, false);   // 20261109 ZJH 逐件加回
     trim(d);                                               // 20261109 ZJH 按范围删窗口外的
     emit changed();                                        // 20261109 ZJH 当场重画
 }
 
+// 20261109 ZJH P2：把窗口拆回逐件（值按件号分回各件；没有值的件照样一件）
+QVector<CpkStore::LivePart> CpkStore::partsOf(const StationData& d) {
+    QVector<LivePart> vec(d.vecParts.size());              // 20261109 ZJH 与窗口里的件平行
+    for (qsizetype k = 0; k < d.vecParts.size(); ++k) {    // 20261109 ZJH 逐件填身份
+        vec[k].nTsMs = d.vecParts.at(k).nTsMs;             // 20261109 ZJH 时刻
+        vec[k].nRunSeq = d.vecParts.at(k).nRunSeq;         // 20261109 ZJH 运行序号
+        vec[k].bKeyed = d.vecParts.at(k).bKeyed;           // 20261109 ZJH 认不认得出
+    }
+    for (auto it = d.mapSeries.cbegin(); it != d.mapSeries.cend(); ++it) {   // 20261109 ZJH 逐条统计项的值
+        const Series& s = it.value();                      // 20261109 ZJH 这一条
+        for (qsizetype j = 0; j < s.vecValues.size(); ++j) {   // 20261109 ZJH 逐个值
+            const qint64 nIdx = static_cast<qint64>(s.vecPart.at(j) - d.nFirstPart);   // 20261109 ZJH 属于窗口里第几件
+            if (nIdx < 0 || nIdx >= vec.size()) continue;  // 20261109 ZJH 不会发生（trim 同时删值与件）
+            vec[nIdx].mapValues[it.key()].push_back(s.vecValues.at(j));   // 20261109 ZJH 分回那一件
+        }
+    }
+    return vec;   // 20261109 ZJH 交回
+}
+
 // 20261109 ZJH 加一件
 void CpkStore::appendPart(StationData& d, const LivePart& part, bool bTrim) {
-    const quint64 nSeq = d.nFirstPart + static_cast<quint64>(d.vecPartTs.size());   // 20261109 ZJH 这一件的序号
-    d.vecPartTs.push_back(part.nTsMs);                     // 20261109 ZJH 记下时刻
+    const quint64 nSeq = d.nFirstPart + static_cast<quint64>(d.vecParts.size());   // 20261109 ZJH 这一件的序号
+    d.vecParts.push_back(PartMeta{part.nTsMs, part.nRunSeq, part.bKeyed});   // 20261109 ZJH 记下身份
+    if (part.bKeyed) d.setKeys.insert(PartKey(part.nTsMs, part.nRunSeq));    // 20261109 ZJH P2：认得出的记进去重表
     for (auto it = part.mapValues.cbegin(); it != part.mapValues.cend(); ++it) {   // 20261109 ZJH 逐条统计项
         Series& s = d.mapSeries[it.key()];                 // 20261109 ZJH 这条的窗口
         for (double dV : it.value()) {                     // 20261109 ZJH 这一件里的每个值（分穴合并）
@@ -235,15 +293,19 @@ void CpkStore::appendPart(StationData& d, const LivePart& part, bool bTrim) {
 // 20261109 ZJH 按范围删窗口外的件
 void CpkStore::trim(StationData& d) const {
     qsizetype nDrop = 0;                                   // 20261109 ZJH 要从头删几件
-    const qsizetype nParts = d.vecPartTs.size();           // 20261109 ZJH 窗口里几件
+    const qsizetype nParts = d.vecParts.size();            // 20261109 ZJH 窗口里几件
     if (m_range.eKind == CpkRange::Kind::LastN) {          // 20261109 ZJH 最近 N 件：多出来的从最旧删
         if (nParts > m_range.nLastN) nDrop = nParts - m_range.nLastN;   // 20261109 ZJH 多几件删几件
     } else {                                               // 20261109 ZJH 今天：零点以前的删
         const qint64 nStart = todayStartMs();              // 20261109 ZJH 今天零点
-        while (nDrop < nParts && d.vecPartTs.at(nDrop) < nStart) ++nDrop;   // 20261109 ZJH 从最旧数到第一件今天的
+        while (nDrop < nParts && d.vecParts.at(nDrop).nTsMs < nStart) ++nDrop;   // 20261109 ZJH 从最旧数到第一件今天的
     }
     if (nDrop == 0) return;                                // 20261109 ZJH 没有要删的
-    d.vecPartTs.remove(0, nDrop);                          // 20261109 ZJH 删时刻
+    for (qsizetype k = 0; k < nDrop; ++k) {                // 20261109 ZJH P2：删掉的件出去重表（之后同一件再来——不会发生——也按新件收）
+        const PartMeta& m = d.vecParts.at(k);              // 20261109 ZJH 这一件
+        if (m.bKeyed) d.setKeys.remove(PartKey(m.nTsMs, m.nRunSeq));   // 20261109 ZJH 认得出的才在表里
+    }
+    d.vecParts.remove(0, nDrop);                           // 20261109 ZJH 删身份
     d.nFirstPart += static_cast<quint64>(nDrop);           // 20261109 ZJH 窗口起点后移
     for (Series& s : d.mapSeries) {                        // 20261109 ZJH 逐条统计项
         qsizetype nCut = 0;                                // 20261109 ZJH 这一条要从头删几个值

@@ -37,18 +37,32 @@ ui::CpkFetchResult fetchCpkRecords(const QString& strDbPath, const ui::CpkFetchR
         if (!db.open()) {                                                // 20261109 ZJH 打不开
             res.strError = QCoreApplication::translate("quartz::app::CpkRecords", "打不开记录库：%1").arg(db.lastError().text());   // 20261109 ZJH 原因
         } else {                                                         // 20261109 ZJH 开了：按条件查
+            // 20261109 ZJH P2：vals 列（schema 2）在不在——写库线程开库时才补列，页签回填可能抢在它前面读到还没升的老库：没有就当这一列全空，不报错
+            bool bHasVals = false;    // 20261109 ZJH 有没有 vals 列
+            {
+                QSqlQuery qCols(db);  // 20261109 ZJH 读表结构
+                if (qCols.exec(QStringLiteral("PRAGMA table_info(runs)"))) {   // 20261109 ZJH 读得到才看
+                    while (qCols.next()) {   // 20261109 ZJH 逐列
+                        if (qCols.value(1).toString() == QLatin1String("vals")) bHasVals = true;   // 20261109 ZJH 第 2 列是列名
+                    }
+                }
+            }
             QSqlQuery q(db);          // 20261109 ZJH 查询挂在这条只读连接上
             q.setForwardOnly(true);   // 20261109 ZJH 只往前读，不整批缓存（今天可能有十几万件）
-            // 20261109 ZJH 这个工位、没中止、有帧（同运行时来一件加一件的口径）；走 runs_station_ts 索引
-            QString strSql = QStringLiteral("SELECT ts_ms, items FROM runs WHERE station = ? AND aborted = 0 AND has_frame = 1");
+            // 20261109 ZJH 这个工位、没中止、有帧（同运行时来一件加一件的口径）；走 runs_station_ts 索引。
+            // 20261109 ZJH P2：多取 run_seq（与 ts_ms 一起认件：页签回填与来件交界去重）与 vals（工具字段 / 对位结果）
+            QString strSql = QStringLiteral("SELECT ts_ms, run_seq, items, %1 FROM runs WHERE station = ? AND aborted = 0 AND has_frame = 1")
+                                 .arg(bHasVals ? QStringLiteral("vals") : QStringLiteral("NULL"));   // 20261109 ZJH 老库没有这一列：读 NULL
             if (req.nFromMs > 0) strSql += QStringLiteral(" AND ts_ms >= ?");   // 20261109 ZJH 起（含）
             if (req.nToMs > 0) strSql += QStringLiteral(" AND ts_ms <= ?");     // 20261109 ZJH 止（含）
+            if (!req.strRecipe.isEmpty()) strSql += QStringLiteral(" AND recipe = ?");   // 20261109 ZJH P2：只要这个配方的件（recipe 列 = 配方名）
             // 20261109 ZJH 新到旧取：最近 N 件 / 截断时留最近的。多取一件看有没有超（超了 = 截断）
             strSql += QStringLiteral(" ORDER BY ts_ms DESC, id DESC LIMIT %1").arg(nWant + 1);
             q.prepare(strSql);                                   // 20261109 ZJH 占位符绑定：工位名不拼进 SQL
             q.addBindValue(req.strStation);                      // 20261109 ZJH 工位
             if (req.nFromMs > 0) q.addBindValue(req.nFromMs);    // 20261109 ZJH 起
             if (req.nToMs > 0) q.addBindValue(req.nToMs);        // 20261109 ZJH 止
+            if (!req.strRecipe.isEmpty()) q.addBindValue(req.strRecipe);   // 20261109 ZJH P2：配方名（占位符绑定，不拼进 SQL）
             if (!q.exec()) {                                     // 20261109 ZJH 查询失败（老库没有这些列不会发生：都是建表时就有的）
                 res.strError = QCoreApplication::translate("quartz::app::CpkRecords", "查记录库失败：%1").arg(q.lastError().text());   // 20261109 ZJH 原因
             } else {                                             // 20261109 ZJH 逐行收
@@ -61,7 +75,9 @@ ui::CpkFetchResult fetchCpkRecords(const QString& strDbPath, const ui::CpkFetchR
                     }
                     ui::CpkPart part;                            // 20261109 ZJH 这一件
                     part.nTsMs = q.value(0).toLongLong();        // 20261109 ZJH 时刻
-                    part.vecValues = ui::cpkValuesOfItemsJson(q.value(1).toString(), req.vecItems, &res.vecSeen);   // 20261109 ZJH 抽值 + 记见过
+                    part.nRunSeq = static_cast<quint64>(q.value(1).toLongLong());   // 20261109 ZJH P2：运行序号（老行可能是 NULL：读成 0）
+                    // 20261109 ZJH P2：三类一起抽——检查项从 items、工具字段与对位结果从 vals；顺带记见过的检查项
+                    part.vecValues = ui::cpkValuesOfRow(q.value(2).toString(), q.value(3).toString(), req.vecItems, &res.vecSeen);
                     res.vecParts.push_back(part);                // 20261109 ZJH 收下
                 }
                 if (bCancelled) {                                // 20261109 ZJH 取消了：结果作废
