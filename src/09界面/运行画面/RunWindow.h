@@ -406,6 +406,10 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     TemplateStatusPanel* templateStatusPanel() const { return m_pTplStatus; }   // 20261011 ZJH 模板状态面板（同上）
     SideTabsPanel* sideTabsPanel() const { return m_pSideTabs; }   // 20261022 ZJH 界面 P1-b：右栏页签（用例看页、当前页）
     QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）；20261026 ZJH P2-e2：交的是格子键（多相机工位的副格「工位 · 相机」也在）
+    // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：生产网格此刻每一格标题条上那句（网格顺序、跨页全部，与 gridStations 一一对应）——
+    // 直接从格子上读（单相机工位「工位 · 触发」、多相机副格「工位 · 相机 · 触发」、装配合格格「装配 · 相机 · 几个位置 · 触发」或来帧后那一句），
+    // 不另算一套。组合根打开「界面」设计页时交给工位画面骨架画抬头（格数、标题照生产）
+    QStringList gridTileTitles() const;
     // 20261015 ZJH Q12c-T3 模板状态的快照来源（组合根给：templateStatusSnapshot(方案, 注册表, recipes)；只读方案、不碰盘；20261102 ZJH 删 BV：末尾的品种参数 -1 去掉了）。
     // 第一次调时建模板状态服务（本窗口作父）接给两块面板（看板「当前品种的模板」与模板状态面板共用一份），读盘挪到服务的后台线程；
     // 再调 = 换来源（作废在读的那次）。取代原来的 setTemplateStatusFn（在界面线程读版本库）

@@ -7485,6 +7485,14 @@ QStringList RunWindow::gridStations() const {
     return m_pGrid->stations();   // 20261011 ZJH 网格摆的工位（全部页）
 }
 
+// 20261109 ZJH G1：生产网格此刻每一格的标题（见头文件）
+QStringList RunWindow::gridTileTitles() const {
+    QStringList lstTitles;   // 20261109 ZJH 交出去的标题（网格顺序）
+    // 20261109 ZJH 逐个格子键（全部页、网格顺序）：读那一格标题条上此刻的全文
+    for (const QString& strKey : m_pGrid->stations()) lstTitles << m_pGrid->tileTitle(strKey);
+    return lstTitles;   // 20261109 ZJH 与 gridStations 一一对应
+}
+
 // 20261031 ZJH 接上模板状态的读取来源：第一次建后台服务，之后只换来源
 void RunWindow::setTemplateStatusSnapshotFn(std::function<TemplateStatusSnapshot()> fn) {
     if (m_pTplService) {   // 20261015 ZJH 已有服务：换来源（等于换了方案，在读的那次作废、马上补读）

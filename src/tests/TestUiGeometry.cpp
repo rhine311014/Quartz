@@ -4,6 +4,9 @@
 #include <doctest/doctest.h>
 
 #include "UiGeometry.h"
+#include "GridShape.h"   // 20261109 ZJH G1：生产网格的行列（骨架分格照它）
+
+#include <algorithm>     // 20261109 ZJH G1：std::min
 
 using namespace quartz::ui;
 
@@ -141,4 +144,46 @@ TEST_CASE("Q14a UiGeometry: the covered fraction counts only widgets above and t
     CHECK(uiCoveredFraction({rcT, QRect(100, 0, 10, 10)}, 0) == 0.0);    // 20261019 ZJH 边挨着不算盖
     CHECK(uiCoveredFraction({rcT, QRect(-10, -10, 200, 200)}, 0) == 1.0);
     CHECK(uiCoveredFraction({rcT}, 3) == 0.0);                           // 20261019 ZJH 越界
+}
+
+// 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：设计页工位画面骨架的分格照生产网格——行列 = gridShape（不是格数开方），
+// 一页最多 9 格只画第一页，标题逐格照标题表，按行先后铺满等分
+TEST_CASE("G1 UiGeometry: the station grid skeleton splits like the production grid - rows and columns from gridShape, at most the first 9 titles, titles cell by cell, row-major equal cells") {
+    const QRectF rc(10.0, 20.0, 600.0, 300.0);   // 20261109 ZJH 骨架矩形（左上角不在原点：核偏移也算进去）
+    // 20261109 ZJH 格数 → 生产的行列（与 TestGridShape 的表同一口径；同时拿生产 gridShape 对一遍）
+    struct Row { int nTitles, nRows, nCols; };
+    const Row arrRows[] = {{1, 1, 1}, {2, 1, 2}, {3, 2, 2}, {4, 2, 2}, {5, 2, 3}, {6, 2, 3}, {7, 3, 3}, {9, 3, 3}, {10, 3, 3}};
+    for (const Row& r : arrRows) {   // 20261109 ZJH 每一种格数
+        QStringList lstTitles;   // 20261109 ZJH 标题表：格1 · 软触发 … 格N · 软触发
+        for (int i = 1; i <= r.nTitles; ++i) lstTitles << QStringLiteral("格%1 · 软触发").arg(i);
+        const QVector<UiGridCell> vec = uiStationGridCells(lstTitles, rc);   // 20261109 ZJH 被测
+        const int nShown = std::min(r.nTitles, 9);   // 20261109 ZJH 只画第一页
+        const GridShape shape = gridShape(nShown);   // 20261109 ZJH 生产的行列
+        CAPTURE(r.nTitles);
+        CHECK(shape.nRows == r.nRows);   // 20261109 ZJH 表与生产一致（表抄错时先在这里红）
+        CHECK(shape.nCols == r.nCols);
+        REQUIRE(vec.size() == nShown);   // 20261109 ZJH 格数 = min(标题数, 9)
+        const double dW = rc.width() / r.nCols;    // 20261109 ZJH 每格宽
+        const double dH = rc.height() / r.nRows;   // 20261109 ZJH 每格高
+        for (int i = 0; i < nShown; ++i) {   // 20261109 ZJH 逐格：按行先后（同 StationGrid::layoutPage 的 nSlot / nCols、nSlot % nCols）
+            CAPTURE(i);
+            CHECK(vec.at(i).strTitle == lstTitles.at(i));   // 20261109 ZJH 标题逐格对上
+            CHECK(vec.at(i).rc.x() == doctest::Approx(rc.x() + (i % r.nCols) * dW));
+            CHECK(vec.at(i).rc.y() == doctest::Approx(rc.y() + (i / r.nCols) * dH));
+            CHECK(vec.at(i).rc.width() == doctest::Approx(dW));
+            CHECK(vec.at(i).rc.height() == doctest::Approx(dH));
+        }
+    }
+    // 20261109 ZJH 超过 9 格：第 10 格起不画（生产在第二页）
+    QStringList lstTen;   // 20261109 ZJH 十个标题
+    for (int i = 1; i <= 10; ++i) lstTen << QStringLiteral("T%1").arg(i);
+    const QVector<UiGridCell> vecTen = uiStationGridCells(lstTen, rc);
+    QStringList lstGot;   // 20261109 ZJH 画出来的标题
+    for (const UiGridCell& c : vecTen) lstGot << c.strTitle;
+    CHECK(lstGot == lstTen.mid(0, 9));
+    // 20261109 ZJH 标题表空：一格空标题、铺满
+    const QVector<UiGridCell> vecNone = uiStationGridCells({}, rc);
+    REQUIRE(vecNone.size() == 1);
+    CHECK(vecNone.first().strTitle.isEmpty());
+    CHECK(vecNone.first().rc == rc);
 }

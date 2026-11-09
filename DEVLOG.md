@@ -2,6 +2,12 @@
 
 ## [2026-11-09]
 
+### 14:40 - 界面页预览照生产网格分格
+- **修改文件**: `src/09界面/布局/UiGeometry.h/.cpp`、`UiDesignCanvas.h/.cpp`、`UiDesignerPage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/main.cpp`、`src/tests/TestUiGeometry.cpp`、`TestUiDesignerUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-09「界面这个和生产主界面显示不一致」：装配方案（对位1 + 5 个位置工位都在 Cam1）生产画面合成 1 格，「界面」设计页的工位画面骨架却按本机工位名一个一格画了 6 格。RunWindow 新增 gridTileTitles()（直接读生产网格每格标题条上那句），打开设计页时交进 UiDesignContext::lstGridTitles；骨架按它分格（uiStationGridCells：一页最多 9 格、行列走 gridShape），空表退回工位名。工位下拉 / 结果键照旧用 lstStations
+- **关联功能**: 调机态「界面」设计页
+
 ### 08:55 - 板一角出画面也能标定
 - **修改文件**: `src/01视觉内核/CalibGridBoard.h/.cpp`、`CalibCodedBoard.h`、`CalibSolver.h/.cpp`、`src/09界面/标定页/CalibWizardLogic.h/.cpp`、`src/tests/TestCalibGridBoard.cpp`、`TestCalibWizardLogic.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

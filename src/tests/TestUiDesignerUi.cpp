@@ -165,6 +165,10 @@
 #include "NewSolutionDialog.h"  // 20261024 ZJH P2-a2 被测：「新建方案」框（场景 newsol）
 #include "RecipeDoc.h"          // 20261024 ZJH P2-a2：loadSolutionFile / flowDirOf / 临时空方案标记（场景 newsol）
 #include "AssemblyDef.h"        // 20261024 ZJH P2-a2：建成的对位工位读回拍照位置表（场景 newsol）
+#include "AsmTrunk.h"           // 20261109 ZJH G1：位置工位的所属键 kPositionOwnerKey（场景 designergrid）
+#include "GridShape.h"          // 20261109 ZJH G1：生产网格的行列（场景 designergrid 核骨架照它排）
+#include <QJsonObject>          // 20261109 ZJH G1：方案的相机段（场景 designergrid）
+#include <QSet>                 // 20261109 ZJH G1：数骨架格子的行列（场景 designergrid）
 #include "Station.h"            // 20261024 ZJH P2-a2：isAssemblyStation（场景 newsol）
 #include <QDir>                 // 20261024 ZJH P2-a2：配方目录
 #include <QJsonDocument>        // 20261024 ZJH P2-a2：读配方文件里写死的号
@@ -436,6 +440,7 @@ UiDesignContext designContext(RunWindow* pWin, SaveLog* pLog) {
     UiDesignContext ctx;
     ctx.doc = pWin->uiDoc();
     ctx.lstStations = {QStringLiteral("S1"), QStringLiteral("S2")};
+    ctx.lstGridTitles = pWin->gridTileTitles();   // 20261109 ZJH G1：与组合根同口径——工位画面骨架照生产网格此刻的格子画
     ctx.mapSources.insert(QStringLiteral("S1"), {QStringLiteral("找圆.diameter")});
     ctx.fnSave = [pLog](const UiDoc& doc, bool bFinal) {
         if (!pLog->strFail.isEmpty()) {   // 20261019 ZJH 注入失败
@@ -9233,6 +9238,166 @@ int scenarioNewSolutionMarks(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261109 ZJH G1：设计页当前视图里第一个工位画面（内建网格）控件的编号（没有 = 空）
+QString imageWidgetId(UiDesignerPage* pPage) {
+    if (!pPage || !pPage->session()) return QString();   // 20261109 ZJH 没开着
+    for (const UiWidget& w : pPage->session()->currentView().vecWidgets) {   // 20261109 ZJH 逐个控件
+        if (w.strKind == QLatin1String(PanelId::kImage)) return w.strId;   // 20261109 ZJH 是工位画面
+    }
+    return QString();   // 20261109 ZJH 这一视图里没有
+}
+
+// 20261109 ZJH G1：生产网格此刻每一格标题条上那句（直接问 StationGrid，不经 RunWindow::gridTileTitles——用例自己的对照）
+QStringList productionTileTitles(RunWindow* pWin) {
+    QStringList lst;   // 20261109 ZJH 网格顺序
+    StationGrid* pGrid = pWin->findChild<StationGrid*>();   // 20261109 ZJH 每次现找（重铺之后不赌旧指针）
+    if (!pGrid) return lst;   // 20261109 ZJH 没有网格
+    for (const QString& strKey : pGrid->stations()) lst << pGrid->tileTitle(strKey);   // 20261109 ZJH 逐格读标题条
+    return lst;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH G1：骨架格子的标题表
+QStringList cellTitles(const QVector<UiGridCell>& vecCells) {
+    QStringList lst;   // 20261109 ZJH 按格子先后
+    for (const UiGridCell& c : vecCells) lst << c.strTitle;
+    return lst;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH G1：骨架格子的行数 / 列数（不同的 y / 不同的 x 各几个）
+GridShape cellShape(const QVector<UiGridCell>& vecCells) {
+    QSet<int> setX, setY;   // 20261109 ZJH 取整到像素后的左边 / 上边
+    for (const UiGridCell& c : vecCells) {
+        setX.insert(qRound(c.rc.x()));
+        setY.insert(qRound(c.rc.y()));
+    }
+    return GridShape{static_cast<int>(setY.size()), static_cast<int>(setX.size())};   // 20261109 ZJH 行 = 不同的上边，列 = 不同的左边
+}
+
+// 20261109 ZJH G1（用户 11-09 14:06「界面这个和生产主界面显示不一致」）场景 designergrid：用户现场那份装配方案——对位1（装配工位）+ 五个位置工位
+// 目标1 / 对象1 / 目标2 / 对象2 / 标定点1 全在 Cam1。生产网格：装配工位不占格、同一台相机的位置工位合成一格 → 1 格；「界面」设计页的工位画面骨架
+// 原来按本机工位一个一格（6 格）。核：① 骨架格子的标题与生产 StationGrid 的格子标题逐格相等、格数相等（1 格，不是 6）；② 再加一个普通检测工位
+// 重铺：2 格、横排 1×2（gridShape）；③ 组合根没给网格标题（老调用方）：退回本机工位名一个一格，行列也照 gridShape
+int scenarioDesignerGrid(const QString& strRoot) {
+    const QString kAlign = QStringLiteral("对位1");   // 20261109 ZJH 装配工位名（同用户现场）
+    const QString kCam = QStringLiteral("Cam1");      // 20261109 ZJH 五个位置共用的相机
+    // 20261109 ZJH 方案换成用户现场那份（台架缺省的 S1 / S2 不要）
+    const auto fnAsm = [&kAlign, &kCam](qv::Solution& sol) {
+        sol.stations.clear();      // 20261109 ZJH 去掉台架的两个检测工位
+        sol.stations.reserve(16);  // 20261109 ZJH 后面再加一个工位时不搬家（窗口 / 编辑器手里的工位引用不失效）
+        sol.cameras.insert(kCam, QJsonObject());   // 20261109 ZJH 方案的相机段（拍照位置表引用它）
+        quartz::assembly::AssemblyDef def;         // 20261109 ZJH 拍照位置表：五个位置全在 Cam1
+        struct Pos { const char* szName; quartz::assembly::AsmRole eRole; int nPoint; };
+        const Pos arrPos[] = {{"目标1", quartz::assembly::AsmRole::Target, 1}, {"对象1", quartz::assembly::AsmRole::Object, 1},
+                              {"目标2", quartz::assembly::AsmRole::Target, 2}, {"对象2", quartz::assembly::AsmRole::Object, 2},
+                              {"标定点1", quartz::assembly::AsmRole::Calib, 0}};
+        for (const Pos& p : arrPos) {   // 20261109 ZJH 逐行
+            quartz::assembly::AsmPosition pos;
+            pos.strName = QString::fromUtf8(p.szName);
+            pos.strCamera = kCam;
+            pos.eRole = p.eRole;
+            pos.nPoint = p.nPoint;
+            pos.strStation = kAlign + QStringLiteral("·") + pos.strName;   // 20261109 ZJH 位置工位名「对位1·目标1」
+            def.vecPositions.push_back(pos);
+        }
+        qv::StationDef stAsm;   // 20261109 ZJH 装配工位（节拍帧，生产网格不给它格子）
+        stAsm.strName = kAlign;
+        stAsm.strExecutor = QStringLiteral("local");
+        stAsm.trigger = qv::TriggerMode::Software;
+        quartz::assembly::storeAssemblyDef(&stAsm, def);
+        sol.stations.push_back(stAsm);
+        for (const quartz::assembly::AsmPosition& pos : def.vecPositions) {   // 20261109 ZJH 五个位置工位（方案顺序 = 表顺序）
+            qv::StationDef st;
+            st.strName = pos.strStation;
+            st.strExecutor = QStringLiteral("local");
+            st.trigger = qv::TriggerMode::Software;
+            st.lstCameras = {kCam};
+            st.extra.insert(QLatin1String(quartz::assembly::kPositionOwnerKey), kAlign);   // 20261109 ZJH 归对位1
+            sol.stations.push_back(st);
+        }
+    };
+    auto* pRig = new DesignUiRig();   // 20261109 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot, fnAsm), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261109 ZJH 工程师：能改界面
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261109 ZJH 调机态（「界面」入口只在调机态）
+    pump(300);
+    // 20261109 ZJH 组合根同口径的上下文：本机工位全列（工位下拉照旧），网格标题取运行画面的
+    const auto fnContext = [pWin, pRig](SaveLog* pLog) {
+        UiDesignContext ctx = designContext(pWin, pLog);
+        ctx.lstStations.clear();
+        for (const qv::StationDef& st : pRig->sol.stations) ctx.lstStations << st.strName;   // 20261109 ZJH 全是本机工位
+        return ctx;
+    };
+    auto* pLog = new SaveLog();   // 20261109 ZJH 存盘记录（故意不释放）
+
+    // 20261109 ZJH ① 只有对位1：生产 1 格，骨架也 1 格、标题一字不差
+    const QStringList lstProd1 = productionTileTitles(pWin);   // 20261109 ZJH 生产网格的格子标题
+    expect(lstProd1 == QStringList{QStringLiteral("对位1 · Cam1 · 目标1、对象1、目标2、对象2 · 软触发")}, "production: the five positions on Cam1 share one tile",
+           lstProd1.join(QLatin1Char('|')));
+    expect(pWin->gridTileTitles() == lstProd1, "the run window hands over exactly the grid's tile titles", pWin->gridTileTitles().join(QLatin1Char('|')));
+    const UiDesignContext ctx1 = fnContext(pLog);
+    expect(ctx1.lstStations.size() == 6, "six local stations (assembly + five positions)", QString::number(ctx1.lstStations.size()));
+    pWin->openUiDesigner(ctx1);
+    pump(300);
+    UiDesignerPage* pPage = pWin->uiDesigner();
+    expect(pPage && pPage->isOpen(), "designer opened");
+    if (!pPage || !pPage->isOpen()) return g_nFails;
+    const QString strImg = imageWidgetId(pPage);   // 20261109 ZJH 工位画面控件
+    expect(!strImg.isEmpty(), "the run view has the station image grid");
+    const QVector<UiGridCell> vec1 = pPage->canvas()->skeletonCells(strImg);
+    expect(cellTitles(vec1) == lstProd1, "the designer skeleton draws the production tiles cell by cell, not one per station",
+           QStringLiteral("%1 cells: ").arg(vec1.size()) + cellTitles(vec1).join(QLatin1Char('|')));
+    expect(vec1.size() == 1 && pPage->canvas()->previewOf(strImg) && vec1.first().rc.width() > pPage->canvas()->previewOf(strImg)->width() - 2,
+           "one cell fills the skeleton");
+    pWin->closeUiDesigner();   // 20261109 ZJH 收页（存完再关）
+    pump(200);
+
+    // 20261109 ZJH ② 再加一个普通检测工位并重铺：生产 2 格（合格格 + 检测1），骨架同样 2 格、横排 1×2
+    qv::StationDef stPlain;
+    stPlain.strName = QStringLiteral("检测1");
+    stPlain.strExecutor = QStringLiteral("local");
+    stPlain.trigger = qv::TriggerMode::Software;
+    pRig->sol.stations.push_back(stPlain);
+    pWin->reloadStations();   // 20261109 ZJH 与「加工位」同一条重铺路
+    pump(400);
+    const QStringList lstProd2 = productionTileTitles(pWin);
+    expect(lstProd2 == (QStringList{lstProd1.value(0), QStringLiteral("检测1 · 软触发")}), "production: the merged tile plus the inspection tile",
+           lstProd2.join(QLatin1Char('|')));
+    const UiDesignContext ctx2 = fnContext(pLog);
+    pWin->openUiDesigner(ctx2);
+    pump(300);
+    pPage = pWin->uiDesigner();
+    expect(pPage && pPage->isOpen(), "designer opened again");
+    if (!pPage || !pPage->isOpen()) return g_nFails;
+    const QString strImg2 = imageWidgetId(pPage);
+    const QVector<UiGridCell> vec2 = pPage->canvas()->skeletonCells(strImg2);
+    expect(cellTitles(vec2) == lstProd2, "two cells with the production titles, not seven stations",
+           QStringLiteral("%1 cells: ").arg(vec2.size()) + cellTitles(vec2).join(QLatin1Char('|')));
+    const GridShape shape2 = cellShape(vec2);
+    expect(shape2.nRows == gridShape(2).nRows && shape2.nCols == gridShape(2).nCols, "two cells side by side like the production grid (1 x 2)",
+           QStringLiteral("%1 x %2").arg(shape2.nRows).arg(shape2.nCols));
+    pWin->closeUiDesigner();
+    pump(200);
+
+    // 20261109 ZJH ③ 老调用方没给网格标题：退回本机工位名一个一格（7 个），行列照 gridShape(7) = 3 × 3
+    UiDesignContext ctx3 = fnContext(pLog);
+    ctx3.lstGridTitles.clear();
+    pWin->openUiDesigner(ctx3);
+    pump(300);
+    pPage = pWin->uiDesigner();
+    expect(pPage && pPage->isOpen(), "designer opened without grid titles");
+    if (!pPage || !pPage->isOpen()) return g_nFails;
+    const QVector<UiGridCell> vec3 = pPage->canvas()->skeletonCells(imageWidgetId(pPage));
+    expect(cellTitles(vec3) == ctx3.lstStations, "without grid titles the skeleton falls back to the station names",
+           QStringLiteral("%1 cells: ").arg(vec3.size()) + cellTitles(vec3).join(QLatin1Char('|')));
+    const GridShape shape3 = cellShape(vec3);
+    expect(shape3.nRows == gridShape(7).nRows && shape3.nCols == gridShape(7).nCols, "and lays them out by gridShape (3 x 3)",
+           QStringLiteral("%1 x %2").arg(shape3.nRows).arg(shape3.nCols));
+    pWin->closeUiDesigner();
+    pump(200);
+    return g_nFails;   // 20261109 ZJH 失败条数（expect 只计数）
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -9297,6 +9462,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("p4prod")) nRc = scenarioP4Production(strRoot);         // 20261104 ZJH P4：生产出厂去掉左栏、多工位并排；老布局不动；「界面」能加回
     else if (strScenario == QStringLiteral("newsolchips")) nRc = scenarioNewSolutionChips(strRoot);   // 20261104 ZJH P4：新建方案框相机小签
     else if (strScenario == QStringLiteral("newsolmarks")) nRc = scenarioNewSolutionMarks(strRoot);   // 20261107 ZJH S1：对位行按对位方式 + Mark 数
+    else if (strScenario == QStringLiteral("designergrid")) nRc = scenarioDesignerGrid(strRoot);       // 20261109 ZJH G1：工位画面骨架照生产网格
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -9588,4 +9754,14 @@ TEST_CASE("S1 newsolmarks: alignment rows pick an align mode, a Mark count and a
     INFO(strOut.toStdString());   // 20261107 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261107 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS newsolmarks")));   // 20261107 ZJH 结论行
+}
+
+// 20261109 ZJH G1（用户 11-09 14:06「界面这个和生产主界面显示不一致」）：「界面」设计页的工位画面骨架照生产网格分格——装配工位不占格、同一台相机的位置工位一格，
+// 格子标题与生产 StationGrid 逐格相等；行列照 gridShape；组合根没给网格标题时退回工位名
+TEST_CASE("G1 designergrid: the designer's station grid skeleton draws the production tiles - one cell for five positions on one camera, the same titles cell by cell, 1 x 2 after adding an inspection station, station names laid out by gridShape without grid titles") {
+    QString strOut;   // 20261109 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("designergrid"), &strOut);   // 20261109 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261109 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS designergrid")));   // 20261109 ZJH 结论行
 }

@@ -9,7 +9,7 @@
 // 交互（R9）：点选 / Ctrl 加减选 / 空白处拉框；拖体移动（整群、吸网格）；拖主控件的手柄改大小（吸网格、最小尺寸、不出界）；
 // 方向键按 1 px 挪（Shift 一格）；Del 删；Ctrl+Z / Y / X / C / V / A；Esc 清选中；从控件库拖进来落在落点（吸网格）。
 // 拖动过程中只动预览部件，松手时一次交给会话（一步撤销）。所有判据都在 UiEditSession / UiGeometry 里，本类只翻译。
-#include "UiGeometry.h"   // 20261019 ZJH UiHandle
+#include "UiGeometry.h"   // 20261019 ZJH UiHandle（20261109 ZJH G1：UiGridCell）
 
 #include <QHash>
 #include <QPixmap>   // 20261019 ZJH Q14e：背景图
@@ -37,7 +37,13 @@ public:
 
     // 20261019 ZJH 接上编辑会话（不持有：设计页持有）；工位表给工位画面骨架画抬头用
     void setSession(UiEditSession* pSession);
-    void setStations(const QStringList& lstStations) { m_lstStations = lstStations; }   // 20261019 ZJH 工位表（工位画面骨架画抬头用）
+    void setStations(const QStringList& lstStations) { m_lstStations = lstStations; }   // 20261019 ZJH 工位表（工位画面骨架画抬头用；20261109 ZJH G1：网格标题为空时才用）
+    // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：生产网格每一格的标题（UiDesignContext::lstGridTitles）。下一次对齐预览时生效
+    void setGridTitles(const QStringList& lstTitles) { m_lstGridTitles = lstTitles; }
+    // 20261109 ZJH G1：工位画面骨架此刻按哪张标题表分格——有生产网格标题就用它（格数、标题同生产），没有（老调用方）退回本机工位名一个一格
+    QStringList stationGridTitles() const;
+    // 20261109 ZJH G1：某个控件的骨架预览此刻画的格子（骨架部件坐标、与它的 paintEvent 同一份算法）；不是工位画面 / 图像显示骨架、没有这个编号 = 空（用例核）
+    QVector<UiGridCell> skeletonCells(const QString& strWidgetId) const;
     // 20261019 ZJH 会话变了（任何一步之后）：对齐预览部件（新增的建、删掉的拆、留下的按属性重配与重摆）、重画选择层
     void syncFromSession();
 
@@ -91,6 +97,7 @@ private:
 
     UiEditSession*            m_pSession = nullptr;   // 20261019 ZJH 编辑会话（不持有，设计页持有）
     QStringList               m_lstStations;   // 20261019 ZJH 方案里的本机工位
+    QStringList               m_lstGridTitles;   // 20261109 ZJH G1：生产网格每一格的标题（空 = 没给，骨架退回工位名）
     QString                   m_strBgPath;     // 20261019 ZJH Q14e：读进来的背景图路径（同一个不重读）
     QPixmap                   m_pixBg;         // 20261019 ZJH Q14e：背景图
     double                    m_dScale = 1.0;   // 20261019 ZJH 设计像素 → 本部件像素

@@ -3405,6 +3405,9 @@ int main(int argc, char* argv[]) {
             ctx.lstStations << st.strName;   // 20261019 ZJH 本机工位
             ctx.mapSources.insert(st.strName, window.knownSources(st.strName));   // 20261019 ZJH 这个工位见过的结果键
         }
+        // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：工位画面骨架照生产网格此刻的格子画（格数、标题、行列同生产），
+        // 不再拿本机工位名一个一格——装配工位不占格、同一台相机的位置工位合成一格，这些只有生产网格自己知道
+        ctx.lstGridTitles = window.gridTileTitles();
         // 20261019 ZJH Q14c（设计 R8、取舍 T3-i）：开放项下拉——从机工位的不列（参数改了不下发、结果到不了本机；手填照样认、运行时悬停说原因）
         ctx.vecExposes = quartz::ui::uiExposeEntriesOf(solution, registry);
         ctx.strAssetPrefix = quartz::vision::assetPrefixOf(solution);   // 20261019 ZJH Q14e（R6）：选的图拷到这份方案的资产目录

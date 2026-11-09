@@ -42,7 +42,10 @@ QIcon uiKindLibraryIcon(const UiKindSpec& k, qreal dDpr);
 struct UiDesignContext {
     UiDoc doc;                                    // 20261019 ZJH 此刻的画面文档（运行画面那一份）
     bool  bAssembly = false;                      // 20261019 ZJH 方案有没有装配工位（「恢复出厂」取哪一套）
-    QStringList lstStations;                      // 20261019 ZJH 本机工位（工位下拉、工位画面骨架的抬头）
+    QStringList lstStations;                      // 20261019 ZJH 本机工位（工位下拉、结果键下拉；20261109 ZJH G1：骨架抬头改看 lstGridTitles，空才退回它）
+    // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：生产网格此刻每一格的标题（RunWindow::gridTileTitles，网格顺序、跨页全部）——
+    // 工位画面骨架照它分格（格数、标题、行列都同生产：装配工位不占格、同一台相机的位置工位一格）。空 = 老调用方没给，骨架退回按本机工位名一个一格
+    QStringList lstGridTitles;
     QHash<QString, QStringList> mapSources;       // 20261019 ZJH 工位 → 见过的结果键（结果键下拉）
     QVector<UiExposeEntry> vecExposes;            // 20261019 ZJH Q14c：本机工位的开放项（开放项下拉，组合根按 uiExposeEntriesOf 给）
     QString strAssetPrefix;                       // 20261019 ZJH Q14e：方案资产前缀（选的图拷到 <recipes>/<前缀>/ui/；空 = assets）
