@@ -44,6 +44,9 @@ struct PlcProtocolInfo {
     bool bSerial = false;   // 20261101 ZJH 走串口（给串口名、波特率）；假 = 走网口（给 IP、端口）
     int nDefaultPort = 0;   // 20261101 ZJH 网口协议的缺省端口（串口为 0）
     bool bUnit = false;     // 20261101 ZJH 有站号 / 单元号（Modbus 才有）
+    // 20261110 ZJH 走三菱 MELSEC 板卡（CC-Link IE 控制网，给通道号、网络号、站号）；这一种的 strType 是界面自己的键 "melsecBoard"，
+    // 写进 comm 段时传输 = melsecBoard、协议 = mc3e（见 plcChannelJson）
+    bool bBoard = false;
 };
 QVector<PlcProtocolInfo> plcProtocols();             // 20261101 ZJH 能选的协议（CommConfig 支持、能读写寄存器、主站能主动去连的）
 PlcProtocolInfo plcProtocolOf(const QString& strType);   // 20261101 ZJH 按类型取一种（不认识 = 第一种）
@@ -57,6 +60,9 @@ struct PlcChannelForm {
     int nUnitId = 1;                                   // 20261101 ZJH Modbus：站号 / 单元号
     QString strSerialPort;                             // 20261101 ZJH 串口：串口名（COM3）
     int nBaud = 9600;                                  // 20261101 ZJH 串口：波特率
+    int nBoardChannel = 151;                           // 20261110 ZJH 板卡：通道号（151 = CC-Link IE 控制网第 1 块板卡）
+    int nBoardNetwork = 1;                             // 20261110 ZJH 板卡：PLC 所在的网络号
+    int nBoardStation = 1;                             // 20261110 ZJH 板卡：PLC 的站号
 };
 QString nextPlcChannelName(const QJsonObject& comm);                                 // 20261101 ZJH 缺省名字：PLC1 起自增，跟方案里任何通道都不撞名
 QJsonObject plcChannelJson(const PlcChannelForm& form);                             // 20261101 ZJH 表单 → comm.channels 里的一条（形状照 CommConfig::toJson）
@@ -67,6 +73,7 @@ QString plcChannelSummary(const PlcChannelForm& form);                          
 using CommCheckFn = std::function<bool(const QJsonObject& comm, QString* pErr)>;
 // 20261101 ZJH 新建前的校验：先用 fnCheck 校验「加上这一条之后的 comm 段」，过了 = 空串；不过就点名哪一项（*pField = name / host / port / unit / serial / baud，
 // 认不出是哪一项 = 空、话里带校验原文）。fnCheck 没接 = 不能建（说一句）
+// 20261110 ZJH 板卡多三项：boardChannel / boardNetwork / boardStation
 QString plcChannelProblem(const PlcChannelForm& form, const QJsonObject& comm, const CommCheckFn& fnCheck, QString* pField);
 
 }  // namespace quartz::ui

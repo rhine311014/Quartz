@@ -87,6 +87,8 @@ add_subdirectory(src/03相机/插件/假相机)
 add_subdirectory(src/03相机/插件/假IO)   # 20260929 ZJH M9 C6a：假 IO / 光源插件（产物落 plugins/io）
 add_subdirectory(src/03相机/插件/假运动)   # 20261014 ZJH Q11b-T1：假运动控制器插件（产物落 plugins/motion）
 add_subdirectory(src/03相机/插件/海康)
+add_subdirectory(src/03相机/插件/奥普特)   # 20261110 ZJH OPT 相机插件（SciCam SDK；没装 SDK 的机器自动跳过）
+add_subdirectory(src/03相机/插件/埃科)     # 20261110 ZJH 埃科相机插件（IKapC SDK；没有 SDK 头与库的机器自动跳过）
 # 20261020 ZJH Q15c：出厂通讯插件——事件记录（示例，也是脚手架 new_comm_plugin.ps1 的模板）、TCP 文本（Winsock 行协议）。产物落 plugins/comm。
 # new_comm_plugin.ps1 按行首找 TCP文本那一行、在它后面登记新插件（那一行别改写、别删）
 add_subdirectory(src/12通讯插件/插件/事件记录)

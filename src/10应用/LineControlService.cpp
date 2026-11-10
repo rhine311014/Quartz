@@ -312,6 +312,8 @@ bool LineControlService::start(const LineControlConfig& cfg, QString* pErr) {
     // 20261015 ZJH 一句话：通道、地址、基址（界面 tooltip 与日志）
     const comm::ChannelConfig& ch = cfg.channel;
     const QString strWhere = ch.strTransport == QStringLiteral("serial") ? ch.serial.strPort  // 20261031 ZJH 串口报端口名，从站报监听端口，主站报主机与端口
+                           // 20261110 ZJH MELSEC 板卡报通道号与目标网络 / 站号（没有主机与端口）
+                           : ch.strTransport == QStringLiteral("melsecBoard") ? QCoreApplication::translate("LineControlService", "板卡通道 %1 网络 %2 站 %3").arg(ch.nBoardChannel).arg(ch.nBoardNetwork).arg(ch.nBoardStation)
                            : (ch.bSlave ? QStringLiteral(":%1").arg(ch.nPort) : QStringLiteral("%1:%2").arg(ch.strHost).arg(ch.nPort));
     m_strSummary = QCoreApplication::translate("LineControlService", "PLC 字块：%1（%2 %3 · %4）· 基址 %5")
                        .arg(ch.strName, ch.bSlave ? QCoreApplication::translate("LineControlService", "从站") : QCoreApplication::translate("LineControlService", "主站"),

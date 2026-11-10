@@ -719,7 +719,14 @@ TEST_CASE("P2-2 new PLC channel: default name skips used names, the written chan
     fSer.strProtocol = QStringLiteral("modbusRtu");
     fSer.strSerialPort = QStringLiteral("COM3");
     fSer.nBaud = 19200;
-    for (const PlcChannelForm& f : {fNet, fSer}) {
+    PlcChannelForm fBoard;                                                // 20261110 ZJH 三菱 CC-Link IE 板卡
+    fBoard.strName = QStringLiteral("CCL1");
+    fBoard.strProtocol = QStringLiteral("melsecBoard");
+    fBoard.nBoardStation = 2;
+    CHECK(lstTexts.contains(QString::fromUtf8("三菱 CC-Link IE 板卡")));
+    CHECK(plcChannelJson(fBoard).value(QStringLiteral("protocol")).toObject().value(QStringLiteral("type")).toString() == QStringLiteral("mc3e"));   // 20261110 ZJH 写进 comm 段的协议是 mc3e
+    CHECK(plcChannelSummary(fBoard) == QString::fromUtf8("三菱 CC-Link IE 板卡 通道 151，网络 1 站 2"));
+    for (const PlcChannelForm& f : {fNet, fSer, fBoard}) {
         const QJsonObject oCh = plcChannelJson(f);                        // 20261101 ZJH 写出的一条
         const QJsonObject commNew = commWithChannel(comm, oCh);            // 20261101 ZJH 接在后面
         comm::CommConfig cfg;
@@ -749,7 +756,10 @@ TEST_CASE("P2-2 new PLC channel: default name skips used names, the written chan
     f = fSer;
     f.strSerialPort.clear();              // 20261101 ZJH 串口没串口名
     CHECK(fnField(f) == QStringLiteral("serial"));
-    QString strNoCheck;                   // 20261101 ZJH 没接校验：不能建
+    f = fBoard;
+    f.nBoardStation = 300;                // 20261110 ZJH 板卡站号越界
+    CHECK(fnField(f) == QStringLiteral("boardStation"));
+    QString strNoCheck;                 // 20261101 ZJH 没接校验：不能建
     CHECK_FALSE(plcChannelProblem(fNet, comm, CommCheckFn(), &strNoCheck).isEmpty());
 }
 

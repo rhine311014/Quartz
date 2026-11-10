@@ -29,6 +29,10 @@
 //     { "name": "mc_udp", "kind": "master",
 //       "transport": { "type": "udp", "host": "192.168.0.20", "port": 5000 },
 //       "protocol":  { "type": "mc3e" }, "addrPrefix": "D" },
+//     // 20261110 ZJH 三菱 CC-Link IE 控制网板卡：经 MdFunc32.dll 访问网络 1 站 1 的 PLC，协议只许 mc3e（桥接，见 MdFuncTransport.h）
+//     { "name": "ccl1", "kind": "master",
+//       "transport": { "type": "melsecBoard", "channel": 151, "network": 1, "station": 1 },
+//       "protocol":  { "type": "mc3e" }, "addrPrefix": "D" },
 //     // 20261012 ZJH Q9a：机械手控制器的通用 TCP 文本协议（一行一问一答 + 对端主动来的行）；只许主站形态、tcpClient / tcpServer
 //     { "name": "arm1", "kind": "master",
 //       "transport": { "type": "tcpClient", "host": "192.168.0.30", "port": 6000 },
@@ -50,7 +54,8 @@ struct ChannelConfig {
     QString              strName;  // 20261031 ZJH 通道名，算子按它寻址，全表唯一
     bool                 bSlave = false;                          // kind: "master" | "slave"
     // 20261005 ZJH BV 复刻 P1-2：多一种 "udp"（BV 协议号 35 / 36 强制走 UDP）
-    QString              strTransport = QStringLiteral("tcpClient");   // "tcpClient" | "tcpServer" | "serial" | "udp"
+    // 20261110 ZJH 多一种 "melsecBoard"（三菱 CC-Link IE 控制网 / MELSECNET/H 板卡，经 MdFunc32.dll；只配 mc3e 协议）
+    QString              strTransport = QStringLiteral("tcpClient");   // "tcpClient" | "tcpServer" | "serial" | "udp" | "melsecBoard"
     QString              strHost;  // 20261031 ZJH 对端主机，tcpClient 与 udp 必填
     quint16              nPort = 0;  // 20261031 ZJH TCP / UDP 端口，从站可为 0 让系统挑
     int                  nConnectTimeoutMs = 1000;                  // 20261031 ZJH 单次连接尝试的超时，解析时钳到 50 到 2000
@@ -65,6 +70,11 @@ struct ChannelConfig {
     AsciiTemplateOptions ascii;          // 20261031 ZJH ASCII 模板协议的外壳选项
     // 20260913 ZJH 串口参数。transport.type 为 "serial" 时才有意义；TCP 通道这一份留缺省不用
     SerialPortSettings   serial;
+    // 20261110 ZJH MELSEC 板卡参数。transport.type 为 "melsecBoard" 时才有意义：通道号（151 = CC-Link IE 控制网第 1 块板卡）、
+    // 目标站的网络号与站号（0 / 255 = 板卡本站）
+    int                  nBoardChannel = 151;
+    int                  nBoardNetwork = 1;
+    int                  nBoardStation = 1;
     // 20261012 ZJH Q9a：文本协议的结束符（protocol 段的 terminator：CRLF / CR / LF）。protocol.type 为 "text" 时才有意义
     TextTerminator       eTextTerminator = TextTerminator::CrLf;
     // 20261005 ZJH BV 复刻 S-FRM-05：通道级键 reconnectIntervalMs。0 = 退避表 1/2/4/8/10 s；正数钳到 [100, 10000]，

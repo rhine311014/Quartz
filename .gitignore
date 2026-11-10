@@ -25,6 +25,9 @@ qrc_*.cpp
 # 20260902 ZJH 一次性验证脚本目录（见 CLAUDE.md 临时文件清理规则）
 /.tmp_test/
 
+# 20261110 ZJH OPT SciCam SDK 运行时在当前目录下自己写的驱动配置（System/Config/OptDriverSet.ini），不入库
+/System/
+
 # 20260902 ZJH 头脑风暴可视化伴侣的运行时数据，不入库
 /.superpowers/
 

@@ -2,11 +2,65 @@
 
 ## [2026-11-10]
 
+### 17:35 - 相机插件评审修复
+- **修改文件**: `src/03相机/插件/埃科/ItekCamera.cpp`、`src/03相机/插件/奥普特/OptCamera.cpp`、`src/tests/TestOptCamera.cpp`、`src/tests/TestItekCamera.cpp`、`.gitignore`
+- **修改类型**: 修改
+- **修改内容**: 评审后修：埃科停流时帧回调还在途就不释放数据流（留到下次停流 / 起流 / 关设备再收，关设备时强收），起流失败的回滚走同一条收尾；埃科 SDK 初始化失败时 open 报出错误码；埃科不列经采集卡的 GigE 相机（类别含 Board）；埃科头文件的对齐保护改成带标识符的 pack(push/pop)；OPT 掉线事件回调计入在途回调数，关相机时摘完回调再等一轮；两条加载用例分清「没构建」与「构建了但缺厂商运行时」；OPT SDK 在当前目录写的 `System/Config/OptDriverSet.ini` 加进 .gitignore
+- **关联功能**: 相机插件（OPT、埃科）
+
+### 17:00 - 埃科相机插件
+- **修改文件**: `src/03相机/插件/埃科/ItekCamera.cpp`、`CMakeLists.txt`、`quartz_cam_itek.json`（新增）、根 `CMakeLists.txt`、`src/tests/TestItekCamera.cpp`（新增）、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 新插件 `quartz_cam_itek`（品牌 Itek，IKapC SDK，只管直连的 GigE / USB3 相机）：按枚举序号打开（枚举与打开串行）、数据流在起流时分配停流时释放、帧完成回调里取当前缓冲拷进宿主池块、参数走通用文本接口、只列埃科自己的相机。SDK 路径取环境变量 IKAPC_ROOT，没有则看 `E:/DevelopmentTools/IKapLibrary`，找不到跳过目标。时间戳字段名叫纳秒，真机实测是 0.1 微秒一个刻度（除以 10）。真机 UA20MARGV-9M（740FN010）：5496×3672 Mono8 连续取流、软触发 3/3、Mono12 均通过。实机套件 `itek_real` 缺省跳过
+- **关联功能**: 相机插件（埃科）
+
+### 16:50 - OPT 相机插件
+- **修改文件**: `src/03相机/插件/奥普特/OptCamera.cpp`、`CMakeLists.txt`、`quartz_cam_opt.json`（新增）、根 `CMakeLists.txt`、`src/tests/TestOptCamera.cpp`（新增）、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 新插件 `quartz_cam_opt`（品牌 OPT，SciCam SDK，GigE / USB3）：结构照海康插件；帧经 payload 对象交付（回调里取属性与像素指针，SDK 自动释放）；读写参数先问节点类型再分派；枚举列表约 0.8 MB 放堆上；掉线经事件回调置标志；只列厂商名以 OPT 开头的相机（「含 OPT」会误认埃科的 OptoElectronics）。SDK 路径取环境变量 OPTMV_COMMON_ENV，找不到跳过目标。时间戳真机实测是 0.1 微秒一个刻度（除以 10）。真机 OPT-CC1-M200-GR0-10（D263240859）：5120×3840 Mono8 连续取流、软触发 3/3、Mono12 均通过。实机套件 `opt_real` 缺省跳过
+- **关联功能**: 相机插件（OPT）
+
+### 16:28 - 掉线站冷却期
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/tests/TestMdFuncTransport.cpp`
+- **修改类型**: 修改
+- **修改内容**: 驱动把调用排成一队，一条通道卡在掉线的站上时同板卡其它站也跟着超时。加冷却期：调用卡到超时后隔一段时间才许重连（基数 10 s，连续卡住 ×2、×4，封顶 60 s，成功一笔清零），冷却中 open 立刻失败并说明还要等几秒、不碰驱动。被连带拖慢的通道不冷却——判据是卡到超时的那一笔后来被驱动正常做完。立刻返回的错（-16 等）不冷却。补用例一条（四种情况）。工控机实测 40 s：掉线站只在第 0 / 12 / 32 秒真正卡了 3 次驱动（冷却 10 s、20 s），正常通道每次受影响约 6 s 后立即恢复
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
+### 15:40 - 板卡传输三项修复
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/tests/TestMdFuncTransport.cpp`
+- **修改类型**: 修改
+- **修改内容**: ① 驱动调用移到每个传输自带的工作线程：通道线程只等到请求时限，驱动卡住（不存在的站约 5 s）时按超时报、停线不被拖住；线程卡在驱动里时析构放手，句柄表改进程内常驻、结论只带返回码不带文案。② 共用句柄的重开：因链路类错断开后重连时，若出错之后没有任何调用成功过且无调用在途，真的 mdClose / mdOpen；别的通道成功过就不动句柄。句柄值改为每笔调用时现取。③ M 首编号不是 8 的倍数也能读写：读从对齐位置多读一字再移位；写中间整字成批、头尾 16 个零散位用 mdDevSetEx / mdDevRstEx 逐位写，不做先读后写。函数表增到六个入口。补用例三条（阻塞、共用重开、M 非对齐）。工控机实测：死站读 500 ms 返回、停线 0 ms；M8101 非对齐写 114 ms、相邻位不变；经工作线程后瞬时读 5.61 ms、本站 LW 0.11 ms。实测另发现驱动自己串行化调用：一条通道卡住期间同板卡其它站的调用也不返回（已写进头注释，属驱动行为）
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
+### 14:15 - 板卡传输评审修复
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/04通信/README.md`、`src/10应用/LineControlService.cpp`、`src/tests/TestMdFuncTransport.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审（规范 + 需求两轴）后修：驱动返回的小于 0x4000 的正数（实测 101 网络号不存在、70 访问自己站号）不再当 PLC 结束代码，改按链路错断链重连；结束代码截成 16 位后为 0 时用 0xFFFF 兜住；`MdFunc32.dll` 只从 System32 加载、先取 `GetLastError` 再拼文案；PLC 字块摘要里的板卡说明改走翻译；头注释写明两种用法、共用句柄时断链不真关、M 按字访问首编号须是 8 的倍数、并发调用实测可行。补用例：路由错归 Timeout、循环传送配法（网络 0 站 255 + W）。README 补文件表与无硬件验法
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
 ### 13:32 - 界面页贴边、等距与一键整理
 - **修改文件**: `src/09界面/布局/UiGeometry.h/.cpp`、`UiDesignCanvas.h/.cpp`、`UiEditSession.h/.cpp`、`UiDesignerPage.h/.cpp`、`UiDoc.cpp`、`src/tests/TestUiGeometry.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-10-quartz-ui-designer-snap-design.md`（新增）
 - **修改类型**: 新增
 - **修改内容**: 用户 11-10「界面没有对齐，纯拖动不方便」。S1 拖体 / 拖手柄 / 从控件库拖进来时，边靠近别的控件或工作区边（8 设计像素，缩小显示时不少于 6 屏幕像素）自动贴上并画参考线，挨着的留 4 px 标准缝，贴边优先于网格，按住 Alt 不贴；S2 对齐菜单补等宽 / 等高 / 横向等距 / 纵向等距；S3 工具条「整理」一键贴边、拉齐、收缝（只挪边、一步撤销、幂等）。变异 29 处 28 红、1 处等价
 - **关联功能**: 界面设计页
+
+### 13:25 - 越界地址不断链
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/tests/TestMdFuncTransport.cpp`
+- **修改类型**: 修改
+- **修改内容**: 工控机实测读 D9999999 时驱动返回 -2，原来按链路错处理会白白关开一次通道。-2（编号越界）/ -3（软元件类型不对）改拼 0x4031 / 0x4030 的拒绝应答，归 PlcNak、不断链
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
+### 13:05 - 新建通道加板卡选项
+- **修改文件**: `src/09界面/工具流程/PlcEdit.h/.cpp`、`src/09界面/工具流程/PlcDialogs.h/.cpp`、`src/tests/TestToolWorkspaceRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: 「新建 PLC 通道」协议下拉多一项「三菱 CC-Link IE 板卡」，填板卡通道号（缺省 151）、网络号、PLC 站号；写进 comm 段时传输 = melsecBoard、协议 = mc3e；校验点名 boardChannel / boardNetwork / boardStation
+- **关联功能**: 工具流程 · PLC 通道
+
+### 12:58 - 三菱板卡传输层
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`（新增）、`src/04通信/CommConfig.h/.cpp`、`src/04通信/CommPool.cpp`、`src/04通信/CMakeLists.txt`、`src/10应用/LineControlService.cpp`、`src/tests/TestMdFuncTransport.cpp`（新增）、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 新传输 `melsecBoard`：经 `MdFunc32.dll`（运行期加载、不卸载）访问三菱 CC-Link IE 控制网板卡。做成桥接——上层照常用 MC 3E 组帧，传输把成批读写字换成 `mdReceiveEx` / `mdSendEx` 再拼回应答帧，轮询与握手不改。同一通道号全进程共用句柄（引用计数）。配置键 `channel` / `network` / `station`，协议只许 mc3e。用例注入假函数表；实机套件 `ccl_real` 缺省跳过
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
 
 ### 11:24 - 模型框跟着找到的位置
 - **修改文件**: `src/07适配层/TemplateEval.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplatePage.cpp`、`src/tests/TestTemplatePageController.cpp`
@@ -37,7 +91,6 @@
 - **修改类型**: 修改
 - **修改内容**: 用户 11-10「提交并合并」：Mark 工具链本地提交 6e04bfd0 后，`--no-ff` 合入 ui-field-layout（含 ui-rotbox 模型框旋转 R1、CPK 统计第二到第四段）。只有 DEVLOG 11-09 段冲突，两边条目按时间倒序交错；TemplatePage / AsmWizardPage / main / TestAsmUi / 两份译文等自动合并，合后全目标构建与全量闸门再跑两遍
 - **关联功能**: 对位 Mark 工具链、模型框旋转、CPK 统计
-
 
 ### 00:27 - CPK 统计第四段（导出 CSV）
 - **修改文件**: `src/00工程底座/CsvField.h/.cpp`（新增）、`00工程底座/CMakeLists.txt`、`src/10应用/存储/RecordExport.h/.cpp`、`src/09界面/统计/CpkExport.h/.cpp`（新增）、`统计/CpkStatsPage.h/.cpp`、`09界面/CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`

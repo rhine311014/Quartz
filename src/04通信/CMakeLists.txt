@@ -51,6 +51,9 @@ add_library(quartz_comm STATIC
     TextTerminator.h
     TextChannel.h
     TextChannel.cpp
+    # 20261110 ZJH 三菱 MELSEC 板卡传输（CC-Link IE 控制网 / MELSECNET/H，经 MdFunc32.dll 运行期加载，桥接 MC 3E 帧）
+    MdFuncTransport.h
+    MdFuncTransport.cpp
 )
 target_include_directories(quartz_comm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(quartz_comm PUBLIC quartz_abi quartz_foundation Qt6::Core Qt6::Network Qt6::SerialPort)

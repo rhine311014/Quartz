@@ -107,6 +107,8 @@ QVector<PlcProtocolInfo> plcProtocols() {
     vec.push_back({QStringLiteral("pcLink"), QCoreApplication::translate("quartz::ui::PlcEdit", "基恩士上位链路"), false, 8501, false});
     // 20261101 ZJH Modbus RTU：走串口，站号即从站地址
     vec.push_back({QStringLiteral("modbusRtu"), QCoreApplication::translate("quartz::ui::PlcEdit", "Modbus RTU（串口）"), true, 0, true});
+    // 20261110 ZJH 三菱 CC-Link IE 控制网板卡：不走网口也不走串口，给通道号、网络号、站号；无前缀地址按 D
+    vec.push_back({QStringLiteral("melsecBoard"), QCoreApplication::translate("quartz::ui::PlcEdit", "三菱 CC-Link IE 板卡"), false, 0, false, true});
     return vec;   // 20261101 ZJH 交回
 }
 
@@ -157,6 +159,11 @@ QJsonObject plcChannelJson(const PlcChannelForm& form) {
         oTr.insert(QStringLiteral("parity"), QStringLiteral("none"));               // 20261101 ZJH 校验位
         oTr.insert(QStringLiteral("stopBits"), QStringLiteral("1"));                // 20261101 ZJH 停止位
         oTr.insert(QStringLiteral("flowControl"), QStringLiteral("none"));          // 20261101 ZJH 流控
+    } else if (info.bBoard) {   // 20261110 ZJH 三菱板卡：通道号、网络号、站号（键同 CommConfig）
+        oTr.insert(QStringLiteral("type"), QStringLiteral("melsecBoard"));          // 20261110 ZJH 传输类型
+        oTr.insert(QStringLiteral("channel"), form.nBoardChannel);                  // 20261110 ZJH 通道号
+        oTr.insert(QStringLiteral("network"), form.nBoardNetwork);                  // 20261110 ZJH 网络号
+        oTr.insert(QStringLiteral("station"), form.nBoardStation);                  // 20261110 ZJH 站号
     } else {   // 20261101 ZJH 网口：我方主动连 PLC（tcpClient）
         oTr.insert(QStringLiteral("type"), QStringLiteral("tcpClient"));            // 20261101 ZJH 传输类型
         oTr.insert(QStringLiteral("host"), form.strHost.trimmed());                 // 20261101 ZJH PLC 的 IP
@@ -164,7 +171,8 @@ QJsonObject plcChannelJson(const PlcChannelForm& form) {
         oTr.insert(QStringLiteral("connectTimeoutMs"), 1000);                       // 20261101 ZJH 连接超时（CommConfig 缺省）
     }
     QJsonObject oPr;   // 20261101 ZJH protocol 子对象
-    oPr.insert(QStringLiteral("type"), form.strProtocol);                             // 20261101 ZJH 协议类型
+    // 20261110 ZJH 协议类型：板卡这一种的表单键是 melsecBoard，写进 comm 段的协议是 mc3e（板卡传输桥接 MC 3E 帧）
+    oPr.insert(QStringLiteral("type"), info.bBoard ? QStringLiteral("mc3e") : form.strProtocol);
     oPr.insert(QStringLiteral("unitId"), info.bUnit ? form.nUnitId : 1);              // 20261101 ZJH 站号（没有站号的协议写缺省 1，toJson 总写这个键）
     QJsonObject o;   // 20261101 ZJH 这一条通道
     o.insert(QStringLiteral("name"), form.strName.trimmed());                         // 20261101 ZJH 通道名
@@ -189,6 +197,8 @@ QString plcChannelSummary(const PlcChannelForm& form) {
     const PlcProtocolInfo info = plcProtocolOf(form.strProtocol);   // 20261101 ZJH 协议
     // 20261101 ZJH 串口：协议 + 串口名 + 波特率；网口：协议 + IP:端口
     if (info.bSerial) return QCoreApplication::translate("quartz::ui::PlcEdit", "%1 %2，%3 波特").arg(info.strText, form.strSerialPort.trimmed()).arg(form.nBaud);
+    // 20261110 ZJH 板卡：协议 + 通道号 + 网络号 + 站号
+    if (info.bBoard) return QCoreApplication::translate("quartz::ui::PlcEdit", "%1 通道 %2，网络 %3 站 %4").arg(info.strText).arg(form.nBoardChannel).arg(form.nBoardNetwork).arg(form.nBoardStation);
     return QCoreApplication::translate("quartz::ui::PlcEdit", "%1 %2:%3").arg(info.strText, form.strHost.trimmed()).arg(form.nPort);
 }
 
@@ -220,6 +230,19 @@ QString plcChannelProblem(const PlcChannelForm& form, const QJsonObject& comm, c
         if (form.nBaud <= 0) {   // 20261101 ZJH 波特率不对
             fnField("baud");     // 20261101 ZJH 波特率这一项
             return QCoreApplication::translate("quartz::ui::PlcEdit", "「波特率」要大于 0");
+        }
+    } else if (info.bBoard) {   // 20261110 ZJH 板卡：通道号、网络号、站号（范围同 CommConfig）
+        if (form.nBoardChannel < 1 || form.nBoardChannel > 32767) {   // 20261110 ZJH 通道号越界
+            fnField("boardChannel");                                  // 20261110 ZJH 通道号这一项
+            return QCoreApplication::translate("quartz::ui::PlcEdit", "「板卡通道号」要在 1–32767 之间（CC-Link IE 控制网第 1 块板卡是 151）");
+        }
+        if (form.nBoardNetwork < 0 || form.nBoardNetwork > 239) {     // 20261110 ZJH 网络号越界
+            fnField("boardNetwork");                                  // 20261110 ZJH 网络号这一项
+            return QCoreApplication::translate("quartz::ui::PlcEdit", "「网络号」要在 0–239 之间");
+        }
+        if (form.nBoardStation < 0 || form.nBoardStation > 255) {     // 20261110 ZJH 站号越界
+            fnField("boardStation");                                  // 20261110 ZJH 站号这一项
+            return QCoreApplication::translate("quartz::ui::PlcEdit", "「PLC 站号」要在 0–255 之间");
         }
     } else {   // 20261101 ZJH 网口：IP 与端口
         if (form.strHost.trimmed().isEmpty()) {   // 20261101 ZJH 没写 IP

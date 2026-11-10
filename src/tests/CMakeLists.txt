@@ -360,6 +360,10 @@ add_executable(quartz_tests
     TestAcquisitionWorker.cpp
     TestCameraSupervisor.cpp
     TestHikCamera.cpp
+    # 20261110 ZJH OPT 相机插件（SciCam SDK）：加载与未打开时的约定必跑；真机套件 opt_real 缺省跳过
+    TestOptCamera.cpp
+    # 20261110 ZJH 埃科相机插件（IKapC SDK）：加载与未打开时的约定必跑（装不上则软跳过）；真机套件 itek_real 缺省跳过
+    TestItekCamera.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp
     # 20260914 ZJH 预览帧桥。只有一条行为要守但很要紧：被覆盖的那一帧**当场释放**（用 use_count 断言，
@@ -762,6 +766,8 @@ add_executable(quartz_tests
     # 主站通道「发送前清接收方向」与失败分类、单帧上限、固定重连间隔。用例名以 S-FRM / 05-AC / G 编号开头
     # 20261102 ZJH 第 3 刀 P3（D2）：BV 口径方言删了，TestKeyencePcLinkBv 随之删掉
     TestUdpTransport.cpp
+    # 20261110 ZJH 三菱 MELSEC 板卡传输（CC-Link IE 控制网，经 MdFunc32.dll）：假函数表测桥接与错误分类；实机套件 ccl_real 缺省跳过
+    TestMdFuncTransport.cpp
     TestFakePlcExt.cpp         # 20261102 ZJH 第 3 刀 P3：原 TestFakePlcBv，.H / CRLF / 开链路随 BV 口径删了，其余夹具能力改用十进制报文自测
     TestMasterChannelExt.cpp   # 20261102 ZJH 第 3 刀 P3：原 TestMasterChannelBv，改用普通上位链路驱动；开链路随 BV 口径删了
     # 20261102 ZJH 第 3 刀 P3：BV 语义层（寄存器地图 / 指令码表 / P 参数解码 / 协议语义，原 quartz_align）删除，
