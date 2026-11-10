@@ -145,12 +145,14 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         cc.strTransport = tr.value(QStringLiteral("type"))
                               .toString(cc.bSlave ? QStringLiteral("tcpServer") : QStringLiteral("tcpClient"));
         // 20261005 ZJH BV 复刻 P1-2：白名单加 udp（BV 协议号 35 / 36）
+        // 20261110 ZJH 白名单加 melsecBoard（三菱 MELSEC 板卡，经 MdFunc32.dll）
         if (cc.strTransport != QLatin1String("tcpClient") && cc.strTransport != QLatin1String("tcpServer")
-            && cc.strTransport != QLatin1String("serial") && cc.strTransport != QLatin1String("udp")) {
+            && cc.strTransport != QLatin1String("serial") && cc.strTransport != QLatin1String("udp")
+            && cc.strTransport != QLatin1String("melsecBoard")) {
             if (pErr) {  // 20261031 ZJH 调用方要原因时才写
-                // 20261031 ZJH 报传输类型不认识，列出可接受的四种
+                // 20261110 ZJH 报传输类型不认识，列出可接受的五种
                 *pErr = QCoreApplication::translate("CommConfig", "通道 %1：transport.type 不认识「%2」，只接受 "
-                                       "tcpClient / tcpServer / serial / udp").arg(cc.strName, cc.strTransport);
+                                       "tcpClient / tcpServer / serial / udp / melsecBoard").arg(cc.strName, cc.strTransport);
             }
             return false;  // 20261031 ZJH 配置错
         }
@@ -225,6 +227,26 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
                 }
                 return false;  // 20261031 ZJH 配置错
             }
+        } else if (cc.strTransport == QLatin1String("melsecBoard")) {   // 20261110 ZJH MELSEC 板卡：通道号、网络号、站号，没有主机与端口
+            cc.nBoardChannel = tr.value(QStringLiteral("channel")).toInt(151);   // 20261110 ZJH 通道号，缺省 151（CC-Link IE 控制网第 1 块板卡）
+            cc.nBoardNetwork = tr.value(QStringLiteral("network")).toInt(1);     // 20261110 ZJH 目标网络号，缺省 1
+            cc.nBoardStation = tr.value(QStringLiteral("station")).toInt(1);     // 20261110 ZJH 目标站号，缺省 1
+            // 20261110 ZJH 通道号是驱动的 SHORT；网络号 0–239（0 = 本站）；站号 0–255（255 = 本站）。越界在装配期就拒
+            if (cc.nBoardChannel < 1 || cc.nBoardChannel > 32767) {
+                if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：melsecBoard 的 transport.channel 为 %2，应在 1–32767（CC-Link IE 控制网板卡第 1 块是 151）")
+                                      .arg(cc.strName).arg(cc.nBoardChannel);
+                return false;  // 20261110 ZJH 配置错
+            }
+            if (cc.nBoardNetwork < 0 || cc.nBoardNetwork > 239) {
+                if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：melsecBoard 的 transport.network 为 %2，应在 0–239")
+                                      .arg(cc.strName).arg(cc.nBoardNetwork);
+                return false;  // 20261110 ZJH 配置错
+            }
+            if (cc.nBoardStation < 0 || cc.nBoardStation > 255) {
+                if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：melsecBoard 的 transport.station 为 %2，应在 0–255")
+                                      .arg(cc.strName).arg(cc.nBoardStation);
+                return false;  // 20261110 ZJH 配置错
+            }
         } else {               // 20261031 ZJH TCP 两种与 UDP：取主机与端口
             cc.strHost = tr.value(QStringLiteral("host")).toString().trimmed();  // 20261031 ZJH 对端主机，去首尾空白
             if (cc.strTransport == QLatin1String("tcpClient") && cc.strHost.isEmpty()) {  // 20261031 ZJH tcpClient 必须给出主机
@@ -278,6 +300,12 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
                             .arg(cc.strName, cc.strProtocol);
             }
             return false;  // 20261031 ZJH 配置错
+        }
+        // 20261110 ZJH MELSEC 板卡传输只会翻译 MC 3E 帧（桥接），配别的协议跑起来只会全部被拒，装配期就点名
+        if (cc.strTransport == QLatin1String("melsecBoard") && cc.strProtocol != QLatin1String("mc3e")) {
+            if (pErr) *pErr = QCoreApplication::translate("CommConfig", "通道 %1：melsecBoard 传输只配 mc3e 协议，收到「%2」")
+                                  .arg(cc.strName, cc.strProtocol);
+            return false;  // 20261110 ZJH 配置错
         }
         const int nUnit = pr.value(QStringLiteral("unitId")).toInt(1);  // 20261031 ZJH 单元号，缺省 1
         if (nUnit < 0 || nUnit > 255) {  // 20261031 ZJH 单元号只接受 0 到 255
@@ -338,6 +366,10 @@ QJsonObject CommConfig::toJson() const {
             tr.insert(QStringLiteral("parity"), c.serial.strParity);    // 20261031 ZJH 校验位
             tr.insert(QStringLiteral("stopBits"), c.serial.strStopBits);  // 20261031 ZJH 停止位
             tr.insert(QStringLiteral("flowControl"), c.serial.strFlowControl);  // 20261031 ZJH 流控
+        } else if (c.strTransport == QLatin1String("melsecBoard")) {   // 20261110 ZJH MELSEC 板卡：通道号、网络号、站号
+            tr.insert(QStringLiteral("channel"), c.nBoardChannel);   // 20261110 ZJH 通道号
+            tr.insert(QStringLiteral("network"), c.nBoardNetwork);   // 20261110 ZJH 目标网络号
+            tr.insert(QStringLiteral("station"), c.nBoardStation);   // 20261110 ZJH 目标站号
         } else {  // 20261031 ZJH TCP 与 UDP：主机、端口、连接超时
             if (!c.strHost.isEmpty()) tr.insert(QStringLiteral("host"), c.strHost);  // 20261031 ZJH 主机为空（如从站）就不写
             tr.insert(QStringLiteral("port"), static_cast<int>(c.nPort));            // 20261031 ZJH 端口

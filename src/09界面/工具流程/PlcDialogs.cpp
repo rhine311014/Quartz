@@ -62,6 +62,21 @@ PlcChannelDialog::PlcChannelDialog(const QJsonObject& comm, const QString& strDe
     m_pBaud->addItems({QStringLiteral("9600"), QStringLiteral("19200"), QStringLiteral("38400"), QStringLiteral("57600"), QStringLiteral("115200")});   // 20261101 ZJH 常用档
     m_pBaud->setValidator(new QIntValidator(1, 10000000, m_pBaud));   // 20261101 ZJH 只收正整数
     m_pForm->addRow(tr("波特率"), m_pBaud);                    // 20261101 ZJH 串口才露
+    m_pBoardChannel = new QSpinBox(this);                      // 20261110 ZJH 板卡：通道号
+    m_pBoardChannel->setRange(1, 32767);                       // 20261110 ZJH 驱动的通道号范围（同 CommConfig）
+    m_pBoardChannel->setValue(151);                            // 20261110 ZJH 缺省 151
+    m_pBoardChannel->setToolTip(tr("CC-Link IE 控制网板卡第 1 块是 151，第 2 块 152，依此类推"));   // 20261110 ZJH 悬停
+    m_pForm->addRow(tr("板卡通道号"), m_pBoardChannel);        // 20261110 ZJH 板卡才露
+    m_pBoardNetwork = new QSpinBox(this);                      // 20261110 ZJH 板卡：网络号
+    m_pBoardNetwork->setRange(0, 239);                         // 20261110 ZJH 网络号范围（同 CommConfig）
+    m_pBoardNetwork->setValue(1);                              // 20261110 ZJH 缺省 1
+    m_pBoardNetwork->setToolTip(tr("PLC 所在的网络号，以 PLC 网络参数为准"));   // 20261110 ZJH 悬停
+    m_pForm->addRow(tr("网络号"), m_pBoardNetwork);            // 20261110 ZJH 板卡才露
+    m_pBoardStation = new QSpinBox(this);                      // 20261110 ZJH 板卡：PLC 站号
+    m_pBoardStation->setRange(0, 255);                         // 20261110 ZJH 站号范围（同 CommConfig）
+    m_pBoardStation->setValue(1);                              // 20261110 ZJH 缺省 1
+    m_pBoardStation->setToolTip(tr("PLC 在这个网络里的站号，以 PLC 网络参数为准"));   // 20261110 ZJH 悬停
+    m_pForm->addRow(tr("PLC 站号"), m_pBoardStation);          // 20261110 ZJH 板卡才露
     pV->addLayout(m_pForm);                                    // 20261101 ZJH 表单入布局
     m_pError = new InlineBanner(this);                         // 20261101 ZJH 红字（缺省藏）
     m_pError->setObjectName(QStringLiteral("plcChError"));     // 20261101 ZJH 用例按名字找
@@ -84,13 +99,17 @@ PlcChannelDialog::PlcChannelDialog(const QJsonObject& comm, const QString& strDe
 // 20261101 ZJH 按协议露 / 藏几项
 void PlcChannelDialog::applyProtocol(bool bResetPort) {
     const PlcProtocolInfo info = plcProtocolOf(m_pProto->currentData().toString());   // 20261101 ZJH 选中的协议
-    m_pForm->setRowVisible(m_pHost, !info.bSerial);     // 20261101 ZJH 网口才有 IP
-    m_pForm->setRowVisible(m_pPort, !info.bSerial);     // 20261101 ZJH 网口才有端口
+    const bool bNet = !info.bSerial && !info.bBoard;    // 20261110 ZJH 走网口（不是串口也不是板卡）
+    m_pForm->setRowVisible(m_pHost, bNet);              // 20261101 ZJH 网口才有 IP
+    m_pForm->setRowVisible(m_pPort, bNet);              // 20261101 ZJH 网口才有端口
     m_pForm->setRowVisible(m_pUnit, info.bUnit);        // 20261101 ZJH Modbus 才有站号
     m_pForm->setRowVisible(m_pSerial, info.bSerial);    // 20261101 ZJH 串口才有串口名
     m_pForm->setRowVisible(m_pBaud, info.bSerial);      // 20261101 ZJH 串口才有波特率
+    m_pForm->setRowVisible(m_pBoardChannel, info.bBoard);   // 20261110 ZJH 板卡才有通道号
+    m_pForm->setRowVisible(m_pBoardNetwork, info.bBoard);   // 20261110 ZJH 板卡才有网络号
+    m_pForm->setRowVisible(m_pBoardStation, info.bBoard);   // 20261110 ZJH 板卡才有 PLC 站号
     // 20261101 ZJH 网口协议、端口没被人改过：换成这种协议的缺省端口
-    if (bResetPort && !info.bSerial) {
+    if (bResetPort && bNet) {
         m_bSetting = true;                    // 20261101 ZJH 程序在填（不算人改）
         m_pPort->setValue(info.nDefaultPort); // 20261101 ZJH 缺省端口
         m_bSetting = false;                   // 20261101 ZJH 填完
@@ -109,6 +128,9 @@ PlcChannelForm PlcChannelDialog::form() const {
     f.nUnitId = m_pUnit->value();                           // 20261101 ZJH 站号
     f.strSerialPort = m_pSerial->text().trimmed();          // 20261101 ZJH 串口名
     f.nBaud = m_pBaud->currentText().trimmed().toInt();     // 20261101 ZJH 波特率（手输的也认；读不出 = 0，校验会拦）
+    f.nBoardChannel = m_pBoardChannel->value();             // 20261110 ZJH 板卡通道号
+    f.nBoardNetwork = m_pBoardNetwork->value();             // 20261110 ZJH 网络号
+    f.nBoardStation = m_pBoardStation->value();             // 20261110 ZJH PLC 站号
     return f;   // 20261101 ZJH 交回
 }
 
@@ -121,6 +143,9 @@ void PlcChannelDialog::setForm(const PlcChannelForm& f) {
     m_pUnit->setValue(f.nUnitId);                       // 20261101 ZJH 站号
     m_pSerial->setText(f.strSerialPort);                // 20261101 ZJH 串口名
     m_pBaud->setEditText(QString::number(f.nBaud));     // 20261101 ZJH 波特率
+    m_pBoardChannel->setValue(f.nBoardChannel);         // 20261110 ZJH 板卡通道号
+    m_pBoardNetwork->setValue(f.nBoardNetwork);         // 20261110 ZJH 网络号
+    m_pBoardStation->setValue(f.nBoardStation);         // 20261110 ZJH PLC 站号
 }
 
 // 20261101 ZJH 用例口：协议下拉选一项
@@ -163,6 +188,9 @@ QWidget* PlcChannelDialog::fieldWidget(const QString& strField) const {
     if (strField == QLatin1String("unit")) return m_pUnit;       // 20261101 ZJH 站号
     if (strField == QLatin1String("serial")) return m_pSerial;   // 20261101 ZJH 串口
     if (strField == QLatin1String("baud")) return m_pBaud;       // 20261101 ZJH 波特率
+    if (strField == QLatin1String("boardChannel")) return m_pBoardChannel;   // 20261110 ZJH 板卡通道号
+    if (strField == QLatin1String("boardNetwork")) return m_pBoardNetwork;   // 20261110 ZJH 网络号
+    if (strField == QLatin1String("boardStation")) return m_pBoardStation;   // 20261110 ZJH PLC 站号
     return nullptr;   // 20261101 ZJH 不认识
 }
 

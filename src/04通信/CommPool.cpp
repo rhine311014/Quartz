@@ -8,6 +8,7 @@
 #include "TcpServerTransport.h"
 #include "TextChannel.h"            // 20261012 ZJH Q9a：protocol.type = "text"
 #include "UdpTransport.h"            // 20261005 ZJH BV 复刻 P1-2：transport.type = "udp"
+#include "MdFuncTransport.h"         // 20261110 ZJH transport.type = "melsecBoard"
 #include "协议/AsciiTemplate.h"
 #include "协议/KeyencePcLink.h"
 #include "协议/MitsubishiMc3e.h"
@@ -71,6 +72,9 @@ std::unique_ptr<ITransport> makeTransport(const ChannelConfig& c) {
     if (c.strTransport == QLatin1String("udp")) {            // 20261031 ZJH UDP 传输
         // 20261005 ZJH BV 复刻 P1-2：协议号 35 / 36 强制 UDP；参数与 tcpClient 同（对端主机、端口、解析时限）
         return std::make_unique<UdpTransport>(c.strHost, c.nPort, c.nConnectTimeoutMs);
+    }
+    if (c.strTransport == QLatin1String("melsecBoard")) {    // 20261110 ZJH 三菱 MELSEC 板卡（经 MdFunc32.dll，桥接 MC 3E 帧）
+        return std::make_unique<MdFuncTransport>(MdFuncTarget{c.nBoardChannel, c.nBoardNetwork, c.nBoardStation});
     }
     return std::make_unique<TcpClientTransport>(c.strHost, c.nPort, c.nConnectTimeoutMs);  // 20261031 ZJH tcpClient：主动连 PLC
 }

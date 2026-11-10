@@ -1,5 +1,43 @@
 # 开发记录
 
+## [2026-11-10]
+
+### 16:28 - 掉线站冷却期
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/tests/TestMdFuncTransport.cpp`
+- **修改类型**: 修改
+- **修改内容**: 驱动把调用排成一队，一条通道卡在掉线的站上时同板卡其它站也跟着超时。加冷却期：调用卡到超时后隔一段时间才许重连（基数 10 s，连续卡住 ×2、×4，封顶 60 s，成功一笔清零），冷却中 open 立刻失败并说明还要等几秒、不碰驱动。被连带拖慢的通道不冷却——判据是卡到超时的那一笔后来被驱动正常做完。立刻返回的错（-16 等）不冷却。补用例一条（四种情况）。工控机实测 40 s：掉线站只在第 0 / 12 / 32 秒真正卡了 3 次驱动（冷却 10 s、20 s），正常通道每次受影响约 6 s 后立即恢复
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
+### 15:40 - 板卡传输三项修复
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/tests/TestMdFuncTransport.cpp`
+- **修改类型**: 修改
+- **修改内容**: ① 驱动调用移到每个传输自带的工作线程：通道线程只等到请求时限，驱动卡住（不存在的站约 5 s）时按超时报、停线不被拖住；线程卡在驱动里时析构放手，句柄表改进程内常驻、结论只带返回码不带文案。② 共用句柄的重开：因链路类错断开后重连时，若出错之后没有任何调用成功过且无调用在途，真的 mdClose / mdOpen；别的通道成功过就不动句柄。句柄值改为每笔调用时现取。③ M 首编号不是 8 的倍数也能读写：读从对齐位置多读一字再移位；写中间整字成批、头尾 16 个零散位用 mdDevSetEx / mdDevRstEx 逐位写，不做先读后写。函数表增到六个入口。补用例三条（阻塞、共用重开、M 非对齐）。工控机实测：死站读 500 ms 返回、停线 0 ms；M8101 非对齐写 114 ms、相邻位不变；经工作线程后瞬时读 5.61 ms、本站 LW 0.11 ms。实测另发现驱动自己串行化调用：一条通道卡住期间同板卡其它站的调用也不返回（已写进头注释，属驱动行为）
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
+### 14:15 - 板卡传输评审修复
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/04通信/README.md`、`src/10应用/LineControlService.cpp`、`src/tests/TestMdFuncTransport.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审（规范 + 需求两轴）后修：驱动返回的小于 0x4000 的正数（实测 101 网络号不存在、70 访问自己站号）不再当 PLC 结束代码，改按链路错断链重连；结束代码截成 16 位后为 0 时用 0xFFFF 兜住；`MdFunc32.dll` 只从 System32 加载、先取 `GetLastError` 再拼文案；PLC 字块摘要里的板卡说明改走翻译；头注释写明两种用法、共用句柄时断链不真关、M 按字访问首编号须是 8 的倍数、并发调用实测可行。补用例：路由错归 Timeout、循环传送配法（网络 0 站 255 + W）。README 补文件表与无硬件验法
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
+### 13:25 - 越界地址不断链
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/tests/TestMdFuncTransport.cpp`
+- **修改类型**: 修改
+- **修改内容**: 工控机实测读 D9999999 时驱动返回 -2，原来按链路错处理会白白关开一次通道。-2（编号越界）/ -3（软元件类型不对）改拼 0x4031 / 0x4030 的拒绝应答，归 PlcNak、不断链
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
+### 13:05 - 新建通道加板卡选项
+- **修改文件**: `src/09界面/工具流程/PlcEdit.h/.cpp`、`src/09界面/工具流程/PlcDialogs.h/.cpp`、`src/tests/TestToolWorkspaceRows.cpp`
+- **修改类型**: 修改
+- **修改内容**: 「新建 PLC 通道」协议下拉多一项「三菱 CC-Link IE 板卡」，填板卡通道号（缺省 151）、网络号、PLC 站号；写进 comm 段时传输 = melsecBoard、协议 = mc3e；校验点名 boardChannel / boardNetwork / boardStation
+- **关联功能**: 工具流程 · PLC 通道
+
+### 12:58 - 三菱板卡传输层
+- **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`（新增）、`src/04通信/CommConfig.h/.cpp`、`src/04通信/CommPool.cpp`、`src/04通信/CMakeLists.txt`、`src/10应用/LineControlService.cpp`、`src/tests/TestMdFuncTransport.cpp`（新增）、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 新传输 `melsecBoard`：经 `MdFunc32.dll`（运行期加载、不卸载）访问三菱 CC-Link IE 控制网板卡。做成桥接——上层照常用 MC 3E 组帧，传输把成批读写字换成 `mdReceiveEx` / `mdSendEx` 再拼回应答帧，轮询与握手不改。同一通道号全进程共用句柄（引用计数）。配置键 `channel` / `network` / `station`，协议只许 mc3e。用例注入假函数表；实机套件 `ccl_real` 缺省跳过
+- **关联功能**: PLC 通信（三菱 CC-Link IE 控制网板卡）
+
 ## [2026-11-05]
 
 ### 15:05 - 定位工具变异补两条用例

@@ -57,6 +57,9 @@ private:
     QSpinBox* m_pUnit = nullptr;        // 20261101 ZJH 站号
     QLineEdit* m_pSerial = nullptr;     // 20261101 ZJH 串口名
     QComboBox* m_pBaud = nullptr;       // 20261101 ZJH 波特率（可手输）
+    QSpinBox* m_pBoardChannel = nullptr;   // 20261110 ZJH 三菱板卡：通道号
+    QSpinBox* m_pBoardNetwork = nullptr;   // 20261110 ZJH 三菱板卡：网络号
+    QSpinBox* m_pBoardStation = nullptr;   // 20261110 ZJH 三菱板卡：PLC 站号
     InlineBanner* m_pError = nullptr;   // 20261101 ZJH 红字
     QString m_strErrField;              // 20261101 ZJH 错的是哪一项
     bool m_bPortTouched = false;        // 20261101 ZJH 人改过端口：换协议不再覆盖

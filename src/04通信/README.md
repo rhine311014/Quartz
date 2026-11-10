@@ -27,6 +27,7 @@ M4（2026-09-13）落地。验收记录 `docs/验收记录-M4.md`，设计
 | `CommDryRun.h/.cpp` | **本地试跑用的「只校验、不发送」通道表**（猫头鹰对照 ③）：从站持一个**不启动**的 `SlaveChannel`（只建映像，不起线程不开端口），主站持同一张表造的协议对象；写 / 读按协议编一次报文、发字节按协议套壳得到上线字节，报错与真通道逐字一致（`TestCommDryRun` 拿真通道 / 假 PLC / 真服务端逐字对照）。组合根（`10应用/TrialCommAdapter`）把它包成 07适配层 的 `ICommDryRun` | ✅ 09-27 |
 | `SerialTransport.h/.cpp` | 串口传输 | ❌ 下一切片 |
 | `UdpTransport.h/.cpp` | UDP 传输（`transport.type="udp"`，BV 协议号 35 / 36）。`open` 不发报文、一次写一个数据报、没有「对端断开」 | ✅ 10-05（BV 复刻 P1-2） |
+| `MdFuncTransport.h/.cpp` | 三菱 MELSEC 板卡传输（`transport.type="melsecBoard"`，CC-Link IE 控制网 / MELSECNET/H，参数 `channel` / `network` / `station`，协议只许 `mc3e`）。桥接：把 MC 3E 成批读写字的请求帧换成 `MdFunc32.dll` 的 `mdReceiveEx` / `mdSendEx` 调用，再拼回 3E 应答帧，上层不改。DLL 运行期从 System32 加载、不卸载；同一通道号全进程共用一个句柄。瞬时传送配 PLC 的网络号 / 站号 + 前缀 `D`；循环传送配网络 0、站 255 + 前缀 `W` | ✅ 11-10（工控机 Q06UDV + CC-Link IE 控制网板卡实测） |
 | `CommErrorKind.h` | 读写失败分类 `None / LinkDown / Timeout / PlcNak / Encode / Decode`，`ICommChannel` 读写的可选出参（不动 `abi::ICommAccess`）；协议靠 `IProtocol::isRejectFrame` 区分 PLC 拒绝与格式错 | ✅ 10-05（BV 复刻 P1-2） |
 | `CommTrigger.h/.cpp` | 报文转软触发、件号提取 | ❌ M4-T4 |
 
@@ -74,6 +75,10 @@ M4（2026-09-13）落地。验收记录 `docs/验收记录-M4.md`，设计
 所以「写进去再读回来」是真往返而不是回声。
 10-05（BV 复刻 P1-2）扩展：请求与应答原文记录、写入钩子与延时改寄存器（脚本 PLC）、应答延时、迟到重复帧、
 第 N 笔失败、回放模式、UDP 形态（`listenUdp`）。（11-02 第 3 刀 P3：只给 BV 口径用的 `.H` 十六进制、CR LF 结束符、开链路随 BV 删了）
+
+MELSEC 板卡传输（11-10）不走 FakePlc：`TestMdFuncTransport.cpp` 给 `MdFuncTransport` 注入一张假的 MdFunc 函数表
+（按网络号 / 站号 / 软元件类型 / 编号存字，可指定下一笔返回码）。实机套件 `ccl_real` 缺省跳过，
+到装了板卡驱动的工控机上手动跑：`quartz_tests -ts=ccl_real --no-skip`。
 
 从站那一侧用**自家的主站通道**当客户端去连：两边都是自家实现，能互通才说明主从对同一份
 报文规格理解一致；若从站另写一套解析器，两边一起错也照样「通过」。
