@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-1 装配工位定义：JSON 读写与规则校验（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）
 #include "AssemblyDef.h"
 #include "AsmPlcCodec.h"      // 20261011 ZJH Q2a-T6 plcmap::kSpan：基址上界
+#include "AsmMarkChain.h"     // 20261109 ZJH 卡槽名不能撞 Mark 工具链的固定节点名
 #include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：点名平台构型
 #include "Solution.h"         // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案（20261102 ZJH 第 2 刀去掉了；setAssemblyMachine 照用）
 #include "Station.h"          // vision::StationDef、kAssemblyKey
@@ -1620,7 +1621,8 @@ bool AssemblyDef::validate(QString* pErr) const {
         // 20261031 ZJH 没选工具：拒
         if (s.strToolType.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」没有选工具").arg(s.strName));
         // 20261011 ZJH 卡槽名就是挂载处的节点名：与图像源、定位节点、拍照阶段、两个阶段门重名会顶掉它们
-        const QStringList lstFixed = {slotnode::kImage, pPos->strMarkNode, slotnode::kShotPhase, slotnode::kGateIncoming, slotnode::kGateRecheck};
+        const QStringList lstFixed = {slotnode::kImage, pPos->strMarkNode, slotnode::kShotPhase, slotnode::kGateIncoming, slotnode::kGateRecheck,
+                                         kMarkPickNode};   // 20261109 ZJH 评审次要 12：Mark 工具链的取数节点也是固定名
         if (lstFixed.contains(s.strName)) {  // 20261031 ZJH 与固定节点重名
             // 20261031 ZJH 拒：点名卡槽并列出不能用的名字
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽名「%1」与位置工位里的固定节点重名（%2 不能用作卡槽名）")

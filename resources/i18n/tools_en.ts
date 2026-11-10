@@ -404,12 +404,36 @@
             <translation>Laws texture filter</translation>
         </message>
         <message>
+            <source>Mark x（列）</source>
+            <translation>Mark x (column)</translation>
+        </message>
+        <message>
+            <source>Mark y（行）</source>
+            <translation>Mark y (row)</translation>
+        </message>
+        <message>
             <source>Mark 个数</source>
             <translation>Mark count</translation>
         </message>
         <message>
+            <source>Mark 列</source>
+            <translation>Mark column</translation>
+        </message>
+        <message>
+            <source>Mark 取数</source>
+            <translation>Mark pick</translation>
+        </message>
+        <message>
             <source>Mark 坐标系</source>
             <translation>Mark coordinates</translation>
+        </message>
+        <message>
+            <source>Mark 行</source>
+            <translation>Mark row</translation>
+        </message>
+        <message>
+            <source>Mark 角度（顺时针为正）</source>
+            <translation>Mark angle (clockwise positive)</translation>
         </message>
         <message>
             <source>Mark 间距</source>
@@ -508,6 +532,10 @@
             <translation>Invert X</translation>
         </message>
         <message>
+            <source>X 取自</source>
+            <translation>X from</translation>
+        </message>
+        <message>
             <source>X 步长</source>
             <translation>X step</translation>
         </message>
@@ -522,6 +550,10 @@
         <message>
             <source>Y 取反</source>
             <translation>Invert Y</translation>
+        </message>
+        <message>
+            <source>Y 取自</source>
+            <translation>Y from</translation>
         </message>
         <message>
             <source>Y 步长</source>
@@ -1488,6 +1520,10 @@
             <translation>Score (all)</translation>
         </message>
         <message>
+            <source>分数（点的来源的匹配分）</source>
+            <translation>Score (match score of the point's source)</translation>
+        </message>
+        <message>
             <source>分格方向</source>
             <translation>Cell direction</translation>
         </message>
@@ -1970,6 +2006,10 @@
         <message>
             <source>取对</source>
             <translation>Pair selection</translation>
+        </message>
+        <message>
+            <source>取数</source>
+            <translation>Pick</translation>
         </message>
         <message>
             <source>取数的上游节点名。单点/圆读它的 row/col（圆另读 radius）；两点距离读 row1/col1、row2/col2；长度/面积读下面填的字段名</source>
@@ -3524,6 +3564,14 @@
             <translation>This share of the range width is the expansion, half of it added at each end (as MERLIC Range Expansion: 1000–1500 with 1% → 997.5–1502.5): leaves margin so gray values at the edges are not clipped</translation>
         </message>
         <message>
+            <source>按坐标：X（列）取哪个工具的哪个输出，例如卡尺的边 1 列；要与「Y 取自」一起填</source>
+            <translation>By coordinates: which tool output gives X (column), e.g. a caliper's edge 1 column; fill together with "Y from"</translation>
+        </message>
+        <message>
+            <source>按坐标：Y（行）取哪个工具的哪个输出，例如另一把卡尺的边 1 行；要与「X 取自」一起填</source>
+            <translation>By coordinates: which tool output gives Y (row), e.g. another caliper's edge 1 row; fill together with "X from"</translation>
+        </message>
+        <message>
             <source>按基准摆正</source>
             <translation>Align by base</translation>
         </message>
@@ -3542,6 +3590,10 @@
         <message>
             <source>按灰度区间缩放到 8 位</source>
             <translation>Scale gray range to 8 bit</translation>
+        </message>
+        <message>
+            <source>按点：Mark 的点取哪个工具的点（匹配中心、圆心、交点、斑中心……）。X、Y 都按坐标选了时不用它</source>
+            <translation>By point: which tool gives the Mark point (match centre, circle centre, intersection, blob centre...). Not used when X and Y are picked by coordinates</translation>
         </message>
         <message>
             <source>按预设</source>
@@ -4980,6 +5032,10 @@
             <translation>Point half-width</translation>
         </message>
         <message>
+            <source>点取自</source>
+            <translation>Point from</translation>
+        </message>
+        <message>
             <source>点号</source>
             <translation>Point</translation>
         </message>
@@ -6088,8 +6144,24 @@
             <translation>Angle</translation>
         </message>
         <message>
+            <source>角度取哪个工具的哪个角度（匹配角度、直线方向、矩形角度、顶点朝向）；空 = 不出角度（0°）。各工具的正负号这里统一换成对位口径（顺时针为正）</source>
+            <translation>Which tool angle gives the angle (match angle, line direction, rectangle angle, corner direction); empty = no angle (0°). Each tool's sign is converted here to the alignment convention (clockwise positive)</translation>
+        </message>
+        <message>
+            <source>角度取自</source>
+            <translation>Angle from</translation>
+        </message>
+        <message>
             <source>角度容差</source>
             <translation>Angle tolerance</translation>
+        </message>
+        <message>
+            <source>角度按两个点的连线：填两个工具名、用分号隔开（「孔A;孔B」），方向从第一个指向第二个；填了就不用「角度取自」</source>
+            <translation>Angle from the line through two points: two tool names separated by a semicolon ("HoleA;HoleB"), pointing from the first to the second; when set, "Angle from" is not used</translation>
+        </message>
+        <message>
+            <source>角度按两点连线</source>
+            <translation>Angle by two-point line</translation>
         </message>
         <message>
             <source>角度步长</source>

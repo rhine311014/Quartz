@@ -42,6 +42,9 @@ namespace quartz::vision {
 // 20261026 ZJH P2-f2a（设计 2026-10-26-quartz-p2f2-calib-first-design.md 裁定 P2f2-2）：工位附加键——方案级工位（装配的标定点位置工位：标定与配方 / 品种无关）。
 // 它的节点参数不进配方（extractRecipe 不收）、合成时保留流程里那份（composeSolution 不覆盖、不打「本配方尚未设定」、老配方里的同名键静默不用）
 inline constexpr const char* kSolutionScopedKey = "solutionScoped";
+// 20261109 ZJH 对位 Mark 工具链（评审重要 1）：节点附加键——这几个参数是流程结构（方案级），不随配方。值是 JSON 对象 {键: 值}，
+// 合成配方时盖在节点参数上（配方给了这个节点也盖、没给按缺省补完再盖）；链上几何运算的算法与元素类型、二次匹配的「只在框里找」用它
+inline constexpr const char* kSolutionParamsKey = "solutionParams";
 // 20261026 ZJH 这个工位是不是方案级
 bool isSolutionScopedStation(const StationDef& station);
 

@@ -2,6 +2,36 @@
 
 ## [2026-11-09]
 
+### 22:10 - 链条删除按钮改用图标
+- **修改文件**: `src/09界面/装配/AsmMarkChainBar.cpp`
+- **修改类型**: 修改
+- **修改内容**: 闸门第一遍 4552 例两遍各红 1 例（P3-b「界面文字不放符号图标」）：链条芯片旁的删除按钮原来写「×」，改用 Lucide 的 x 图标（themedIcon(icons::kClose)）；规则用例与 ③ 页场景重跑绿
+- **关联功能**: 对位 Mark 工具链条
+
+### 21:10 - Mark 工具链变异补漏
+- **修改文件**: `src/tests/TestMarkPick.cpp`、`TestAsmMarkChain.cpp`、`TestAsmTrunk.cpp`、`TestSolutionAssemblerAlign.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`、`tools_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 编译型变异 51 处（`.tmp_test/fix/mutate_markchain.py`）首轮 41 红；存活的 6 处补用例后全红——角度折进 (-180, 180]、删掉取数直接指着的工具点退回 Mark、交点元素排在它后面要拒、链头是找顶点时端口读取数的 angle 不读请求的 dir（端口用例）、改拍照位置表换定位方式取数角度跟着换（主干用例）、交点下拉不列卡尺（界面场景）。另 4 处判为防御 / 等价：取数没跑到时追因（引擎对不跟基准的节点照跑，走不到）、撤销前核流程（撤销会话先认出记录外改动）、标定卡链头不是匹配（新建工位都带标定点、只能选匹配）、链上排除图像源（下游判据已排掉）。评审修复新增三句英文与插件「分数」字段补译（未译 0、漏包 0）
+- **关联功能**: 对位 Mark 工具链测试
+
+### 20:21 - Mark 工具链评审修复
+- **修改文件**: `src/01视觉内核/RecipeDoc.h/.cpp`、`src/01视觉内核/装配/AsmMarkChain.h/.cpp`、`AssemblyDef.cpp`、`AsmTrunk.cpp`、`src/06检测工具/52Mark取数/MarkPickTool.cpp`、`src/10应用/AssemblerPositionPort.cpp`、`main.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`TrainKinds.cpp`、`src/09界面/装配/AsmWizardPage.cpp`、`AsmMarkChainBar.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestMarkPick.cpp`、`TestAsmMarkChain.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 只读评审（Sonnet，报告 `.tmp_test/fix/review_markchain.md`）13 条全处理：① 链上交点的算法 / 元素类型、二次匹配的「只在框里找」改方案级（节点 extra `solutionParams`，合成配方时盖上：别的配方没这个节点或存着旧值，照样是方案那份）；② 几何运算 / 取数没框的条目不进拖框态；③ 卡尺不能当交点元素（只出边坐标）；④ 找线角度按两端算有向角（phi 折进 ±90°，近竖直边会整跳 180°）；⑤ 模板页右栏不露交点的算法与元素类型；⑥ PLC 发标定前的「Mark 训没训」并上链上二次匹配；⑦ 删工具级联（交点断了取数退回 Mark）、不连带清合法的两点连线；⑧ 卡片只按 Mark / 链上节点点亮（同站卡槽模板不算；撤没的节点仍算这张卡并退回 Mark）；⑨ 取数出分数（点的来源的匹配分）；⑩ 没找到回 NotFound（业务结果），取数跑了没成时端口补一句链上最早没成的工具；⑪ 撤 / 重做前核对流程还是这一步留下的样子；⑫ 卡槽名不能叫「Mark 取数」；⑬ 芯片按下态以宿主刷回来的为准、下拉选不成时退回
+- **关联功能**: 对位工位 ③ / ② 页、配方合成、位置端口
+
+### 19:56 - 对位 Mark 工具链与取数
+- **修改文件**: `src/06检测工具/52Mark取数/`（新增插件 MarkPick：`MarkPickParams.h/.cpp`、`MarkPickTool.h/.cpp`、`Plugin.cpp`、`CMakeLists.txt`）、`src/06检测工具/CMakeLists.txt`、`README.md`、`src/01视觉内核/装配/AsmMarkChain.h/.cpp`（新增）、`装配/CMakeLists.txt`、`AsmTrunk.cpp`、`AsmStepCore.cpp`、`src/01视觉内核/NodeRefs.cpp`、`InstanceRegions.cpp`、`src/10应用/AssemblerPositionPort.cpp`、`main.cpp`、`src/09界面/装配/AsmMarkChainBar.h/.cpp`（新增）、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/模板制作/TemplateEntries.cpp`、`TrainKinds.h/.cpp`、`TemplatePage.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/主题/ToolCatalog.cpp`、`src/09界面/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`tools_en.ts`、`src/tests/TestMarkPick.cpp`、`TestAsmMarkChain.cpp`（新增）、`TestAsmUi.cpp`、`TestFieldDecl.cpp`、`src/tests/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-09「海康对位能组合不同算法工具再选数据对位，我们现在只能选一个固定工具」→ 拍板跟方案、摆法 A、首批工具全上、标定点也做。① 新插件「Mark 取数」：点按点（匹配 / 圆心 / 矩形 / 顶点 / 斑 / 交点、卡尺边对中点、线段中点）或按坐标（X、Y 各取一个字段），角度不要 / 取某工具角度（angle、phi 取反，dir 原样）/ 两点连线，统一成对位口径（顺时针为正）出 x / y / angle / found；上游没找到（found 假、个数 0、自己判 NG、NaN）不拿残留值、点名那个工具；五个参数全是引用（连线键，随方案、改名跟着改）。② 端口：位置工位里有固定名「Mark 取数」就读它（老方案没有它照旧读 Mark，存盘逐字节不变），取数没跑到按执行顺序追到链上第一个失败的工具；对位失败的说明把每个位置的原因带上（原来只写「目标1没有定位成功」）。③ 装配层纯逻辑 AsmMarkChain：十种可加工具（找线、交点 / 中点、找圆、找矩形、找顶点、Blob、三种二次匹配、卡尺），加在链尾（第一次加一并建取数，缺省读 Mark、结果不变）、删工具前后接上并把引用退回 Mark、删光取数跟着删、设取数只认链上工具与它出的字段、设交点（两线交点 / 两点中点，线 / 点按工具定）、换定位方式时取数里 Mark 的角度字段跟着换。④ 编辑器四个操作（整段换流程、一步撤销、运行欠一次重装）；③ 产品 Mark / ② 标定页开着的卡下面一条「Mark 工具链」：芯片（点了模板页就地调它）、「+ 加工具」、取数一行（点 / 按坐标、角度 / 两点连线）、交点一行；卡上写组合；标定卡链头不是匹配不能加；链上二次匹配没训卡上算没训。⑤ 模板页把链上工具与取数列成条目（拟合直线 / 卡尺就地调框，几何运算 / 取数只看结果、框按钮灰着）
+- **关联功能**: 对位工位 ③ 产品 Mark、② 标定、位置端口、模板页
+
+### 19:12 - 对位 Mark 工具组合设计草案
+- **修改文件**: `docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 11-09「海康对位能组合不同算法工具再选数据对位，我们现在做模板只能选一个固定工具」：摸清 Mark 从选类型、端口取点到 ③ 页的整条链（卡在位置表只记一个节点、端口只读 Mark、③ 页七选一），查了海康 VisionMaster（模块链 + 订阅上游输出、按点 / 按坐标、角度单独订阅或两点连线）；方案为每个位置 Mark 后挂一条工具链 + 新节点「Mark 取数」，老方案逐字节不变，分 P1 运行通路 / P2 ③ 页 / P3 收尾，四个问题待用户拍板。只写文档，没动代码
+- **关联功能**: 对位工位 ③ 产品 Mark
+
 ### 16:30 - CPK 统计第一段（检测项）
 - **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`（新增）、`RecipeDoc.cpp`、`Solution.cpp`、`CMakeLists.txt`、`src/09界面/统计/CpkStats.h/.cpp`、`CpkStore.h/.cpp`、`CpkPanel.h/.cpp`、`CpkSettingsPanel.h/.cpp`（新增）、`src/09界面/布局/ScreenLayout.h/.cpp`、`UiCatalog.cpp`、`UiDoc.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`StepPages.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/存储/CpkRecords.h/.cpp`（新增）、`src/10应用/main.cpp`、`CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestCpkRecords.cpp`（新增）、`TestUiDesignerUi.cpp`、`TestUiDoc.cpp`、`TestUiP1.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`（新增）
 - **修改类型**: 新增

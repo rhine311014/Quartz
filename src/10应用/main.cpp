@@ -98,6 +98,7 @@
 #include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
 #include "AsmTrunk.h"          // 20261010 ZJH Q1-14 装配：改拍照位置表（applyPositionTable / AsmTableChange）
+#include "AsmMarkChain.h"      // 20261109 ZJH 对位 Mark 工具链：标定门并上链上二次匹配训没训
 #include "AssemblyAssembler.h"  // 20261010 ZJH Q1 装配：装配工位的组合根接线
 #include "StationEdit.h"       // 20261024 ZJH P2-a3：调机态左栏增删工位的组合根那一跳
 #include "AsmCalibStore.h"     // 20261011 ZJH Q2e-T7 向导第 3 步：没装配上时读盘上的标定库
@@ -1125,12 +1126,31 @@ int main(int argc, char* argv[]) {
     markCacheTimer.setInterval(300);      // 20261106 ZJH 合并窗口
     QObject::connect(&markCacheTimer, &QTimer::timeout, [&solution, &registry, pMarkCache] {
         QHash<QString, bool> map = quartz::ui::trainedNodeMap(solution, registry, quartz::foundation::Paths::recipes());   // 20261106 ZJH 锁外算（会读盘上模型文件）
+        // 20261109 ZJH 对位 Mark 工具链（评审重要 6）：Mark 那一格并上链上工具（二次匹配要训过；几何工具不训、按训过算）——
+        // PLC 发标定前门里只问 Mark，链上二次匹配没训会让平台白走一趟
+        for (const quartz::vision::StationDef& st : std::as_const(solution).stations) {
+            quartz::assembly::AssemblyDef def;   // 20261109 ZJH 装配定义
+            if (!quartz::vision::isAssemblyStation(st) || !quartz::assembly::assemblyDefOf(st, &def, nullptr)) continue;
+            for (const quartz::assembly::AsmPosition& p : def.vecPositions) {
+                const QString strPosSt = quartz::assembly::positionStationOf(st.strName, p);   // 20261109 ZJH 位置工位
+                const quartz::vision::StationDef* pPos = std::as_const(solution).station(strPosSt);
+                if (!pPos) continue;
+                const QString strKey = quartz::ui::trainedNodeKey(strPosSt, p.strMarkNode);   // 20261109 ZJH Mark 那一格
+                bool bTrained = map.value(strKey, true);
+                for (const QString& strTool : quartz::assembly::asmMarkChainTools(pPos->flow, p.strMarkNode).mid(1)) {
+                    bTrained = bTrained && map.value(quartz::ui::trainedNodeKey(strPosSt, strTool), true);   // 20261109 ZJH 不在清单里 = 不拦
+                }
+                map.insert(strKey, bTrained);
+            }
+        }
         QMutexLocker lock(&pMarkCache->mutex);   // 20261106 ZJH 换上
         pMarkCache->map.swap(map);
     });
     // 20261106 ZJH 训练 / 撤回 / 写参数（模板页）、撤 / 重做换回方案、换配方（reset）之后都重算
     QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::paramsWritten, &markCacheTimer, [&markCacheTimer](const QString&, const QString&) { markCacheTimer.start(); });
     QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::trainFinished, &markCacheTimer, [&markCacheTimer](bool) { markCacheTimer.start(); });
+    // 20261109 ZJH 对位 Mark 工具链改了（加 / 删二次匹配）：也重算
+    QObject::connect(&editor, &quartz::ui::FlowEditController::markChainChangedFor, &markCacheTimer, [&markCacheTimer](const QString&) { markCacheTimer.start(); });
     QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::restoredByUndo, &markCacheTimer, qOverload<>(&QTimer::start));
     QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::solutionReset, &markCacheTimer, qOverload<>(&QTimer::start));
     QObject::connect(&undoSession, &quartz::ui::UndoSession::changed, &markCacheTimer, qOverload<>(&QTimer::start));
@@ -2732,6 +2752,32 @@ int main(int argc, char* argv[]) {
         // 20261104 ZJH P5-5 ① 卡上的图像来源：读走编辑器（同一口径：第一个图像源）；改先核调机态与改参数权限，再交编辑器（一步撤销、运行欠一次重装）
         wizHooks.fnPositionSourceOf = [&editor](const QString& strPosSt, QString* pSource, QString* pPath) {
             return editor.positionImageSource(strPosSt, pSource, pPath);                    // 20261104 ZJH 没有工位 / 图像源交回假
+        };
+        // 20261109 ZJH 对位 Mark 工具链（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md）：读位置工位流程（方案那份）；
+        // 改交编辑器（名下位置工位、改流程权限、一步撤销、运行欠一次重装），再核一次调机态（生产态不改流程）
+        wizHooks.fnFlowOf = [&solution](const QString& strPosSt, quartz::vision::Flow* pOut) {
+            const quartz::vision::StationDef* pSt = std::as_const(solution).station(strPosSt);   // 20261109 ZJH 方案里的位置工位
+            if (!pSt) return false;
+            if (pOut) *pOut = pSt->flow;
+            return true;
+        };
+        const auto fnSetupOnly = [](QString* pErr) {   // 20261109 ZJH 改链要在调机态
+            if (quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup) return true;
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "改 Mark 工具链要在调机态");
+            return false;
+        };
+        wizHooks.fnChainAdd = [&editor, fnSetupOnly](const QString& strPosSt, const QString& strMark, const QString& strKey, QString* pNew, QString* pErr) {
+            return fnSetupOnly(pErr) && editor.markChainAdd(strPosSt, strMark, strKey, pNew, pErr);
+        };
+        wizHooks.fnChainRemove = [&editor, fnSetupOnly](const QString& strPosSt, const QString& strMark, const QString& strNode, QString* pErr) {
+            return fnSetupOnly(pErr) && editor.markChainRemove(strPosSt, strMark, strNode, pErr);
+        };
+        wizHooks.fnChainSetPick = [&editor, fnSetupOnly](const QString& strPosSt, const QString& strMark, const quartz::abi::ParamSet& ps, QString* pErr) {
+            return fnSetupOnly(pErr) && editor.markChainSetPick(strPosSt, strMark, ps, pErr);
+        };
+        wizHooks.fnChainSetGeo = [&editor, fnSetupOnly](const QString& strPosSt, const QString& strMark, const QString& strNode, const QString& strA,
+                                                        const QString& strB, const QString& strMeasure, QString* pErr) {
+            return fnSetupOnly(pErr) && editor.markChainSetGeo(strPosSt, strMark, strNode, strA, strB, strMeasure, pErr);
         };
         wizHooks.fnSetPositionSource = [&editor](const QString& strPosSt, const QString& strSource, const QString& strPath, QString* pMsg) {
             if (quartz::ui::AppMode::instance().mode() != quartz::ui::AppMode::Mode::Setup || !quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditParams)) {

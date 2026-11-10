@@ -2,6 +2,7 @@
 #include "TemplateEntries.h"
 
 #include "AsmSlots.h"           // assembly::kRecordOwnerKey、recordStationName
+#include "AsmMarkChain.h"       // 20261109 ZJH 对位 Mark 工具链：链上的工具与取数节点也列
 #include "AssemblyDef.h"        // assembly::assemblyDefOf、AsmPosition、AsmRole、AsmSlot
 #include "Solution.h"           // vision::Solution、StationDef、Flow
 #include "Station.h"            // vision::isAssemblyStation
@@ -135,6 +136,17 @@ TemplateEntryList templateEntries(const vision::Solution& sol, const vision::Too
                                                   .arg(pos.strName, entryRoleText(pos.eRole))
                                                   .arg(pos.nPoint);
                 appendNode(ctx, *pPos, *pNode, st.strName, strGroup, strBase, true);  // 20261031 ZJH 推这个位置的 Mark，分组键是装配工位名（20261105 ZJH P6-2 几何定位也列）
+                // 20261109 ZJH 对位 Mark 工具链：链上的工具与「Mark 取数」接着列（③ / ② 页点芯片开它；二次匹配要训练，几何工具就地调框）
+                const QStringList lstChain = assembly::asmMarkChainTools(pPos->flow, pos.strMarkNode);   // 20261109 ZJH Mark 打头
+                for (qsizetype k = 1; k < lstChain.size(); ++k) {
+                    if (const vision::FlowNode* pTool = pPos->flow.node(lstChain.at(k))) {
+                        appendNode(ctx, *pPos, *pTool, st.strName, strGroup, strBase + QStringLiteral(" · ") + pTool->strName, true);
+                    }
+                }
+                if (assembly::asmMarkReadNode(pPos->flow, pos.strMarkNode) == assembly::kMarkPickNode) {   // 20261109 ZJH 有链：取数也列（看最终的 Mark）
+                    appendNode(ctx, *pPos, *pPos->flow.node(assembly::kMarkPickNode), st.strName, strGroup,
+                               strBase + QStringLiteral(" · ") + assembly::kMarkPickNode, true);
+                }
             }
             // 20261011 ZJH 卡槽：挂在位置工位（影响回复）或记录工位（只记录）里要训练的节点
             for (const assembly::AsmSlot& s : def.vecSlots) {

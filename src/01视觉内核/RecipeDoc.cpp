@@ -168,6 +168,12 @@ bool isRecipeLayered(const Solution& sol) {
 }
 
 // 20261031 ZJH 合成：以流程为底稿，逐节点套用配方参数（规则见头文件）
+// 20261109 ZJH 对位 Mark 工具链（评审重要 1）：节点 extra 里记的方案级参数盖到参数上（见头文件 kSolutionParamsKey）
+static void applySolutionParams(FlowNode* pNode) {
+    const QJsonObject o = pNode->extra.value(QLatin1String(kSolutionParamsKey)).toObject();   // 20261109 ZJH {键: 值}
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) pNode->params.set(it.key(), it.value().toVariant());   // 20261109 ZJH 逐键盖
+}
+
 bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pConnConflicts) {
     // 20261031 ZJH 没有输出位置：算调用方用错
@@ -261,6 +267,7 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
                 if (bLegacyRecipe) node.extra.remove(QLatin1String(kConnResetKey));
                 else if (bFlowReset) node.extra.insert(QLatin1String(kConnResetKey), true);  // 20261031 ZJH 新配方设定过、流程那份是重置出来的：标记留着
                 if (!lstAdopted.isEmpty()) bAdopted = true;  // 20261031 ZJH 有沿用就要置脏
+                applySolutionParams(&node);   // 20261109 ZJH 对位 Mark 工具链：方案级参数盖上（配方里存的旧值不算）
                 if (!lstDiffer.isEmpty()) {                  // 20261031 ZJH 有以方案为准的差异
                     // 20261031 ZJH 逐节点一句：配方与方案不同的连线，以方案为准
                     lstConflict << QCoreApplication::translate("RecipeDoc", "配方「%1」的「%2/%3」连线与方案不同，以方案为准：%4。连线属于方案、所有配方共用，请核对这份配方的判定与输入")
@@ -282,6 +289,7 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
                     if (psFlow.contains(strConn)) defaults.set(strConn, psFlow.value(strConn));          // 20261031 ZJH 流程里有就用流程的连线
                 }
                 node.params = defaults;  // 20261031 ZJH 整份换成缺省
+                applySolutionParams(&node);   // 20261109 ZJH 对位 Mark 工具链：方案级参数盖上（缺省补完再盖：别的配方里交点照样是交点）
                 node.extra.insert(QStringLiteral("recipeUnset"), true);                  // 20261031 ZJH 打上「本配方尚未设定」标记，界面据此提示
                 if (bFlowReset) node.extra.insert(QLatin1String(kConnResetKey), true);   // 20261024 ZJH 连线仍是重置出来的缺省：标记留着（评审第二轮重要 2）
                 if (pWarn) {             // 20261031 ZJH 调用方要告警才写

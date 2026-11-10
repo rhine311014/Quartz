@@ -108,3 +108,5 @@ add_dependencies(quartz_tests quartz_tool_fitpoints)
 add_dependencies(quartz_tests quartz_tool_datahistory)
 # 20261021 ZJH 颜色识别（ColorRecognize）：scripts/new_tool.ps1 登记
 add_dependencies(quartz_tests quartz_tool_colorrecognize)
+# 20261109 ZJH 对位 Mark 取数（MarkPick）
+add_dependencies(quartz_tests quartz_tool_markpick)

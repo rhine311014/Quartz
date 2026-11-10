@@ -11,6 +11,7 @@
 #include "AsmTypes.h"        // assembly::AsmRole、AsmAction
 #include "AsmAutoTune.h"     // 20261012 ZJH Q5-T7：一键调优的汇总
 #include "AsmVars.h"         // 20261026 ZJH P2-g3 设基准：引擎变量快照（基准、最近一拍的对象）
+#include "Flow.h"            // 20261109 ZJH 对位 Mark 工具链：读位置工位的流程
 #include <QImage>            // 20261104 ZJH P5-2 Mark 卡的小图
 #include <QSize>             // 20261026 ZJH P2-g3「用图像中心」：图幅
 
@@ -119,6 +120,16 @@ struct AsmWizardHooks {
     // 取消：交回假、*pWhy 空、什么都不动；不成（权限 / 校验 / fnUse 交回假）：交回假、*pWhy 说原因，comm 段放回原样；
     // 成了：*pName = 新通道名、*pSummary = 一句话（「Modbus TCP 192.168.0.10:502」）。没接上 = 下拉末项与说明行的按钮灰着
     std::function<bool(std::function<bool(const QString& strName, QString* pWhy)> fnUse, QString* pName, QString* pSummary, QString* pWhy)> fnCreatePlcChannel;
+    // 20261109 ZJH 对位 Mark 工具链（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md；用户 11-09「海康对位能组合不同算法工具再选数据」）：
+    // 读：位置工位此刻的流程（方案那份；没有这个工位交回假）——页面按它算工具链条与卡片上的一句话；
+    // 改：加 / 删工具、设取数、设链上的几何运算（组合根交编辑器：名下位置工位、改流程权限、一步撤销、运行欠一次重装；写不进交回假、*pErr 说原因）。
+    // 四个改的都接上才露「+ 加工具」与取数一行
+    std::function<bool(const QString& strPositionStation, vision::Flow* pOut)> fnFlowOf;
+    std::function<bool(const QString& strPositionStation, const QString& strMark, const QString& strKindKey, QString* pNew, QString* pErr)> fnChainAdd;
+    std::function<bool(const QString& strPositionStation, const QString& strMark, const QString& strNode, QString* pErr)> fnChainRemove;
+    std::function<bool(const QString& strPositionStation, const QString& strMark, const abi::ParamSet& psRefs, QString* pErr)> fnChainSetPick;
+    std::function<bool(const QString& strPositionStation, const QString& strMark, const QString& strNode, const QString& strA, const QString& strB,
+                       const QString& strMeasure, QString* pErr)> fnChainSetGeo;
 };
 
 }  // namespace quartz::ui

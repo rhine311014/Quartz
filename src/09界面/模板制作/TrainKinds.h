@@ -59,6 +59,7 @@ enum class TplTool { Box, Mask, Origin, Clutter, Erase, Search };   // 20261106 
 TrainKind trainKindOf(const QString& strType, const QVector<abi::ParamSpec>& specs);
 // 20261105 ZJH P6-2 能当几何定位的四种工具（FindCircle / FindRect / FindCorner / Blob）。它们的键集（trainKeysOf）：
 // lstRois = 搜索框，lstLive = 搜索框 + 现场档的数值 / 开关 / 枚举 + 框依赖的键（Blob 的 shape）；没有建模键、门限、分数
+// 20261109 ZJH 对位 Mark 工具链：链上的拟合直线 / 卡尺（有框）、几何运算 / Mark 取数（没有框：只看结果）也按几何定位列（只在位置工位里列）
 bool isGeoLocatorType(const QString& strType);
 // 20261011 ZJH 工具类型 → 键集（只含规格里真有的键；None 交回空）
 TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& specs);

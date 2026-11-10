@@ -939,8 +939,10 @@ void TemplatePage::syncCenter() {
     }
     // 20261031 ZJH 当前工具那颗按钮按下
     if (QAbstractButton* p = m_pToolGroup->button(static_cast<int>(m_pCtl->tool()))) p->setChecked(true);
-    m_pBtnBox->setEnabled((bModel || bLoc) && !bBusy);    // 20261031 ZJH 能编辑且不忙才可改模型框（20261105 ZJH P6-2 几何定位改搜索框）
-    m_pBtnRedraw->setEnabled((bModel || bLoc) && !bBusy); // 20261031 ZJH 重新框同上
+    // 20261109 ZJH 对位 Mark 工具链：几何运算 / Mark 取数没有框（只看结果）——框的两颗灰着
+    const bool bLocBox = bLoc && !m_pCtl->locatorRois().isEmpty();
+    m_pBtnBox->setEnabled((bModel || bLocBox) && !bBusy);    // 20261031 ZJH 能编辑且不忙才可改模型框（20261105 ZJH P6-2 几何定位改搜索框）
+    m_pBtnRedraw->setEnabled((bModel || bLocBox) && !bBusy); // 20261031 ZJH 重新框同上
     const bool bTouchable = touchable();                  // 20261021 ZJH Q16b-P3：匹配条目、模型框工具、有图不忙才可点
     m_pBtnTouch->setEnabled(m_bTouch || bTouchable);      // 20261031 ZJH 开着时一直可点（好弹起），否则看能不能取样
     // 20261021 ZJH Q16b 评审 B-11：灰着时提示说为什么（同编辑器的取样按钮）
@@ -1522,7 +1524,9 @@ void TemplatePage::applyTool() {
         return;
     }
     // 20261031 ZJH 不能编辑、忙、没图或页面藏着：图上编辑全收起
-    if ((!bModel && !bLoc) || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
+    // 20261109 ZJH 对位 Mark 工具链（评审重要 2）：几何运算 / Mark 取数没有框——同不能编辑，不进拖框态（拖了也没处写）
+    const bool bLocNoBox = bLoc && m_pCtl->locatorRois().isEmpty();
+    if ((!bModel && !bLoc) || bLocNoBox || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
         endRoiUi();  // 20261031 ZJH 收起模型框手柄
         endRegionSession();  // 20261031 ZJH 收掉区域会话（不提交）
         syncCenter();        // 20261031 ZJH 按钮跟上

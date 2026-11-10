@@ -47,6 +47,8 @@ class AsmRefPanel;    // 20261102 ZJH 第 2 刀 P1：第 4 步的基准面板（
 class AsmStepStrip;   // 20261103 ZJH P5 六步步骤条
 class AsmTrunkRail;   // 20261103 ZJH P5 左栏对位主干（宿主建、交给本页驱动）
 class AsmMarkCards;   // 20261104 ZJH P5-2 一排 Mark 卡（② 标定模板、③ 产品 Mark）
+class AsmMarkChainBar;   // 20261109 ZJH 对位 Mark 工具链条（② / ③ 开着的卡下面）
+struct AsmChainView;     // 20261109 ZJH 一条链要显示的全部
 class AsmKeyParams;   // 20261104 ZJH P5-3 ④ 关键参数卡
 struct AsmMarkCardRow;   // 20261104 ZJH P5-2 一张卡的内容
 class ElidedChip;     // 20261031 ZJH 会让路的提示行，只用指针故前置声明
@@ -145,6 +147,8 @@ public:
     bool pressCalibMark(const QString& strPosition);       // 20261104 ZJH P5-2 按 ② 某张标定模板卡的按钮（训练 / 收起）
     AsmMarkCards* markCards() const { return m_pMarkCards; }     // 20261104 ZJH P5-2 ③ 那排产品 Mark 卡（用例读状态、小图、换定位方式）
     AsmMarkCards* calibCards() const { return m_pCalibCards; }   // 20261104 ZJH P5-2 ② 那排标定模板卡
+    AsmMarkChainBar* markChainBar() const { return m_pChainMark; }    // 20261109 ZJH ③ 的 Mark 工具链条（用例点芯片、加工具、改取数）
+    AsmMarkChainBar* calibChainBar() const { return m_pChainCalib; }  // 20261109 ZJH ② 的 Mark 工具链条
     AsmMarkCards* shotCards() const { return m_pShotCards; }     // 20261104 ZJH P5-4 ① 那排拍照位置卡（用例读拍没拍到、点「拍」）
     bool pressGrabAll();                                         // 20261104 ZJH P5-4 点「全部位置一起拍」（藏着 / 灰着 = 假）
     QPushButton* stopGrabButton() const { return m_pStopGrab; }  // 20261106 ZJH 现场简化 P6 ①「停线并拍」（产线在跑时才露）
@@ -152,6 +156,7 @@ public:
     bool grabbing() const { return !m_strGrabbing.isEmpty(); }   // 20261104 ZJH P5-4 有一张在拍
     QVector<QStringList> shotGroupsUi() const { return shotGroups(); }   // 20261107 ZJH S2 用例核一拍组（与卡片、「拍」同一份）
     void refreshCardImages();                                    // 20261104 ZJH P5-4 宿主叫：位置工位换了调机图——三排卡换图、步骤条跟上（不重问训没训）
+    void refreshMarkChain();                                     // 20261109 ZJH 宿主叫：名下位置工位的 Mark 工具链改了（含撤销 / 重做）——两条链条、卡片上的一句话跟上
     // 20261104 ZJH P5-4 评审 M4：宿主装的拍照闸——给位置工位名，交回不能拍的原因（空 = 能拍）。就地模板正画着笔的那一条不拍（拍了配方里的调机图换了、模板还在旧图上训）
     void setGrabGate(std::function<QString(const QString& strPositionStation)> fn) { m_fnGrabGate = std::move(fn); }
     // 20261104 ZJH P5-5 ① 卡上选图片文件夹 / 单张图片时怎么选路径（bFolder 真 = 选目录；strStart = 起始路径；交回绝对路径，取消交回空）。缺省弹系统文件框；用例注入，不弹
@@ -318,6 +323,11 @@ private:
     void syncCalibCards();                   // 20261104 ZJH P5-2 ② 标定模板卡（每个标定来源一张；位置没变只改字）
     void syncMarkCards();                    // 20261104 ZJH P5-2 ③ 产品 Mark 卡（每个拍照位置一张；位置没变只改字）
     void syncCardsOpen();                    // 20261104 ZJH P5-2 两排卡里开着的那张跟宿主说的对齐
+    // 20261109 ZJH 对位 Mark 工具链：两条链条按开着的卡摆（没开 = 藏）；一条链的内容按方案里的流程算；链条发来的请求交钩子写
+    void syncChainBars();
+    bool chainViewOf(const assembly::AsmPosition& p, bool bCalib, AsmChainView* pOut) const;
+    void wireChainBar(AsmMarkChainBar* pBar, AsmMarkCards* pCards);
+    const assembly::AsmPosition* openChainPosition(AsmMarkCards* pCards) const;   // 20261109 ZJH 这排卡开着的那张对应的位置（方案那份；没开 = 空）
     void syncCardsBusy();                    // 20261104 ZJH P5-2 评审 4：忙态变了两排卡的「训练」都跟上（标定 / 试跑 / 一键调优 / 示教在跑时灰；20261104 ZJH P5-4 在拍时「拍」「训练」也灰）
     // ---- 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：① 拍照一行与位置卡、三排卡上的「拍」 ----
     void syncShotCards();                    // 20261104 ZJH ① 拍照位置卡（每个位置一张：图、「拍」、拍没拍到）
@@ -508,6 +518,8 @@ private:
     QLabel* m_pAutoTuneWhy = nullptr;        // 它的出处
     QLabel* m_pAutoTuneResult = nullptr;     // 20261012 ZJH Q5-T7：按完之后的汇总（逐个工具一行）
     AsmMarkCards* m_pMarkCards = nullptr;    // 20261104 ZJH P5-2 产品 Mark 卡（每个拍照位置一张：训没训、小图、定位方式、就地训练）
+    AsmMarkChainBar* m_pChainMark = nullptr;    // 20261109 ZJH ③ 开着的卡下面的 Mark 工具链条
+    AsmMarkChainBar* m_pChainCalib = nullptr;   // 20261109 ZJH ② 开着的卡下面的 Mark 工具链条
     AsmRefPanel* m_pRefPanel = nullptr;      // 20261102 ZJH 第 2 刀 P1：目标+对象的基准面板（与检查器共用；原来的基准行容器、布局、位置表都在它里面）
 
     // ---- ④ ----
