@@ -260,7 +260,8 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     bool bRoiShape = false;
     for (const ParamSpec& s : pTool->paramSpecs()) {
         if (s.tier == ParamTier::Field) ++nField; else if (s.tier == ParamTier::Expert) ++nExpert; else if (s.tier == ParamTier::Judge) ++nJudge;
-        if (s.strKey == "modelRoi") { CHECK(s.type == ParamType::Roi); bRoiShape = !s.lstEnumText.isEmpty() && s.lstEnumText[0] == "rect1"; }
+        // 20261109 ZJH R1（用户 11-09「这个矩形不能旋转」）：模型框规格 rect1 → rect2（能转；老四键值读作转角 0，见 TestModelBoxRotate）
+        if (s.strKey == "modelRoi") { CHECK(s.type == ParamType::Roi); bRoiShape = !s.lstEnumText.isEmpty() && s.lstEnumText[0] == "rect2"; }
         CHECK_FALSE(s.strGroup.isEmpty());
     }
     // 20260912 ZJH A3-T1：查找组新增 searchMode / searchRoi（可选搜索区域，缺省 full 与加它们之前逐位一致），现场层 18 → 20

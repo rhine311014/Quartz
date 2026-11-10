@@ -229,7 +229,7 @@ QVector<abi::OverlayItem> originCross(double dRow, double dCol, abi::OverlayColo
 // 16：一个模板在最顶层至少要剩 16 px 左右才认得出形状，再小就是噪声。
 // 下限 3：太少层就是在接近原分辨率上暴力搜，正是 11.6 秒那个场景。
 // 上限 6：HALCON 自己的实际上限也在这个量级，再高顶层提不出点会抛 #8510（下面有退让）。
-int pyramidLevelsFor(const Rect1& roi) {
+int pyramidLevelsFor(const abi::ModelBox& roi) {
     // 20261031 ZJH 模型框短边（像素，含端点加 1）
     const double dShort = std::min(std::abs(roi.dR2 - roi.dR1), std::abs(roi.dC2 - roi.dC1)) + 1.0;
     if (dShort < 32.0) return 3;   // 小到 log2 会给出 ≤3 的，直接钳住，免得算出 0 或负数
@@ -244,10 +244,11 @@ int pyramidLevelsFor(const Rect1& roi) {
 // **向后兼容是这一步的前提**：单模板时调用方传的是 currentSpec()，它的三个字段逐字就是
 // p.modelRoi()/p.maskFile()/p.clutterFile()，序列化结果**逐位不变** → 盘上所有老资产照旧匹配、一份都不会被判失配。
 QJsonObject buildInputsJson(const ShapeMatchParams& p, const TrainSpec& spec) {
-    const Rect1 r = spec.roi;   // 训练区外接矩形：四个角都进摘要，挪一个像素也算换了模型
+    const abi::ModelBox r = spec.roi;   // 训练区外接矩形：四个角都进摘要，挪一个像素也算换了模型（20261109 ZJH R1：转框记五键）
     QJsonObject o;              // 20261031 ZJH 摘要原像
-    // 20261031 ZJH 模型框四角
-    o.insert(QStringLiteral("roi"), QJsonObject{{"r1", r.dR1}, {"c1", r.dC1}, {"r2", r.dR2}, {"c2", r.dC2}});
+    // 20261031 ZJH 模型框四角（20261109 ZJH R1：没转的框照旧写四角——老配方的指纹逐位不变、盘上老模型照旧复用；转了的写 rect2 五键，转一下就是换了模型）
+    o.insert(QStringLiteral("roi"), r.rotated() ? QJsonObject::fromVariantMap(abi::modelBoxMap(r))
+                                                : QJsonObject{{"r1", r.dR1}, {"c1", r.dC1}, {"r2", r.dR2}, {"c2", r.dC2}});
     o.insert(QStringLiteral("maskFile"), spec.strMaskFile);          // 掩模换了 = 训练域换了
     o.insert(QStringLiteral("clutterFile"), spec.strClutterFile);    // 负区域换了 = 模型带的 clutter 换了
     o.insert(QStringLiteral("scaleMode"), p.scaleMode());            // 以下六个缩放范围只在对应模式下生效，但一律入摘要（与 modelBuildInputsDiffer 同口径）
@@ -486,13 +487,16 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
     // 单模板时 spec 由 currentSpec() 现构、两者逐字相同；多模板时每份资产各记各的，
     // loadModel 读回来比对的也是各自那一份——记成节点级的会让 N 份摘要全都指向同一张参考图，
     // 换台机器只带资产过去时，loadModel 会拿错的参考图去判"是不是同一张"
-    const Rect1 r = spec.roi;
+    const abi::ModelBox r = spec.roi;   // 20261031 ZJH 这一份的模型框（20261109 ZJH R1：能转）
     QJsonObject o;  // 20261031 ZJH 摘要内容
     o.insert(QStringLiteral("refImage"), spec.strRefImage);  // 20261031 ZJH 这一份的参考图
     o.insert(QStringLiteral("maskFile"), spec.strMaskFile);  // 20261031 ZJH 掩模
     o.insert(QStringLiteral("clutterFile"), spec.strClutterFile);  // 20261031 ZJH 负区域
-    // 20261031 ZJH 模型框四角
-    o.insert(QStringLiteral("roi"), QJsonObject{{"r1", r.dR1}, {"c1", r.dC1}, {"r2", r.dR2}, {"c2", r.dC2}});
+    // 20261031 ZJH 模型框四角（20261109 ZJH R1：转了的写 rect2 五键——模板窗格按它画斜框；没转的照旧四角，老摘要逐字不变）
+    o.insert(QStringLiteral("roi"), r.rotated() ? QJsonObject::fromVariantMap(abi::modelBoxMap(r))
+                                                : QJsonObject{{"r1", r.dR1}, {"c1", r.dC1}, {"r2", r.dR2}, {"c2", r.dC2}});
+    // 20261031 ZJH 训练域重心（20261109 ZJH R1：准确说是「原点偏移的基准」——没转的框就是训练域重心（老口径），转了的框钉在框中心，
+    // 见 train() 里 dCentRow 的注；读侧（本算子 loadModel、模板窗格、模板页）一律按「基准 + 偏移 = 参考点」用，口径不变）
     o.insert(QStringLiteral("domainCentroidRow"), dCentRow);       // 20261031 ZJH 训练域重心行
     o.insert(QStringLiteral("domainCentroidCol"), dCentCol);       // 20261031 ZJH 训练域重心列
     o.insert(QStringLiteral("originRow"), m_params.originRow());   // 20261031 ZJH 节点级原点偏移：行
@@ -612,7 +616,7 @@ double ShapeMatchTool::perPointMagnitude() const {
 }
 
 // 20261031 ZJH 最短轮廓长度：手填就用手填的，0 = 自动 = 模型框周长的 1/20（至少 5）
-double ShapeMatchTool::minContourLenFor(const Rect1& roi) const {
+double ShapeMatchTool::minContourLenFor(const abi::ModelBox& roi) const {
     // 20260920 ZJH 最短长度：0 = 自动按**模型区域周长的 1/20** 定。
     // 绝不写死像素数——换个镜头倍率或换台相机分辨率，写死的阈值当场失效，
     // 而"碎段相对整条轮廓有多短"这个比例是跟着件走的，换设备也成立
@@ -658,7 +662,7 @@ HalconCpp::HXLDCont ShapeMatchTool::selectByMagnitude(const HalconCpp::HXLDCont&
 }
 
 // 20261031 ZJH 从轮廓建模用的轮廓：训练域里提亚像素边缘，再按最短长度、幅值和与保留条数三道筛。筛空了退回未筛的那一份
-HalconCpp::HXLDCont ShapeMatchTool::selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain, const Rect1& roi) const {
+HalconCpp::HXLDCont ShapeMatchTool::selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain, const abi::ModelBox& roi) const {
     // 20260920 ZJH 只在训练域里提：域外的边缘一条都不该进模型，而且 20 MP 全图提一遍纯属白跑
     const HalconCpp::HXLDCont all = src.ReduceDomain(domain).EdgesSubPix(
         HalconCpp::HString("canny"), m_params.edgeAlpha(),
@@ -721,25 +725,29 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         if (ref.CountChannels() > 1) ref = ref.Rgb1ToGray();  // 20261031 ZJH 多通道先转灰度
         // 20260903 ZJH 偏差：ShapeMatchParams.h 里 Rect1 是命名空间级结构体（quartz::tools::Rect1），不是嵌套在
         // ShapeMatchParams 里的成员类型，写成 ShapeMatchParams::Rect1 编译不过（C2039）；同一命名空间下直接用 Rect1
-        const Rect1 r = spec.roi;
+        // 20261109 ZJH R1：模型框能转（abi::ModelBox）。下面量尺寸（周长、短边、层数、日志里的宽高）用的 dR1..dC2 是框在自己方向上摆正后的范围，
+        // 转不转口径一样；落到图上的地方（出图预检、训练区域）按转没转分开
+        const abi::ModelBox r = spec.roi;
         // 20260917 ZJH 用户现场复盘：缺省方案的参考图是 640×512 的示例图，工作图换成 20 MP 相机图后在图上画区域，属性表一提交就按旧参考图
         // 当场重训，区域整个落在参考图之外——HALCON 视 clip_region 状态要么把区域裁成空（「训练区为空」），要么在 reduce_domain 报
         // #3111「At least one input object has an empty region」，两句都与用户的操作对不上号。先按图幅核一遍，说清尺寸和该怎么办
         {
             const Hlong nImgW = ref.Width().L(), nImgH = ref.Height().L();  // 20261031 ZJH 参考图宽高
+            double dB1 = 0.0, dBc1 = 0.0, dB2 = 0.0, dBc2 = 0.0;           // 20261109 ZJH R1：外接轴向框（没转 = 四角原样，老判据逐字不变）
+            abi::modelBoxBounds(r, &dB1, &dBc1, &dB2, &dBc2);               // 20261109 ZJH 求
             // 20261031 ZJH 模型区域与参考图完全不相交
-            if (r.dR2 < 0.0 || r.dC2 < 0.0 || r.dR1 > static_cast<double>(nImgH - 1) || r.dC1 > static_cast<double>(nImgW - 1)) {
+            if (dB2 < 0.0 || dBc2 < 0.0 || dB1 > static_cast<double>(nImgH - 1) || dBc1 > static_cast<double>(nImgW - 1)) {
                 // 20261031 ZJH 原因写明区域、参考图尺寸与该怎么做
                 if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "模型区域（行 %1–%2，列 %3–%4）完全落在参考图（%5×%6）之外：参考图多半不是当前工作图——"
                                                  "先点「训练」用当前帧作参考图，再画区域。参考图：%7")
-                                      .arg(r.dR1, 0, 'f', 0).arg(r.dR2, 0, 'f', 0).arg(r.dC1, 0, 'f', 0).arg(r.dC2, 0, 'f', 0)
+                                      .arg(dB1, 0, 'f', 0).arg(dB2, 0, 'f', 0).arg(dBc1, 0, 'f', 0).arg(dBc2, 0, 'f', 0)
                                       .arg(static_cast<qint64>(nImgW)).arg(static_cast<qint64>(nImgH)).arg(strRef);
                 m_bHasModel = false;  // 20261031 ZJH 没有可用模型
                 return false;         // 20261031 ZJH 训练失败
             }
         }
-        HalconCpp::HRegion roi;       // 20261031 ZJH 模型区域
-        roi.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2);  // 20261031 ZJH 按框生成轴对齐矩形
+        // 20261031 ZJH 模型区域（20261109 ZJH R1：转了 gen_rectangle2；没转 gen_rectangle1(四角原样)——老配方逐像素是改前那个区域）
+        const HalconCpp::HRegion roi = abi::modelBoxRegion(r);
         HalconCpp::HRegion domain = roi;                // 20261031 ZJH 训练域，先等于模型区域
         // 20261031 ZJH 有掩模：训练域扣掉掩模
         if (!spec.strMaskFile.isEmpty()) {
@@ -748,9 +756,21 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             if (!loadRegionFile(spec.strMaskFile, ref, QT_TRANSLATE_NOOP("ShapeMatchTool", "掩模"), &mask, pErr)) { m_bHasModel = false; return false; }
             domain = roi.Difference(mask);   // 20260907 ZJH 训练域 = ROI − 掩模：HALCON 以模板图的 domain 为模型 ROI，掩模不需要别的 API
         }
-        double dCentRow = 0, dCentCol = 0;   // 20261031 ZJH 训练域重心
+        double dDomRow = 0, dDomCol = 0;     // 20261109 ZJH R1：训练域重心（从图像建模时 HALCON 自己的缺省参考点）
         // 20261031 ZJH 求训练域面积与重心，面积为 0 就报训练区为空
-        if (domain.AreaCenter(&dCentRow, &dCentCol) <= 0) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "训练区为空（被掩模全部遮住或区域尺寸为 0）"); m_bHasModel = false; return false; }
+        if (domain.AreaCenter(&dDomRow, &dDomCol) <= 0) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "训练区为空（被掩模全部遮住或区域尺寸为 0）"); m_bHasModel = false; return false; }
+        // 20261109 ZJH R1：原点偏移的基准（摘要里叫 domainCentroidRow/Col，读侧一律「基准 + 偏移 = 参考点」）。
+        //   · 没转的框：= 训练域重心——老口径逐字不变（老配方的参考点、摘要、找到的点一位都不动）；
+        //   · 转了的框：钉在**框中心**。旋转框离散成像素后重心与框中心差零点几像素（30° 细长框实测 0.3 px），掩模还会把它拉走；
+        //     现场看见的是框，报的点就该是框中心——同「框角点取整 + 原点偏移钉参考点」那一手（LegacyLocate / AsmMarkParams）的语义。
+        //     HALCON 自己的缺省参考点（模板图定义域 = 训练域 ∩ 图域的重心）另记在 dDomRow/Col，下发原点偏移时相对它（applyOriginTo），
+        //     摘要里与基准不同就写 tplDefaultRow/Col（读回时同一套换算）
+        double dCentRow = dDomRow, dCentCol = dDomCol;   // 20261031 ZJH 训练域重心（20261109 ZJH R1：原点偏移的基准）
+        if (r.rotated()) {                                // 20261109 ZJH R1：转了的框
+            ref.ReduceDomain(domain).GetDomain().AreaCenter(&dDomRow, &dDomCol);   // 20261109 ZJH HALCON 的缺省参考点：模板图实际定义域的重心
+            dCentRow = r.dRow;                            // 20261109 ZJH 基准 = 框中心：行
+            dCentCol = r.dCol;                            // 20261109 ZJH 列
+        }
         HalconCpp::HRegion clutter;          // 20261031 ZJH 负区域
         m_bClutter = !spec.strClutterFile.isEmpty();  // 20261031 ZJH 这一份带不带负区域
         // 20261031 ZJH 带的话读负区域文件，失败就交出原因
@@ -827,7 +847,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
                 if (e.ErrorCode() != kErrClutterTooNear) throw;   // 20261105 ZJH 不是贴着轮廓：原样抛
             }
             const HalconCpp::HShapeModel probe = trainOnce(nSmooth, htHigh, htLow, htMinSize, nForceLevels, nullptr);   // 20261105 ZJH 不带负区域训一份拿轮廓
-            double dDefR = dCentRow, dDefC = dCentCol;   // 20261105 ZJH 这一份的缺省参考点
+            double dDefR = dDomRow, dDefC = dDomCol;     // 20261105 ZJH 这一份的缺省参考点（20261109 ZJH R1：从图像 = 训练域重心 dDom，不是原点基准 dCent——转框时两者不同）
             if (bUseContour && xldTemplate.CountObj() > 0) {   // 20261105 ZJH 从轮廓训的：轮廓外接轴向矩形中心
                 HalconCpp::HTuple htR1, htC1, htR2, htC2;
                 xldTemplate.SmallestRectangle1Xld(&htR1, &htC1, &htR2, &htC2);
@@ -1032,7 +1052,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         // 20260920 ZJH 原点（含十字架）统一走 applyOriginTo，参考点也由它算
         double dRefRowOut = 0, dRefColOut = 0;
         // 20261103 ZJH 模型自己的缺省参考点：从图像 = 训练域重心；从轮廓 = 喂进去的轮廓的外接轴向矩形中心（各条外接框合起来）
-        double dDefRow = dCentRow, dDefCol = dCentCol;
+        double dDefRow = dDomRow, dDefCol = dDomCol;   // 20261109 ZJH R1：从图像 = 训练域重心 dDom（没转的框与基准 dCent 逐位相同；转了的框基准是框中心）
         if (bUseContour && xldTemplate.CountObj() > 0) {
             HalconCpp::HTuple htR1, htC1, htR2, htC2;   // 20261103 ZJH 每条轮廓的外接轴向矩形
             xldTemplate.SmallestRectangle1Xld(&htR1, &htC1, &htR2, &htC2);
@@ -1083,7 +1103,9 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
                 m_trainApplied.dAutoShortShare = dAutoShortShare;   // 20261103 ZJH 按图像训出的首层碎段占比
             }
             // 20261103 ZJH 从轮廓训的：缺省参考点写进摘要，读回时按它下发原点（从图像训的不写，老资产摘要逐字不变）
-            if (bUseContour && (dDefRow != dCentRow || dDefCol != dCentCol)) {
+            // 20261109 ZJH R1：判据从「从轮廓训的」放宽成「缺省参考点与原点基准不同」——转框从图像训时基准钉在框中心、缺省参考点是训练域重心，同样要记；
+            // 没转的框从图像训两者逐位相同、照旧不写（老摘要逐字不变）
+            if (dDefRow != dCentRow || dDefCol != dCentCol) {
                 m_trainApplied.bXldTemplate = true;
                 m_trainApplied.dTplDefRow = dDefRow;
                 m_trainApplied.dTplDefCol = dDefCol;

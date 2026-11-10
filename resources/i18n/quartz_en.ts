@@ -20527,6 +20527,40 @@ Right-click: Start / Stop / Remove</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::CpkExport</name>
+        <message>
+            <source>汇总与明细的文件路径不对</source>
+            <translation>The summary and detail file paths are not valid</translation>
+        </message>
+        <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>导出被中断（程序在退出）：没有写任何文件</source>
+            <translation>Export interrupted (the program is closing): no file was written</translation>
+        </message>
+        <message>
+            <source>写 %1 失败：%2（两份都没写）</source>
+            <translation>Writing %1 failed: %2 (neither file was written)</translation>
+        </message>
+        <message>
+            <source>明细已写成（%1），汇总没写成：%2</source>
+            <translation>The detail file was written (%1) but the summary was not: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkHistogramView</name>
+        <message>
+            <source>暂无数据</source>
+            <translation>No data yet</translation>
+        </message>
+        <message>
+            <source>选中的统计项这段时间里有了值之后画在这里</source>
+            <translation>Plotted here once the selected item has values in this period</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::CpkPanel</name>
         <message>
             <source>不限</source>
@@ -20541,10 +20575,6 @@ Right-click: Start / Stop / Remove</translation>
             <translation>Today</translation>
         </message>
         <message>
-            <source>统计哪一段：最近 N 件，或今天零点以来</source>
-            <translation>Which span to evaluate: the last N parts, or since midnight today</translation>
-        </message>
-        <message>
             <source> 件</source>
             <translation> parts</translation>
         </message>
@@ -20557,12 +20587,24 @@ Right-click: Start / Stop / Remove</translation>
             <translation>Settings…</translation>
         </message>
         <message>
-            <source>统计哪几项、本配方的规格与门槛：进调机态，在检测工位「判定」页下面改</source>
-            <translation>Which items to evaluate, and this recipe's limits and target: change them in setup mode, below the Judge page of an inspection station</translation>
+            <source>从 %1 起有数据</source>
+            <translation>Data from %1</translation>
         </message>
         <message>
             <source>工位</source>
             <translation>Station</translation>
+        </message>
+        <message>
+            <source>本班</source>
+            <translation>This shift</translation>
+        </message>
+        <message>
+            <source>统计哪一段：最近 N 件、今天零点以来，或本班（班次在系统设置「常规」里设）</source>
+            <translation>Which segment: the last N parts, since midnight today, or this shift (shifts are set in System settings &gt; General)</translation>
+        </message>
+        <message>
+            <source>统计哪几项、本配方的规格与门槛：开统计页改（不用进调机态）；调机态检测工位「判定」页、对位工位「④ 闭环试对」页下面也能改</source>
+            <translation>Which items, and this recipe's limits and target: change them on the statistics page (no setup mode needed); also under the Judge page of an inspection station or the (4) Loop trial page of an alignment station in setup</translation>
         </message>
         <message>
             <source>统计项</source>
@@ -20589,8 +20631,8 @@ Right-click: Start / Stop / Remove</translation>
             <translation>No CPK items yet</translation>
         </message>
         <message>
-            <source>在调机态检测工位「判定」页下面的「CPK 统计项」里添加</source>
-            <translation>Add them under "CPK items" below the Judge page of an inspection station in setup mode</translation>
+            <source>点右上「设置…」在统计页里添加（调机态检测工位「判定」页、对位工位「④ 闭环试对」页下面也能加）</source>
+            <translation>Click Settings... at the top right to add them on the statistics page (also under the Judge page of an inspection station or the (4) Loop trial page of an alignment station in setup)</translation>
         </message>
         <message>
             <source>Cp %1 · Pp %2 · 整体 σ %3
@@ -20599,6 +20641,18 @@ Right-click: Start / Stop / Remove</translation>
             <translation>Cp %1 · Pp %2 · overall σ %3
 min %4 · max %5 · out of spec %6
 spec [%7, %8] · target %9</translation>
+        </message>
+        <message>
+            <source>工具输出：从 %1 起有数据</source>
+            <translation>Tool output: data from %1</translation>
+        </message>
+        <message>
+            <source>本班：%1</source>
+            <translation>This shift: %1</translation>
+        </message>
+        <message>
+            <source>此刻不在任何一班（班次在系统设置「常规」里设）</source>
+            <translation>Not inside any shift right now (shifts are set in System settings &gt; General)</translation>
         </message>
         <message>
             <source>正在读记录库…</source>
@@ -20620,16 +20674,16 @@ spec [%7, %8] · target %9</translation>
             <translation>Expand / collapse the CPK items</translation>
         </message>
         <message>
-            <source>这个工位见过的检查项（记录库里的、来过的件、最近一次）</source>
-            <translation>Check items seen at this station (in the record database, in arrived parts, in the latest run)</translation>
-        </message>
-        <message>
             <source>添加</source>
             <translation>Add</translation>
         </message>
         <message>
-            <source>把下拉里选的检查项加成统计项（规格在表里填）</source>
-            <translation>Add the selected check item as a CPK item (fill its limits in the table)</translation>
+            <source>可加的取值：这个工位见过的检查项（记录库里的、来过的件、最近一次）、工具的数值输出、对位工位的对位结果</source>
+            <translation>Values you can add: check items seen at this station (in the record database, from incoming parts, the latest run), numeric tool outputs, and alignment results of an alignment station</translation>
+        </message>
+        <message>
+            <source>把下拉里选的取值加成统计项（规格在表里填）</source>
+            <translation>Add the selected value as a CPK item (fill in the spec in the table)</translation>
         </message>
         <message>
             <source>统计项</source>
@@ -20660,6 +20714,14 @@ spec [%7, %8] · target %9</translation>
             <translation>CPK items (%1)</translation>
         </message>
         <message>
+            <source>工具输出 %1：从 %2 起有数据（工具字段只存选进统计项之后的件）</source>
+            <translation>Tool output %1: data from %2 (tool fields are stored only for parts after they were selected)</translation>
+        </message>
+        <message>
+            <source>对位结果 %1：对位工位每件都存</source>
+            <translation>Alignment result %1: stored for every part of the alignment station</translation>
+        </message>
+        <message>
             <source>删除这一条统计项（连同本配方里它的规格）</source>
             <translation>Delete this CPK item (together with its limits in this recipe)</translation>
         </message>
@@ -20668,8 +20730,12 @@ spec [%7, %8] · target %9</translation>
             <translation>Delete CPK item</translation>
         </message>
         <message>
-            <source>没有可加的检查项（先跑一件）</source>
-            <translation>No check item to add (run a part first)</translation>
+            <source>没有可加的取值（检查项要先跑一件）</source>
+            <translation>Nothing to add (check items appear after one part has run)</translation>
+        </message>
+        <message>
+            <source>「%1」从 %2 起有数据：工具字段只存选进统计项之后的件</source>
+            <translation>"%1" has data from %2: tool fields are stored only for parts after they were selected</translation>
         </message>
         <message>
             <source>「%1」不是数：填数字，空着 = 不限</source>
@@ -20701,6 +20767,61 @@ spec [%7, %8] · target %9</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::CpkShifts</name>
+        <message>
+            <source>白班</source>
+            <translation>Day</translation>
+        </message>
+        <message>
+            <source>夜班</source>
+            <translation>Night</translation>
+        </message>
+        <message>
+            <source>至少要有一班</source>
+            <translation>At least one shift is needed</translation>
+        </message>
+        <message>
+            <source>最多 %1 班</source>
+            <translation>At most %1 shifts</translation>
+        </message>
+        <message>
+            <source>第 %1 班没有名字</source>
+            <translation>Shift %1 has no name</translation>
+        </message>
+        <message>
+            <source>有两班都叫「%1」</source>
+            <translation>Two shifts are both called "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」的起止不在 00:00–23:59 之内</source>
+            <translation>"%1" starts or ends outside 00:00-23:59</translation>
+        </message>
+        <message>
+            <source>「%1」的起止相同</source>
+            <translation>"%1" starts and ends at the same time</translation>
+        </message>
+        <message>
+            <source>「%1」与「%2」时间重叠</source>
+            <translation>"%1" and "%2" overlap</translation>
+        </message>
+        <message>
+            <source>先在左边选一个工位</source>
+            <translation>Pick a station on the left first</translation>
+        </message>
+        <message>
+            <source>没有这一班：班次在系统设置「常规」里改过了，重选一下</source>
+            <translation>That shift no longer exists: shifts were changed in System settings &gt; General, pick again</translation>
+        </message>
+        <message>
+            <source>此刻不在任何一班（班次在系统设置「常规」里设）：换一个时间段</source>
+            <translation>Not inside any shift right now (shifts are set in System settings &gt; General): pick another period</translation>
+        </message>
+        <message>
+            <source>自定义的起要早于止</source>
+            <translation>The custom start must be earlier than the end</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::CpkStats</name>
         <message>
             <source>没有数据</source>
@@ -20725,6 +20846,253 @@ spec [%7, %8] · target %9</translation>
         <message>
             <source>达标</source>
             <translation>OK</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkStatsPage</name>
+        <message>
+            <source>返回</source>
+            <translation>Back</translation>
+        </message>
+        <message>
+            <source>统计</source>
+            <translation>Statistics</translation>
+        </message>
+        <message>
+            <source>查记录库里的历史件：按时间段、班次、配方、工位筛，算 Cp / Cpk / Pp / Ppk，画直方图与单值 / 移动极差图。统计项与本配方的规格在下面「CPK 统计项」里改：改了就生效、每一步都能撤销（生产态用本页右上的撤销 / 重做）</source>
+            <translation>Historical parts from the record database: filter by period, shift, recipe and station, compute Cp / Cpk / Pp / Ppk, plot a histogram and individual / moving range charts. The items and this recipe's limits are changed under CPK items below: changes apply at once and every step can be undone (in production use the undo / redo at the top right of this page)</translation>
+        </message>
+        <message>
+            <source>导出 CSV…</source>
+            <translation>Export CSV…</translation>
+        </message>
+        <message>
+            <source>撤销</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>重做</source>
+            <translation>Redo</translation>
+        </message>
+        <message>
+            <source>今天</source>
+            <translation>Today</translation>
+        </message>
+        <message>
+            <source>本班</source>
+            <translation>This shift</translation>
+        </message>
+        <message>
+            <source>昨天</source>
+            <translation>Yesterday</translation>
+        </message>
+        <message>
+            <source>近 7 天</source>
+            <translation>Last 7 days</translation>
+        </message>
+        <message>
+            <source>自定义</source>
+            <translation>Custom</translation>
+        </message>
+        <message>
+            <source>时间段</source>
+            <translation>Period</translation>
+        </message>
+        <message>
+            <source>起</source>
+            <translation>From</translation>
+        </message>
+        <message>
+            <source>止</source>
+            <translation>To</translation>
+        </message>
+        <message>
+            <source>班次</source>
+            <translation>Shift</translation>
+        </message>
+        <message>
+            <source>库里每一件记着当时的配方名：列的是读到过的与当前配方</source>
+            <translation>Each part in the database keeps its recipe name: listed are the ones read so far and the current recipe</translation>
+        </message>
+        <message>
+            <source>配方</source>
+            <translation>Recipe</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>统计项</source>
+            <translation>Item</translation>
+        </message>
+        <message>
+            <source>均值</source>
+            <translation>Mean</translation>
+        </message>
+        <message>
+            <source>σ组内</source>
+            <translation>σ within</translation>
+        </message>
+        <message>
+            <source>σ整体</source>
+            <translation>σ overall</translation>
+        </message>
+        <message>
+            <source>最小</source>
+            <translation>Min</translation>
+        </message>
+        <message>
+            <source>最大</source>
+            <translation>Max</translation>
+        </message>
+        <message>
+            <source>超规格</source>
+            <translation>Out of spec</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>组内 σ = MR̄/d₂（Cp / Cpk 用它）</source>
+            <translation>Within σ = MR̄/d₂ (used by Cp / Cpk)</translation>
+        </message>
+        <message>
+            <source>整体 σ：样本标准差 n−1（Pp / Ppk、直方图的正态曲线用它）；两者的中心都是这段的均值</source>
+            <translation>Overall σ: sample standard deviation, n−1 (used by Pp / Ppk and the histogram's normal curve); both are centred on this period's mean</translation>
+        </message>
+        <message>
+            <source>超出规格的值的个数（等于限值不算超）</source>
+            <translation>Number of values outside the limits (a value equal to a limit is in spec)</translation>
+        </message>
+        <message>
+            <source>这个工位还没有统计项</source>
+            <translation>This station has no CPK items yet</translation>
+        </message>
+        <message>
+            <source>在下面「CPK 统计项」里添加</source>
+            <translation>Add them under CPK items below</translation>
+        </message>
+        <message>
+            <source>单值图：限线按这段数据算（中心 = 均值，控制限 = 均值 ± 2.66·MR̄）；虚线是规格</source>
+            <translation>Individuals chart: limits from this period's data (centre = mean, control limits = mean ± 2.66·MR̄); dashed lines are the spec limits</translation>
+        </message>
+        <message>
+            <source>移动极差图：相邻两件差的绝对值；上限 = 3.267·MR̄</source>
+            <translation>Moving range chart: absolute difference of consecutive parts; upper limit = 3.267·MR̄</translation>
+        </message>
+        <message>
+            <source>撤销：%1</source>
+            <translation>Undo: %1</translation>
+        </message>
+        <message>
+            <source>没有可撤销的</source>
+            <translation>Nothing to undo</translation>
+        </message>
+        <message>
+            <source>重做：%1</source>
+            <translation>Redo: %1</translation>
+        </message>
+        <message>
+            <source>没有可重做的</source>
+            <translation>Nothing to redo</translation>
+        </message>
+        <message>
+            <source>「%1」从 %2 起才有数据（工具字段只存选进统计项之后的件）</source>
+            <translation>"%1" has data only from %2 on (tool fields are stored only for parts after they were added as items)</translation>
+        </message>
+        <message>
+            <source>从 %1 起有数据</source>
+            <translation>Data from %1</translation>
+        </message>
+        <message>
+            <source>全部配方</source>
+            <translation>All recipes</translation>
+        </message>
+        <message>
+            <source>全部班次</source>
+            <translation>All shifts</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · %3 – %4 · %5 · %6 件</source>
+            <translation>%1 · %2 · %3 – %4 · %5 · %6 parts</translation>
+        </message>
+        <message>
+            <source>记录库没开（落盘出口没起来）：统计页查的是记录库里的历史件</source>
+            <translation>Record database not open (the storage outlet did not start): the statistics page reads historical parts from it</translation>
+        </message>
+        <message>
+            <source>正在读记录库…</source>
+            <translation>Reading the record database…</translation>
+        </message>
+        <message>
+            <source>记录库读不了：%1</source>
+            <translation>Cannot read the record database: %1</translation>
+        </message>
+        <message>
+            <source>超过 %1 件：只统计了最近的 %1 件（从 %2 起）</source>
+            <translation>More than %1 parts: only the latest %1 are counted (from %2)</translation>
+        </message>
+        <message>
+            <source>这段时间里没有符合条件的件（换一个时间段、班次或配方看看）</source>
+            <translation>No parts match in this period (try another period, shift or recipe)</translation>
+        </message>
+        <message>
+            <source>未填规格：%1——只出 n / 均值 / σ，在下面「CPK 统计项」里填 USL / LSL</source>
+            <translation>No spec limits: %1 - only n / mean / σ are shown; fill USL / LSL under CPK items below</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>全部统计项</source>
+            <translation>All items</translation>
+        </message>
+        <message>
+            <source>%1（当前）</source>
+            <translation>%1 (current)</translation>
+        </message>
+        <message>
+            <source>正在导出上一份：写完再导</source>
+            <translation>Exporting the previous one: wait until it is written</translation>
+        </message>
+        <message>
+            <source>正在读记录库：读完再导出</source>
+            <translation>Reading the record database: export once it has finished</translation>
+        </message>
+        <message>
+            <source>这个工位还没有统计项：没有可导出的</source>
+            <translation>This station has no statistic items yet: nothing to export</translation>
+        </message>
+        <message>
+            <source>这段时间里没有件：没有可导出的（换一个时间段、班次或配方）</source>
+            <translation>No parts in this period: nothing to export (try another period, shift or recipe)</translation>
+        </message>
+        <message>
+            <source>按此刻的筛选导出两份 CSV：汇总（每项一行，与表上同一份数）与明细（每件一行）；明细写在汇总旁边</source>
+            <translation>Export two CSV files for the current filter: a summary (one line per item, the same numbers as the table) and a detail file (one line per part), written next to the summary</translation>
+        </message>
+        <message>
+            <source>导出 CPK 统计（选汇总文件，明细自动写在同一目录）</source>
+            <translation>Export CPK statistics (choose the summary file; the detail file is written to the same folder)</translation>
+        </message>
+        <message>
+            <source>正在导出 2 份 CSV（%1 件）…</source>
+            <translation>Exporting 2 CSV files (%1 parts)...</translation>
+        </message>
+        <message>
+            <source>已导出 2 份（%1 件）：
+%2
+%3</source>
+            <translation>Exported 2 files (%1 parts):
+%2
+%3</translation>
+        </message>
+        <message>
+            <source>导出没成：%1</source>
+            <translation>Export failed: %1</translation>
         </message>
     </context>
     <context>
@@ -25142,6 +25510,26 @@ Connection status appears here after starting</translation>
             <translation>Language of the user interface. Takes effect after restarting Quartz; the current run is unchanged. Logs, audit records and exports do not change with the language.</translation>
         </message>
         <message>
+            <source>班次</source>
+            <translation>Shifts</translation>
+        </message>
+        <message>
+            <source>统计页与右栏 CPK 页签的「本班」、统计页按班筛都按这里分。一到三班；止早于起 = 跨零点到次日（如夜班 20:00–08:00）；班与班不能重叠，可以留空档。这是这台机器的设置，不随方案 / 配方走；改了就生效、记审计，要回去就改回去。</source>
+            <translation>Used by "this shift" on the statistics page and the CPK side tab, and by the shift filter on the statistics page. One to three shifts; an end earlier than the start runs past midnight into the next day (e.g. night 20:00-08:00); shifts must not overlap but may leave gaps. This is a setting of this machine, not of the solution or recipe; it applies at once and is audited - to go back, change it back.</translation>
+        </message>
+        <message>
+            <source> 班</source>
+            <translation> shifts</translation>
+        </message>
+        <message>
+            <source>班次名</source>
+            <translation>Shift name</translation>
+        </message>
+        <message>
+            <source>到</source>
+            <translation>To</translation>
+        </message>
+        <message>
             <source>已保存：下次启动生效</source>
             <translation>Saved: takes effect at next start</translation>
         </message>
@@ -25152,6 +25540,14 @@ Connection status appears here after starting</translation>
         <message>
             <source>已保存：重启 Quartz 后界面换成「%1」</source>
             <translation>Saved: the interface switches to "%1" after restarting Quartz</translation>
+        </message>
+        <message>
+            <source>第 %1 班</source>
+            <translation>Shift %1</translation>
+        </message>
+        <message>
+            <source>班次没存：%1</source>
+            <translation>Shifts not saved: %1</translation>
         </message>
     </context>
     <context>
@@ -30614,6 +31010,10 @@ Take over?</translation>
             <translation>The current user cannot change parameters: log in as a user with the "Change Parameters" permission</translation>
         </message>
         <message>
+            <source>生产态只能撤销 / 重做统计页上改的 CPK 统计项与规格；别的改动进调机态再撤</source>
+            <translation>In production only the CPK items and limits changed on the statistics page can be undone / redone; undo other changes in setup mode</translation>
+        </message>
+        <message>
             <source>「%1」的模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再拍</source>
             <translation>A mask polygon on the template of "%1" is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then grab</translation>
         </message>
@@ -30866,18 +31266,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>没有「改参数」权限：CPK 统计项与规格只能看</source>
             <translation>No "edit parameters" permission: CPK items and limits are read-only</translation>
-        </message>
-        <message>
-            <source>改 CPK 统计项与规格</source>
-            <translation>Edit CPK items and limits</translation>
-        </message>
-        <message>
-            <source>CPK 统计项与规格在调机态检测工位「判定」页下面改</source>
-            <translation>CPK items and limits are edited below the Judge page of an inspection station in setup mode</translation>
-        </message>
-        <message>
-            <source>CPK 统计项在检测工位「判定」页下面改：先在左栏选一个检测工位</source>
-            <translation>CPK items are edited below the Judge page of an inspection station: pick an inspection station in the left column first</translation>
         </message>
         <message>
             <source>没接上：编辑器（「新建 PLC 通道」的框在它里面）</source>
@@ -36770,6 +37158,14 @@ Recipe result "%2"</translation>
             <translation>System settings: auto-run, storage and image saving (record database / save conditions / disk cleanup / export), users, logs and diagnostic package</translation>
         </message>
         <message>
+            <source>统计</source>
+            <translation>Statistics</translation>
+        </message>
+        <message>
+            <source>统计：按时间段 / 班次 / 配方看 CPK（直方图、单值 / 移动极差图），填统计项的规格限</source>
+            <translation>Statistics: CPK by period / shift / recipe (histogram, individual / moving range charts), fill the items' spec limits</translation>
+        </message>
+        <message>
             <source>切换深色 / 浅色主题</source>
             <translation>Switch dark / light theme</translation>
         </message>
@@ -38571,6 +38967,42 @@ Click → back to Live</translation>
     </context>
     <context>
         <name>quartz::vision::CpkConfig</name>
+        <message>
+            <source>对位 · 产品偏差 ΔX</source>
+            <translation>Alignment · product offset ΔX</translation>
+        </message>
+        <message>
+            <source>对位 · 产品偏差 ΔY</source>
+            <translation>Alignment · product offset ΔY</translation>
+        </message>
+        <message>
+            <source>对位 · 产品偏差 Δθ</source>
+            <translation>Alignment · product offset Δθ</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 X</source>
+            <translation>Alignment · recheck deviation X</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 Y</source>
+            <translation>Alignment · recheck deviation Y</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 D</source>
+            <translation>Alignment · recheck deviation D</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 X（只计 OK 件）</source>
+            <translation>Alignment · fit residual X (OK parts only)</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 Y（只计 OK 件）</source>
+            <translation>Alignment · fit residual Y (OK parts only)</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 θ（只计 OK 件）</source>
+            <translation>Alignment · fit residual θ (OK parts only)</translation>
+        </message>
         <message>
             <source>方案里没有工位「%1」</source>
             <translation>The solution has no station "%1"</translation>

@@ -11,6 +11,7 @@
 #include "CheckItem.h"   // 20261109 ZJH 运行时的检查项（abi::CheckItem）
 #include "CpkConfig.h"   // 20261109 ZJH 统计项与规格（vision::CpkItem / CpkSpec）
 
+#include <QMap>      // 20261109 ZJH P2：随件落盘的数
 #include <QString>
 #include <QVector>
 #include <atomic>
@@ -47,12 +48,15 @@ struct CpkResult {
 CpkResult computeCpk(const QVector<double>& vecValues, const vision::CpkSpec& spec);
 QString cpkStatusText(CpkStatus eStatus);   // 20261109 ZJH 状态的界面文字（达标 / 低于门槛 / 样本少 / 未填规格 / 规格无效 / 没有数据）
 
-// 20261109 ZJH 一个见过的检查项（设置页「添加」下拉的候选）
+// 20261109 ZJH 一个可加的取值（设置页「添加」下拉的候选）。P1 只有见过的检查项；P2 起加种类：工具字段（节点的数值输出）、对位结果键
 struct CpkSeenItem {
-    QString strNode;   // 20261109 ZJH 节点名
-    QString strItem;   // 20261109 ZJH 检查项名
+    QString strNode;   // 20261109 ZJH 节点名（对位键为空）
+    QString strItem;   // 20261109 ZJH 检查项名 / 工具字段名 / 对位键（asm.dx 之类）
     QString strUnit;   // 20261109 ZJH 单位（可空）
-    bool operator==(const CpkSeenItem& o) const { return strNode == o.strNode && strItem == o.strItem; }   // 20261109 ZJH 节点 + 名认同一项
+    vision::CpkKind eKind = vision::CpkKind::CheckItem;   // 20261109 ZJH P2：种类（缺省检查项：P1 的写法照旧）
+    QString strDisplay;   // 20261109 ZJH P2：下拉里显示的字（空 = 按「节点 · 项」拼；工具字段带字段显示名、对位键带键的显示名）
+    // 20261109 ZJH 种类 + 节点 + 名认同一项（工具字段与同名检查项不是一回事）
+    bool operator==(const CpkSeenItem& o) const { return eKind == o.eKind && strNode == o.strNode && strItem == o.strItem; }
 };
 // 20261109 ZJH 把 vecFrom 里没有的并进 *pInto（保持先后）
 void cpkMergeSeen(QVector<CpkSeenItem>* pInto, const QVector<CpkSeenItem>& vecFrom);
@@ -63,10 +67,26 @@ QVector<QVector<double>> cpkValuesOfItemsJson(const QString& strItemsJson, const
 // 20261109 ZJH 同上，来源换成运行时的检查项（来一件加一件那一路）；值不是有限数跳过（与库里 null 同口径）
 QVector<QVector<double>> cpkValuesOfCheckItems(const QVector<abi::CheckItem>& vecChecks, const QVector<vision::CpkItem>& vecItems, QVector<CpkSeenItem>* pSeen = nullptr);
 
+// ---- 20261109 ZJH CPK 统计 P2：三类统计项一起取值（检查项从 items、工具字段与对位结果从 vals）----
+// 一件的 runs.vals JSON（{键: 值}，null 跳过）→ 工具字段（键 = 节点.字段）/ 对位结果（键 = asm.*）类统计项的值；检查项类不给值。JSON 坏了 / 空交回全空
+QVector<QVector<double>> cpkValuesOfValsJson(const QString& strValsJson, const QVector<vision::CpkItem>& vecItems);
+// 20261109 ZJH 同上，来源换成运行时的随件落盘的数（RecordView::mapVals）；值不是有限数跳过
+QVector<QVector<double>> cpkValuesOfVals(const QMap<QString, double>& mapVals, const QVector<vision::CpkItem>& vecItems);
+// 20261109 ZJH 一行库记录：items 与 vals 两路合起来（第 i 个 = 第 i 条统计项的值；种类各取各的）。pSeen 收 items 里见过的检查项
+QVector<QVector<double>> cpkValuesOfRow(const QString& strItemsJson, const QString& strValsJson, const QVector<vision::CpkItem>& vecItems, QVector<CpkSeenItem>* pSeen = nullptr);
+// 20261109 ZJH 运行时的一件：检查项 + 随件落盘的数合起来（同 cpkValuesOfRow 的口径）
+QVector<QVector<double>> cpkValuesOfRecord(const QVector<abi::CheckItem>& vecChecks, const QMap<QString, double>& mapVals, const QVector<vision::CpkItem>& vecItems,
+                                           QVector<CpkSeenItem>* pSeen = nullptr);
+
 // 20261109 ZJH 一件：时刻 + 各统计项的值（与请求里的统计项平行）
 struct CpkPart {
-    qint64 nTsMs = 0;                    // 20261109 ZJH 墙钟毫秒（库里 ts_ms；运行时 = 收到那一刻）
+    qint64 nTsMs = 0;                    // 20261109 ZJH 墙钟毫秒（库里 ts_ms；运行时 = 记录发布那一刻 RecordView::nWallMs，没有时 = 收到那一刻）
+    quint64 nRunSeq = 0;                 // 20261109 ZJH P2：运行序号（库里 run_seq；与时刻一起认件：回填与来件交界去重）
     QVector<QVector<double>> vecValues;  // 20261109 ZJH 第 i 个 = 第 i 条统计项在这一件里的值
+    // 20261109 ZJH P3：库里这一行的件号、判定、配方（统计页的配方下拉按读回来的件收；P4 明细导出「时间、件号、工位、配方、值、OK」也要）。运行时的件不填
+    quint64 nPartNo = 0;                 // 20261109 ZJH 件号（库里 part_no；真相机恒 0，回放才递增）
+    bool bOk = false;                    // 20261109 ZJH 这一件的工位判定（库里 ok）
+    QString strRecipe;                   // 20261109 ZJH 这一件装配时的配方名（库里 recipe）
 };
 
 // 20261109 ZJH 读记录库的请求（后台线程上用；按值拷进去）
@@ -77,6 +97,8 @@ struct CpkFetchRequest {
     qint64 nToMs = 0;                      // 20261109 ZJH 止（含；0 = 不限）——回填时取「发出请求那一刻」，之后的件由运行时一路补
     int nLastN = 0;                        // 20261109 ZJH > 0 = 只要（时间范围里）最近 N 件
     int nMaxRows = kCpkMaxRows;            // 20261109 ZJH 最多读几件（超了截断：留最近的）
+    // 20261109 ZJH P2：只要这个配方的件（runs.recipe 列 = 装配时的方案名 = 分层方案的配方名；空 = 不筛）。P3 统计页按配方筛用
+    QString strRecipe;
 };
 
 // 20261109 ZJH 读记录库的结果

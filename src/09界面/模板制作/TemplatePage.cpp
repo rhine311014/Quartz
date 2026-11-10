@@ -2320,9 +2320,11 @@ bool TemplatePage::touchable() const {
     if (!m_pCtl || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) return false;
     const TemplateEntry* pE = m_pCtl->current();   // 20261021 ZJH 选中的条目
     if (!pE || pE->eKind != TrainKind::Template || m_pCtl->tool() != TplTool::Box) return false;   // 20261021 ZJH 模板类条目、工具是模型框
-    // 20261102 ZJH 三个匹配；框是 rect1 的 modelRoi
+    // 20261102 ZJH 三个匹配；框是 rect1 的 modelRoi（20261109 ZJH R1：模型框规格改成 rect2 后照样可取样——取样给的是轴向框（老四键 = 转角 0），按 rect2 挂手柄再转）
     if (!vision::touch::touchTraits(vision::touch::touchToolOf(pE->strToolType)).bModelBox) return false;
-    return m_pCtl->currentKeys().strRoiKey == QStringLiteral("modelRoi") && roiShapeOf() == QStringLiteral("rect1");  // 20261031 ZJH 键是「modelRoi」且框形状是 rect1 才可取样
+    const QString strShape = roiShapeOf();   // 20261109 ZJH R1：模型框的编辑形状
+    // 20261031 ZJH 键是「modelRoi」且框形状是 rect1 才可取样（20261109 ZJH R1：rect1 / rect2 都可）
+    return m_pCtl->currentKeys().strRoiKey == QStringLiteral("modelRoi") && (strShape == QStringLiteral("rect1") || strShape == QStringLiteral("rect2"));
 }
 
 // 20261031 ZJH 开取样：先核能不能取，收掉图上编辑，再让视图进取样态

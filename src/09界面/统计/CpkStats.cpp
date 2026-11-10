@@ -75,18 +75,34 @@ void cpkMergeSeen(QVector<CpkSeenItem>* pInto, const QVector<CpkSeenItem>& vecFr
 }
 
 namespace {
-// 20261109 ZJH 一条检查项（节点、名、值、单位）按统计项分发：第 i 条统计项对上就收进 (*pOut)[i]；pSeen 非空时顺带记见过
-void dispatchValue(const QString& strNode, const QString& strItem, double dValue, bool bHasValue, const QString& strUnit,
+// 20261109 ZJH P2：一个值从哪来——检查项（items：按节点 + 名认）/ 随件落盘的数（vals：按键认）
+enum class ValueSrc { CheckItem, Vals };
+
+// 20261109 ZJH 一个值按统计项分发：第 i 条统计项对上就收进 (*pOut)[i]；pSeen 非空时顺带记见过的检查项。
+// P2 认三种：检查项类 ← 检查项（节点 + 名都对上）；工具字段类 ← 随件落盘的数（键 = 节点.字段）；对位类 ← 随件落盘的数（键 = asm.*）。
+// eSrc = Vals 时 strItem 是存盘键、strNode 不用
+void dispatchValue(ValueSrc eSrc, const QString& strNode, const QString& strItem, double dValue, bool bHasValue, const QString& strUnit,
                    const QVector<vision::CpkItem>& vecItems, QVector<QVector<double>>* pOut, QVector<CpkSeenItem>* pSeen) {
-    if (pSeen) {   // 20261109 ZJH 要记见过的
-        const CpkSeenItem s{strNode, strItem, strUnit};   // 20261109 ZJH 这一项
+    if (pSeen && eSrc == ValueSrc::CheckItem) {   // 20261109 ZJH 要记见过的（只记检查项：工具字段与对位键的候选另有来处）
+        const CpkSeenItem s{strNode, strItem, strUnit, vision::CpkKind::CheckItem, QString()};   // 20261109 ZJH 这一项
         if (!pSeen->contains(s)) pSeen->push_back(s);     // 20261109 ZJH 没记过才记
     }
     if (!bHasValue) return;   // 20261109 ZJH 没有值（库里 null、运行时 NaN）：跳过
     for (int i = 0; i < vecItems.size(); ++i) {   // 20261109 ZJH 逐条统计项比
         const vision::CpkItem& it = vecItems.at(i);   // 20261109 ZJH 这一条
-        // 20261109 ZJH 只有检查项类按「节点 + 名」对（工具字段 / 对位 P2 起另有来处）
-        if (it.eKind == vision::CpkKind::CheckItem && it.strNode == strNode && it.strKey == strItem) (*pOut)[i].push_back(dValue);
+        bool bMatch = false;   // 20261109 ZJH 这个值是不是这一条的
+        switch (it.eKind) {    // 20261109 ZJH 按统计项的种类认来源
+        case vision::CpkKind::CheckItem:   // 20261109 ZJH 检查项：items 里节点 + 名都对上
+            bMatch = eSrc == ValueSrc::CheckItem && it.strNode == strNode && it.strKey == strItem;
+            break;
+        case vision::CpkKind::ToolField:   // 20261109 ZJH 工具字段：vals 里键 = 节点.字段
+            bMatch = eSrc == ValueSrc::Vals && vision::cpkFieldValueKey(it.strNode, it.strKey) == strItem;
+            break;
+        case vision::CpkKind::Assembly:    // 20261109 ZJH 对位结果：vals 里键 = asm.*（节点不看）
+            bMatch = eSrc == ValueSrc::Vals && it.strKey == strItem;
+            break;
+        }
+        if (bMatch) (*pOut)[i].push_back(dValue);   // 20261109 ZJH 对上：收进这一条
     }
 }
 }   // namespace
@@ -100,7 +116,7 @@ QVector<QVector<double>> cpkValuesOfItemsJson(const QString& strItemsJson, const
     for (const QJsonValue& v : doc.array()) {        // 20261109 ZJH 逐个检查项（写库时的先后）
         const QJsonObject o = v.toObject();          // 20261109 ZJH 这一项
         const QJsonValue vValue = o.value(QStringLiteral("v"));   // 20261109 ZJH 值：NaN 写库时是 null
-        dispatchValue(o.value(QStringLiteral("n")).toString(), o.value(QStringLiteral("i")).toString(),
+        dispatchValue(ValueSrc::CheckItem, o.value(QStringLiteral("n")).toString(), o.value(QStringLiteral("i")).toString(),
                       vValue.toDouble(), vValue.isDouble(), o.value(QStringLiteral("u")).toString(), vecItems, &out, pSeen);   // 20261109 ZJH 只有是数才有值
     }
     return out;   // 20261109 ZJH 交回
@@ -111,9 +127,51 @@ QVector<QVector<double>> cpkValuesOfCheckItems(const QVector<abi::CheckItem>& ve
     QVector<QVector<double>> out(vecItems.size());   // 20261109 ZJH 与统计项平行
     for (const abi::CheckItem& c : vecChecks) {      // 20261109 ZJH 逐个检查项（引擎给的先后 = 写库的先后）
         // 20261109 ZJH 值不是有限数 = 没有值（写库时 numOrNull 把它写成 null，两路同口径）
-        dispatchValue(c.strNode, c.strName, c.dValue, std::isfinite(c.dValue), c.strUnit, vecItems, &out, pSeen);
+        dispatchValue(ValueSrc::CheckItem, c.strNode, c.strName, c.dValue, std::isfinite(c.dValue), c.strUnit, vecItems, &out, pSeen);
     }
     return out;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH P2：一件的 vals JSON → 工具字段 / 对位类统计项的值
+QVector<QVector<double>> cpkValuesOfValsJson(const QString& strValsJson, const QVector<vision::CpkItem>& vecItems) {
+    QVector<QVector<double>> out(vecItems.size());   // 20261109 ZJH 与统计项平行
+    if (strValsJson.isEmpty()) return out;           // 20261109 ZJH 这一件没有随件落盘的数（库里 NULL：检测工位没选工具字段、老行）
+    const QJsonDocument doc = QJsonDocument::fromJson(strValsJson.toUtf8());   // 20261109 ZJH 解析
+    if (!doc.isObject()) return out;                 // 20261109 ZJH 坏了：全空
+    const QJsonObject o = doc.object();              // 20261109 ZJH {键: 值}
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {   // 20261109 ZJH 逐个键（一个键一个值：对上的统计项各收一个）
+        dispatchValue(ValueSrc::Vals, QString(), it.key(), it.value().toDouble(), it.value().isDouble(), QString(), vecItems, &out, nullptr);   // 20261109 ZJH null 跳过
+    }
+    return out;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH P2：运行时的随件落盘的数 → 工具字段 / 对位类统计项的值
+QVector<QVector<double>> cpkValuesOfVals(const QMap<QString, double>& mapVals, const QVector<vision::CpkItem>& vecItems) {
+    QVector<QVector<double>> out(vecItems.size());   // 20261109 ZJH 与统计项平行
+    for (auto it = mapVals.cbegin(); it != mapVals.cend(); ++it) {   // 20261109 ZJH 逐个键
+        // 20261109 ZJH 值不是有限数 = 没有值（写库时写成 null，两路同口径）
+        dispatchValue(ValueSrc::Vals, QString(), it.key(), it.value(), std::isfinite(it.value()), QString(), vecItems, &out, nullptr);
+    }
+    return out;   // 20261109 ZJH 交回
+}
+
+namespace {
+// 20261109 ZJH P2：两份平行表合起来（种类不同，同一条统计项只会从一路拿到值；保险起见按先后接上）
+QVector<QVector<double>> mergeParallel(QVector<QVector<double>> a, const QVector<QVector<double>>& b) {
+    for (int i = 0; i < a.size() && i < b.size(); ++i) a[i] += b.at(i);   // 20261109 ZJH 逐条接上
+    return a;   // 20261109 ZJH 交回
+}
+}   // namespace
+
+// 20261109 ZJH P2：一行库记录（items + vals）
+QVector<QVector<double>> cpkValuesOfRow(const QString& strItemsJson, const QString& strValsJson, const QVector<vision::CpkItem>& vecItems, QVector<CpkSeenItem>* pSeen) {
+    return mergeParallel(cpkValuesOfItemsJson(strItemsJson, vecItems, pSeen), cpkValuesOfValsJson(strValsJson, vecItems));   // 20261109 ZJH 两路合起来
+}
+
+// 20261109 ZJH P2：运行时的一件（检查项 + 随件落盘的数）
+QVector<QVector<double>> cpkValuesOfRecord(const QVector<abi::CheckItem>& vecChecks, const QMap<QString, double>& mapVals, const QVector<vision::CpkItem>& vecItems,
+                                           QVector<CpkSeenItem>* pSeen) {
+    return mergeParallel(cpkValuesOfCheckItems(vecChecks, vecItems, pSeen), cpkValuesOfVals(mapVals, vecItems));   // 20261109 ZJH 两路合起来
 }
 
 }   // namespace quartz::ui

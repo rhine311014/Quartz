@@ -6,6 +6,7 @@
 #include "UiMetrics.h"      // 20261109 ZJH 边距 / 间隔取刻度令牌
 
 #include <QComboBox>
+#include <QDateTime>       // 20261109 ZJH P2：工具字段从几点起有数据
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonDocument>   // 20261109 ZJH 重填签名（紧凑 JSON）
@@ -63,13 +64,14 @@ CpkSettingsPanel::CpkSettingsPanel(vision::Solution& sol, QWidget* pParent) : QW
     pHead->addStretch(1);                                                      // 20261109 ZJH 余宽推开
     m_pAddCombo = new QComboBox(this);                                         // 20261109 ZJH 添加的下拉
     m_pAddCombo->setObjectName(QStringLiteral("cpkAddCombo"));                 // 20261109 ZJH 用例按名字找
-    m_pAddCombo->setToolTip(tr("这个工位见过的检查项（记录库里的、来过的件、最近一次）"));   // 20261109 ZJH 悬停说候选从哪来
+    // 20261109 ZJH 悬停说候选从哪来（P2：三类——见过的检查项、工具的数值输出、对位工位的对位结果）
+    m_pAddCombo->setToolTip(tr("可加的取值：这个工位见过的检查项（记录库里的、来过的件、最近一次）、工具的数值输出、对位工位的对位结果"));
     m_pAddCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);       // 20261109 ZJH 不按最长的项撑宽
     m_pAddCombo->setMinimumContentsLength(12);                                 // 20261109 ZJH 至少放下 12 个字
     pHead->addWidget(m_pAddCombo);                                             // 20261109 ZJH 标题行右侧
     m_pBtnAdd = new QPushButton(themedIcon(QString::fromLatin1(icons::kAdd)), tr("添加"), this);   // 20261109 ZJH 「添加」
     m_pBtnAdd->setObjectName(QStringLiteral("cpkAdd"));                        // 20261109 ZJH 用例按名字找
-    m_pBtnAdd->setToolTip(tr("把下拉里选的检查项加成统计项（规格在表里填）"));   // 20261109 ZJH 悬停说明
+    m_pBtnAdd->setToolTip(tr("把下拉里选的取值加成统计项（规格在表里填）"));   // 20261109 ZJH 悬停说明（P2：不只检查项）
     connect(m_pBtnAdd, &QPushButton::clicked, this, [this] { addCandidate(m_pAddCombo->currentIndex()); });   // 20261109 ZJH 加下拉选的那一个
     pHead->addWidget(m_pBtnAdd);                                               // 20261109 ZJH 最右
     pLay->addLayout(pHead);                                                    // 20261109 ZJH 标题行在上
@@ -171,6 +173,14 @@ void CpkSettingsPanel::refresh() {
             // 20261109 ZJH 五格的字：统计项、单位、LSL（不限 = 空）、USL、门槛
             const QStringList lstText{it.displayName(), it.strUnit, spec.hasLsl() ? specCellText(spec.dLsl) : QString(),
                                       spec.hasUsl() ? specCellText(spec.dUsl) : QString(), specCellText(spec.dTarget)};
+            // 20261109 ZJH P2：统计项那一格的悬停——工具字段说从几点起有数据（只存选进来之后的件），对位结果说取的是哪个数
+            QString strItemTip;   // 20261109 ZJH 悬停（空 = 不设）
+            if (it.eKind == vision::CpkKind::ToolField && it.nSinceMs > 0) {   // 20261109 ZJH 工具字段：从加进来那一刻起有数据
+                strItemTip = tr("工具输出 %1：从 %2 起有数据（工具字段只存选进统计项之后的件）")
+                                 .arg(vision::cpkFieldValueKey(it.strNode, it.strKey), QDateTime::fromMSecsSinceEpoch(it.nSinceMs).toString(QStringLiteral("MM-dd HH:mm")));
+            } else if (it.eKind == vision::CpkKind::Assembly) {             // 20261109 ZJH 对位结果：每件都存，历史可算
+                strItemTip = tr("对位结果 %1：对位工位每件都存").arg(it.strKey);
+            }
             for (int c = 0; c < static_cast<int>(Column::Remove); ++c) {   // 20261109 ZJH 逐格（删除列另放按钮）
                 QTableWidgetItem* pItem = m_pTable->item(i, c);   // 20261109 ZJH 已有的格子（重填时复用：别在它自己的信号里删它）
                 if (!pItem) {                                     // 20261109 ZJH 没有：建
@@ -178,6 +188,7 @@ void CpkSettingsPanel::refresh() {
                     m_pTable->setItem(i, c, pItem);               // 20261109 ZJH 放进表
                 }
                 pItem->setText(lstText.at(c));                    // 20261109 ZJH 字
+                pItem->setToolTip(c == static_cast<int>(Column::Item) ? strItemTip : QString());   // 20261109 ZJH P2：只有统计项那一格有悬停
                 pItem->setData(Qt::UserRole, it.strId);           // 20261109 ZJH 记着是哪一条（按 id 认，不按行号）
                 const bool bEditable = !m_bReadOnly && c >= static_cast<int>(Column::Lsl);   // 20261109 ZJH 只有规格三格可改
                 pItem->setFlags(bEditable ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable)
@@ -213,21 +224,23 @@ void CpkSettingsPanel::rebuildCandidates() {
     const vision::StationDef* pSt = m_sol.station(m_strStation);   // 20261109 ZJH 此刻的工位
     if (pSt && m_fnCandidates) {   // 20261109 ZJH 有工位、接了来源
         const QVector<vision::CpkItem> vecItems = vision::cpkItemsOf(*pSt);   // 20261109 ZJH 已加的
-        for (const CpkSeenItem& s : m_fnCandidates(m_strStation)) {         // 20261109 ZJH 逐个见过的
+        for (const CpkSeenItem& s : m_fnCandidates(m_strStation)) {         // 20261109 ZJH 逐个候选
+            // 20261109 ZJH P2：同种类、同节点、同项 = 已加（工具字段与同名检查项不是一回事；对位键节点都是空的）
             const bool bAdded = std::any_of(vecItems.cbegin(), vecItems.cend(), [&s](const vision::CpkItem& it) {
-                return it.eKind == vision::CpkKind::CheckItem && it.strNode == s.strNode && it.strKey == s.strItem;   // 20261109 ZJH 同节点同项 = 已加
+                return it.eKind == s.eKind && it.strNode == s.strNode && it.strKey == s.strItem;
             });
-            if (!bAdded && !s.strItem.isEmpty()) m_vecCandidates.push_back(s);   // 20261109 ZJH 没加过、有名字才列
+            if (!bAdded && !s.strItem.isEmpty() && !m_vecCandidates.contains(s)) m_vecCandidates.push_back(s);   // 20261109 ZJH 没加过、有名字、没列过才列
         }
     }
     const QSignalBlocker blocker(m_pAddCombo);   // 20261109 ZJH 重填不发信号
     m_pAddCombo->clear();                        // 20261109 ZJH 清空
     for (const CpkSeenItem& s : m_vecCandidates) {   // 20261109 ZJH 逐个候选
-        QString strText = s.strNode + QStringLiteral(" · ") + s.strItem;   // 20261109 ZJH 「节点 · 项」
+        // 20261109 ZJH P2：宿主给了显示字就用它（工具字段「节点 · 字段显示名」、对位键的显示名），没给按「节点 · 项」拼（P1 检查项）
+        QString strText = !s.strDisplay.isEmpty() ? s.strDisplay : s.strNode + QStringLiteral(" · ") + s.strItem;
         if (!s.strUnit.isEmpty()) strText += QStringLiteral(" (") + s.strUnit + QLatin1Char(')');   // 20261109 ZJH 带单位
         m_pAddCombo->addItem(strText);           // 20261109 ZJH 一项
     }
-    if (m_vecCandidates.isEmpty()) m_pAddCombo->setPlaceholderText(tr("没有可加的检查项（先跑一件）"));   // 20261109 ZJH 空着时说为什么
+    if (m_vecCandidates.isEmpty()) m_pAddCombo->setPlaceholderText(tr("没有可加的取值（检查项要先跑一件）"));   // 20261109 ZJH 空着时说为什么
     m_pAddCombo->setEnabled(!m_bReadOnly && !m_vecCandidates.isEmpty());   // 20261109 ZJH 没候选 / 只读：灰
     m_pBtnAdd->setEnabled(!m_bReadOnly && !m_vecCandidates.isEmpty());     // 20261109 ZJH 同上
 }
@@ -323,18 +336,27 @@ bool CpkSettingsPanel::addCandidate(int nIndex) {
     vision::CpkItem item;                              // 20261109 ZJH 新统计项
     item.strId = vision::newCpkItemId(m_sol);          // 20261109 ZJH 新 id（不与已有的、规格表里的撞）
     item.strStation = m_strStation;                    // 20261109 ZJH 工位
-    item.eKind = vision::CpkKind::CheckItem;           // 20261109 ZJH P1 只有检查项
-    item.strNode = s.strNode;                          // 20261109 ZJH 节点
-    item.strKey = s.strItem;                           // 20261109 ZJH 检查项名
+    item.eKind = s.eKind;                              // 20261109 ZJH P2：照候选的种类（检查项 / 工具字段 / 对位结果）
+    item.strNode = s.strNode;                          // 20261109 ZJH 节点（对位键为空）
+    item.strKey = s.strItem;                           // 20261109 ZJH 检查项名 / 字段名 / 对位键
     item.strUnit = s.strUnit;                          // 20261109 ZJH 单位
+    if (s.eKind == vision::CpkKind::ToolField) {       // 20261109 ZJH P2 工具字段：显示名照候选（「节点 · 字段显示名」），记下从几点起有数据
+        item.strName = s.strDisplay;                   // 20261109 ZJH 显示名（空 = 按「节点 · 字段名」拼）
+        item.nSinceMs = QDateTime::currentMSecsSinceEpoch();   // 20261109 ZJH 只存选进来之后的件：之前的件库里没有它
+    }
     const QString strStation = m_strStation;           // 20261109 ZJH 工位（写时再找）
-    return commit(tr("添加 CPK 统计项「%1」").arg(item.displayName()), QString(), [this, item, strStation](QString* pWhy) {
+    const bool bOk = commit(tr("添加 CPK 统计项「%1」").arg(item.displayName()), QString(), [this, item, strStation](QString* pWhy) {
         const vision::StationDef* pSt = m_sol.station(strStation);   // 20261109 ZJH 工位
         if (!pSt) return false;                                      // 20261109 ZJH 工位没了
         QVector<vision::CpkItem> vecItems = vision::cpkItemsOf(*pSt);   // 20261109 ZJH 此刻的统计项
         vecItems.push_back(item);                                    // 20261109 ZJH 接在末尾
-        return vision::setCpkItems(m_sol, strStation, vecItems, pWhy);   // 20261109 ZJH 写（失败原因交回）
+        return vision::setCpkItems(m_sol, strStation, vecItems, pWhy);   // 20261109 ZJH 写（失败原因交回；成了经方案回调热换运行器的选中组）
     });
+    // 20261109 ZJH P2 工具字段：说清从几点起有数据（之前的件库里没存这个字段，页签这一条从下一件开始数）
+    if (bOk && item.eKind == vision::CpkKind::ToolField) {
+        showHint(tr("「%1」从 %2 起有数据：工具字段只存选进统计项之后的件").arg(item.displayName(), QDateTime::fromMSecsSinceEpoch(item.nSinceMs).toString(QStringLiteral("HH:mm"))));
+    }
+    return bOk;   // 20261109 ZJH 交回写成没有
 }
 
 // 20261109 ZJH 用例：行数

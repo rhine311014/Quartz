@@ -29,6 +29,7 @@ inline constexpr const char* kUser = "user-round";               // 20261028 ZJH
 inline constexpr const char* kLogout = "log-out";                // 20261028 ZJH 注销
 inline constexpr const char* kLogin = "log-in";                  // 20261028 ZJH 登录
 inline constexpr const char* kSettings = "settings";             // 20261028 ZJH 系统设置
+inline constexpr const char* kChart = "chart-column";            // 20261109 ZJH CPK 统计 P3：统计页入口
 inline constexpr const char* kThemeDark = "moon";                // 20261028 ZJH 当前深色（点了切浅色）
 inline constexpr const char* kThemeLight = "sun";                // 20261028 ZJH 当前浅色（点了切深色）
 inline constexpr const char* kExit = "power";                    // 20261028 ZJH 退出

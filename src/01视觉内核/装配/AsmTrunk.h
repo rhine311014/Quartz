@@ -3,6 +3,7 @@
 // 主干 = 工艺模板「引导贴装」生成、锁定的工步序列：头节点「动作」出各段布尔（20261011 ZJH Q2a-T5 六段），每段一个条件门（复用现有条件跳过），
 // 门后是本段的内置工步。一个拍照工步拍同一用途的全部位置，所以主干结构与拍照位置表的个数无关——改表只增删位置工位
 #include "AssemblyDef.h"
+#include "CpkConfig.h"   // 20261109 ZJH CPK 统计 P2：对位固定键与 RecordValueSpec
 #include "Flow.h"
 #include <QString>
 #include <QStringList>
@@ -90,6 +91,11 @@ struct AsmTrunkStep {
 };
 // 20261010 ZJH 主干清单（按执行顺序）
 QVector<AsmTrunkStep> trunkSteps(const AssemblyDef& def);
+
+// 20261109 ZJH CPK 统计 P2（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §4「P2 定」）：对位工位每件随件落盘的固定键——
+// 产品偏差 P = 超限与精度判定 dX / dY / dD（只「计算」那一件有）；复检偏差 = 复检 dX / dY / dD（每次复检）；
+// 贴合残差 = 复检 dX / dY / dD 且这一件判 OK（同触发中枢的残差环）。键名见 vision::kCpkAsm*。装配器给装配工位的运行器注入（StationRunner::setFixedRecordValues）
+vision::RecordValueSpecs asmRecordValueSpecs();
 
 // 20261010 ZJH 生成主干：pOld 里同名节点的参数、位置、启用状态保留（门的参数与拍照工步的用途除外：那是结构，永远按生成的写）
 vision::Flow generateTrunk(const AssemblyDef& def, const vision::Flow* pOld);

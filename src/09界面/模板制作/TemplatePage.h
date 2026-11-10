@@ -198,7 +198,7 @@ private:
     QString roiShapeOf() const;  // 选中条目的模型框形状（rect1 / rect2）
     void onRoiEdited(const QVariantMap& roi);                 // 20261031 ZJH 视图交回一笔图形（20261104 ZJH P5-6：涂抹时 = 画笔一笔或最近一笔手柄的终值）
     // 20261021 ZJH Q16b-P3 取样（设计 §3、取舍 B-b）：匹配条目、模型框工具下，鼠标停在件上看模型框建议，单击 = 手拖了一个草稿框（训练仍由用户点）
-    bool touchable() const;                                   // 此刻能不能取样（匹配条目、模型框工具、rect1 的 modelRoi、有图、不忙）
+    bool touchable() const;                                   // 此刻能不能取样（匹配条目、模型框工具、rect1 的 modelRoi、有图、不忙；20261109 ZJH R1：rect2 也可）
     void startTouch();                                        // 开取样（先收模型框手柄：视图的取样与 ROI 编辑互斥）
     void endTouch();                                          // 退取样（预览清掉、按钮弹起、Esc 还回去）
     vision::touch::TouchProposal touchProposeAt(double dRow, double dCol) const;   // 在这条条目的图上按光标算建议（拾取半径按缩放）

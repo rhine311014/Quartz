@@ -1047,7 +1047,7 @@ bool Solution::applySnapshotStep(const QJsonObject& from, const QJsonObject& to,
         }
         *this = target;   // 20261025 ZJH 换上（回调是 target 从自己拷来的那一份）
     } else {              // 20261031 ZJH 只差参数：逐节点只改这一步改过的键
-        applyCpkStep(*this, solFrom, solTo);   // 20261109 ZJH CPK P1：这一步改过的统计项 / 规格换回（不热更新、不重装：运行器不认识它们）
+        applyCpkStep(*this, solFrom, solTo);   // 20261109 ZJH CPK P1：这一步改过的统计项 / 规格换回（不重装；20261109 ZJH P2：换过统计项的工位经回调热换运行器的选中组）
         for (const StationDef& stTo : solTo.stations) {   // 20261025 ZJH 逐节点：只改这一步改过的键
             // 20261031 ZJH 起点里的同名工位（结构相同时一定在）
             const StationDef* pFromSt = solFrom.station(stTo.strName);
@@ -1104,6 +1104,7 @@ void Solution::replaceContent(Solution other) {
     other.m_paramsChanged = std::move(m_paramsChanged);   // 20261031 ZJH 批量参数回调
     other.m_flowChanged = std::move(m_flowChanged);       // 20261031 ZJH 流程替换回调
     other.m_exposesChanged = std::move(m_exposesChanged);  // 20261031 ZJH 开放标记改动的回调
+    other.m_cpkItemsChanged = std::move(m_cpkItemsChanged);   // 20261109 ZJH CPK 统计 P2：统计项变了的回调
     *this = std::move(other);                             // 20261025 ZJH 内容（含脏标记）换成那一份
 }
 

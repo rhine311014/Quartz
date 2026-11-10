@@ -20,6 +20,17 @@ constexpr const char* kKeyLanguage = "ui/language";   // 20260929 ZJH P6a：界�
 constexpr const char* kKeyTrainExe = "train/sisterExe";     // 20261027 ZJH A4：姊妹项目 exe
 constexpr const char* kKeyTrainShare = "train/sharedRoot";  // 20261027 ZJH A4：训练机共享目录
 constexpr const char* kKeyTrainWhere = "train/where";       // 20261027 ZJH A4：训练在哪
+constexpr const char* kKeyShifts = "stats/shifts";          // 20261109 ZJH CPK 统计 P3：班次表（JSON）
+}
+// 20261109 ZJH 读班次表原值（缺键 = 空串 = 没设过，调用方用缺省两班）
+QString AppSettings::shiftsJson() {
+    const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);  // 20261109 ZJH 四参构造，格式口径同 autoStart
+    return settings.value(QLatin1String(kKeyShifts)).toString();   // 20261109 ZJH 缺键交空串
+}
+// 20261109 ZJH 写班次表原值
+void AppSettings::setShiftsJson(const QString& strJson) {
+    // 20261109 ZJH 写进 stats/shifts 键
+    QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp).setValue(QLatin1String(kKeyShifts), strJson);
 }
 // 20261031 ZJH 读「启动后自动运行工位」开关，缺键为真
 bool AppSettings::autoStart() {

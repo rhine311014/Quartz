@@ -22,10 +22,11 @@ const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
         v.push_back(mode);  // 20261031 ZJH 形变类型登记进规格表
         // 20261031 ZJH 模型区域（建模输入）：参考图上框模板的轴对齐矩形，缺省 0..100
         abi::ParamSpec roi = spec("modelRoi", "模型区域", T::Field, "模型", P::Roi, QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0}, {"c2", 100.0}});
-        roi.lstEnumText = {QStringLiteral("rect1")};  // 20261031 ZJH Roi 的形状：轴对齐矩形
-        // 20261031 ZJH 提示：局部 / 透视吃框内边缘，描述符吃框内角点
+        // 20261109 ZJH R1（用户 11-09「这个矩形不能旋转」）：模型框改成旋转矩形；值两种存法都认（ModelBox.h：老四键 = 转角 0，rect2 五键 = 转过的框），缺省仍写老四键
+        roi.lstEnumText = {QStringLiteral("rect2")};  // 20261031 ZJH Roi 的形状（20261109 ZJH R1：rect1 → rect2）
+        // 20261031 ZJH 提示：局部 / 透视吃框内边缘，描述符吃框内角点（20261109 ZJH R1：补一句能转）
         roi.strTip = QStringLiteral("参考图上框出模板。局部/透视形变吃的是框内的**边缘**，描述符吃的是框内的**角点**——"
-                                    "描述符模式下框里至少要有几十个角点（光滑的件、纯色块不行）");
+                                    "描述符模式下框里至少要有几十个角点（光滑的件、纯色块不行）；斜着的件拖角上的手柄把框转过去");
         v.push_back(roi);  // 20261031 ZJH 模型区域登记进规格表
         // 20261031 ZJH 参考图路径：给了才能训练，空串表示只从模型文件装载
         abi::ParamSpec ri = spec("refImage", "参考图", T::Field, "模型", P::File, QString());
@@ -209,11 +210,12 @@ const QVector<abi::ParamSpec>& DeformableMatchParams::specs() {
 bool DeformableMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;  // 20261031 ZJH 拷一份：校验会就地钳位、补缺省
     if (!validateParams(specs(), c, pErr, "DeformableMatch")) return false;  // 20261031 ZJH 按规格校验，越界钳位落 WARN，被拒就返回失败
-    const QVariantMap roi = c.value(QStringLiteral("modelRoi")).toMap();     // 20261031 ZJH 模型区域的 JSON 对象
+    // 20261031 ZJH 模型区域（20261109 ZJH R1：两种存法都认；dR1..dC2 是框在自己方向上摆正后的范围，量宽高转不转口径一样）
+    const abi::ModelBox box = abi::modelBoxOf(c.value(QStringLiteral("modelRoi")).toMap());
     // 20261031 ZJH 模型区域左上角（行、列）
-    const double dR1 = roi.value(QStringLiteral("r1")).toDouble(), dC1 = roi.value(QStringLiteral("c1")).toDouble();
+    const double dR1 = box.dR1, dC1 = box.dC1;
     // 20261031 ZJH 模型区域右下角（行、列）
-    const double dR2 = roi.value(QStringLiteral("r2")).toDouble(), dC2 = roi.value(QStringLiteral("c2")).toDouble();
+    const double dR2 = box.dR2, dC2 = box.dC2;
     // 跨键：模板至少 16×16——形变模型要建金字塔、描述符要凑得出角点
     if (dR2 - dR1 < 16.0 || dC2 - dC1 < 16.0) {
         // 20261031 ZJH 报出框的宽×高
@@ -232,7 +234,7 @@ bool DeformableMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) 
     m_strRefImage = c.value(QStringLiteral("refImage")).toString();    // 20261031 ZJH 参考图路径
     m_strModelFile = c.value(QStringLiteral("modelFile")).toString();  // 20261031 ZJH 模型文件路径
     m_nTrainRequest = c.value(QStringLiteral("trainRequest")).toInt();  // 20261031 ZJH 训练计数
-    m_roi.dR1 = dR1; m_roi.dC1 = dC1; m_roi.dR2 = dR2; m_roi.dC2 = dC2;  // 20261031 ZJH 模型区域四个端点
+    m_roi = box;   // 20261031 ZJH 模型区域四个端点（20261109 ZJH R1：整个框连同存法与转角一起收）
     m_nNumLevels = c.value(QStringLiteral("numLevels")).toInt();         // 20261031 ZJH 金字塔层数
     m_dAngleStart = c.value(QStringLiteral("angleStart")).toDouble();    // 20261031 ZJH 起始角（度）
     m_dAngleExtent = c.value(QStringLiteral("angleExtent")).toDouble();  // 20261031 ZJH 角度范围（度）
@@ -277,8 +279,8 @@ void DeformableMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("refImage"), m_strRefImage);    // 20261031 ZJH 参考图路径
     o.insert(QStringLiteral("modelFile"), m_strModelFile);  // 20261031 ZJH 模型文件路径
     o.insert(QStringLiteral("trainRequest"), m_nTrainRequest);  // 20261031 ZJH 训练计数
-    // 20261031 ZJH 模型区域按 r1 / c1 / r2 / c2 四个键存
-    o.insert(QStringLiteral("modelRoi"), QJsonObject{{"r1", m_roi.dR1}, {"c1", m_roi.dC1}, {"r2", m_roi.dR2}, {"c2", m_roi.dC2}});
+    // 20261031 ZJH 模型区域按 r1 / c1 / r2 / c2 四个键存（20261109 ZJH R1：按原样写——老四键还是四键、旋转框写 rect2 五键）
+    o.insert(QStringLiteral("modelRoi"), QJsonObject::fromVariantMap(abi::modelBoxMap(m_roi)));
     o.insert(QStringLiteral("numLevels"), m_nNumLevels);        // 20261031 ZJH 金字塔层数
     o.insert(QStringLiteral("angleStart"), m_dAngleStart);      // 20261031 ZJH 起始角（度）
     o.insert(QStringLiteral("angleExtent"), m_dAngleExtent);    // 20261031 ZJH 角度范围（度）

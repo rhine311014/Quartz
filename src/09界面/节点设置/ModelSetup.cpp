@@ -2,6 +2,7 @@
 // 注意：本文件里 modelSteps 产出的 strLabel / strWhy **直接显示在界面上**（ModelPage 用 PlainText 摆），
 // 所以文案里不许带 markdown 的 ** 之类记号——写注释的习惯漏进来会原样显示成星号（09-19 驱动程序照出过一次）
 #include "ModelSetup.h"
+#include "ModelBox.h"   // 20261109 ZJH R1：模型框两种存法（已框的宽高按框自己的方向量）
 
 #include <QtGlobal>
 #include <cmath>
@@ -114,10 +115,9 @@ QVector<ModelStep> modelSteps(const ModelFacts& facts) {
         st.strWhy = bUntouched
             ? QCoreApplication::translate("quartz::ui::ModelSetup", "在图上把要找的那个特征框起来。只框特征本身，别把背景圈进去")
             : QCoreApplication::translate("quartz::ui::ModelSetup", "已框 %1×%2 px")
-                  .arg(qRound(facts.roiModel.value(QStringLiteral("c2")).toDouble()
-                              - facts.roiModel.value(QStringLiteral("c1")).toDouble()))
-                  .arg(qRound(facts.roiModel.value(QStringLiteral("r2")).toDouble()
-                              - facts.roiModel.value(QStringLiteral("r1")).toDouble()));
+                  // 20261109 ZJH R1：框的宽高按框自己的方向量（转过的 rect2 框没有 r1..c2 键，原来会写成 0×0；老四键原样相减，逐字同改前）
+                  .arg(qRound(abi::modelBoxOf(facts.roiModel).dC2 - abi::modelBoxOf(facts.roiModel).dC1))
+                  .arg(qRound(abi::modelBoxOf(facts.roiModel).dR2 - abi::modelBoxOf(facts.roiModel).dR1));
         v.push_back(st);  // 20261031 ZJH 收进主线
     }
 

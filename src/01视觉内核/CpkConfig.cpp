@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>   // 20261109 ZJH 拒绝原因的翻译
 #include <QJsonArray>
+#include <QJsonDocument>      // 20261109 ZJH P3：解析撤销快照（cpkOnlyStep）
 #include <QJsonValue>
 #include <QSet>
 #include <QUuid>              // 20261109 ZJH 新统计项 id 的随机串
@@ -15,8 +16,33 @@ namespace {
 const QStringList& itemKnownKeys() {
     // 20261109 ZJH 函数内静态：第一次用时建一次
     static const QStringList s_lst{QStringLiteral("id"), QStringLiteral("kind"), QStringLiteral("node"),
-                                   QStringLiteral("key"), QStringLiteral("name"), QStringLiteral("unit")};
+                                   QStringLiteral("key"), QStringLiteral("name"), QStringLiteral("unit"),
+                                   QStringLiteral("since")};   // 20261109 ZJH P2：加进来的时刻
     return s_lst;   // 20261109 ZJH 交回认识的键
+}
+// 20261109 ZJH P2：对位键的显示名与单位（显示名只给 lupdate 登记，取的时候按原文翻译）
+struct AsmKeyInfo {
+    const char* szKey;    // 20261109 ZJH 存盘键
+    const char* szName;   // 20261109 ZJH 显示名原文
+    const char* szUnit;   // 20261109 ZJH 单位
+};
+const AsmKeyInfo s_arrAsmKeys[] = {
+    {kCpkAsmDx, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 产品偏差 ΔX"), "mm"},       // 20261109 ZJH 产品偏差 P
+    {kCpkAsmDy, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 产品偏差 ΔY"), "mm"},
+    {kCpkAsmDtheta, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 产品偏差 Δθ"), "°"},
+    {kCpkAsmRckDx, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 复检偏差 X"), "mm"},      // 20261109 ZJH 复检偏差（每次复检）
+    {kCpkAsmRckDy, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 复检偏差 Y"), "mm"},
+    {kCpkAsmRckDd, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 复检偏差 D"), "°"},
+    {kCpkAsmResX, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 贴合残差 X（只计 OK 件）"), "mm"},   // 20261109 ZJH 贴合残差（只有判 OK 的件）
+    {kCpkAsmResY, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 贴合残差 Y（只计 OK 件）"), "mm"},
+    {kCpkAsmResTheta, QT_TRANSLATE_NOOP("quartz::vision::CpkConfig", "对位 · 贴合残差 θ（只计 OK 件）"), "°"},
+};
+// 20261109 ZJH 按存盘键找对位键（没有 = 空指针）
+const AsmKeyInfo* asmKeyInfo(const QString& strKey) {
+    for (const AsmKeyInfo& k : s_arrAsmKeys) {   // 20261109 ZJH 逐个比
+        if (strKey == QLatin1String(k.szKey)) return &k;   // 20261109 ZJH 对上了
+    }
+    return nullptr;   // 20261109 ZJH 认不出
 }
 // 20261109 ZJH 规格对象里认识的键
 const QStringList& specKnownKeys() {
@@ -56,10 +82,39 @@ bool cpkKindFromKey(const QString& strKey, CpkKind* pKind) {
     return true;                 // 20261109 ZJH 认出来了
 }
 
+// 20261109 ZJH P2：全部对位键（按显示先后）
+const QStringList& cpkAsmKeys() {
+    // 20261109 ZJH 函数内静态：第一次用时建一次
+    static const QStringList s_lst = [] {
+        QStringList lst;                                          // 20261109 ZJH 结果
+        for (const AsmKeyInfo& k : s_arrAsmKeys) lst << QString::fromLatin1(k.szKey);   // 20261109 ZJH 逐个收
+        return lst;                                               // 20261109 ZJH 交回
+    }();
+    return s_lst;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH P2：对位键的显示名（按界面语言）
+QString cpkAsmKeyName(const QString& strKey) {
+    const AsmKeyInfo* p = asmKeyInfo(strKey);   // 20261109 ZJH 找
+    return p ? QCoreApplication::translate("quartz::vision::CpkConfig", p->szName) : strKey;   // 20261109 ZJH 认不出：原样（新版本的键）
+}
+
+// 20261109 ZJH P2：对位键的单位
+QString cpkAsmKeyUnit(const QString& strKey) {
+    const AsmKeyInfo* p = asmKeyInfo(strKey);   // 20261109 ZJH 找
+    return p ? QString::fromUtf8(p->szUnit) : QString();   // 20261109 ZJH 认不出：空（「°」不是拉丁字符，按 UTF-8 读）
+}
+
+// 20261109 ZJH P2：工具字段的存盘键（同结果表的键「节点.字段」）
+QString cpkFieldValueKey(const QString& strNode, const QString& strField) {
+    return strNode + QLatin1Char('.') + strField;   // 20261109 ZJH 节点.字段
+}
+
 // 20261109 ZJH 显示名：起过名用名字，没起按来源拼
 QString CpkItem::displayName() const {
     if (!strName.isEmpty()) return strName;                                   // 20261109 ZJH 起过名
-    if (strNode.isEmpty()) return strKey;                                     // 20261109 ZJH 没有节点（对位固定键）：就是键
+    if (eKind == CpkKind::Assembly) return cpkAsmKeyName(strKey);             // 20261109 ZJH P2 对位键：按界面语言取显示名（不存进方案：换语言跟着换）
+    if (strNode.isEmpty()) return strKey;                                     // 20261109 ZJH 没有节点：就是键
     return strNode + QStringLiteral(" · ") + strKey;                          // 20261109 ZJH 「节点 · 项」（同 SPC 序列的叫法）
 }
 
@@ -74,6 +129,9 @@ QJsonObject CpkItem::toJson() const {
     else o.remove(QStringLiteral("name"));                      // 20261109 ZJH 没起名：别让未知键里的同名残留
     if (!strUnit.isEmpty()) o.insert(QStringLiteral("unit"), strUnit);   // 20261109 ZJH 有单位才写
     else o.remove(QStringLiteral("unit"));                      // 20261109 ZJH 没单位：同上
+    // 20261109 ZJH P2：加进来的时刻（有才写：P1 加的检查项条目存一次逐字不变）
+    if (nSinceMs > 0) o.insert(QStringLiteral("since"), static_cast<double>(nSinceMs));   // 20261109 ZJH 毫秒数在 2^53 以内，按数写不丢精度
+    else o.remove(QStringLiteral("since"));                     // 20261109 ZJH 不知道：不写
     return o;                                                   // 20261109 ZJH 交回
 }
 
@@ -87,6 +145,8 @@ bool CpkItem::fromJson(const QJsonObject& o, CpkItem* pOut) {
     it.strKey = o.value(QStringLiteral("key")).toString();             // 20261109 ZJH 项 / 字段 / 固定键
     it.strName = o.value(QStringLiteral("name")).toString();           // 20261109 ZJH 显示名
     it.strUnit = o.value(QStringLiteral("unit")).toString();           // 20261109 ZJH 单位
+    const QJsonValue vSince = o.value(QStringLiteral("since"));        // 20261109 ZJH P2：加进来的时刻
+    if (vSince.isDouble() && vSince.toDouble() > 0.0) it.nSinceMs = static_cast<qint64>(vSince.toDouble());   // 20261109 ZJH 是正数才用（别的当不知道）
     for (auto itKey = o.constBegin(); itKey != o.constEnd(); ++itKey) {   // 20261109 ZJH 逐个键
         if (!itemKnownKeys().contains(itKey.key())) it.extra.insert(itKey.key(), itKey.value());   // 20261109 ZJH 不认识的原样收着
     }
@@ -159,6 +219,26 @@ QVector<CpkItem> cpkItemsOf(const Solution& sol) {
     return vec;                                              // 20261109 ZJH 交回
 }
 
+// 20261109 ZJH P2：工具字段类的统计项 → 随件落盘的数（同一个键只留一条：两条统计项选了同一个字段只存一份）
+RecordValueSpecs cpkFieldValueSpecs(const QVector<CpkItem>& vecItems) {
+    RecordValueSpecs vec;   // 20261109 ZJH 结果
+    QSet<QString> setKeys;  // 20261109 ZJH 已收的键
+    for (const CpkItem& it : vecItems) {   // 20261109 ZJH 逐条
+        if (it.eKind != CpkKind::ToolField) continue;                  // 20261109 ZJH 只要工具字段（检查项走 items、对位键是固定组）
+        if (it.strNode.isEmpty() || it.strKey.isEmpty()) continue;     // 20261109 ZJH 坏条目：没法抄
+        const QString strKey = cpkFieldValueKey(it.strNode, it.strKey);   // 20261109 ZJH 存盘键
+        if (setKeys.contains(strKey)) continue;                        // 20261109 ZJH 收过了
+        setKeys.insert(strKey);                                        // 20261109 ZJH 记下
+        vec.push_back(RecordValueSpec{strKey, it.strNode, it.strKey, false});   // 20261109 ZJH 每件都抄（不论 OK / NG）
+    }
+    return vec;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH P2：取这个工位的统计项再换算
+RecordValueSpecs cpkFieldValueSpecs(const StationDef& st) {
+    return cpkFieldValueSpecs(cpkItemsOf(st));   // 20261109 ZJH 读不出的条目已跳过
+}
+
 // 20261109 ZJH 整组换掉一个工位的统计项（规则见头文件）
 bool setCpkItems(Solution& sol, const QString& strStation, const QVector<CpkItem>& vecItems, QString* pErr) {
     StationDef* pSt = sol.station(strStation);   // 20261109 ZJH 要改的工位
@@ -190,7 +270,10 @@ bool setCpkItems(Solution& sol, const QString& strStation, const QVector<CpkItem
     const QJsonValue vOld = pSt->extra.value(QLatin1String(kCpkItemsKey));   // 20261109 ZJH 改前的值（比较用）
     if (arrNew.isEmpty()) pSt->extra.remove(QLatin1String(kCpkItemsKey));     // 20261109 ZJH 一条都没有：删键（老方案存一次逐字不变）
     else pSt->extra.insert(QLatin1String(kCpkItemsKey), arrNew);              // 20261109 ZJH 写回
-    if (pSt->extra.value(QLatin1String(kCpkItemsKey)) != vOld) sol.markDirty();   // 20261109 ZJH 变了才置脏
+    if (pSt->extra.value(QLatin1String(kCpkItemsKey)) != vOld) {              // 20261109 ZJH 变了
+        sol.markDirty();                                                      // 20261109 ZJH 置脏
+        sol.notifyCpkItemsChanged(strStation);                                // 20261109 ZJH P2：通知（装配器热换这个工位运行器的选中组；pSt 之后别再用）
+    }
     return true;   // 20261109 ZJH 写成
 }
 
@@ -269,7 +352,22 @@ void applyCpkStep(Solution& cur, const Solution& from, const Solution& to) {
         if (vItemsFrom == vItemsTo) continue;                   // 20261109 ZJH 这一步没碰这个工位的统计项
         if (vItemsTo.isUndefined()) pCur->extra.remove(QLatin1String(kCpkItemsKey));   // 20261109 ZJH 之后没有：删
         else pCur->extra.insert(QLatin1String(kCpkItemsKey), vItemsTo);                // 20261109 ZJH 之后有：换成那份
+        cur.notifyCpkItemsChanged(stTo.strName);                // 20261109 ZJH P2：通知（撤 / 重做加删工具字段，运行器的选中组跟着换）
     }
+}
+
+// 20261109 ZJH P3：一步撤销是不是只差 CPK 两键（见头文件）
+bool cpkOnlyStep(const QByteArray& baBefore, const QByteArray& baAfter) {
+    if (baBefore == baAfter) return false;                // 20261109 ZJH 没改：不是「只改了 CPK」
+    const QJsonDocument docBefore = QJsonDocument::fromJson(baBefore);   // 20261109 ZJH 改前
+    const QJsonDocument docAfter = QJsonDocument::fromJson(baAfter);     // 20261109 ZJH 改后
+    if (!docBefore.isObject() || !docAfter.isObject()) return false;    // 20261109 ZJH 读不出：不放行
+    QJsonObject oBefore = docBefore.object();             // 20261109 ZJH 改前的方案对象
+    QJsonObject oAfter = docAfter.object();               // 20261109 ZJH 改后的方案对象
+    if (oBefore == oAfter) return false;                  // 20261109 ZJH 内容一样（字节不同）：同上
+    cpkStripForStructure(&oBefore);                       // 20261109 ZJH 去掉 CPK 两键
+    cpkStripForStructure(&oAfter);                        // 20261109 ZJH 同上
+    return oBefore == oAfter;                             // 20261109 ZJH 去掉之后一样 = 只改了 CPK
 }
 
 }   // namespace quartz::vision

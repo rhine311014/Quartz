@@ -134,6 +134,59 @@ TEST_CASE("落盘出口 ①: NG 存图、OK 不存；行里带图路径与状态
     CHECK(rd.scalar(QStringLiteral("SELECT origin FROM runs WHERE run_seq = 2")).toString() == QStringLiteral("camera"));
 }
 
+// 20261109 ZJH CPK 统计 P2：这一件随件落盘的数（RunRecord::mapVals，工位线程上抄好）随同一行进库的 vals 列；没有的行写 NULL
+TEST_CASE("CPK2 persist: a part's own values (RunRecord::mapVals) land in the vals column of that part's row; a part without values writes NULL") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    PersistService ps(baseCfg(), true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("配方甲"));
+    ps.noteStation(QStringLiteral("装配1"), true, {});   // 20261109 ZJH 对位工位按文件来源登记（同 SolutionAssembler：节拍器来源）
+    RunRecord rec = makeRec(QStringLiteral("装配1"), QStringLiteral("节拍"), 1, true);
+    rec.mapVals = {{QStringLiteral("asm.rck.dx"), 0.002}, {QStringLiteral("asm.res.x"), 0.002}};   // 20261109 ZJH 一次 OK 的复检
+    ps.onRecord(rec);
+    ps.onRecord(makeRec(QStringLiteral("装配1"), QStringLiteral("节拍"), 2, true));   // 20261109 ZJH 没有随件落盘的数
+    REQUIRE(waitUntil([&ps] { return ps.status().nRowsSubmitted == 2; }, 10000));
+    ps.stop();
+    Reader rd(dbOf(tmp.path()));
+    CHECK(rd.scalar(QStringLiteral("SELECT vals FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("{\"asm.rck.dx\":0.002,\"asm.res.x\":0.002}"));
+    CHECK(rd.scalar(QStringLiteral("SELECT vals FROM runs WHERE run_seq = 2")).isNull());
+    CHECK(rd.scalar(QStringLiteral("SELECT recipe FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("配方甲"));   // 20261109 ZJH recipe 列 = 装配时给的名字（分层方案 = 配方名）
+}
+
+// 20261109 ZJH CPK 统计 P3（设计「P3 定」origin）：对位工位（装配节拍来源，帧上的相机名是「装配节拍」、不是任何一台登记过的相机）的行
+// 按它拍照位置用的相机定来源——有一台真相机就是 camera（关了「模拟 / 回放也落盘」照样落库），全是模拟相机才是 sim，没有相机（位置全是图片）是 file
+TEST_CASE("CPK3 persist origin: an assembly station's rows follow its positions' cameras - any real camera makes them camera rows (stored with replay sources off), all simulated makes sim, none makes file") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    StorageConfig cfg = baseCfg();
+    cfg.bIncludeSimulated = false;   // 20261109 ZJH 关「模拟 / 回放也落盘」
+    PersistService ps(cfg, true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("配方甲"));
+    ps.noteCamera(QStringLiteral("Cam1"), false);   // 20261109 ZJH 真相机
+    ps.noteCamera(QStringLiteral("Sim1"), true);    // 20261109 ZJH 模拟相机
+    ps.noteStation(QStringLiteral("装配真"), false, {QStringLiteral("Sim1"), QStringLiteral("Cam1")});   // 20261109 ZJH 拍照位置一台模拟一台真
+    ps.noteStation(QStringLiteral("装配仿"), false, {QStringLiteral("Sim1")});                           // 20261109 ZJH 拍照位置全是模拟
+    ps.noteStation(QStringLiteral("装配图"), true, {});                                                  // 20261109 ZJH 拍照位置全是图片
+    ps.onRecord(makeRec(QStringLiteral("装配真"), QStringLiteral("装配节拍"), 1, true));
+    ps.onRecord(makeRec(QStringLiteral("装配仿"), QStringLiteral("装配节拍"), 2, true));
+    ps.onRecord(makeRec(QStringLiteral("装配图"), QStringLiteral("装配节拍"), 3, true));
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nRowsSubmitted >= 1; }, 10000), statusText(ps.status()));
+    StorageConfig cfgOn = cfg;
+    cfgOn.bIncludeSimulated = true;   // 20261109 ZJH 再打开：回放来源的行按 sim / file 记
+    ps.applyConfig(cfgOn, true);
+    ps.onRecord(makeRec(QStringLiteral("装配仿"), QStringLiteral("装配节拍"), 4, true));
+    ps.onRecord(makeRec(QStringLiteral("装配图"), QStringLiteral("装配节拍"), 5, true));
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nRowsSubmitted == 3; }, 10000), statusText(ps.status()));
+    ps.stop();
+    Reader rd(dbOf(tmp.path()));
+    CHECK(rd.scalar(QStringLiteral("SELECT origin FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("camera"));
+    CHECK(rd.scalar(QStringLiteral("SELECT COUNT(*) FROM runs WHERE run_seq IN (2, 3)")).toInt() == 0);   // 20261109 ZJH 关着时回放来源一行不写
+    CHECK(rd.scalar(QStringLiteral("SELECT origin FROM runs WHERE run_seq = 4")).toString() == QStringLiteral("sim"));
+    CHECK(rd.scalar(QStringLiteral("SELECT origin FROM runs WHERE run_seq = 5")).toString() == QStringLiteral("file"));
+}
+
 // 20260929 ZJH 16 位图（先红后绿）：出口在写之前按格式算好相对路径记进库——格式换成 png 必须在算路径之前定，
 // 否则库里记 .bmp、盘上是 .png，追溯时点开是空的（修之前更糟：bmp 写 16 位图直接失败）
 TEST_CASE("落盘出口 ⑨: 16 位图按 bmp 配置存 NG——库里的路径与盘上的文件都是 .png，读回来仍是 16 位") {

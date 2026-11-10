@@ -827,6 +827,77 @@ TEST_CASE("Q13c-T2 SolutionAssembler: changing expose marks after bindSolution s
     assembler.stopAll();
 }
 
+// 20261109 ZJH CPK 统计 P2（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §4「P2 定」）：工具字段只存被选进统计项的——
+// 没选时记录里没有；bindSolution 之后加一条工具字段统计项，同一个运行器（不重装）的选中组热换、下一件起记录带这个数；
+// 换成另一个字段：下一件起只带新的；在方案副本上改统计项不动运行器
+TEST_CASE("CPK2 SolutionAssembler: only selected tool fields are stored per part; changing the selection after bindSolution swaps the runner's snapshot without a rebuild and the next part has it") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.dFps = 50.0;
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+    Collector col;                                  // 20261109 ZJH 声明顺序同上一条用例：col 先于装配器，方案后于装配器
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeDefault();    // 20261109 ZJH 工位1 / Sim1 / Continuous / 模板（输出 width = 64、elapsedUs）
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    assembler.bindSolution(solution);
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE(waitCount(col, 2, 3000));
+    CHECK(col.at(0).mapVals.isEmpty());             // 20261109 ZJH 没选：记录里一个都没有（库不膨胀）
+    StationRunner* pRunnerBefore = assembler.runner(QStringLiteral("工位1"));
+    REQUIRE(pRunnerBefore);
+    CHECK(pRunnerBefore->selectedRecordValues().isEmpty());
+    CHECK(pRunnerBefore->fixedRecordValues().isEmpty());   // 20261109 ZJH 检测工位没有固定组（对位工位才有）
+    // 20261109 ZJH ① 选 模板 · width
+    CpkItem itWidth;
+    itWidth.strId = QStringLiteral("cW");
+    itWidth.eKind = CpkKind::ToolField;
+    itWidth.strNode = QStringLiteral("模板");
+    itWidth.strKey = QStringLiteral("width");
+    size_t nAtChange = col.count();
+    REQUIRE_MESSAGE(setCpkItems(solution, QStringLiteral("工位1"), {itWidth}, &strErr), strErr.toStdString());
+    StationRunner* pRunner = assembler.runner(QStringLiteral("工位1"));
+    CHECK(pRunner == pRunnerBefore);                // 20261109 ZJH 同一个运行器（没重装）
+    REQUIRE(pRunner->selectedRecordValues().size() == 1);
+    CHECK(pRunner->selectedRecordValues().at(0).strKey == QStringLiteral("模板.width"));
+    // 20261109 ZJH 按此刻的工位定义新建的运行器（重装 / 换型时）构造时就带着选中组，不靠谁记得注入
+    {
+        const StationRunner fresh(*solution.station(QStringLiteral("工位1")), templateRegistry());
+        REQUIRE(fresh.selectedRecordValues().size() == 1);
+        CHECK(fresh.selectedRecordValues().at(0) == (RecordValueSpec{QStringLiteral("模板.width"), QStringLiteral("模板"), QStringLiteral("width"), false}));
+    }
+    REQUIRE(waitCount(col, nAtChange + 3, 3000));
+    RunRecord rec = col.at(nAtChange + 1);          // 20261109 ZJH 改后第二条：开跑前快照一定已换
+    REQUIRE(rec.mapVals.size() == 1);
+    CHECK(rec.mapVals.value(QStringLiteral("模板.width")) == 64.0);
+    // 20261109 ZJH ② 方案副本上改统计项：副本发的通知装配器不认，运行器不动
+    Solution copy = solution;
+    CpkItem itElapsed = itWidth;
+    itElapsed.strId = QStringLiteral("cE");
+    itElapsed.strKey = QStringLiteral("elapsedUs");
+    REQUIRE(setCpkItems(copy, QStringLiteral("工位1"), {itElapsed}, &strErr));
+    REQUIRE(pRunner->selectedRecordValues().size() == 1);
+    CHECK(pRunner->selectedRecordValues().at(0).strKey == QStringLiteral("模板.width"));
+    // 20261109 ZJH ③ 换成 elapsedUs：下一件起只带新的
+    nAtChange = col.count();
+    REQUIRE(setCpkItems(solution, QStringLiteral("工位1"), {itElapsed}, &strErr));
+    CHECK(assembler.runner(QStringLiteral("工位1")) == pRunnerBefore);
+    REQUIRE(waitCount(col, nAtChange + 3, 3000));
+    rec = col.at(nAtChange + 1);
+    CHECK(rec.mapVals.contains(QStringLiteral("模板.elapsedUs")));
+    CHECK_FALSE(rec.mapVals.contains(QStringLiteral("模板.width")));
+    // 20261109 ZJH ④ 删光：下一件起又一个都没有
+    nAtChange = col.count();
+    REQUIRE(setCpkItems(solution, QStringLiteral("工位1"), {}, &strErr));
+    CHECK(pRunner->selectedRecordValues().isEmpty());
+    REQUIRE(waitCount(col, nAtChange + 3, 3000));
+    CHECK(col.at(nAtChange + 1).mapVals.isEmpty());
+    assembler.stopAll();
+}
+
 // 20261015 ZJH Q13c 评审 V54：远程工位上原有的开放项（手改文件）只删不加——方案放行、回调到装配器、本机没有它的运行器：不崩、什么都不做
 TEST_CASE("Q13c review SolutionAssembler: removing expose marks on a remote station reaches the assembler without a runner and does nothing") {
     REQUIRE(HalconEngine::init(nullptr));

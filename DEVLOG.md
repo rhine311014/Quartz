@@ -1,5 +1,19 @@
 # 开发记录
 
+## [2026-11-10]
+
+### 08:14 - 合入 ui-field-layout（旋转框 + CPK）
+- **修改文件**: `DEVLOG.md`（解冲突）；其余 ui-field-layout 92d9e911 带来的文件自动合并
+- **修改类型**: 修改
+- **修改内容**: 用户 11-10「提交并合并」：Mark 工具链本地提交 6e04bfd0 后，`--no-ff` 合入 ui-field-layout（含 ui-rotbox 模型框旋转 R1、CPK 统计第二到第四段）。只有 DEVLOG 11-09 段冲突，两边条目按时间倒序交错；TemplatePage / AsmWizardPage / main / TestAsmUi / 两份译文等自动合并，合后全目标构建与全量闸门再跑两遍
+- **关联功能**: 对位 Mark 工具链、模型框旋转、CPK 统计
+
+### 00:27 - CPK 统计第四段（导出 CSV）
+- **修改文件**: `src/00工程底座/CsvField.h/.cpp`（新增）、`00工程底座/CMakeLists.txt`、`src/10应用/存储/RecordExport.h/.cpp`、`src/09界面/统计/CpkExport.h/.cpp`（新增）、`统计/CpkStatsPage.h/.cpp`、`09界面/CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 统计页顶行「导出 CSV…」一次写两份：汇总（每项一行，数原样取表上那一次 computeCpk，不另算）与明细（一件一行的宽表，分穴的项展开成「项名#k」）。数据是点按钮那一刻页上的快照，按值拷进页上第二条后台线程；QSaveFile 明细先提交、成了再提交汇总，失败 / 退出都不留半截文件。没有件、查询在途、导出在途时置灰并悬停说原因。截断说明写在每行的「备注」列。csvField 从 10应用 下沉到 00工程底座（只此一份，老名字留转发）。界面场景 cpkp4 里几处取下标改成取值（行数不对时变红，不弹 Debug 断言框挂住）
+- **关联功能**: CPK 统计（统计页导出）
+
 ## [2026-11-09]
 
 ### 22:10 - 链条删除按钮改用图标
@@ -7,6 +21,18 @@
 - **修改类型**: 修改
 - **修改内容**: 闸门第一遍 4552 例两遍各红 1 例（P3-b「界面文字不放符号图标」）：链条芯片旁的删除按钮原来写「×」，改用 Lucide 的 x 图标（themedIcon(icons::kClose)）；规则用例与 ③ 页场景重跑绿
 - **关联功能**: 对位 Mark 工具链条
+
+### 21:52 - 合入模型框旋转（R1）
+- **修改文件**: `src/01视觉内核/abi/ModelBox.h`（新增）、`abi/CMakeLists.txt`、`取样/RoiBase.cpp`、`TouchObjects.cpp`、`src/06检测工具/02形状匹配/ShapeMatchParams.h/.cpp`、`ShapeMatchTool.h/.cpp`、`33灰度匹配/NccMatchParams.h/.cpp`、`NccMatchTool.h/.cpp`、`34形变匹配/DeformableMatchParams.h/.cpp`、`DeformableMatchTool.h/.cpp`、`06检测工具/README.md`、`src/09界面/模板制作/TemplateAuto.cpp`、`TemplateCandidate.h/.cpp`、`TemplatePage.h/.cpp`、`节点设置/ModelHealth.cpp`、`ModelSetup.cpp`、`NodeSetupWindow.cpp`、`TemplateArtifacts.cpp`、`TemplateList.cpp`、`运行画面/ViewGeometry.cpp`、`src/tests/TestModelBoxRotate.cpp`（新增）、`CMakeLists.txt`、`TestAsmUi.cpp`、`TestPropertyModel.cpp`、`TestShapeMatch.cpp`、`TestTemplateArtifacts.cpp`、`resources/i18n/tools_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-09 15:45「这个矩形不能旋转」（对位 ③ 产品 Mark 模板页）：轮廓 / 灰度 / 形变三种匹配的模型框能转，搜索框照旧轴向。另开工作树并行做（ui-rotbox f5886fda），这里 `--no-ff` 合入。模型框存 rect2 五键（row / col / phi / len1 / len2），老四键原样读写、转角 0 走老路 gen_rectangle1，老配方逐位不变；转了的框训练走 gen_rectangle2，参考点钉在框中心；手柄、摘要、体检、多模板清单、模板窗格都认转框
+- **关联功能**: 模板页、三种匹配工具
+
+### 21:47 - CPK 统计第三段（统计页与班次）
+- **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`、`src/07适配层/AppSettings.h/.cpp`、`src/09界面/CMakeLists.txt`、`主题/IconNames.h`、`系统页/SystemSettingsPage.h/.cpp`、`统计/CpkStatsPage.h/.cpp`（新增）、`CpkShifts.h/.cpp`（新增）、`CpkHistogram.h/.cpp`（新增）、`CpkPanel.h/.cpp`、`CpkStats.h`、`CpkStore.h/.cpp`、`运行画面/RunWindow.h/.cpp`、`TopBar.h/.cpp`、`src/10应用/AssemblyAssembler.cpp`、`SolutionAssembler.h/.cpp`、`main.cpp`、`存储/CpkRecords.cpp`、`PersistService.cpp`、`src/tests/TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`TestCpk.cpp`、`TestCpkRecords.cpp`、`TestPersistService.cpp`、`TestUiDesignerUi.cpp`、`resources/icons/chart-column.svg`（新增）、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 顶栏加「统计」入口（只留图标、两态都露），开主窗口里的统计页（与系统设置页同挂法、只藏不换父、两页互斥）：左栏按时间段（今天 / 本班 / 昨天 / 近 7 天 / 自定义）、班次、配方、工位、统计项筛；右边 13 列汇总表（复用 computeCpk）、直方图（Sturges 分箱，叠正态曲线与 USL / LSL / 均值线）、单值图 / 移动极差图（复用 SpcChart）、第三份 CPK 设置。查询直接读库、在页自己的后台线程跑，换筛选作废在途那次；截断、没件、没填规格、工具字段从几点起才有数据都有提示。三份设置改的是同一份数据、改完互相同步；统计页上那份生产态也进撤销栈，撤销闸只放行「只差 CPK 两键」的那一步并核「改参数」权限。页签「设置…」改成开统计页。班次一到三班存机台设置（系统页「常规」可改、可跨零点），页签范围加「本班」。对位工位行原来一律记 origin=file，现在按拍照位置用的相机补登，有真相机就记 camera
+- **关联功能**: 生产画面顶栏、统计页、系统页常规、记录库落盘来源
 
 ### 21:10 - Mark 工具链变异补漏
 - **修改文件**: `src/tests/TestMarkPick.cpp`、`TestAsmMarkChain.cpp`、`TestAsmTrunk.cpp`、`TestSolutionAssemblerAlign.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`、`tools_en.ts`
@@ -25,6 +51,12 @@
 - **修改类型**: 新增
 - **修改内容**: 用户 11-09「海康对位能组合不同算法工具再选数据对位，我们现在只能选一个固定工具」→ 拍板跟方案、摆法 A、首批工具全上、标定点也做。① 新插件「Mark 取数」：点按点（匹配 / 圆心 / 矩形 / 顶点 / 斑 / 交点、卡尺边对中点、线段中点）或按坐标（X、Y 各取一个字段），角度不要 / 取某工具角度（angle、phi 取反，dir 原样）/ 两点连线，统一成对位口径（顺时针为正）出 x / y / angle / found；上游没找到（found 假、个数 0、自己判 NG、NaN）不拿残留值、点名那个工具；五个参数全是引用（连线键，随方案、改名跟着改）。② 端口：位置工位里有固定名「Mark 取数」就读它（老方案没有它照旧读 Mark，存盘逐字节不变），取数没跑到按执行顺序追到链上第一个失败的工具；对位失败的说明把每个位置的原因带上（原来只写「目标1没有定位成功」）。③ 装配层纯逻辑 AsmMarkChain：十种可加工具（找线、交点 / 中点、找圆、找矩形、找顶点、Blob、三种二次匹配、卡尺），加在链尾（第一次加一并建取数，缺省读 Mark、结果不变）、删工具前后接上并把引用退回 Mark、删光取数跟着删、设取数只认链上工具与它出的字段、设交点（两线交点 / 两点中点，线 / 点按工具定）、换定位方式时取数里 Mark 的角度字段跟着换。④ 编辑器四个操作（整段换流程、一步撤销、运行欠一次重装）；③ 产品 Mark / ② 标定页开着的卡下面一条「Mark 工具链」：芯片（点了模板页就地调它）、「+ 加工具」、取数一行（点 / 按坐标、角度 / 两点连线）、交点一行；卡上写组合；标定卡链头不是匹配不能加；链上二次匹配没训卡上算没训。⑤ 模板页把链上工具与取数列成条目（拟合直线 / 卡尺就地调框，几何运算 / 取数只看结果、框按钮灰着）
 - **关联功能**: 对位工位 ③ 产品 Mark、② 标定、位置端口、模板页
+
+### 19:20 - CPK 统计第二段（对位与工具字段落盘）
+- **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`、`RunRecord.h`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`装配/AsmTrunk.h/.cpp`、`src/07适配层/RecordView.h`、`SignalBridge.cpp`、`src/09界面/统计/CpkPanel.cpp`、`CpkSettingsPanel.h/.cpp`、`CpkStats.h/.cpp`、`CpkStore.h/.cpp`、`src/09界面/装配/AsmWizardPage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/AssemblyAssembler.cpp`、`SolutionAssembler.cpp`、`存储/CpkRecords.h/.cpp`、`PersistService.cpp`、`RecordStore.h/.cpp`、`src/tests/TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`TestCpk.cpp`、`TestCpkRecords.cpp`、`TestPersistService.cpp`、`TestRecordStore.cpp`、`TestSignalBridge.cpp`、`TestSolutionAssembler.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 记录库 schema 2 加 vals 列（老库幂等补列）；工位线程在判定定了之后从结果表抄这一件要存的数进 RunRecord::mapVals（对位工位固定一组：产品偏差 P、复检偏差、贴合残差；检测工位只抄被选进统计项的工具字段，选中集合原子换、改了不重装、下一件生效），随记录进库与界面桥；统计项三类分发（检查项 / 工具字段 / 对位结果）；读库可按配方筛（核实 recipe 列即配方名，不另加列）；对位工位的 CPK 设置挂在六步页 ④ 页底；回填与来件按（墙钟, 运行序号）去重，交界不丢不重
+- **关联功能**: 统计、记录库、对位六步页
 
 ### 19:12 - 对位 Mark 工具组合设计草案
 - **修改文件**: `docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md`（新增）

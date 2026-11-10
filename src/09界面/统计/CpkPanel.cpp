@@ -9,6 +9,7 @@
 #include <QBrush>             // 20261109 ZJH 行的字色读回
 #include <QComboBox>
 #include <QCoreApplication>   // 20261109 ZJH 匿名空间里的帮手函数用 translate
+#include <QDateTime>          // 20261109 ZJH P2：工具字段从几点起有数据
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -19,6 +20,7 @@
 #include <QStackedWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <algorithm>          // 20261109 ZJH P3：std::max（按种类找下拉项）
 
 namespace quartz::ui {
 
@@ -51,7 +53,8 @@ CpkPanel::CpkPanel(CpkStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     m_pRange->setObjectName(QStringLiteral("cpkRange"));            // 20261109 ZJH 用例按名字找
     m_pRange->addItem(tr("最近 N 件"), static_cast<int>(CpkRange::Kind::LastN));   // 20261109 ZJH 第 0 项：最近 N 件
     m_pRange->addItem(tr("今天"), static_cast<int>(CpkRange::Kind::Today));        // 20261109 ZJH 第 1 项：今天（本地零点起）
-    m_pRange->setToolTip(tr("统计哪一段：最近 N 件，或今天零点以来"));               // 20261109 ZJH 悬停说明
+    m_pRange->addItem(tr("本班"), static_cast<int>(CpkRange::Kind::Shift));        // 20261109 ZJH P3 第 2 项：本班（此刻这一班开始以来；班次在系统设置「常规」里设）
+    m_pRange->setToolTip(tr("统计哪一段：最近 N 件、今天零点以来，或本班（班次在系统设置「常规」里设）"));   // 20261109 ZJH 悬停说明
     pTop->addWidget(m_pRange);                                      // 20261109 ZJH 放进顶行
     m_pLastN = new QSpinBox(this);                                  // 20261109 ZJH N
     m_pLastN->setObjectName(QStringLiteral("cpkLastN"));            // 20261109 ZJH 用例按名字找
@@ -64,7 +67,8 @@ CpkPanel::CpkPanel(CpkStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     pTop->addStretch(1);                                            // 20261109 ZJH 余宽推开
     m_pBtnSettings = new QPushButton(tr("设置…"), this);            // 20261109 ZJH 「设置…」
     m_pBtnSettings->setObjectName(QStringLiteral("cpkSettings"));   // 20261109 ZJH 用例按名字找
-    m_pBtnSettings->setToolTip(tr("统计哪几项、本配方的规格与门槛：进调机态，在检测工位「判定」页下面改"));   // 20261109 ZJH 悬停说去哪
+    // 20261109 ZJH 悬停说去哪（P2：对位工位挂在「④ 闭环试对」页下面；P3：改成开统计页，不进调机态）
+    m_pBtnSettings->setToolTip(tr("统计哪几项、本配方的规格与门槛：开统计页改（不用进调机态）；调机态检测工位「判定」页、对位工位「④ 闭环试对」页下面也能改"));
     pTop->addWidget(m_pBtnSettings);                                // 20261109 ZJH 右上
     pLay->addLayout(pTop);                                          // 20261109 ZJH 顶行在最上
     m_pNote = new QLabel(this);                                     // 20261109 ZJH 状态小字
@@ -91,7 +95,9 @@ CpkPanel::CpkPanel(CpkStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     m_pTable->setColumnHidden(static_cast<int>(Column::Station), true);   // 20261109 ZJH 工位列先藏（多工位才露）
     m_pStack->addWidget(m_pTable);                                  // 20261109 ZJH 第 0 页：表
     m_pEmpty = new EmptyState(m_pStack);                            // 20261109 ZJH 空状态
-    m_pEmpty->setContent(QString::fromLatin1(icons::kTable), tr("还没有统计项"), tr("在调机态检测工位「判定」页下面的「CPK 统计项」里添加"));   // 20261109 ZJH 说去哪加
+    // 20261109 ZJH 说去哪加（P2：对位工位在「④ 闭环试对」页下面）
+    // 20261109 ZJH P3：先说统计页（右上「设置…」就去那里），调机态那两处照旧能加
+    m_pEmpty->setContent(QString::fromLatin1(icons::kTable), tr("还没有统计项"), tr("点右上「设置…」在统计页里添加（调机态检测工位「判定」页、对位工位「④ 闭环试对」页下面也能加）"));
     m_pStack->addWidget(m_pEmpty);                                  // 20261109 ZJH 第 1 页：空状态
     pLay->addWidget(m_pStack, 1);                                   // 20261109 ZJH 吃满余下高度
 
@@ -114,7 +120,7 @@ CpkPanel::CpkPanel(CpkStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
     if (m_pStore) {   // 20261109 ZJH 下拉与 N 按数据层此刻的范围摆（不回发）
         const QSignalBlocker b1(m_pRange);   // 20261109 ZJH 摆的时候不回发
         const QSignalBlocker b2(m_pLastN);   // 20261109 ZJH 同上
-        m_pRange->setCurrentIndex(m_pStore->range().eKind == CpkRange::Kind::Today ? 1 : 0);   // 20261109 ZJH 范围
+        m_pRange->setCurrentIndex(std::max(0, m_pRange->findData(static_cast<int>(m_pStore->range().eKind))));   // 20261109 ZJH 范围（P3：按种类找，不按下标猜）
         m_pLastN->setValue(m_pStore->range().nLastN);   // 20261109 ZJH N
     }
     m_pLastN->setVisible(m_pRange->currentIndex() == 0);   // 20261109 ZJH 「今天」时不露 N
@@ -123,10 +129,10 @@ CpkPanel::CpkPanel(CpkStore* pStore, QWidget* pParent) : QWidget(pParent), m_pSt
 
 // 20261109 ZJH 范围交给数据层
 void CpkPanel::applyRange() {
-    m_pLastN->setVisible(m_pRange->currentIndex() == 0);   // 20261109 ZJH 「今天」时不露 N
+    m_pLastN->setVisible(m_pRange->currentIndex() == 0);   // 20261109 ZJH 「今天」「本班」时不露 N
     if (!m_pStore) return;                                 // 20261109 ZJH 数据层没了
     CpkRange r;                                            // 20261109 ZJH 新范围
-    r.eKind = m_pRange->currentIndex() == 1 ? CpkRange::Kind::Today : CpkRange::Kind::LastN;   // 20261109 ZJH 下拉的选项
+    r.eKind = static_cast<CpkRange::Kind>(m_pRange->currentData().toInt());   // 20261109 ZJH 下拉的选项（P3：按数据认种类：最近 N 件 / 今天 / 本班）
     r.nLastN = m_pLastN->value();                          // 20261109 ZJH N
     m_pStore->setRange(r);                                 // 20261109 ZJH 交给数据层（变了才重查、发 changed）
 }
@@ -147,22 +153,28 @@ void CpkPanel::refresh() {
         const bool bHasData = r.n > 0;                      // 20261109 ZJH 有没有值
         QString strName = row.item.displayName();           // 20261109 ZJH 统计项名
         if (!row.item.strUnit.isEmpty()) strName += QStringLiteral(" (") + row.item.strUnit + QLatin1Char(')');   // 20261109 ZJH 带单位
+        // 20261109 ZJH P2：工具字段只存选进来之后的件——还没有数据时状态写「从 HH:MM 起有数据」（不让人以为库里该有却读不到）
+        const bool bFieldSince = row.item.eKind == vision::CpkKind::ToolField && row.item.nSinceMs > 0;   // 20261109 ZJH 工具字段且知道从几点起
+        const QString strSince = bFieldSince ? QDateTime::fromMSecsSinceEpoch(row.item.nSinceMs).toString(QStringLiteral("HH:mm")) : QString();   // 20261109 ZJH 几点起
+        const QString strStatus = (r.eStatus == CpkStatus::NoData && bFieldSince) ? tr("从 %1 起有数据").arg(strSince) : cpkStatusText(r.eStatus);   // 20261109 ZJH 状态格的字
         // 20261109 ZJH 八格的字（没有值的数字格写「—」）
         const QStringList lstText{row.item.strStation, strName, QString::number(r.n),
                                   bHasData ? numText(r.dMean) : QStringLiteral("—"),
                                   r.n >= 2 ? numText(r.dSigmaWithin) : QStringLiteral("—"),
-                                  indexText(r.bHasCpk, r.dCpk), indexText(r.bHasPpk, r.dPpk), cpkStatusText(r.eStatus)};
+                                  indexText(r.bHasCpk, r.dCpk), indexText(r.bHasPpk, r.dPpk), strStatus};
         // 20261109 ZJH 这一行的字色：低于门槛 NG 色、样本少次要字色、规格无效琥珀；别的跟主题缺省
         QColor col;   // 20261109 ZJH 无效色 = 不设
         if (r.eStatus == CpkStatus::BelowTarget) col = t.colorNgText;        // 20261109 ZJH 标红
         else if (r.eStatus == CpkStatus::FewSamples) col = t.colorTextDim;  // 20261109 ZJH 灰色（不标红）
         else if (r.eStatus == CpkStatus::BadSpec) col = t.colorWarnText;    // 20261109 ZJH 规格无效：提示色
         // 20261109 ZJH 悬停：整体 σ、Cp、Pp、最小 / 最大、超规格数、规格与门槛（现场抄数在这里）
-        const QString strTip = tr("Cp %1 · Pp %2 · 整体 σ %3\n最小 %4 · 最大 %5 · 超规格 %6\n规格 [%7, %8] · 门槛 %9")
-                                   .arg(indexText(r.bHasCp, r.dCp), indexText(r.bHasPp, r.dPp), r.n >= 2 ? numText(r.dSigmaOverall) : QStringLiteral("—"),
-                                        bHasData ? numText(r.dMin) : QStringLiteral("—"), bHasData ? numText(r.dMax) : QStringLiteral("—"))
-                                   .arg(r.nOutOfSpec)
-                                   .arg(specSideText(row.spec.hasLsl(), row.spec.dLsl), specSideText(row.spec.hasUsl(), row.spec.dUsl), QString::number(row.spec.dTarget, 'f', 2));
+        QString strTip = tr("Cp %1 · Pp %2 · 整体 σ %3\n最小 %4 · 最大 %5 · 超规格 %6\n规格 [%7, %8] · 门槛 %9")
+                             .arg(indexText(r.bHasCp, r.dCp), indexText(r.bHasPp, r.dPp), r.n >= 2 ? numText(r.dSigmaOverall) : QStringLiteral("—"),
+                                  bHasData ? numText(r.dMin) : QStringLiteral("—"), bHasData ? numText(r.dMax) : QStringLiteral("—"))
+                             .arg(r.nOutOfSpec)
+                             .arg(specSideText(row.spec.hasLsl(), row.spec.dLsl), specSideText(row.spec.hasUsl(), row.spec.dUsl), QString::number(row.spec.dTarget, 'f', 2));
+        // 20261109 ZJH P2：工具字段在悬停末尾补一句从几点起有数据（日期也带上：跨天看得出）
+        if (bFieldSince) strTip += QLatin1Char('\n') + tr("工具输出：从 %1 起有数据").arg(QDateTime::fromMSecsSinceEpoch(row.item.nSinceMs).toString(QStringLiteral("MM-dd HH:mm")));
         for (int c = 0; c < kColCount; ++c) {               // 20261109 ZJH 逐格
             QTableWidgetItem* pItem = m_pTable->item(i, c);   // 20261109 ZJH 已有的格子
             if (!pItem) {                                   // 20261109 ZJH 没有：建一个
@@ -180,9 +192,15 @@ void CpkPanel::refresh() {
     if (nKeep >= 0 && nKeep < m_pTable->rowCount()) m_pTable->setCurrentCell(nKeep, static_cast<int>(Column::Item));   // 20261109 ZJH 选回原来那一行
     // 20261109 ZJH 状态小字：读库中 / 出错 / 截断（都没有就藏起）
     QString strNote;   // 20261109 ZJH 要说的
-    if (m_pStore->loading()) strNote = tr("正在读记录库…");   // 20261109 ZJH 回填中
-    else if (!m_pStore->lastError().isEmpty()) strNote = tr("记录库读不了：%1（只统计开着这一页以后来的件）").arg(m_pStore->lastError());   // 20261109 ZJH 出错
-    else if (m_pStore->truncated()) strNote = tr("超过 %1 件：只统计了最近的 %1 件").arg(kCpkMaxRows);   // 20261109 ZJH 截断
+    // 20261109 ZJH P3：范围是「本班」时先说是哪一班（没在任何一班也说清，免得以为表空是坏了）
+    if (m_pStore->range().eKind == CpkRange::Kind::Shift) {
+        const int nShift = m_pStore->currentShift();   // 20261109 ZJH 此刻那一班
+        strNote = nShift >= 0 ? tr("本班：%1").arg(cpkShiftText(m_pStore->shifts().at(nShift))) : tr("此刻不在任何一班（班次在系统设置「常规」里设）");
+    }
+    auto fnAdd = [&strNote](const QString& s) { strNote = strNote.isEmpty() ? s : strNote + QStringLiteral(" · ") + s; };   // 20261109 ZJH 接在后面
+    if (m_pStore->loading()) fnAdd(tr("正在读记录库…"));   // 20261109 ZJH 回填中
+    else if (!m_pStore->lastError().isEmpty()) fnAdd(tr("记录库读不了：%1（只统计开着这一页以后来的件）").arg(m_pStore->lastError()));   // 20261109 ZJH 出错
+    else if (m_pStore->truncated()) fnAdd(tr("超过 %1 件：只统计了最近的 %1 件").arg(kCpkMaxRows));   // 20261109 ZJH 截断
     m_pNote->setText(strNote);                 // 20261109 ZJH 字
     m_pNote->setToolTip(strNote);              // 20261109 ZJH 截断时悬停看全
     m_pNote->setVisible(!strNote.isEmpty());   // 20261109 ZJH 有话才露

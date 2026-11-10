@@ -193,6 +193,11 @@
 #include "CpkStore.h"            // 20261109 ZJH CPK P1：喂件（场景 cpkp1）
 #include "CpkPanel.h"            // 20261109 ZJH CPK P1 被测：右栏页签「CPK」（场景 cpkp1）
 #include "CpkSettingsPanel.h"    // 20261109 ZJH CPK P1 被测：CPK 设置（场景 cpkp1）
+#include "CpkHistogram.h"        // 20261109 ZJH CPK P3：直方图与纯函数对账（场景 cpkp3）
+#include "CpkShifts.h"           // 20261109 ZJH CPK P3：班次（场景 cpkp3）
+#include "CpkStatsPage.h"        // 20261109 ZJH CPK P3 被测：独立统计页（场景 cpkp3）
+#include "CpkExport.h"           // 20261109 ZJH CPK P4：导出的表头 / 明细路径（场景 cpkp4 读回比对）
+#include <QTimeEdit>             // 20261109 ZJH CPK P3：系统页的班次起止（场景 cpkp3）
 #include <cmath>                 // 20261104 ZJH P3d：std::abs
 #include <QGridLayout>           // 20261104 ZJH P3d：中央区网格（判定页摆在哪一格）
 #include <QAbstractButton>
@@ -4948,7 +4953,7 @@ int scenarioTopBarP3c() {
     const QList<QFrame*> lstSeps = pBar->findChildren<QFrame*>(QStringLiteral("tbSep"));
     expect(lstSeps.size() == 4, "the top bar has four group separators", QString::number(lstSeps.size()));
     // ---- ② 只留图标的按钮 ----
-    for (const char* szName : {"tbUndo", "tbRedo", "tbRecipeManage", "tbLogin", "tbSettings", "tbTheme", "tbExit"}) {
+    for (const char* szName : {"tbUndo", "tbRedo", "tbRecipeManage", "tbLogin", "tbSettings", "tbTheme", "tbExit", "tbStats"}) {   // 20261109 ZJH CPK P3：「统计」同样只留图标
         auto* pB = pBar->findChild<QPushButton*>(QString::fromLatin1(szName));
         expect(pB != nullptr, "icon-only button exists", QString::fromLatin1(szName));
         if (!pB) continue;
@@ -9408,7 +9413,7 @@ int scenarioDesignerGrid(const QString& strRoot) {
 // 方案 S1 带一条检查项统计项（找圆 · 直径）+ 本配方规格 [9.5, 10.5] → 生产出厂右栏页签最后一页是「CPK」→ 喂 40 件 →
 // 那一行 n / 均值 / Cpk / Ppk 与纯函数 computeCpk 逐项一致、Cpk 低于门槛是主题的 NG 色；调机态在设置页改 USL → 页签当场重算、不红了；
 // 撤销一步 → 规格回原值、页签跟着回、又红；重做再来；从候选里加一条（样本少灰色）、删掉再撤回；「最近 N 件」改 20 → 只剩 20 件；
-// 生产态点「设置…」→ 进调机态
+// 生产态点「设置…」→ 进调机态（20261109 ZJH P3：改成开统计页、选这一行的工位、展开页上的 CPK 统计项，不进调机态）
 // ============================================================================
 namespace {
 // 20261109 ZJH 一件：找圆 · 直径 = dDiameter、卡尺 · 宽度 = dWidth
@@ -9547,13 +9552,523 @@ int scenarioCpkP1() {
     pPanel->lastNSpin()->setValue(20);
     pump(50);
     expect(pPanel->cellText(0, CpkPanel::Column::N) == QStringLiteral("20"), "last 20 parts", pPanel->cellText(0, CpkPanel::Column::N));
-    // ---- ⑦ 生产态点「设置…」：进调机态 ----
+    // ---- ⑦ 生产态点「设置…」：20261109 ZJH P3 起开统计页（不进调机态）、选这一行的工位、展开页上的 CPK 统计项 ----
     AppMode::instance().setMode(AppMode::Mode::Run);
     pump(150);
     expect(pSide->isVisible() && pSide->isAncestorOf(pPanel), "back in production the tab holds the cpk panel again");
     pPanel->settingsButton()->click();
     pump(300);
-    expect(AppMode::instance().mode() == AppMode::Mode::Setup, "settings... enters setup mode");
+    CpkStatsPage* pStats = pWin->cpkStatsPage();
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "settings... stays in production (P3: the stats page, no setup gate)");
+    expect(pStats && pWin->cpkStatsPageOpen() && pStats->isVisible() && !pWin->panelHost()->isVisible(), "settings... opens the stats page over the panel area");
+    expect(pStats && pStats->station() == QStringLiteral("S1") && pStats->settingsPanel()->station() == QStringLiteral("S1"), "the stats page is on the row's station",
+           pStats ? pStats->station() : QString());
+    expect(pStats && pStats->settingsPanel()->expanded() && pStats->settingsPanel()->isVisible() && pStats->settingsPanel()->rowCount() == 2,
+           "the CPK items on the stats page are expanded with the station's two items");
+    return g_nFails;
+}
+
+// ============================================================================
+// 20261109 ZJH CPK 统计 P3 场景 cpkp3（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5「P3 定」）：
+// 假钟 11-10 03:30（11-09 开的夜班里），假库 60 件（11-09 04:00 起每 30 分钟一件，前 40 件配方甲、后 20 件配方乙）。
+// ① 顶栏「统计」开页：生产态、盖住面板区、工位 S1、今天 → 读库请求的时刻段 / 工位 / 配方对，表里 n 与按同样条件从「库」里挑的件数一致、Cpk 与纯函数一致，未填规格有提示；
+// ② 近 7 天 + 白班 + 配方甲 → 请求与班次筛对，n 只数白班；③ 直方图与纯函数（Sturges、均值、σ）一致、规格线对；单值图限线按这段数据算；
+// ④ 生产态在统计页改 USL → 当场重算（不重查），页上撤销一步回原值、判定页底那份同步，重做再来；生产态撤不了别的步；
+// ⑤ 截断 / 没有件 / 从几点起才有数据的提示；⑥ 系统页改三班 → 设置里存上、统计页班次下拉与页签「本班」按新表；⑦ 页签「本班」；⑧「返回」露回面板区
+// ============================================================================
+namespace {
+// 20261109 ZJH 本地时刻 → 墙钟毫秒
+qint64 p3At(int nM, int nD, int nH, int nMin) { return QDateTime(QDate(2026, nM, nD), QTime(nH, nMin)).toMSecsSinceEpoch(); }
+// 20261109 ZJH 假库：60 件，按请求的时刻段（两端都含）与配方挑，值与请求的统计项平行（找圆 · 直径 → 直径、卡尺 · 宽度 → 宽度、别的没有）
+struct P3FakeDb {
+    QMutex m;                            // 20261109 ZJH 读库在后台线程，界面线程读请求
+    QVector<CpkFetchRequest> vecReqs;    // 20261109 ZJH 收到的请求
+    std::atomic_bool bTruncate{false};   // 20261109 ZJH 下一次回「截断了」
+    static qint64 tsOf(int n) { return p3At(11, 9, 4, 0) + 1800000LL * n; }   // 20261109 ZJH 第 n 件的时刻
+    static double diaOf(int n) { return 10.0 + ((n * 7) % 11 - 5) * 0.03; }   // 20261109 ZJH 第 n 件的直径
+    static QString recipeOf(int n) { return n < 40 ? QStringLiteral("配方甲") : QStringLiteral("配方乙"); }   // 20261109 ZJH 第 n 件的配方
+    CpkFetchResult fetch(const CpkFetchRequest& req) {
+        {
+            QMutexLocker l(&m);
+            vecReqs << req;
+        }
+        CpkFetchResult res;
+        res.bOk = true;
+        res.bTruncated = bTruncate.exchange(false);
+        for (int n = 0; n < 60; ++n) {   // 20261109 ZJH 时间升序
+            if ((req.nFromMs > 0 && tsOf(n) < req.nFromMs) || (req.nToMs > 0 && tsOf(n) > req.nToMs)) continue;
+            if (!req.strRecipe.isEmpty() && recipeOf(n) != req.strRecipe) continue;
+            CpkPart p;
+            p.nTsMs = tsOf(n);
+            p.nRunSeq = static_cast<quint64>(n + 1);
+            p.nPartNo = static_cast<quint64>(n + 1);
+            p.bOk = true;
+            p.strRecipe = recipeOf(n);
+            for (const qv::CpkItem& it : req.vecItems) {
+                if (it.strKey == QStringLiteral("直径")) p.vecValues << QVector<double>{diaOf(n)};
+                else if (it.strKey == QStringLiteral("宽度")) p.vecValues << QVector<double>{2.0 + 0.01 * (n % 5)};
+                else p.vecValues << QVector<double>();
+            }
+            res.vecParts << p;
+        }
+        return res;
+    }
+    CpkFetchRequest last() {
+        QMutexLocker l(&m);
+        return vecReqs.isEmpty() ? CpkFetchRequest() : vecReqs.last();
+    }
+};
+// 20261109 ZJH 按同样条件从「库」里挑直径（时刻段两端都含、配方、班次）
+QVector<double> p3Expected(qint64 nFrom, qint64 nTo, const QString& strRecipe, const CpkShiftTable& shifts, int nShift) {
+    QVector<double> vec;
+    for (int n = 0; n < 60; ++n) {
+        const qint64 nTs = P3FakeDb::tsOf(n);
+        if (nTs < nFrom || nTs > nTo) continue;
+        if (!strRecipe.isEmpty() && P3FakeDb::recipeOf(n) != strRecipe) continue;
+        if (nShift >= 0 && cpkShiftAt(shifts, nTs) != nShift) continue;
+        vec << P3FakeDb::diaOf(n);
+    }
+    return vec;
+}
+// 20261109 ZJH 等统计页的查询了结
+bool p3WaitPage(CpkStatsPage* pPage) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 5000) {
+        pump(20);
+        if (pPage->idle()) return true;
+    }
+    return pPage->idle();
+}
+}   // namespace
+
+int scenarioCpkP3() {
+    auto* pRig = new DesignUiRig();   // 20261109 ZJH 故意不释放（进程收尾一把杀）
+    const qint64 nNow = p3At(11, 10, 3, 30);   // 20261109 ZJH 假钟：11-09 开的夜班里
+    // 20261109 ZJH 方案：S1 三条统计项——找圆 · 直径（规格 [9.5, 10.5]）、卡尺 · 宽度（未填规格）、工具字段 测宽.width（11-09 12:00 起才存）；S2 没有
+    const auto fnCpk = [](qv::Solution& sol) {
+        qv::CpkItem a;
+        a.strId = QStringLiteral("cA");
+        a.eKind = qv::CpkKind::CheckItem;
+        a.strNode = QStringLiteral("找圆");
+        a.strKey = QStringLiteral("直径");
+        a.strUnit = QStringLiteral("mm");
+        qv::CpkItem b = a;
+        b.strId = QStringLiteral("cB");
+        b.strNode = QStringLiteral("卡尺");
+        b.strKey = QStringLiteral("宽度");
+        qv::CpkItem f = a;
+        f.strId = QStringLiteral("cF");
+        f.eKind = qv::CpkKind::ToolField;
+        f.strNode = QStringLiteral("测宽");
+        f.strKey = QStringLiteral("width");
+        f.nSinceMs = p3At(11, 9, 12, 0);
+        QString strErr;
+        qv::setCpkItems(sol, QStringLiteral("S1"), {a, b, f}, &strErr);
+        qv::CpkSpecMap m;
+        qv::CpkSpec s;
+        s.dLsl = 9.5;
+        s.dUsl = 10.5;
+        m.insert(QStringLiteral("cA"), s);
+        qv::setCpkSpecs(sol, m);
+    };
+    expect(pRig->setUp(false, QString(), fnCpk), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261109 ZJH 工程师：改规格要「改参数」、改班次要「系统设置」
+    pWin->setUiDoc(UiDoc());   // 20261109 ZJH 检测出厂（右栏页签）
+    pump(200);
+    auto* pDb = new P3FakeDb();   // 20261109 ZJH 不释放（后台线程可能还拿着它）
+    pWin->cpkStore()->setClockFn([nNow] { return nNow; });
+    pWin->cpkStore()->setFetchFn([pDb](const CpkFetchRequest& req, const std::atomic_bool&) { return pDb->fetch(req); });
+    {   // 20261109 ZJH 页签的回填先了结（不然它的请求可能排在统计页的后面，「最后一次请求」就不是统计页的）
+        QElapsedTimer tStore;
+        tStore.start();
+        while (!pWin->cpkStore()->idle() && tStore.elapsed() < 5000) pump(20);
+    }
+    CpkStatsPage* pPage = pWin->cpkStatsPage();
+    auto* pBar = pWin->findChild<TopBar*>();
+    expect(pPage && pBar && pBar->statsButton() && pBar->statsButton()->isVisible(), "stats page and the top bar entry exist");
+    if (!pPage || !pBar || !pBar->statsButton()) return g_nFails;
+    pPage->setClockFn([nNow] { return nNow; });
+    const qv::CpkSpec spec0 = qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA"));   // 20261109 ZJH 原规格
+    // ---- ① 顶栏「统计」：生产态开页，今天，S1 ----
+    pBar->statsButton()->click();
+    pump(100);
+    expect(p3WaitPage(pPage), "the first query finishes");
+    expect(AppMode::instance().mode() == AppMode::Mode::Run && pWin->cpkStatsPageOpen() && pPage->isVisible() && !pWin->panelHost()->isVisible(),
+           "the stats page opens over the panel area in production");
+    expect(pPage->station() == QStringLiteral("S1"), "the first station with items is picked", pPage->station());
+    CpkFetchRequest req = pDb->last();
+    expect(req.strStation == QStringLiteral("S1") && req.nFromMs == p3At(11, 10, 0, 0) && req.nToMs == nNow && req.strRecipe.isEmpty() && req.vecItems.size() == 3
+               && req.nMaxRows == kCpkMaxRows,
+           "today: the fetch asks S1 from midnight to now, all recipes, the three items",
+           QStringLiteral("%1 %2 %3 %4 %5").arg(req.strStation).arg(req.nFromMs).arg(req.nToMs).arg(req.strRecipe).arg(req.vecItems.size()));
+    QVector<double> vecVals = p3Expected(p3At(11, 10, 0, 0), nNow, QString(), cpkDefaultShifts(), -1);
+    CpkResult r = computeCpk(vecVals, spec0);
+    expect(pPage->rowCount() == 3 && pPage->cellText(0, CpkStatsPage::Column::N) == QString::number(vecVals.size()) && vecVals.size() == 8,
+           "today: n equals the parts picked from the database by the same filter", pPage->cellText(0, CpkStatsPage::Column::N));
+    expect(pPage->cellText(0, CpkStatsPage::Column::Cpk) == QString::number(r.dCpk, 'f', 2) && pPage->cellText(0, CpkStatsPage::Column::Ppk) == QString::number(r.dPpk, 'f', 2)
+               && pPage->cellText(0, CpkStatsPage::Column::SigmaOverall) == QString::number(r.dSigmaOverall, 'g', 6),
+           "today: Cpk / Ppk / overall sigma equal the pure function", pPage->cellText(0, CpkStatsPage::Column::Cpk));
+    expect(pPage->cellText(1, CpkStatsPage::Column::Status) == QStringLiteral("未填规格") && pPage->noteText().contains(QStringLiteral("未填规格")),
+           "an item without a spec says so in the row and the note", pPage->noteText());
+    expect(!pPage->noteText().contains(QStringLiteral("起才有数据")), "today starts after the tool field was added: no since note", pPage->noteText());
+    // ---- ② 近 7 天 + 白班 + 配方甲 ----
+    pPage->periodCombo()->setCurrentIndex(pPage->periodCombo()->findData(static_cast<int>(CpkPeriod::Last7Days)));
+    expect(p3WaitPage(pPage), "last 7 days query finishes");
+    expect(pPage->noteText().contains(QStringLiteral("从 11-09 12:00 起才有数据")), "the tool field says from when it has data", pPage->noteText());
+    pPage->shiftCombo()->setCurrentIndex(pPage->shiftCombo()->findData(0));
+    expect(p3WaitPage(pPage), "day shift query finishes");
+    const int nRecipeIdx = pPage->recipeCombo()->findData(QStringLiteral("配方甲"));
+    expect(nRecipeIdx > 0 && pPage->recipeCombo()->findData(QStringLiteral("配方乙")) > 0, "recipes read from the database are offered",
+           QString::number(pPage->recipeCombo()->count()));
+    pPage->recipeCombo()->setCurrentIndex(nRecipeIdx);
+    expect(p3WaitPage(pPage), "recipe query finishes");
+    req = pDb->last();
+    expect(req.nFromMs == p3At(11, 4, 0, 0) && req.nToMs == nNow && req.strRecipe == QStringLiteral("配方甲") && pPage->lastShiftFilter() == 0,
+           "last 7 days + day shift + recipe: the request and the shift filter", QStringLiteral("%1 %2 %3").arg(req.nFromMs).arg(req.strRecipe).arg(pPage->lastShiftFilter()));
+    vecVals = p3Expected(p3At(11, 4, 0, 0), nNow, QStringLiteral("配方甲"), cpkDefaultShifts(), 0);
+    r = computeCpk(vecVals, spec0);
+    expect(pPage->cellText(0, CpkStatsPage::Column::N) == QString::number(vecVals.size()) && vecVals.size() == 24,
+           "only the day shift's parts of that recipe count", pPage->cellText(0, CpkStatsPage::Column::N) + QStringLiteral(" vs ") + QString::number(vecVals.size()));
+    expect(pPage->valuesOf(QStringLiteral("cA")) == vecVals, "the values are the parts' own values in order");
+    expect(pPage->cellText(0, CpkStatsPage::Column::Cpk) == QString::number(r.dCpk, 'f', 2), "Cpk equals the pure function for the filtered parts", pPage->cellText(0, CpkStatsPage::Column::Cpk));
+    expect(pPage->queryText().contains(QStringLiteral("配方甲")) && pPage->queryText().contains(QStringLiteral("白班")) && pPage->queryText().contains(QStringLiteral("24")),
+           "the query line says station, recipe, shift and the count", pPage->queryText());
+    // ---- ③ 直方图、单值图 ----
+    pPage->selectRow(0);
+    pump(50);
+    const CpkHistogram hExp = cpkHistogramOf(vecVals);
+    const CpkHistogram& h = pPage->histogramView()->histogram();
+    expect(h.n == hExp.n && h.nBins == hExp.nBins && h.nBins == cpkSturgesBins(24) && h.vecCounts == hExp.vecCounts && h.dLo == hExp.dLo && h.dWidth == hExp.dWidth,
+           "the histogram bins are the pure function's (Sturges)", QStringLiteral("%1 bins").arg(h.nBins));
+    expect(h.bCurve && h.dMean == hExp.dMean && h.dSigma == hExp.dSigma && std::fabs(h.dSigma - r.dSigmaOverall) < 1e-12,
+           "the normal curve uses this segment's mean and overall sigma", QString::number(h.dSigma));
+    expect(pPage->histogramView()->spec() == spec0, "the histogram draws the recipe's spec lines");
+    // ---- ④ 生产态在统计页改 USL：当场重算、页上撤销一步回原值、判定页底那份同步 ----
+    auto* pSession = new UndoSession(pRig->sol);   // 20261109 ZJH 方案会话（不释放）；闸同组合根：窗口这一侧
+    pSession->setGateFn([pWin](QString* pWhy) {
+        bool bCpkOnly = false;
+        return pWin->undoGate(pWhy, &bCpkOnly);
+    });
+    pWin->setUndoSession(pSession);
+    pump(50);
+    expect(pPage->undoButton()->isVisible() && !pPage->undoButton()->isEnabled(), "production: the page shows its own undo (nothing to undo yet)");
+    CpkSettingsPanel* pSet = pPage->settingsPanel();
+    pSet->setExpanded(true);
+    const int nFetch0 = pPage->fetchCount();
+    expect(pSet->station() == QStringLiteral("S1") && pSet->cellText(0, CpkSettingsPanel::Column::Usl) == QStringLiteral("10.5") && !pSet->readOnly(),
+           "the page's CPK settings follow S1 and are editable for an engineer", pSet->cellText(0, CpkSettingsPanel::Column::Usl));
+    expect(pSet->editCell(0, CpkSettingsPanel::Column::Usl, QStringLiteral("10.2")), "USL cell takes the input (tighter: the upper side now limits Cpk)");
+    pump(50);
+    const qv::CpkSpec spec1 = qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA"));
+    const CpkResult r1 = computeCpk(vecVals, spec1);
+    expect(spec1.dUsl == 10.2 && pPage->cellText(0, CpkStatsPage::Column::Cpk) == QString::number(r1.dCpk, 'f', 2) && r1.dCpk != r.dCpk,
+           "the summary recomputes on the spot", pPage->cellText(0, CpkStatsPage::Column::Cpk));
+    expect(pPage->fetchCount() == nFetch0, "a spec change does not re-read the database", QString::number(pPage->fetchCount() - nFetch0));
+    expect(pPage->histogramView()->spec() == spec1, "the histogram's USL line moves");
+    expect(pSession->canUndo() && pPage->undoButton()->isEnabled(), "the production edit is one undo step");
+    pWin->cpkSettingsPanel()->setStation(QStringLiteral("S1"));   // 20261109 ZJH 判定页底那一块（台架没接编辑器：直接给工位）
+    expect(pWin->cpkSettingsPanel()->cellText(0, CpkSettingsPanel::Column::Usl) == QStringLiteral("10.2"), "the judge page block shows the same USL",
+           pWin->cpkSettingsPanel()->cellText(0, CpkSettingsPanel::Column::Usl));
+    pPage->undoButton()->click();
+    pump(100);
+    expect(qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA")) == spec0, "one undo in production puts the USL back",
+           QString::number(qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA")).dUsl));
+    expect(pPage->cellText(0, CpkStatsPage::Column::Cpk) == QString::number(r.dCpk, 'f', 2), "the summary follows the undo", pPage->cellText(0, CpkStatsPage::Column::Cpk));
+    expect(pSet->cellText(0, CpkSettingsPanel::Column::Usl) == QStringLiteral("10.5") && pWin->cpkSettingsPanel()->cellText(0, CpkSettingsPanel::Column::Usl) == QStringLiteral("10.5"),
+           "both settings blocks follow the undo", pWin->cpkSettingsPanel()->cellText(0, CpkSettingsPanel::Column::Usl));
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "still in production after the undo");
+    pPage->redoButton()->click();
+    pump(100);
+    expect(qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA")) == spec1, "redo brings the USL edit back");
+    // 20261109 ZJH 改规格要「改参数」，撤它也要：换成操作员，页上的设置只读、撤销被拒、规格不动；再换回工程师
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pump(100);
+    {
+        bool bOpOk = true;
+        const QString strOpWhy = pWin->undoRedo(true, &bOpOk);
+        expect(!bOpOk && strOpWhy.contains(QStringLiteral("改参数")) && qv::cpkSpecsOf(pRig->sol).value(QStringLiteral("cA")) == spec1,
+               "an operator cannot undo the CPK step in production", strOpWhy);
+        expect(pSet->readOnly(), "the page's CPK settings are read-only for an operator");
+    }
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(100);
+    // 20261109 ZJH 生产态撤不了别的步：调机态记一步改触发，回生产态再开统计页按撤销 → 拒、方案不动
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    pRig->sol.stations[1].trigger = qv::TriggerMode::Hardware;
+    expect(pSession->recordApplied(QStringLiteral("改触发"), QString(), false), "a non-CPK step is recorded in setup");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    expect(!pWin->cpkStatsPageOpen(), "switching mode closes the stats page");
+    pWin->openCpkStatsPage(QStringLiteral("S1"));
+    expect(p3WaitPage(pPage), "reopened page query finishes");
+    bool bOk = true;
+    const QString strWhy = pWin->undoRedo(true, &bOk);
+    expect(!bOk && strWhy.contains(QStringLiteral("生产态只能")) && pRig->sol.stations[1].trigger == qv::TriggerMode::Hardware,
+           "production refuses to undo a non-CPK step from the stats page", strWhy);
+    // ---- ⑤ 截断、没有件（先回全部班次、全部配方）----
+    pPage->shiftCombo()->setCurrentIndex(0);
+    expect(p3WaitPage(pPage), "all shifts query finishes");
+    pPage->recipeCombo()->setCurrentIndex(0);
+    expect(p3WaitPage(pPage), "all recipes query finishes");
+    pDb->bTruncate = true;
+    pPage->periodCombo()->setCurrentIndex(pPage->periodCombo()->findData(static_cast<int>(CpkPeriod::Today)));
+    expect(p3WaitPage(pPage), "truncated query finishes");
+    expect(pPage->noteText().contains(QStringLiteral("超过 200000 件")), "a truncated read says so", pPage->noteText());
+    pPage->periodCombo()->setCurrentIndex(pPage->periodCombo()->findData(static_cast<int>(CpkPeriod::Yesterday)));
+    expect(p3WaitPage(pPage), "yesterday query finishes");
+    pPage->recipeCombo()->setCurrentIndex(pPage->recipeCombo()->findData(QStringLiteral("配方乙")));
+    expect(p3WaitPage(pPage), "yesterday recipe B query finishes");
+    req = pDb->last();
+    expect(req.nFromMs == p3At(11, 9, 0, 0) && req.nToMs == p3At(11, 10, 0, 0) - 1, "yesterday asks the whole day", QString::number(req.nToMs));
+    // 20261109 ZJH 配方乙从 11-10 00:00 起（第 40 件），昨天没有
+    expect(pPage->cellText(0, CpkStatsPage::Column::N) == QStringLiteral("0") && pPage->noteText().contains(QStringLiteral("没有符合条件的件")),
+           "no parts: n is 0 and the note says so", pPage->noteText());
+    // ---- ⑥ 系统页改三班：存进设置、统计页班次下拉与页签按新表 ----
+    pWin->openSystemSettings(0);
+    pump(100);
+    expect(pWin->settingsPageOpen() && !pWin->cpkStatsPageOpen(), "system settings replace the stats page in the same place");
+    GeneralSettingsPanel* pGen = pWin->settingsPage()->general();
+    pGen->spinShiftCount()->setValue(3);
+    pump(20);
+    expect(pGen->note().contains(QStringLiteral("班次没存")), "a third shift that is not filled in yet is not saved", pGen->note());
+    pGen->shiftNameEdit(0)->setText(QStringLiteral("早"));
+    pGen->shiftStartEdit(0)->setTime(QTime(6, 0));
+    pGen->shiftEndEdit(0)->setTime(QTime(14, 0));
+    pGen->shiftNameEdit(1)->setText(QStringLiteral("中"));
+    pGen->shiftStartEdit(1)->setTime(QTime(14, 0));
+    pGen->shiftEndEdit(1)->setTime(QTime(22, 0));
+    pGen->shiftNameEdit(2)->setText(QStringLiteral("夜"));
+    pGen->shiftStartEdit(2)->setTime(QTime(22, 0));
+    pGen->shiftEndEdit(2)->setTime(QTime(6, 0));   // 20261109 ZJH 最后一格填好：整张表合法才存
+    pump(50);
+    const CpkShiftTable three{CpkShift{QStringLiteral("早"), 6 * 60, 14 * 60}, CpkShift{QStringLiteral("中"), 14 * 60, 22 * 60}, CpkShift{QStringLiteral("夜"), 22 * 60, 6 * 60}};
+    expect(cpkShiftsFromJson(AppSettings::shiftsJson()) == three && pGen->note() == QStringLiteral("已生效"), "three shifts are saved to the machine settings",
+           AppSettings::shiftsJson());
+    expect(pWin->cpkStore()->shifts() == three && pWin->cpkStore()->currentShift() == 2, "the tab's data layer takes the new shifts at once");
+    pWin->openCpkStatsPage();
+    expect(p3WaitPage(pPage), "stats page after the shift change finishes");
+    expect(pPage->shiftCombo()->count() == 4 && pPage->shiftCombo()->itemText(3).contains(QStringLiteral("夜 22:00–06:00")), "the shift filter lists the new shifts",
+           pPage->shiftCombo()->itemText(3));
+    // ---- ⑦ 页签「本班」：此刻的夜班 22:00 起 ----
+    pWin->closeCpkStatsPage();
+    pump(50);
+    CpkPanel* pPanel = pWin->cpkPanel();
+    pPanel->rangeCombo()->setCurrentIndex(pPanel->rangeCombo()->findData(static_cast<int>(CpkRange::Kind::Shift)));
+    QElapsedTimer t;
+    t.start();
+    while (!pWin->cpkStore()->idle() && t.elapsed() < 5000) pump(20);
+    req = pDb->last();
+    const QVector<double> vecNight = p3Expected(p3At(11, 9, 22, 0), nNow, QString(), three, 2);
+    expect(req.nFromMs == p3At(11, 9, 22, 0) && req.nLastN == 0, "this shift: the tab asks from the night shift's start", QString::number(req.nFromMs));
+    expect(pPanel->cellText(0, CpkPanel::Column::N) == QString::number(vecNight.size()) && vecNight.size() == 12, "this shift: the tab counts the night shift's parts",
+           pPanel->cellText(0, CpkPanel::Column::N));
+    expect(pPanel->noteText().contains(QStringLiteral("本班：夜 22:00–06:00")), "the tab says which shift", pPanel->noteText());
+    // ---- ⑧ 「返回」：面板区露回 ----
+    pWin->openCpkStatsPage();
+    pump(50);
+    pPage->backButton()->click();
+    pump(50);
+    expect(!pWin->cpkStatsPageOpen() && !pPage->isVisible() && pWin->panelHost()->isVisible(), "back shows the panel area again");
+    return g_nFails;
+}
+
+// ============================================================================
+// 20261109 ZJH CPK 统计 P4 场景 cpkp4（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5「P4 定」）：同 cpkp3 的假钟（11-10 03:30）与假库（60 件）。
+// ① 开统计页：有件时「导出 CSV…」可点；查询在途时置灰（悬停说正在读）；近 7 天 + 白班 + 配方甲 的缺省文件名；
+// ② 导出到临时目录：点下那一刻置灰、在导（再点被拒）；紧接着换班次——导的是点按钮那一刻的快照（24 件），页上照常重查（40 件）；
+// ③ 读回两份：BOM；汇总每项一行，Cpk / n / 状态与表上那格对得上（Cpk 按页上两位小数原样复现）、配方 / 班次 / 起止、工具字段的备注；
+//    明细行数 = 表上 n、件号 / 配方 / 工位判定 / 值；提示行说「已导出 2 份（24 件）」与两份全路径；
+// ④ 没有件：置灰、悬停说原因、exportTo 拒；⑤ 写不进的目录：提示行说导出没成、不留文件
+// ============================================================================
+namespace {
+// 20261109 ZJH 读一份导出的 CSV：去 BOM、按 CRLF 分行、按逗号切格（本场景的名字里没有逗号 / 引号 / 换行）；*pBom 收「开头是不是 BOM」
+QVector<QStringList> p4ReadCsv(const QString& strPath, bool* pBom) {
+    QFile f(strPath);
+    *pBom = false;
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QByteArray ba = f.readAll();
+    *pBom = ba.startsWith("\xEF\xBB\xBF");
+    if (*pBom) ba.remove(0, 3);
+    QVector<QStringList> vec;
+    for (const QString& strLine : QString::fromUtf8(ba).split(QStringLiteral("\r\n"), Qt::SkipEmptyParts)) vec << strLine.split(QLatin1Char(','));
+    return vec;
+}
+// 20261109 ZJH 等导出了结（最多 10 s）
+bool p4WaitExport(CpkStatsPage* pPage) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 10000) {
+        pump(20);
+        if (!pPage->exporting()) return true;
+    }
+    return !pPage->exporting();
+}
+}   // namespace
+
+int scenarioCpkP4(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261109 ZJH 故意不释放（进程收尾一把杀）
+    const qint64 nNow = p3At(11, 10, 3, 30);   // 20261109 ZJH 假钟（同 cpkp3）
+    // 20261109 ZJH 方案：S1 三条统计项（同 cpkp3）——找圆 · 直径（规格 [9.5, 10.5]）、卡尺 · 宽度（未填规格）、工具字段 测宽.width（11-09 12:00 起才存）
+    const auto fnCpk = [](qv::Solution& sol) {
+        qv::CpkItem a;
+        a.strId = QStringLiteral("cA");
+        a.eKind = qv::CpkKind::CheckItem;
+        a.strNode = QStringLiteral("找圆");
+        a.strKey = QStringLiteral("直径");
+        a.strUnit = QStringLiteral("mm");
+        qv::CpkItem b = a;
+        b.strId = QStringLiteral("cB");
+        b.strNode = QStringLiteral("卡尺");
+        b.strKey = QStringLiteral("宽度");
+        qv::CpkItem f = a;
+        f.strId = QStringLiteral("cF");
+        f.eKind = qv::CpkKind::ToolField;
+        f.strNode = QStringLiteral("测宽");
+        f.strKey = QStringLiteral("width");
+        f.nSinceMs = p3At(11, 9, 12, 0);
+        QString strErr;
+        qv::setCpkItems(sol, QStringLiteral("S1"), {a, b, f}, &strErr);
+        qv::CpkSpecMap m;
+        qv::CpkSpec s;
+        s.dLsl = 9.5;
+        s.dUsl = 10.5;
+        m.insert(QStringLiteral("cA"), s);
+        qv::setCpkSpecs(sol, m);
+    };
+    expect(pRig->setUp(false, QString(), fnCpk), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);   // 20261109 ZJH 操作员：导出照现有记录导出，不另要权限
+    pWin->setUiDoc(UiDoc());
+    pump(200);
+    auto* pDb = new P3FakeDb();   // 20261109 ZJH 不释放（后台线程可能还拿着它）
+    pWin->cpkStore()->setClockFn([nNow] { return nNow; });
+    pWin->cpkStore()->setFetchFn([pDb](const CpkFetchRequest& req, const std::atomic_bool&) { return pDb->fetch(req); });
+    {   // 20261109 ZJH 页签的回填先了结
+        QElapsedTimer tStore;
+        tStore.start();
+        while (!pWin->cpkStore()->idle() && tStore.elapsed() < 5000) pump(20);
+    }
+    CpkStatsPage* pPage = pWin->cpkStatsPage();
+    expect(pPage && pPage->exportButton(), "the stats page has an export button");
+    if (!pPage || !pPage->exportButton()) return g_nFails;
+    QPushButton* pBtn = pPage->exportButton();
+    pPage->setClockFn([nNow] { return nNow; });
+    // ---- ① 开页：今天有件 → 可点 ----
+    pWin->openCpkStatsPage(QStringLiteral("S1"));
+    expect(p3WaitPage(pPage), "the first query finishes");
+    expect(pBtn->isVisible() && pBtn->isEnabled() && pBtn->text().contains(QStringLiteral("导出 CSV")), "with parts the export button is enabled", pBtn->toolTip());
+    // 20261109 ZJH 近 7 天 + 白班 + 配方甲；查询在途时置灰（换筛选那一刻同步发出查询，收尾排在事件循环里：此刻还没回来）
+    pPage->periodCombo()->setCurrentIndex(pPage->periodCombo()->findData(static_cast<int>(CpkPeriod::Last7Days)));
+    expect(pPage->loading() && !pBtn->isEnabled() && pBtn->toolTip().contains(QStringLiteral("正在读")), "while a query is in flight the button is greyed and says why", pBtn->toolTip());
+    expect(p3WaitPage(pPage), "last 7 days query finishes");
+    pPage->shiftCombo()->setCurrentIndex(pPage->shiftCombo()->findData(0));
+    expect(p3WaitPage(pPage), "day shift query finishes");
+    pPage->recipeCombo()->setCurrentIndex(pPage->recipeCombo()->findData(QStringLiteral("配方甲")));
+    expect(p3WaitPage(pPage), "recipe query finishes");
+    expect(pBtn->isEnabled(), "parts again: enabled", pBtn->toolTip());
+    expect(pPage->exportDefaultName() == QStringLiteral("S1_配方甲_20261104-0000-20261110-0330_白班_cpk汇总.csv"), "the default file name has station, recipe, range and shift",
+           pPage->exportDefaultName());
+    // 20261109 ZJH 记下点按钮那一刻表上的字（之后换时间段，表会变）
+    const int nRows = pPage->rowCount();
+    QStringList lstName, lstN, lstCpk, lstStatus;
+    for (int r = 0; r < nRows; ++r) {
+        lstName << pPage->cellText(r, CpkStatsPage::Column::Item);
+        lstN << pPage->cellText(r, CpkStatsPage::Column::N);
+        lstCpk << pPage->cellText(r, CpkStatsPage::Column::Cpk);
+        lstStatus << pPage->cellText(r, CpkStatsPage::Column::Status);
+    }
+    const int nParts = static_cast<int>(pPage->parts().size());
+    expect(nRows == 3 && nParts == 24 && lstN.value(0) == QStringLiteral("24"), "three rows, 24 parts of the day shift and recipe A", lstN.join(QLatin1Char(' ')));
+    // ---- ② 导出：点下那一刻置灰、在导；紧接着换班次（快照按值）----
+    const QString strDir = strRoot + QStringLiteral("/cpk_export");
+    QDir().mkpath(strDir);
+    const QString strSum = strDir + QLatin1Char('/') + pPage->exportDefaultName();
+    const QString strDet = cpkExportDetailPath(strSum);
+    expect(strDet.endsWith(QStringLiteral("_白班_cpk明细.csv")), "the detail file sits next to the summary", strDet);
+    expect(pPage->exportTo(strSum), "export starts");
+    expect(pPage->exporting() && !pBtn->isEnabled() && pBtn->toolTip().contains(QStringLiteral("正在导出")), "while exporting the button is greyed and says why", pBtn->toolTip());
+    expect(!pPage->exportTo(strSum), "a second export while one runs is refused");
+    pPage->shiftCombo()->setCurrentIndex(0);   // 20261109 ZJH 换筛选（全部班次）：页上重查，此后页上是 40 件，文件里仍是点按钮那一刻的 24 件
+    expect(pPage->noteText().contains(QStringLiteral("正在导出")), "a filter change while exporting keeps the exporting line", pPage->noteText());
+    expect(p4WaitExport(pPage) && p3WaitPage(pPage), "the export and the new query both finish");
+    expect(pPage->parts().size() == 40 && pBtn->isEnabled(), "after the export the page shows the new filter's 40 parts and the button is enabled again", pBtn->toolTip());
+    const QString strNote = pPage->noteText();
+    expect(strNote.contains(QStringLiteral("已导出 2 份（24 件）")) && strNote.contains(QDir::toNativeSeparators(strSum)) && strNote.contains(QDir::toNativeSeparators(strDet)),
+           "the note says two files with the snapshot's 24 parts and both full paths", strNote);
+    // ---- ③ 读回两份 ----
+    bool bBom = false;
+    const QVector<QStringList> vecSum = p4ReadCsv(strSum, &bBom);
+    const QStringList lstHead = cpkSummaryHeader();
+    const auto col = [&lstHead](const char* sz) { return static_cast<int>(lstHead.indexOf(QString::fromUtf8(sz))); };
+    expect(bBom && vecSum.size() == nRows + 1 && vecSum.value(0) == lstHead, "summary: BOM, the header and one line per table row", QString::number(vecSum.size()));
+    if (vecSum.size() != nRows + 1) return g_nFails;
+    for (int r = 0; r < nRows; ++r) {
+        const QStringList& lst = vecSum.at(r + 1);
+        if (lst.size() != lstHead.size()) {
+            expect(false, "summary line has every column", lst.join(QLatin1Char('|')));
+            continue;
+        }
+        const QString strUnit = lst.value(col("单位"));
+        const QString strShown = lst.value(col("统计项")) + (strUnit.isEmpty() ? QString() : QStringLiteral(" (") + strUnit + QLatin1Char(')'));   // 20261109 ZJH 表上名字带单位
+        expect(strShown == lstName.at(r), "summary item equals the table row", strShown + QStringLiteral(" vs ") + lstName.at(r));
+        expect(lst.value(col("n")) == lstN.at(r), "summary n equals the table cell", lst.value(col("n")) + QStringLiteral(" vs ") + lstN.at(r));
+        const QString strCpkCsv = lst.value(col("Cpk"));
+        const QString strCpkShown = strCpkCsv.isEmpty() ? QStringLiteral("—") : QString::number(strCpkCsv.toDouble(), 'f', 2);   // 20261109 ZJH 按页上两位小数复现
+        expect(strCpkShown == lstCpk.at(r), "summary Cpk reproduces the table cell digit for digit", strCpkCsv + QStringLiteral(" vs ") + lstCpk.at(r));
+        expect(lst.value(col("配方")) == QStringLiteral("配方甲") && lst.value(col("班次")) == QStringLiteral("白班 08:00–20:00") && lst.value(col("工位")) == QStringLiteral("S1")
+                   && lst.value(col("起")) == QStringLiteral("2026-11-04 00:00:00") && lst.value(col("止")) == QStringLiteral("2026-11-10 03:30:00"),
+               "summary says station, recipe, shift and the inclusive range", lst.mid(2, 5).join(QLatin1Char('|')));
+    }
+    expect(vecSum.value(1).value(col("状态")) == lstStatus.value(0) && lstStatus.value(0) == QStringLiteral("样本少"), "row A status is the table's", vecSum.value(1).value(col("状态")));
+    expect(vecSum.value(1).value(col("LSL")) == QStringLiteral("9.5") && vecSum.value(1).value(col("USL")) == QStringLiteral("10.5"), "row A carries the recipe's spec");
+    expect(vecSum.value(2).value(col("状态")) == QStringLiteral("未填规格") && vecSum.value(2).value(col("LSL")).isEmpty() && vecSum.value(2).value(col("Cpk")).isEmpty(),
+           "row B: no spec, empty limits and Cpk", vecSum.value(2).join(QLatin1Char('|')));
+    expect(vecSum.value(3).value(col("状态")) == QStringLiteral("没有数据") && vecSum.value(3).value(col("备注")).contains(QStringLiteral("从 2026-11-09 12:00:00 起才有数据")),
+           "the tool field row says from when it has data", vecSum.value(3).value(col("备注")));
+    const QVector<QStringList> vecDet = p4ReadCsv(strDet, &bBom);
+    expect(bBom && vecDet.size() == nParts + 1 && nParts == lstN.value(0).toInt(), "detail: BOM and one line per part (= the table's n)", QString::number(vecDet.size()));
+    if (vecDet.size() != nParts + 1) return g_nFails;
+    expect(vecDet.at(0).mid(0, 9) == QStringList{QStringLiteral("时间"), QStringLiteral("件号"), QStringLiteral("序号"), QStringLiteral("工位"), QStringLiteral("配方"),
+                                                 QStringLiteral("工位判定"), QStringLiteral("找圆 · 直径 (mm)"), QStringLiteral("卡尺 · 宽度 (mm)"), QStringLiteral("测宽 · width (mm)")},
+           "detail header: fixed columns then one column per item with its unit", vecDet.at(0).join(QLatin1Char('|')));
+    // 20261109 ZJH 第一件：白班第一件 = 第 8 件（11-09 08:00，件号 9）
+    const QStringList lstFirst = vecDet.value(1);   // 20261110 ZJH 取值不取下标：件数不对时变红而不是 Debug 断言弹框挂住
+    expect(lstFirst.value(0) == QStringLiteral("2026-11-09 08:00:00.000") && lstFirst.value(1) == QStringLiteral("9") && lstFirst.value(3) == QStringLiteral("S1")
+               && lstFirst.value(4) == QStringLiteral("配方甲") && lstFirst.value(5) == QStringLiteral("OK")
+               && lstFirst.value(6) == QString::number(P3FakeDb::diaOf(8), 'g', 10) && lstFirst.value(8).isEmpty(),
+           "the first detail line: time, part no, station, recipe, verdict, value; the tool field is empty", lstFirst.join(QLatin1Char('|')));
+    // ---- ④ 没有件：昨天 + 配方乙 ----
+    pPage->periodCombo()->setCurrentIndex(pPage->periodCombo()->findData(static_cast<int>(CpkPeriod::Yesterday)));
+    expect(p3WaitPage(pPage), "yesterday query finishes");
+    pPage->recipeCombo()->setCurrentIndex(pPage->recipeCombo()->findData(QStringLiteral("配方乙")));
+    expect(p3WaitPage(pPage), "recipe B query finishes");
+    expect(pPage->parts().isEmpty() && !pBtn->isEnabled() && pBtn->toolTip().contains(QStringLiteral("没有件")), "no parts: greyed, says why", pBtn->toolTip());
+    expect(!pPage->exportTo(strDir + QStringLiteral("/none_cpk汇总.csv")) && !QFile::exists(strDir + QStringLiteral("/none_cpk汇总.csv")), "no parts: exportTo refuses");
+    expect(!pPage->noteText().contains(QStringLiteral("已导出")), "a new query clears the finished export's line", pPage->noteText());
+    // ---- ⑤ 截断：汇总每一行的备注都说；写不进的目录：说导出没成、不留文件 ----
+    pPage->recipeCombo()->setCurrentIndex(0);
+    expect(p3WaitPage(pPage), "all recipes query finishes");
+    pDb->bTruncate = true;   // 20261109 ZJH 下一次读库回「截断了」
+    pPage->periodCombo()->setCurrentIndex(pPage->periodCombo()->findData(static_cast<int>(CpkPeriod::Last7Days)));
+    expect(p3WaitPage(pPage), "last 7 days query finishes again (truncated)");
+    expect(pPage->noteText().contains(QStringLiteral("超过 200000 件")), "the page says the read was truncated", pPage->noteText());
+    const QString strTrunc = strDir + QStringLiteral("/trunc_cpk汇总.csv");
+    expect(pPage->exportTo(strTrunc) && p4WaitExport(pPage), "the truncated export finishes");
+    {
+        const QVector<QStringList> vecTrunc = p4ReadCsv(strTrunc, &bBom);
+        bool bAll = vecTrunc.size() == nRows + 1;   // 20261109 ZJH 表头 + 每项一行
+        for (int r = 1; r < vecTrunc.size(); ++r) bAll = bAll && vecTrunc.at(r).value(col("备注")).startsWith(QStringLiteral("超过 200000 件：只统计了最近的 200000 件（从 2026-11-09 04:00:00 起）"));
+        expect(bAll && QFile::exists(strDir + QStringLiteral("/trunc_cpk明细.csv")), "every summary row of a truncated export says so with the earliest kept part",
+               vecTrunc.value(1).value(col("备注")));
+    }
+    const QString strBad = strRoot + QStringLiteral("/no/such/dir/x_cpk汇总.csv");
+    expect(pPage->exportTo(strBad), "export to a missing folder starts");
+    expect(p4WaitExport(pPage), "the failing export finishes");
+    expect(pPage->noteText().contains(QStringLiteral("导出没成")) && !QFile::exists(strBad) && !QFile::exists(cpkExportDetailPath(strBad)) && pBtn->isEnabled(),
+           "a failed export says so, leaves no file and enables the button again", pPage->noteText());
     return g_nFails;
 }
 
@@ -9623,6 +10138,8 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("newsolmarks")) nRc = scenarioNewSolutionMarks(strRoot);   // 20261107 ZJH S1：对位行按对位方式 + Mark 数
     else if (strScenario == QStringLiteral("designergrid")) nRc = scenarioDesignerGrid(strRoot);       // 20261109 ZJH G1：工位画面骨架照生产网格
     else if (strScenario == QStringLiteral("cpkp1")) nRc = scenarioCpkP1();                           // 20261109 ZJH CPK 统计 P1：右栏页签与设置
+    else if (strScenario == QStringLiteral("cpkp3")) nRc = scenarioCpkP3();                           // 20261109 ZJH CPK 统计 P3：统计页、班次、生产态撤销
+    else if (strScenario == QStringLiteral("cpkp4")) nRc = scenarioCpkP4(strRoot);                    // 20261109 ZJH CPK 统计 P4：统计页导出两份 CSV
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -9926,11 +10443,30 @@ TEST_CASE("G1 designergrid: the designer's station grid skeleton draws the produ
     CHECK(strOut.contains(QStringLiteral("PASS designergrid")));   // 20261109 ZJH 结论行
 }
 
-// 20261109 ZJH CPK 统计 P1：右栏页签最后一页「CPK」、那一行与纯函数一致、低于门槛 NG 色；改 USL 当场重算、撤销一步规格回原值；加 / 删统计项进栈；最近 N 件；「设置…」进调机态
+// 20261109 ZJH CPK 统计 P1：右栏页签最后一页「CPK」、那一行与纯函数一致、低于门槛 NG 色；改 USL 当场重算、撤销一步规格回原值；加 / 删统计项进栈；最近 N 件；
+// 「设置…」进调机态（20261109 ZJH P3：改成开统计页、不进调机态）
 TEST_CASE("CPK1 cpkp1: the CPK side tab shows the configured item with n / Cpk equal to the pure function and NG colour below target, a USL edit recomputes on the spot and one undo restores it") {
     QString strOut;   // 20261109 ZJH 子进程输出
     const int nRc = runDesignUiChildProcess(QStringLiteral("cpkp1"), &strOut);   // 20261109 ZJH 跑场景
     INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261109 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS cpkp1")));   // 20261109 ZJH 结论行
+}
+
+// 20261109 ZJH CPK 统计 P3：统计页（筛选 → 读库请求、表与纯函数一致、直方图）、生产态在页上改 USL 当场重算 + 一步撤销 + 判定页底同步、系统页三班、页签「本班」
+TEST_CASE("CPK3 cpkp3: the stats page asks the database with the filter's range, recipe and shift, its table and histogram equal the pure functions, a production USL edit recomputes and undoes in one step, shifts and this-shift work") {
+    QString strOut;   // 20261109 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("cpkp3"), &strOut);   // 20261109 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261109 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS cpkp3")));   // 20261109 ZJH 结论行
+}
+
+// 20261109 ZJH CPK 统计 P4：统计页「导出 CSV…」——缺省文件名、在查 / 在导 / 没有件时置灰、导的是点按钮那一刻的快照、读回两份与表上逐字对得上、截断备注、写不进说原因
+TEST_CASE("CPK4 cpkp4: the stats page exports a summary and a detail CSV from its own snapshot; the button is greyed while loading, exporting or without parts; the files match the table") {
+    QString strOut;   // 20261109 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("cpkp4"), &strOut);   // 20261109 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261109 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS cpkp4")));   // 20261109 ZJH 结论行
 }

@@ -7,6 +7,8 @@
 //   · 改了就生效、不要应用按钮：每一步都经宿主的提交函数（宿主管权限、撤销登记、置脏、通知页签重算）。
 //     统计项写方案（工位 extra）、规格写当前配方（方案 extra，存盘时写回配方文件）；删一条统计项连同本配方里它的规格一起删（一步撤销）。
 // 本类不认识撤销栈与运行窗口；没接提交函数时直接写方案（用例单测本类用）
+// 20261109 ZJH P2：候选三类（检查项 / 工具字段 / 对位结果），加进来的统计项照候选的种类；工具字段记下加进来的时刻、提示行说「从 HH:MM 起有数据」。
+// 对位工位挂在调机六步页「④ 闭环试对」页底（AsmWizardPage::setLoopFootBlock），与检测工位那一块是同一个类的两个实例
 // ============================================================================
 #include "CpkStats.h"   // 20261109 ZJH 见过的检查项（CpkSeenItem）
 
@@ -36,7 +38,8 @@ public:
     using WriteFn = std::function<bool(QString* pWhy)>;   // 20261109 ZJH 一步改动（写方案；交回假 = 没写、原因进 *pWhy）
     // 20261109 ZJH 宿主的提交：权限 / 撤销登记 / 通知都在这里；strText = 这一步的名字（撤销栈里显示），strMergeKey = 合并键（空 = 不合并）
     using CommitFn = std::function<bool(const QString& strText, const QString& strMergeKey, const WriteFn& fnWrite, QString* pWhy)>;
-    using CandidatesFn = std::function<QVector<CpkSeenItem>(const QString& strStation)>;   // 20261109 ZJH 这个工位见过的检查项
+    // 20261109 ZJH 这个工位可加的取值（P1 见过的检查项；P2 起还有工具的数值输出、对位工位的对位结果——种类在 CpkSeenItem::eKind）
+    using CandidatesFn = std::function<QVector<CpkSeenItem>(const QString& strStation)>;
 
     explicit CpkSettingsPanel(vision::Solution& sol, QWidget* pParent = nullptr);   // 20261109 ZJH 建标题行、表、提示行（缺省收起）
 

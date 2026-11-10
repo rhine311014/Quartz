@@ -265,6 +265,19 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
                 return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "位置工位「%1」要软触发、从相机或图片取图").arg(p.strStation));
             }
         }
+        // 20261109 ZJH CPK 统计 P3（设计「P3 定」origin）：对位工位的行按拍照位置用的相机定落盘来源——补登给出口（装配器按节拍来源先登成了文件来源，
+        // 关了「模拟 / 回放也落盘」时对位行一行不写）：相机来源的位置工位消费的相机（去重；图片 / 文件夹来源的位置不算），一台都没有才照旧按文件来源
+        {
+            QStringList lstPosCams;   // 20261109 ZJH 拍照位置用的相机
+            for (const assembly::AsmPosition& p : pSlot->def.vecPositions) {   // 20261109 ZJH 逐个拍照位置
+                const vision::StationRunner* pPos = sa.runner(p.strStation);    // 20261109 ZJH 它的位置工位（上面核过在）
+                if (!pPos || vision::frameSourceOf(pPos->def()).kind != vision::FrameSourceKind::Camera) continue;   // 20261109 ZJH 图片来源：不算相机
+                for (const QString& strCam : pPos->def().lstCameras) {
+                    if (!lstPosCams.contains(strCam)) lstPosCams << strCam;   // 20261109 ZJH 去重（目标 / 对象共用一台相机）
+                }
+            }
+            sa.notePersistStation(st.strName, lstPosCams.isEmpty(), lstPosCams);   // 20261109 ZJH 补登（覆盖 build() 里的文件来源）
+        }
         // 20261014 ZJH Q10c-T3 ②b 采集序列（裁定 Q10c-R5）：拍照阶段引用的序列要在方案里且可用（同 MERLIC「引用了有问题的序列，准备配方失败」）；
         // 硬触发同步下不许用已在 validate 里拒（R7）。几个装配工位引用同一条只取一次模板。
         // 20261014 ZJH 评审 B-I2：只核现有的拍照阶段（关掉的工段留下的那一项不挡）；B-I4：带装配好的 IO 设备的光源路数核通道上限；
@@ -564,6 +577,9 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         pRunner->setNodeStartFn([pRt](quint64 nSeq, const QString& strNode) { pRt->noteNodeStart(nSeq, strNode); });
         // 20261031 ZJH 一轮跑完由运行时成条
         pRunner->setRunDoneFn([pRt](const vision::RunRecord& rec) { pRt->finishRun(rec); });
+        // 20261109 ZJH CPK 统计 P2：对位结果每件随件落盘（产品偏差 / 复检偏差 / 贴合残差，进记录库 runs.vals）——
+        // 工位线程跑完一轮、回复与发布之前从结果表抄，同一件的记录带着自己的对位数进落盘出口，不另开跨线程的共享状态
+        pRunner->setFixedRecordValues(assembly::asmRecordValueSpecs());
         vecNew.push_back(std::move(pSlot));  // 20261031 ZJH 收进这一代
     }
     // 20261012 ZJH Q9a 评审 A-I2：文本通道一条只给一个用处——跨装配工位也核（一问一答发前丢旧、对端主动来的行要被取走，共用就互相抢）

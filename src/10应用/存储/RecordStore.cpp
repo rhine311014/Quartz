@@ -85,6 +85,14 @@ QString failsJson(const QVector<vision::NodeBrief>& nodes) {
     return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));  // 20261031 ZJH 紧凑格式输出
 }
 
+// 20261109 ZJH CPK 统计 P2：随件落盘的数 → 行内 JSON 对象 {键: 值}（QJsonObject 键序固定，字节可复现）；NaN / 无穷写 null。没有写 NULL
+QString valsJson(const QMap<QString, double>& mapVals) {
+    if (mapVals.isEmpty()) return QString();   // 20261109 ZJH 没有：返回空串，列里写 NULL（检测工位没选工具字段时每行都是这样）
+    QJsonObject o;                             // 20261109 ZJH 结果对象
+    for (auto it = mapVals.cbegin(); it != mapVals.cend(); ++it) o.insert(it.key(), numOrNull(it.value()));   // 20261109 ZJH 逐个键：有限值照写，NaN 写 null
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));   // 20261109 ZJH 紧凑格式输出
+}
+
 // 20260928 ZJH ④ 条件跳过（用户 09-27「跳过状态必须纳入审计」）：这一件**不适用**（条件没放行）的节点 → 行内 JSON
 // [{"n":节点,"e":原因（哪个条件、读到什么）}]，逐件留痕「第 N 件的某项检查没做、为什么」。没有写 NULL。
 // 只记不适用（Ruling ④-h）：停用是配置状态，审计里有「停用 / 启用」那一条，逐行重复只占地方
@@ -301,16 +309,27 @@ public:
             // 升了的话现场回滚旧版，旧版看到 schema 比自己新就一行都不写；而加一个可空列对旧版无害：它的 INSERT 按列名写、不碰这一列。
             // 新库与老库走同一条路（建表语句不带这一列，一律靠这里补），不会一边有一边没有
             bool bHasSkips = false;
+            bool bHasVals = false;   // 20261109 ZJH CPK 统计 P2：vals 列（随件落盘的数）在不在
             // 20261031 ZJH 读 runs 表的列清单
             if (!run(QStringLiteral("PRAGMA table_info(runs)"))) return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "读表结构失败：%1").arg(strStep));
             // 20261031 ZJH 逐列看有没有 skips 列
             while (q.next()) {
                 if (q.value(1).toString() == QLatin1String("skips")) bHasSkips = true;   // 第 2 列是列名
+                if (q.value(1).toString() == QLatin1String("vals")) bHasVals = true;     // 20261109 ZJH P2：vals 列
             }
             // 20261031 ZJH 老库缺 skips 列就补上
             if (!bHasSkips && !run(QStringLiteral("ALTER TABLE runs ADD COLUMN skips TEXT"))) {
                 // 20261031 ZJH 补列失败就放弃开库
                 return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "补列失败：%1").arg(strStep));
+            }
+            // 20261109 ZJH CPK 统计 P2：schema 2 的 vals 列——同 skips 一律靠这里补（新库建表语句不带它，新老库走同一条路）；老行新列为空。
+            // 再开一次看到列已在、不再 ALTER（重复列会让库再也打不开）
+            if (!bHasVals && !run(QStringLiteral("ALTER TABLE runs ADD COLUMN vals TEXT"))) {
+                return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "补列失败：%1").arg(strStep));   // 20261109 ZJH 补列失败就放弃开库
+            }
+            // 20261109 ZJH 版本号改写成本版（老库是 1：补完列才升，列补不上就停在上面、版本不动）。上面已核过「不比本版新」，这里只会往上改
+            if (!run(QStringLiteral("UPDATE meta SET value = '%1' WHERE key = 'schema' AND CAST(value AS INTEGER) < %1").arg(kSchemaVersion))) {
+                return giveUp(QCoreApplication::translate("quartz::app::RecordStore", "建表失败：%1").arg(strStep));   // 20261109 ZJH 改不了版本号：放弃开库
             }
         }
         pConn->qInsert = std::make_unique<QSqlQuery>(pConn->db);  // 20261031 ZJH 插行语句对象，绑定在本连接上
@@ -318,7 +337,7 @@ public:
         const bool bPrepared =  // 20261031 ZJH 两句都预编译成功才算好
             pConn->qInsert->prepare(QStringLiteral(
                 "INSERT INTO runs(ts_ms, day, station, recipe, run_seq, frame_id, part_no, ok, aborted, has_frame, origin, trig, "
-                "total_us, image, image_state, items, fails, skips) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"))
+                "total_us, image, image_state, items, fails, skips, vals) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"))   // 20261109 ZJH P2：加 vals
             // 20260927 ZJH 回报只改「已交写」的行：写失败 / 被拒 / 清理都从 1 出发；已经是别的状态的不动（同一张图不会有两个结局）
             && pConn->qImageState->prepare(QStringLiteral("UPDATE runs SET image_state = ? WHERE image = ? AND image_state = 1"));
         // 20261031 ZJH 有一句预编译失败
@@ -421,6 +440,7 @@ public:
         q.bindValue(15, nullableText(itemsJson(r.items)));   // 20261031 ZJH items：检查项 JSON
         q.bindValue(16, nullableText(failsJson(r.nodes)));   // 20261031 ZJH fails：没通过节点 JSON
         q.bindValue(17, nullableText(skipsJson(r.nodes)));   // 20260928 ZJH ④：不适用的节点（逐件留痕）；⑤b 起连「没有可测」一并记
+        q.bindValue(18, nullableText(valsJson(r.mapVals)));  // 20261109 ZJH CPK 统计 P2：随件落盘的数（对位结果键 + 选中的工具字段）
         // 20261031 ZJH 执行插行
         if (!q.exec()) {
             // 20261031 ZJH 报出哪个工位、第几次运行插行失败

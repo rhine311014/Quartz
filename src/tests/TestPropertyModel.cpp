@@ -63,7 +63,8 @@ TEST_CASE("PropertyModel: 行按层与分组产出，类型与范围齐全，Roi
         CHECK_FALSE(r.strGroup.isEmpty());
         CHECK_FALSE(r.strLabel.isEmpty());
         if (r.tier == ParamTier::Field) ++nField; else if (r.tier == ParamTier::Expert) ++nExpert; else if (r.tier == ParamTier::Judge) ++nJudge; else if (r.tier == ParamTier::Hidden) ++nHidden;
-        if (r.strKey == QStringLiteral("modelRoi")) { bFoundRoi = true; CHECK(r.type == ParamType::Roi); CHECK(r.strRoiShape == QStringLiteral("rect1")); CHECK(r.varValue.toMap().contains(QStringLiteral("r1"))); }
+        // 20261109 ZJH R1：模型框按 rect2 编辑（能转）；缺省值仍是老四键（等价转角 0，新建节点与改前逐字相同）
+        if (r.strKey == QStringLiteral("modelRoi")) { bFoundRoi = true; CHECK(r.type == ParamType::Roi); CHECK(r.strRoiShape == QStringLiteral("rect2")); CHECK(r.varValue.toMap().contains(QStringLiteral("r1"))); }
         if (r.strKey == QStringLiteral("train")) { bFoundButton = true; CHECK(r.type == ParamType::Button); }
         if (r.strKey == QStringLiteral("subpixel")) { bFoundEnum = true; CHECK(r.lstEnumText.size() == r.lstEnumValue.size()); CHECK(r.lstEnumText.size() >= 3); }
         if (r.strKey == QStringLiteral("minScore")) { CHECK(r.type == ParamType::Double); CHECK(r.varMin.toDouble() == doctest::Approx(0.1)); CHECK(r.varMax.toDouble() == doctest::Approx(1.0)); }

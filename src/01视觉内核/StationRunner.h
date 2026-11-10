@@ -6,6 +6,7 @@
 #include "LogThrottle.h"   // 20260905 ZJH S2-b Task 3：m_timeoutThrottle 的完整类型；虽然 FlowEngine.h 已经间接带进来，
                            // 但本类直接用它做成员，显式包含不依赖别的头文件的传递细节
 #include "RunRecord.h"
+#include "CpkConfig.h"     // 20261109 ZJH CPK 统计 P2：随件落盘的数（RecordValueSpec）
 #include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：开放结果清单的元素类型
 #include "Station.h"
 #include "ToolRegistry.h"
@@ -128,6 +129,14 @@ struct RunReply {
 using RunReplyFn = std::function<void(const RunReply&)>;
 // ========================================================================================
 
+// 20261109 ZJH CPK 统计 P2：按一组「随件落盘的数」从结果表抄值（纯函数；工位线程每轮调，用例直接测）。
+//   · 结果表里没有这个键（节点没跑、门没开）：不写这个键；
+//   · 有且只有一个值：能转成数就写那个数，转不成（文本、空变体）写 NaN（库里存 null：「量了但不是数」与「没量」分开）；
+//   · 多个值（逐个检测的列表）：不写——随件落盘只认单值，列表的统计归检查项那一路（分穴合并）；
+//   · bOnlyIfPartOk 的那几条只在 bPartOk 为真时抄。
+// 键重复时后抄的覆盖先抄的
+QMap<QString, double> captureRecordValues(const RecordValueSpecs& vecSpecs, const abi::ResultTable& table, bool bPartOk);
+
 // 20260903 ZJH 工位线程（spec §5.5）：组合一个 WorkerHost（不继承：宿主一次性，每次 start 新建）加一条有界帧队列；
 // 循环「等触发 → 取帧 → 跑 FlowEngine → 打包 RunRecord → 发布」。热更新在两轮之间应用：setParam 在调用线程同步校验回显，
 // 校验过的值集入队，工作线程下一轮开跑前 applyParams。线程契约：start/stop 彼此串行（m_lifecycleMutex 串行化整个函数体，
@@ -237,6 +246,16 @@ public:
     void setExposedResults(const QVector<ExposeItem>& vecItems);  // 20261015 ZJH 热换开放结果清单（锁内换，下一轮生效）
     QVector<ExposeItem> exposedResults() const;  // 20261015 ZJH 读此刻的开放结果清单（锁内拷贝；用例与装配器核对用）
 
+    // ---------------- 20261109 ZJH CPK 统计 P2：随件落盘的数（设计 2026-11-09-quartz-cpk-design.md §4「P2 定」，尾部追加） ----------------
+    // 两组，各是一份**不可变快照**、原子换（工位线程每轮只原子读两个指针，不取锁；换的一方整份换掉、从不改快照本身）：
+    //   · 固定组：对位工位的对位结果键（AssemblyAssembler 装配时注入；检测工位为空）；
+    //   · 选中组：被选进统计项的工具字段——构造时按工位定义里的统计项读（凡是从工位定义建的运行器都有），之后改统计项经方案回调热换（不重装产线，下一轮生效）。
+    // 每轮打完显示包（工位判定已定）、回复与发布之前按两组从结果表抄进 RunRecord::mapVals（先固定组、后选中组）；超时 / 漏检记录不抄
+    void setFixedRecordValues(const RecordValueSpecs& vecSpecs);      // 20261109 ZJH 换固定组（中毒后直接返回）
+    void setSelectedRecordValues(const RecordValueSpecs& vecSpecs);   // 20261109 ZJH 换选中组（同上；与此刻那份逐字相同就不换）
+    RecordValueSpecs fixedRecordValues() const;                       // 20261109 ZJH 此刻的固定组（用例核对）
+    RecordValueSpecs selectedRecordValues() const;                    // 20261109 ZJH 此刻的选中组（用例核对）
+
     // ---------------- 20261015 ZJH Q13d-T1：会话覆盖（设计 2026-10-15-quartz-q13d-single-job-results-design R10 / R13，尾部追加） ----------------
     // PLC 迭代参数落在这里：一组「节点、键、值」，工位线程下一轮开跑前应用一次，之后一直生效到换掉 / 清掉（空组）——不是每轮应用 + 恢复
     // （模板类工具改参会重建模型，每轮两次重建拖垮节拍）。不写方案、不写镜像、不进 setParam 的待应用队列、不记审计。
@@ -296,6 +315,9 @@ private:
     NodeStartFn                                m_nodeStartFn;     // 20261010 ZJH Q1 装配：节点开始钩子（受 m_mutex 保护，每轮锁内拷一次）
     RunDoneFn                                  m_runDoneFn;       // 20261010 ZJH Q1 装配：一轮结束钩子（同上）
     QVector<ExposeItem>                        m_vecExposes;      // 20261015 ZJH Q13c-T2：开放结果清单（受 m_mutex 保护，每轮锁内拷一次）
+    // 20261109 ZJH CPK 统计 P2：随件落盘的数的两组快照（原子读写，不受 m_mutex 保护——工位线程每轮只读指针，换的一方整份换）
+    std::atomic<std::shared_ptr<const RecordValueSpecs>> m_pFixedVals;      // 20261109 ZJH 固定组（对位结果键）
+    std::atomic<std::shared_ptr<const RecordValueSpecs>> m_pSelectedVals;   // 20261109 ZJH 选中组（被选进统计项的工具字段）
     StationStats                               m_stats;           // 20261031 ZJH 工位统计计数（受 m_mutex 保护）
     // 20261007 ZJH P2 收口 M2：一份待应用的参数（节点、已校验值集、入队序号）
     struct PendingParams {

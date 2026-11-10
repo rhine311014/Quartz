@@ -58,6 +58,13 @@
 #include "AsmTrunk.h"            // 主干
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
+#include "CpkConfig.h"           // 20261109 ZJH CPK 统计 P2：统计项与对位键（场景 cpkasm）
+#include "CpkStats.h"            // 20261109 ZJH CPK 统计 P2：页签那一行与纯函数对账（场景 cpkasm）
+#include "CpkStore.h"            // 20261109 ZJH CPK 统计 P2：喂件（场景 cpkasm）
+#include "CpkPanel.h"            // 20261109 ZJH CPK 统计 P2 被测：右栏页签「CPK」对位工位一行（场景 cpkasm）
+#include "CpkSettingsPanel.h"    // 20261109 ZJH CPK 统计 P2 被测：对位工位的 CPK 设置（场景 cpkasm）
+#include "CpkStatsPage.h"        // 20261109 ZJH CPK 统计 P3：「设置…」开统计页（场景 cpkasm）
+#include <QDateTime>             // 20261109 ZJH CPK 统计 P2：喂件的墙钟、工具字段从几点起
 #include "AsmStepStrip.h"        // 20261103 ZJH P5 被测：六步步骤条
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 被测：一排 Mark 卡
 #include "AsmMarkChainBar.h"   // 20261109 ZJH 被测：对位 Mark 工具链条
@@ -11928,6 +11935,121 @@ int scenarioTplUndo() {
     return g_nFails;
 }
 
+// 20261109 ZJH R1 场景 tplrotbox（用户 11-09 截图：对位③产品 Mark 模板页，斜着的字符，「这个矩形不能旋转」）——照 tplundo 的台架扩：
+// 三种匹配（轮廓 / 灰度 / 形变）的条目选中后模板页的模型框编辑形状都是 rect2；老配方的轴向框（老四键）挂成同一个框、转角 0 的旋转手柄；
+// 拖手柄转过去停住 = 草稿里一步、框带角度；撤销一步回到原框、重做回来；训练（假评估器必过）→ 节点参数 modelRoi 存的是带角度的 rect2 五键；
+// 再撤销一步 → 参数回到老四键原框（逐位）。离屏开内存窗口，手柄挂得上（同 tplmask）
+int scenarioTplRotBox() {
+    HalconView::setBufferWindowForTest(true);   // 20261109 ZJH 离屏开内存窗口：手柄挂得上（大图露面之前设）
+    auto* pRig = new AsmUiRig();   // 20261109 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    QString strWhy;   // 20261109 ZJH 插工具 / 写参数失败的原因
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    // 20261109 ZJH 灰度匹配、形变匹配并列挂在图像源下面（只核编辑形状）
+    const QString strNcc = pRig->pEditor->insertTool(QStringLiteral("NccMatch"), QStringLiteral("灰度匹配"), strSrc, &strWhy, true);
+    const QString strDef = pRig->pEditor->insertTool(QStringLiteral("DeformableMatch"), QStringLiteral("形变匹配"), strSrc, &strWhy, true);
+    pump(200);
+    expect(!strShape.isEmpty() && !strNcc.isEmpty() && !strDef.isEmpty(), "three matching tools inserted", strWhy);
+    if (strShape.isEmpty() || strNcc.isEmpty() || strDef.isEmpty()) return 1;
+    // 20261109 ZJH 三个都给参考图（模板页按它取训练图）与一个老四键的轴向框（老配方的样子）
+    const QVariantMap roiOld{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};
+    for (const QString& strNode : {strShape, strNcc, strDef}) {
+        const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strNode);   // 20261109 ZJH 参考图（相对 recipes）
+        const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+        QDir().mkpath(QFileInfo(strAbs).absolutePath());
+        tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());
+        expect(pRig->sol.setParam(kPlain, strNode, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+        expect(pRig->sol.setParam(kPlain, strNode, QStringLiteral("modelRoi"), roiOld, pRig->registry, &strWhy), "legacy modelRoi set", strWhy);
+    }
+    TemplatePageHooks h;   // 20261109 ZJH 钩子同 tplundo（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261109 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261109 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261109 ZJH 故意不释放（同组合根：活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pCtl->setUndoSession(pSession, [] { return true; });   // 20261109 ZJH 模板页控制器自己接撤销会话（memory ui-scenario-template-ctl-undo-session）
+    static qint64 s_nClock = 2000000;                      // 20261109 ZJH 撤销合并用的假钟：钉住（别赌真钟 1 s 窗口）
+    pSession->setClockFn([] { return s_nClock; });
+    pump(150);
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));
+    expect(pBtnTpl != nullptr, "template segment found");
+    if (!pBtnTpl) return 1;
+    pBtnTpl->click();
+    pump(300);
+    pCtl->setLiveRetrain(false);   // 20261109 ZJH 训练由下面点「训练」触发（不让改框的防抖重训插进栈里）
+    // ---- ① 三种匹配：选中条目、按模型框工具 → 编辑形状是 rect2
+    for (const QString& strNode : {strNcc, strDef, strShape}) {
+        expect(pPage->focusEntry(kPlain, strNode, TplTool::Box), "entry focused with the box tool", strNode);
+        pump(150);
+        expect(pCtl->currentRoiShape() == QStringLiteral("rect2"), "the model box of every matching tool is edited as rect2", strNode + QStringLiteral(" ") + pCtl->currentRoiShape());
+    }
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->lastEval().bRan; }, 10000), "shape match entry: image loaded and evaluated");
+    pump(200);
+    HalconView* pView = pPage->strip()->view();   // 20261109 ZJH 本页的大图
+    // ---- ② 老四键的框挂成旋转手柄：同一个框、转角 0（中心 (200, 250)、半长 150、半宽 100）
+    QVariantMap roiHung;   // 20261109 ZJH 手柄此刻的框
+    expect(pView->roiEditing() && pView->currentRoi(&roiHung), "the box handles are hung");
+    expect(roiHung.contains(QStringLiteral("phi")) && std::abs(roiHung.value(QStringLiteral("phi")).toDouble()) < 1e-9
+               && std::abs(roiHung.value(QStringLiteral("row")).toDouble() - 200.0) < 1e-6 && std::abs(roiHung.value(QStringLiteral("col")).toDouble() - 250.0) < 1e-6
+               && std::abs(roiHung.value(QStringLiteral("len1")).toDouble() - 150.0) < 1e-6 && std::abs(roiHung.value(QStringLiteral("len2")).toDouble() - 100.0) < 1e-6,
+           "the legacy axis box hangs as a rotatable rect2 handle with angle 0",
+           QStringLiteral("%1,%2,%3,%4,%5").arg(roiHung.value(QStringLiteral("row")).toDouble()).arg(roiHung.value(QStringLiteral("col")).toDouble())
+               .arg(roiHung.value(QStringLiteral("phi")).toDouble()).arg(roiHung.value(QStringLiteral("len1")).toDouble()).arg(roiHung.value(QStringLiteral("len2")).toDouble()));
+    expect(pCtl->displayRoi() == roiOld, "nothing written just by hanging the handles (the legacy value stays as it is)");
+    // ---- ③ 拖手柄转过去停住（手柄写到新位置、读回、同视图停住那一份报出去）：草稿里一步、框带角度
+    QVariantMap roiTurn = roiHung;                              // 20261109 ZJH 转 0.5 rad（约 28.6°）
+    roiTurn[QStringLiteral("phi")] = 0.5;
+    expect(pView->setCurrentRoi(roiTurn), "handles turned");
+    QVariantMap roiTurned;                                      // 20261109 ZJH 手柄转完的框（同视图停住时读的那一份）
+    expect(pView->currentRoi(&roiTurned) && std::abs(roiTurned.value(QStringLiteral("phi")).toDouble() - 0.5) < 1e-6, "turned handles readable",
+           QString::number(roiTurned.value(QStringLiteral("phi")).toDouble()));
+    const int nIdx0 = pSession->stack()->index();               // 20261109 ZJH 转之前的栈位
+    emit pView->roiLiveChanged(roiTurned, true);                // 20261109 ZJH 同用户拖完手柄停住：视图报「停住」
+    pump(200);
+    expect(pCtl->draft().dirty() && pSession->stack()->index() == nIdx0 + 1, "turning the box is one step in the draft", QString::number(pSession->stack()->index() - nIdx0));
+    expect(std::abs(pCtl->displayRoi().value(QStringLiteral("phi")).toDouble() - 0.5) < 1e-6, "the drafted box carries the angle");
+    // ---- ④ 撤销一步回到原框、重做回来
+    bool bOk = false;   // 20261109 ZJH 撤销 / 重做成没成
+    QString strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(200);
+    expect(bOk && !pCtl->draft().dirty() && pCtl->displayRoi() == roiOld, "undo takes the turned box out: back to the original box", strMsg);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(200);
+    expect(bOk && pCtl->draft().dirty() && std::abs(pCtl->displayRoi().value(QStringLiteral("phi")).toDouble() - 0.5) < 1e-6, "redo puts the turned box back", strMsg);
+    // ---- ⑤ 训练（假评估器必过）→ 节点参数存的是带角度的 rect2 五键
+    QSignalSpy spyDone(pCtl, &TemplatePageController::trainFinished);
+    expect(pPage->trainButton()->isEnabled(), "train enabled");
+    pPage->trainButton()->click();
+    expect(pumpUntil([&] { return spyDone.count() > 0; }, 30000), "training finished");
+    expect(spyDone.count() == 1 && spyDone.at(0).at(0).toBool(), "training passed the backtest");
+    pump(300);
+    const QVariantMap roiLive = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("modelRoi")).toMap();   // 20261109 ZJH 节点参数
+    expect(std::abs(roiLive.value(QStringLiteral("phi")).toDouble() - 0.5) < 1e-6 && roiLive.contains(QStringLiteral("len1")) && !roiLive.contains(QStringLiteral("r1")),
+           "the node parameter stores the rotated box (rect2 with its angle)",
+           QStringLiteral("phi=%1 keys=%2").arg(roiLive.value(QStringLiteral("phi")).toDouble()).arg(roiLive.keys().join(QLatin1Char(','))));
+    // ---- ⑥ 再撤销一步：参数回到老四键原框（逐位）
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(300);
+    const QVariantMap roiBack = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("modelRoi")).toMap();   // 20261109 ZJH 撤销后的参数
+    expect(bOk && roiBack == roiOld, "undo after training puts the original legacy box back into the parameter", strMsg);
+    return g_nFails;
+}
+
 // 20261104 ZJH P5-6 场景 tplmask（用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」）：照 VisionPro 掩模编辑器涂掩模——
 // 鼠标事件真发给视图（拖画笔、拖矩形 / 椭圆、逐点单击加双击、在手柄外按下接着画、单击落点、右键拖动）；离屏开内存窗口，手柄挂得上
 int scenarioTplMask() {
@@ -16173,6 +16295,167 @@ int scenarioQuickTools() {
     return g_nFails;
 }
 
+// ============================================================================
+// 20261109 ZJH CPK 统计 P2 场景 cpkasm（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5「P2 定」）：
+// 对位工位的 CPK 设置挂在六步页「④ 闭环试对」页底（同一个类，缺省收起）、跟着六步页的工位；候选三类（对位结果键九个、主干节点的数值输出；
+// 检查项要见过才有）；加对位键 → 页签对位工位一行、喂 40 件（随件落盘的数）→ n / Cpk 与纯函数一致；加工具字段 → 记下从几点起、提示行说；
+// 检测工位的那一块照旧在判定页；生产态点「设置…」对位工位 → 进调机态、到 ④、展开（20261109 ZJH P3：改成开统计页、选对位工位、展开页上那一块）
+// ============================================================================
+int scenarioCpkAsm() {
+    auto* pRig = new AsmUiRig();   // 20261109 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    AsmWizardHooks wh;   // 20261109 ZJH 六步页要的钩子（同 scenarioAlignGrid）
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    auto* pWiz = new AsmWizardPage();   // 20261109 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    CpkSettingsPanel* pSet = pRig->pWin->cpkSettingsPanelAsm();   // 20261109 ZJH 对位那一块
+    CpkSettingsPanel* pSetInsp = pRig->pWin->cpkSettingsPanel();  // 20261109 ZJH 检测那一块
+    CpkPanel* pPanel = pRig->pWin->cpkPanel();
+    expect(pSet && pSetInsp && pPanel && pSet != pSetInsp, "both settings panels and the tab exist, two instances");
+    if (!pSet || !pSetInsp || !pPanel) return g_nFails;
+    // ---- ① 换父进 ④ 页底；检测那一块仍在判定页 ----
+    expect(pWiz->loopFootBlock() == pSet && pWiz->isAncestorOf(pSet), "the assembly CPK settings live at the foot of the ④ page");
+    expect(pRig->pWin->judgeStepPage() && pRig->pWin->judgeStepPage()->isAncestorOf(pSetInsp), "the inspection one stays on the judge page");
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    pump(300);
+    pWiz->goToStep(AsmStep::Loop);
+    pump(400);
+    expect(pWiz->currentStep() == AsmStep::Loop && pSet->isVisible(), "on ④ the CPK settings are visible", QString::number(static_cast<int>(pWiz->currentStep())));
+    expect(pSet->station() == kAsm, "they follow the wizard's station", pSet->station());
+    expect(!pSet->expanded() && pSet->titleText().contains(QStringLiteral("0")), "collapsed by default, no items yet", pSet->titleText());
+    // ---- ② 候选三类：见过的检查项在前（这里喂一件带「复检 · dX」检查项的：与工具字段 复检.dX 同节点同名、种类不同），
+    //      再是九个对位键（按显示先后）、主干节点的数值输出（复检 · 残差 X）；ok / err 不列 ----
+    {
+        RecordView vSeen;                             // 20261109 ZJH 一件：只为让数据层见过这条检查项（工位还没有统计项：不算件）
+        vSeen.strStation = kAsm;
+        vSeen.bHasFrame = true;
+        auto pPack = std::make_shared<qv::DisplayPack>();
+        quartz::abi::CheckItem c;
+        c.strNode = QStringLiteral("复检");
+        c.strName = QStringLiteral("dX");
+        c.strUnit = QStringLiteral("mm");
+        c.dValue = 0.001;
+        pPack->items = {c};
+        vSeen.pDisplay = pPack;
+        pRig->pWin->cpkStore()->onRecord(vSeen);
+    }
+    pSet->setExpanded(true);
+    pump(50);
+    const QStringList lstCand = pSet->candidateTexts();
+    const QString strCheckDx = QStringLiteral("复检 · dX (mm)");
+    const QString strAsmDx = QStringLiteral("对位 · 产品偏差 ΔX (mm)");
+    const QString strRckX = QStringLiteral("对位 · 复检偏差 X (mm)");
+    const QString strResT = QStringLiteral("对位 · 贴合残差 θ（只计 OK 件） (°)");
+    const QString strFieldRx = QStringLiteral("复检 · 残差 X (mm)");
+    QStringList lstAsmTexts;   // 20261109 ZJH 九个对位键的候选字（按显示先后）
+    for (const QString& strKey : qv::cpkAsmKeys()) lstAsmTexts << qv::cpkAsmKeyName(strKey) + QStringLiteral(" (") + qv::cpkAsmKeyUnit(strKey) + QLatin1Char(')');
+    expect(lstCand.size() > 10 && lstCand.at(0) == strCheckDx && lstCand.mid(1, 9) == lstAsmTexts && lstAsmTexts.at(0) == strAsmDx
+               && lstAsmTexts.contains(strRckX) && lstAsmTexts.contains(strResT), "the seen check item, then the nine assembly keys in order",
+           lstCand.mid(0, 10).join(QLatin1Char('|')));
+    expect(lstCand.contains(strFieldRx), "tool fields: the trunk nodes' numeric outputs", lstCand.join(QLatin1Char('|')));
+    bool bOkErr = false;   // 20261109 ZJH 候选里有没有 ok / err（判定与错误码不是测量值）
+    for (const QString& s : lstCand) {
+        if (s.endsWith(QStringLiteral(" · 通过")) || s.contains(QStringLiteral(" · 错误码"))) bOkErr = true;
+    }
+    expect(!bOkErr, "no ok / err fields among the candidates");
+    // ---- ③ 加对位键「产品偏差 ΔX」：种类对、显示名照键取；本配方规格 [−0.3, 0.3] ----
+    expect(pSet->addCandidate(static_cast<int>(lstCand.indexOf(strAsmDx))), "add the product offset ΔX");
+    const QVector<qv::CpkItem> vecAfterAsm = qv::cpkItemsOf(*pRig->sol.station(kAsm));
+    expect(vecAfterAsm.size() == 1 && vecAfterAsm.at(0).eKind == qv::CpkKind::Assembly && vecAfterAsm.at(0).strKey == QStringLiteral("asm.dx")
+               && vecAfterAsm.at(0).strNode.isEmpty() && vecAfterAsm.at(0).strName.isEmpty() && vecAfterAsm.at(0).nSinceMs == 0,
+           "an assembly item: kind asm, key asm.dx, no node, no stored name, no since");
+    expect(pSet->rowCount() == 1 && pSet->cellText(0, CpkSettingsPanel::Column::Item) == QStringLiteral("对位 · 产品偏差 ΔX"), "the row shows the key's name",
+           pSet->cellText(0, CpkSettingsPanel::Column::Item));
+    expect(!pSet->candidateTexts().contains(strAsmDx), "an added key leaves the list");
+    expect(pSet->editCell(0, CpkSettingsPanel::Column::Lsl, QStringLiteral("-0.3")) && pSet->editCell(0, CpkSettingsPanel::Column::Usl, QStringLiteral("0.3")), "fill the spec");
+    // ---- ④ 页签对位工位一行：喂 40 件（随件落盘的数）→ n / Cpk 与纯函数一致 ----
+    QVector<double> vecVals;   // 20261109 ZJH 喂进去的 ΔX
+    const qint64 nBase = QDateTime::currentMSecsSinceEpoch() - 100000;   // 20261109 ZJH 墙钟（今天、此刻之前）
+    for (int i = 0; i < 40; ++i) {
+        const double d = 0.05 + ((i % 5) - 2) * 0.02;   // 20261109 ZJH 0.01 / 0.03 / 0.05 / 0.07 / 0.09 循环
+        vecVals << d;
+        RecordView v;
+        v.strStation = kAsm;
+        v.bHasFrame = true;
+        v.pDisplay = std::make_shared<qv::DisplayPack>();
+        v.nWallMs = nBase + i;
+        v.nRunSeq = static_cast<quint64>(1000 + i);
+        v.mapVals.insert(QStringLiteral("asm.dx"), d);
+        pRig->pWin->cpkStore()->onRecord(v);
+    }
+    pump(400);   // 20261109 ZJH 合并定时器 200 ms
+    const qv::CpkSpec spec = qv::cpkSpecsOf(pRig->sol).value(vecAfterAsm.at(0).strId);
+    const CpkResult res = computeCpk(vecVals, spec);
+    expect(pPanel->rowCount() == 1 && pPanel->cellText(0, CpkPanel::Column::Item).contains(QStringLiteral("产品偏差 ΔX")), "the tab has the assembly row",
+           pPanel->cellText(0, CpkPanel::Column::Item));
+    expect(pPanel->cellText(0, CpkPanel::Column::N) == QStringLiteral("40"), "n = 40", pPanel->cellText(0, CpkPanel::Column::N));
+    expect(res.bHasCpk && pPanel->cellText(0, CpkPanel::Column::Cpk) == QString::number(res.dCpk, 'f', 2), "Cpk equals the pure function",
+           pPanel->cellText(0, CpkPanel::Column::Cpk) + QStringLiteral(" vs ") + QString::number(res.dCpk, 'f', 4));
+    // ---- ⑤ 加工具字段「复检 · 残差 X」：名字照候选、记下从几点起、提示行说；页签状态写「从 HH:MM 起有数据」 ----
+    const QStringList lstCand2 = pSet->candidateTexts();
+    const qint64 nBeforeAdd = QDateTime::currentMSecsSinceEpoch();
+    expect(pSet->addCandidate(static_cast<int>(lstCand2.indexOf(strFieldRx))), "add the trunk recheck's dX as a tool field");
+    const QVector<qv::CpkItem> vecAfterField = qv::cpkItemsOf(*pRig->sol.station(kAsm));
+    const bool bField = vecAfterField.size() == 2 && vecAfterField.at(1).eKind == qv::CpkKind::ToolField && vecAfterField.at(1).strNode == QStringLiteral("复检")
+                        && vecAfterField.at(1).strKey == QStringLiteral("dX") && vecAfterField.at(1).strName == QStringLiteral("复检 · 残差 X")
+                        && vecAfterField.at(1).nSinceMs >= nBeforeAdd;
+    expect(bField, "a tool-field item: node 复检, key dX, the candidate's name, since = now");
+    // 20261109 ZJH 已加的按种类认：同节点同名的检查项「复检 · dX」还在候选里
+    expect(pSet->candidateTexts().contains(strCheckDx) && !pSet->candidateTexts().contains(strFieldRx), "the same-named check item is still a candidate, the field is gone",
+           pSet->candidateTexts().join(QLatin1Char('|')));
+    if (bField) {
+        const QString strHhMm = QDateTime::fromMSecsSinceEpoch(vecAfterField.at(1).nSinceMs).toString(QStringLiteral("HH:mm"));
+        expect(pSet->hintText().contains(strHhMm), "the hint says from when it has data", pSet->hintText());
+        pump(400);
+        expect(pPanel->rowCount() == 2 && pPanel->cellText(1, CpkPanel::Column::Status).contains(strHhMm), "the tab says from when the field has data",
+               pPanel->cellText(1, CpkPanel::Column::Status));
+    }
+    // ---- ⑥ 生产态点「设置…」（对位工位那一行）→ 20261109 ZJH P3 起：开统计页、选对位工位、展开页上的 CPK 统计项（不进调机态）；
+    //      页上那一块与 ④ 页底那一块是同一份数据（两条统计项）、候选同样是三类（还没加的对位键在里面）----
+    pSet->setExpanded(false);
+    pWiz->goToStep(AsmStep::Shots);
+    pump(300);
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    pRig->pWin->openCpkSettings(kAsm);
+    pump(500);
+    CpkStatsPage* pStats = pRig->pWin->cpkStatsPage();
+    expect(AppMode::instance().mode() == AppMode::Mode::Run, "settings... stays in production (P3: the stats page)");
+    expect(pStats && pRig->pWin->cpkStatsPageOpen() && pStats->isVisible() && pStats->station() == kAsm, "settings... opens the stats page on the assembly station",
+           pStats ? pStats->station() : QString());
+    CpkSettingsPanel* pSetStats = pStats ? pStats->settingsPanel() : nullptr;
+    expect(pSetStats && pSetStats->expanded() && pSetStats->isVisible() && pSetStats->station() == kAsm && pSetStats->rowCount() == 2
+               && pSetStats->cellText(0, CpkSettingsPanel::Column::Item) == QStringLiteral("对位 · 产品偏差 ΔX"),
+           "the page's CPK items are expanded with the same two items as the ④ block", pSetStats ? pSetStats->titleText() : QString());
+    expect(pSetStats && pSetStats->candidateTexts().contains(strRckX) && !pSetStats->candidateTexts().contains(strAsmDx),
+           "the page offers the same three kinds of candidates (added keys left out)", pSetStats ? pSetStats->candidateTexts().join(QLatin1Char('|')) : QString());
+    return g_nFails;   // 20261109 ZJH 失败条数（expect 只计数）
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -16212,6 +16495,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardmount")) nRc = scenarioWizardMount();   // 20261014 ZJH Q10b-T6
     else if (strScenario == QStringLiteral("aligngrid")) nRc = scenarioAlignGrid();       // 20261103 ZJH P5 对位工位调机三栏
     else if (strScenario == QStringLiteral("alignswitch")) nRc = scenarioAlignSwitch();   // 20261104 ZJH P5-1 评审：带着改动换工位、记住每个工位那一步、没权限停 ⑥
+    else if (strScenario == QStringLiteral("cpkasm")) nRc = scenarioCpkAsm();             // 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置与页签
     else if (strScenario == QStringLiteral("inspector")) nRc = scenarioInspector();   // 20261011 ZJH Q2a-T8
     else if (strScenario == QStringLiteral("slot")) nRc = scenarioSlot();             // 20261011 ZJH Q2a-T11
     else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
@@ -16277,6 +16561,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
     else if (strScenario == QStringLiteral("deviceundo")) nRc = scenarioDeviceUndo();       // 20261025 ZJH P2-b3a
     else if (strScenario == QStringLiteral("tplundo")) nRc = scenarioTplUndo();             // 20261025 ZJH P2-b4b2
+    else if (strScenario == QStringLiteral("tplrotbox")) nRc = scenarioTplRotBox();         // 20261109 ZJH R1：三种匹配的模型框能转
     else if (strScenario == QStringLiteral("tplmask")) nRc = scenarioTplMask();             // 20261104 ZJH P5-6 照 VisionPro 涂掩模
     else if (strScenario == QStringLiteral("tplnewbox")) nRc = scenarioTplNewBox();         // 20261102 ZJH P3-1 没训练的模板直接拖就能画
     else if (strScenario == QStringLiteral("nsundo")) nRc = scenarioNsUndo();               // 20261025 ZJH P2-b4c
@@ -16991,6 +17276,15 @@ TEST_CASE("P2-b4b2 template page undo: a drawn box is one step and undo moves th
     CHECK(strOut.contains(QStringLiteral("PASS tplundo")));
 }
 
+// 20261109 ZJH R1（用户 11-09「这个矩形不能旋转」）：模板页三种匹配的模型框按 rect2 编辑、转了进草稿一步、撤销回原框、训练存角度、再撤销回老四键
+TEST_CASE("R1 template page model box rotates: the three matching tools edit the model box as rect2, a legacy axis box hangs as angle 0, turning it is one undoable draft step, training stores the angle and undo restores the legacy box") {
+    QString strOut;   // 20261109 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplrotbox"), &strOut);   // 20261109 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261109 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS tplrotbox")));   // 20261109 ZJH 结论行
+}
+
 // 20261104 ZJH P5-6（用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」）：照 VisionPro 掩模编辑器涂掩模
 TEST_CASE("P5-6 template page mask painting like VisionPro: three colours kept exclusive, brush / rect / ellipse / click polygon / selection copy-cut-paste / fill all, every stroke one undo step and a live retrain, the last shape keeps handles, pressing outside starts the next, right drag pans") {
     QString strOut;
@@ -17313,4 +17607,14 @@ TEST_CASE("audit P3b2 SPC compare table: a cavity whose baseline has no variatio
     INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261029 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS spccompare")));   // 20261029 ZJH 结论行
+}
+
+// 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置在六步页 ④ 页底、候选三类（对位键九个 + 主干数值输出）、页签对位工位一行 n / Cpk 与纯函数一致、
+// 工具字段写明从几点起有数据、「设置…」对位工位到 ④ 并展开
+TEST_CASE("CPK2 cpkasm: the assembly station's CPK settings sit at the foot of step 4 with three kinds of candidates, the tab shows an assembly row whose Cpk equals the pure function, settings... opens the stats page on it") {
+    QString strOut;   // 20261109 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("cpkasm"), &strOut);   // 20261109 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261109 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS cpkasm")));   // 20261109 ZJH 结论行
 }
