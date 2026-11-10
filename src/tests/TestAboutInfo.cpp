@@ -38,7 +38,7 @@ TEST_CASE("AboutInfo: chip 是「v版本 · 哈希」，正文八行各带自己
 
 TEST_CASE("AboutInfo: collectAboutInfo 取到版本、哈希、Qt；HALCON 取不到也不抛") {
     const AboutInfo info = collectAboutInfo();
-    CHECK(info.strVersion == QStringLiteral("0.1"));
+    CHECK(info.strVersion == QStringLiteral("1.0"));
     CHECK_FALSE(info.strGitHash.isEmpty());
     CHECK_FALSE(info.strBuildDate.isEmpty());
     CHECK(info.strQt.startsWith(QStringLiteral("6.")));
