@@ -246,6 +246,9 @@ private:
     QComboBox*    m_pLocRoi = nullptr;     // 20261105 ZJH P6-2 几何定位改哪个搜索框（找顶点两个框；单框不露）
     QLabel*       m_pDrawTitle = nullptr;  // 20261105 ZJH P6-2 画模板卡的标题（几何定位写「调定位」）
     QLabel*       m_pDrawHint = nullptr;   // 20261105 ZJH P6-2 画模板卡的一句说明
+    void          refreshCharts();         // 20261110 ZJH 大图下面的卡尺波形 / 幅值曲线按这一轮评估摆（没有数据收起）
+    bool          m_bTestViewShown = false;   // 20261110 ZJH 页面此刻是不是按测试显示摆的（控制器的 testView 变了就重摆）
+    quint64       m_nRoiHungBase = 0;      // 20261110 ZJH Mark 工具链走查：手柄挂上时几何定位基准的换代号（基准换了要按新基准重挂）
     QString       m_strRoiHung;            // 20261105 ZJH P6-2 手柄此刻挂在几何定位的哪个框上（换框要重挂；不是几何定位为空）
     QShortcut*    m_pTouchEsc = nullptr;   // 20261021 ZJH 取样时 Esc 退出（平时关着，不抢别处的 Esc）
     bool          m_bTouch = false;        // 20261021 ZJH 取样开着

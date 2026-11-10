@@ -1,6 +1,7 @@
 #include "FlowEditController.h"
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "AsmSlots.h"   // 20261011 ZJH Q2a-T11 装配的位置工位 / 记录工位：固定节点与卡槽区节点加结构锁
+#include "AsmMarkChain.h"   // 20261109 ZJH 对位 Mark 工具链：链的增删与取数（纯逻辑）
 #include <QInputDialog>   // 20261011 ZJH Q2d-T10：改群组名
 #include <QSet>   // 20260926 ZJH B5 后半：这一轮结果里有的图键
 #include <QPair>  // 20261102 ZJH 改名搬键、触发来源两处的成对记录（原来经头文件间接带进来）
@@ -8161,6 +8162,91 @@ bool FlowEditController::setPositionImageSource(const QString& strStation, const
                                      });
     }
     return true;                                                        // 20261104 ZJH 改了
+}
+
+// 20261109 ZJH 对位 Mark 工具链：加一个工具（见头文件）
+bool FlowEditController::markChainAdd(const QString& strStation, const QString& strMark, const QString& strKindKey, QString* pNew, QString* pWhy) {
+    assembly::AsmChainKind kind;   // 20261109 ZJH 菜单那一项
+    if (!assembly::asmMarkChainKind(strKindKey, &kind)) return failEdit(tr("Mark 工具链加不了「%1」这种工具").arg(strKindKey), pWhy);
+    QString strNew;                // 20261109 ZJH 新工具的名字
+    const bool bOk = editMarkChain(strStation, tr("「%1」Mark 工具链加了 %2").arg(strStation, kind.strBase),
+                                   [&](vision::Flow* pFlow, QString* pErr) {
+                                       const vision::FlowNode* pMark = pFlow->node(strMark);   // 20261109 ZJH 链头（取它的类型定取数缺省）
+                                       return assembly::asmMarkChainAdd(pFlow, strMark, pMark ? pMark->strType : QString(), kind, &strNew, pErr);
+                                   },
+                                   pWhy);
+    if (bOk && pNew) *pNew = strNew;   // 20261109 ZJH 交回新名字（宿主当场把模板页开到它上面）
+    return bOk;
+}
+
+// 20261109 ZJH 对位 Mark 工具链：删一个工具（见头文件）
+bool FlowEditController::markChainRemove(const QString& strStation, const QString& strMark, const QString& strNode, QString* pWhy) {
+    return editMarkChain(strStation, tr("「%1」Mark 工具链删了 %2").arg(strStation, strNode),
+                         [&](vision::Flow* pFlow, QString* pErr) {
+                             const vision::FlowNode* pMark = pFlow->node(strMark);
+                             return assembly::asmMarkChainRemove(pFlow, strMark, pMark ? pMark->strType : QString(), strNode, pErr);
+                         },
+                         pWhy);
+}
+
+// 20261109 ZJH 对位 Mark 工具链：设取数（见头文件）
+bool FlowEditController::markChainSetPick(const QString& strStation, const QString& strMark, const abi::ParamSet& psRefs, QString* pWhy) {
+    return editMarkChain(strStation, tr("「%1」改 Mark 取数").arg(strStation),
+                         [&](vision::Flow* pFlow, QString* pErr) { return assembly::asmMarkChainSetPick(pFlow, strMark, psRefs, pErr); }, pWhy);
+}
+
+// 20261109 ZJH 对位 Mark 工具链：设链上的几何运算（见头文件）
+bool FlowEditController::markChainSetGeo(const QString& strStation, const QString& strMark, const QString& strNode, const QString& strA, const QString& strB,
+                                         const QString& strMeasure, QString* pWhy) {
+    return editMarkChain(strStation, tr("「%1」改 %2").arg(strStation, strNode),
+                         [&](vision::Flow* pFlow, QString* pErr) { return assembly::asmMarkChainSetGeo(pFlow, strMark, strNode, strA, strB, strMeasure, pErr); },
+                         pWhy);
+}
+
+// 20261109 ZJH Mark 工具链四个操作共用（见头文件）
+bool FlowEditController::editMarkChain(const QString& strStation, const QString& strText, const std::function<bool(vision::Flow*, QString*)>& fnEdit, QString* pWhy) {
+    if (!ownsPosition(strStation)) {   // 20261109 ZJH 只认编辑器此刻那个对位工位名下的
+        return failEdit(tr("「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：Mark 工具链改不了").arg(strStation, m_strStation), pWhy);
+    }
+    if (!PermGuard::instance().can(Capability::EditFlow)) return failEdit(tr("当前身份不能改流程"), pWhy);   // 20261109 ZJH 链是流程结构（方案级）
+    const vision::StationDef* pDef = std::as_const(m_solution).station(strStation);   // 20261109 ZJH 方案里的位置工位
+    if (!pDef) return failEdit(tr("方案里没有工位「%1」").arg(strStation), pWhy);
+    const vision::Flow flowBefore = pDef->flow;   // 20261109 ZJH 改前（撤销换回它）
+    vision::Flow flowAfter = flowBefore;          // 20261109 ZJH 在副本上改
+    QString strErr;                               // 20261109 ZJH 改不了的原因
+    if (!fnEdit(&flowAfter, &strErr)) return failEdit(strErr, pWhy);
+    if (flowAfter.toJson() == flowBefore.toJson()) return true;   // 20261109 ZJH 没变：不写、不记
+    if (!writePositionFlow(strStation, flowAfter, pWhy)) return false;   // 20261109 ZJH 写不进去：原因已写，方案原样
+    if (m_pUndoSession) {                         // 20261109 ZJH 接了会话撤销栈：记一步（按 QPointer 认编辑器，同 setPositionImageSource）
+        const QPointer<FlowEditController> pSelf(this);
+        // 20261109 ZJH 评审次要 11：撤 / 重做是整份流程换回 / 换上——此刻的流程得正是这一步留下的样子（别处没进撤销栈的改动，例如挂卡槽，
+        // 不能被旧快照冲掉）；对不上就拒、说清楚
+        const auto fnSwap = [pSelf, strStation](const vision::Flow& flowExpect, const vision::Flow& flowTo, QString* pW) {
+            if (!pSelf) return false;
+            const vision::StationDef* pNow = std::as_const(pSelf->m_solution).station(strStation);
+            if (!pNow || pNow->flow.toJson() != flowExpect.toJson()) {
+                if (pW) *pW = tr("「%1」的流程在这一步之后又被别处改过：Mark 工具链这一步撤不回 / 重做不了").arg(strStation);
+                return false;
+            }
+            return pSelf->writePositionFlow(strStation, flowTo, pW);
+        };
+        m_pUndoSession->recordAction(strText,
+                                     [fnSwap, flowBefore, flowAfter](QString* pW) { return fnSwap(flowAfter, flowBefore, pW); },
+                                     [fnSwap, flowBefore, flowAfter](QString* pW) { return fnSwap(flowBefore, flowAfter, pW); });
+    }
+    return true;                                  // 20261109 ZJH 改了
+}
+
+// 20261109 ZJH 整段换进方案（见头文件）
+bool FlowEditController::writePositionFlow(const QString& strStation, const vision::Flow& flow, QString* pWhy) {
+    QString strErr;   // 20261109 ZJH 换不进去的原因
+    // 20261109 ZJH replaceFlow：结构与类型校验、审计（逐项差异）、置脏、回调；失败方案不动
+    if (!m_solution.replaceFlow(strStation, flow, m_registry, &strErr)) return failEdit(tr("Mark 工具链没写进方案：%1").arg(strErr), pWhy);
+    // 20261109 ZJH 结构变了要重装运行才生效：同改流程欠一次——产线在跑停手 1.5 s 跟上，停着等「启动」时先重装
+    m_bRebuildPending = true;
+    scheduleRuntimeFollow();
+    emit markChainChangedFor(strStation);   // 20261109 ZJH 宿主刷工具链条、卡片、模板页清单
+    return true;
 }
 
 // 20261104 ZJH P5-5 整批写图像源的几个键（见头文件）

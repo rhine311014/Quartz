@@ -5,6 +5,7 @@
 //      动作门控就整段失效（条件插件认不出 op 时报配置错、source 写错时整支「不适用」），而跑起来只看得到「这一段没跑」；
 //   ② 主干与拍照位置表的个数无关（一个拍照工步拍同一用途的全部位置，Q1-d），改表只换位置工位、不动主干结构，同名节点的参数保留；
 //   ③ 位置工位的增删只动本装配工位拥有的（extra.assemblyOwner），别的工位一个字节不碰；出错时方案原样不动。
+#include "AsmMarkChain.h"   // 20261109 ZJH 对位 Mark 工具链：换定位方式时取数跟着换
 #include <doctest/doctest.h>
 #include "AsmTrunk.h"      // 被测：generateTrunk / trunkMatches / trunkSteps / applyPositionTable
 #include "AsmRuntime.h"    // 20261010 ZJH 评审 C2：AsmRuntimeDirectory（注册内置工具要它）
@@ -117,6 +118,30 @@ struct AsmAuditCapture {
 };
 
 }   // namespace
+
+TEST_CASE("Mark 工具链: 改拍照位置表把定位方式换成找顶点——位置工位里 Mark 取数取 Mark 的角度跟着换成 dir（链上别的工具不动）") {
+    Solution sol = baseSolution();
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), defOfPoints(1), nullptr, &strErr), strErr.toStdString());
+    AssemblyDef dNow;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &dNow, nullptr));
+    const QString strSt = dNow.vecPositions.at(0).strStation;   // 20261109 ZJH 目标1 的位置工位
+    quartz::vision::StationDef* pSt = sol.station(strSt);
+    REQUIRE(pSt != nullptr);
+    AsmChainKind kCircle;
+    REQUIRE(asmMarkChainKind(QStringLiteral("circle"), &kCircle));
+    QString strNew;
+    REQUIRE(asmMarkChainAdd(&pSt->flow, QStringLiteral("Mark"), pSt->flow.node(QStringLiteral("Mark"))->strType, kCircle, &strNew, &strErr));
+    REQUIRE(pSt->flow.node(kMarkPickNode)->params.value(QStringLiteral("angleFrom")).toString() == QStringLiteral("Mark.angle"));
+    AssemblyDef d2 = dNow;
+    d2.vecPositions[0].strLocator = QLatin1String(kAsmLocatorCorner);   // 20261109 ZJH 换成找顶点
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d2, nullptr, &strErr), strErr.toStdString());
+    pSt = sol.station(strSt);
+    REQUIRE(pSt != nullptr);
+    CHECK(pSt->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("FindCorner"));
+    CHECK(pSt->flow.node(kMarkPickNode)->params.value(QStringLiteral("angleFrom")).toString() == QStringLiteral("Mark.dir"));
+    CHECK(pSt->flow.node(QStringLiteral("找圆1")) != nullptr);   // 20261109 ZJH 链上的工具不动
+}
 
 TEST_CASE("Q1-14 改拍照位置表记一条审计「拍照位置表」：改前、改后两份表都在（位置名、相机、用途、点号）；没改成不记") {
     AsmAuditCapture cap;

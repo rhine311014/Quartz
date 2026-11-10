@@ -2741,6 +2741,15 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
         }
         if (m_pAsmWizard) m_pAsmWizard->refreshCardImages();   // 20261104 ZJH 三排卡换图
     });
+    // 20261109 ZJH 对位 Mark 工具链：名下位置工位的链改了（加 / 删工具、取数、交点，含撤销 / 重做）——模板页重列清单（链上的工具与取数是条目）、
+    // 六步页两条链条与卡上的一句话跟上
+    disconnect(pEditor, &FlowEditController::markChainChangedFor, this, nullptr);   // 20261109 ZJH 再接一次不叠：先断开
+    connect(pEditor, &FlowEditController::markChainChangedFor, this, [this](const QString&) {
+        if (m_pTemplatePage) {
+            if (TemplatePageController* pCtl = m_pTemplatePage->controller()) pCtl->refresh();   // 20261109 ZJH 重列（选中按键保留）
+        }
+        if (m_pAsmWizard) m_pAsmWizard->refreshMarkChain();
+    });
 
     m_pFlowToolBox = pEditor->toolBoxWidget();         // 20261031 ZJH 工具目录
     m_pFlowCanvas  = pEditor->canvasWidget();          // 20261031 ZJH 节点画布

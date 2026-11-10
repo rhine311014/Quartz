@@ -73,6 +73,7 @@ public:
 
 private:
     LocalFlowRunner m_runner;   // 专用执行器（实例按拓扑缓存，换参只 applyParams）
+    const vision::ToolRegistry& m_registry;   // 20261110 ZJH 查目标节点的规格里有没有「输出幅值曲线」开关
 };
 
 // 20261011 ZJH 一次回测的输入

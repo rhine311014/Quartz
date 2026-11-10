@@ -202,6 +202,15 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         // 20261010 ZJH 拍照失败（点名没成的位置，端口的原因附后）；20261011 ZJH Q2a-T9 同一拍的卡槽 NG 也写进去（算不了，原因都给）
         QString strWhy = QCoreApplication::translate("AsmStepCore", "%1没有定位成功").arg((lstLost.isEmpty() ? r.lstFailed : lstLost).join(strSep));
         if (!strPortErr.isEmpty()) strWhy += QStringLiteral("（") + strPortErr + QStringLiteral("）");   // i18n: skip（拼接端口原文）
+        // 20261109 ZJH 对位 Mark 工具链（设计 §5「失败要追到链上那个工具」）：帧拿到了、定位没成的位置，把端口给的原因带上
+        //（原来只写「目标1没有定位成功」：Mark 没找到 / 链上哪个工具没成都看不到，现场只能逐个点开查）
+        QStringList lstReason;   // 20261109 ZJH 「位置：原因」
+        for (int i = 0; i < vecPos.size() && i < vecRes.size(); ++i) {
+            const align::PosResult& res = vecRes.at(i);   // 20261109 ZJH 这个位置的结果
+            if (res.eSnap != align::PosSnapStatus::Ok || res.bOk || !res.strNgNode.isEmpty() || res.strErr.isEmpty()) continue;   // 20261109 ZJH 只要「拿到帧、没定位成」的
+            lstReason << QCoreApplication::translate("AsmStepCore", "%1：%2").arg(vecPos.at(i).strName, res.strErr);
+        }
+        if (!lstReason.isEmpty()) strWhy += QStringLiteral("（") + lstReason.join(QCoreApplication::translate("AsmStepCore", "；")) + QStringLiteral("）");   // i18n: skip（括号拼接）
         if (!r.lstSlotNg.isEmpty()) strWhy += QCoreApplication::translate("AsmStepCore", "；") + r.lstSlotNg.join(QCoreApplication::translate("AsmStepCore", "；"));  // 20261031 ZJH 附上卡槽判 NG 的说明
         return finish(AsmErr::CaptureFailed, strWhy);  // 20261031 ZJH 拍照失败
     }

@@ -183,6 +183,8 @@ add_executable(quartz_tests
     TestColorRecognize.cpp
     TestDataHistory.cpp
     TestFitPoints.cpp
+    TestMarkPick.cpp          # 20261109 ZJH 对位 Mark 工具链：Mark 取数（按点 / 按坐标、角度来源与正负号、取不到点名）
+    TestAsmMarkChain.cpp      # 20261109 ZJH 对位 Mark 工具链：端口读取数节点、链上失败点名（含图像级全流程）
     # 20261102 ZJH 第 3 刀 P3：BV 粗定位插件（48粗定位）删除，TestBvRoughLocate / TestBvFineLocate / TestBvImageTransfer 随之删掉
     TestTrendEdge.cpp
     TestDlSegment.cpp

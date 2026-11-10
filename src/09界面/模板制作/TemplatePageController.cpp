@@ -17,6 +17,9 @@
 #include "ToolRegistry.h"
 #include "TreeNoFollow.h"     // 20261031 ZJH 审核 P3e：析构删离线评估临时目录不钻联接点（removeTreeNoFollow，00工程底座）
 #include "UndoSession.h"      // 20261025 ZJH P2-b4b：方案会话的撤销栈
+#include "BaseTransform.h"    // 20261110 ZJH Mark 工具链走查：abi::homFromTuple / radiusScaleOfBase
+#include "NodeRefs.h"         // 20261110 ZJH vision::followsBase
+#include "RoiBase.h"          // 20261110 ZJH vision::roiFromBase / roiToBase
 #include "AsmTrunk.h"         // 20261105 ZJH P6-2 assembly::asmLocatorOutputs：几何定位读哪几个键（与对位端口同一张表）
 
 #include <QCoreApplication>   // 文字翻译
@@ -269,6 +272,7 @@ bool TemplatePageController::select(const QString& strKey) {
     }
     if (!pFound) return false;  // 20261031 ZJH 键不在清单里
     if (strKey != m_strSelected) m_strLocatorRoi.clear();   // 20261105 ZJH P6-2 换了条目：几何定位改的框回第一个
+    if (strKey != m_strSelected) m_lstLocBase.clear();      // 20261110 ZJH Mark 工具链走查：换了条目，上一条的基准不作数（等这一条的评估带回）
     m_strSelected = strKey;     // 20261031 ZJH 记下选中的键
     loadSelection();            // 20261031 ZJH 读它的线上参数、版本与回测
     // 20261011 ZJH 缺省图像来源：有训练图看训练图，没有看当前帧
@@ -455,6 +459,7 @@ void TemplatePageController::loadImage() {
     m_bCurrentPinned = false;         // 20261103 ZJH U4：先当不是调机图，取到了再记
     m_lastEval = EvalOutcome();       // 20261031 ZJH 清评估结果
     m_bTestReport = false;            // 20261106 ZJH 现场简化 P4：换图 / 换条目了，「测试」那次的结果不再报（不然报在别的图 / 条目上）
+    m_bTestView = false;              // 20261110 ZJH 测试显示也收（回到调框）
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE) {                        // 20261031 ZJH 没选中
         emit imageReady();            // 20261031 ZJH 通知页面清图
@@ -660,6 +665,7 @@ bool TemplatePageController::testOnce(QString* pWhy) {
         return false;
     }
     m_bTestReport = true;               // 20261106 ZJH 下一次评估回来说结果
+    m_bTestView = true;                 // 20261110 ZJH 图上只画结果
     startEvalCurrent();                 // 20261106 ZJH 用线上那份找一次（作业忙就欠着，回来照说）
     emit changed();
     return true;
@@ -692,6 +698,7 @@ void TemplatePageController::finishTestGrab(const abi::FramePtr& pFrame, const Q
         }
     }
     m_bTestReport = true;   // 20261106 ZJH 下一次评估回来说结果
+    m_bTestView = true;     // 20261110 ZJH 图上只画结果
     startEvalCurrent();     // 20261106 ZJH 找一次
     emit changed();
 }
@@ -818,7 +825,25 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
         }
         emit imageReady();  // 20261106 ZJH 通知页面重画（效果条接提醒、图上补标记）
     } else if (nToken == m_nEvalToken) {  // 20261031 ZJH 是最新那次评估
+        {   // 20261110 ZJH 模型框跟着找到的位置挪：挪法变了就换代（页面按新位置重挂手柄）；只看评估与线上摘要，人拖框不算
+            double dR0 = 0.0, dC0 = 0.0, dR1 = 0.0, dC1 = 0.0;
+            const bool bWas = evalShift(m_lastEval, &dR0, &dC0), bNow = evalShift(o, &dR1, &dC1);
+            if (bWas != bNow || (bNow && std::hypot(dR1 - dR0, dC1 - dC0) > 0.25)) ++m_nLocBaseSerial;
+        }
         m_lastEval = o;   // 20261011 ZJH 最新那次：画到图上（更早的请求回来就丢）
+        // 20261110 ZJH Mark 工具链走查：几何定位条目记下这一跑看到的输入基准（没跑成的那次不带基准：留着上一份，拖到一半不退回原样写）
+        if (o.bRan && current() && current()->eKind == TrainKind::Locator) {
+            // 20261110 ZJH 逐个比（NaN 当相等：上游一直没定到时不反复换代）
+            bool bSame = o.lstInputBase.size() == m_lstLocBase.size();
+            for (qsizetype i = 0; bSame && i < o.lstInputBase.size(); ++i) {
+                const double dA = o.lstInputBase.at(i).toDouble(), dB = m_lstLocBase.at(i).toDouble();   // 20261110 ZJH 新旧各一个数
+                bSame = (std::isnan(dA) && std::isnan(dB)) || dA == dB;
+            }
+            if (!bSame) {   // 20261110 ZJH 换了：页面要按新基准重挂手柄
+                m_lstLocBase = o.lstInputBase;
+                ++m_nLocBaseSerial;
+            }
+        }
         if (m_bTestReport) reportTest(o);   // 20261106 ZJH 现场简化 P4：「测试」发的那次：提示行说结果
         m_bPreviewShown = false;   // 20261104 ZJH P5-6b 线上那份的评估：不再是预览
         m_bWideWanted = wantsWideRetry(o);             // 20261102 ZJH 第 1 刀 A5：没找到、范围不满一圈：要补一次全角度
@@ -884,13 +909,46 @@ void TemplatePageController::onRoiDrawn(const QVariantMap& roi) {
         const QString strKey = locatorRoi();          // 20261105 ZJH 正在改的那个框
         // 20261105 ZJH P6 评审 2：形状要对得上这个框（圆要 radius、旋转矩形要 phi、轴向矩形要 r1）——对不上不写
         // （右栏刚把 Blob 的 shape 换了、手柄还挂在旧形状上时松手：写进去的是错形状的框）
-        const QString strShape = specOf(strKey).lstEnumText.value(0);   // 20261105 ZJH 这个框的形状
+        const QString strParamShape = specOf(strKey).lstEnumText.value(0);   // 20261110 ZJH 参数的形状
+        const QString strShape = strParamShape.isEmpty() ? strParamShape : currentRoiShape();   // 20261105 ZJH 这个框的形状（20261110 ZJH 图上摆的那个：rect1 跟着转过的基准摆成 rect2）
         const bool bShapeOk = strShape == QLatin1String("circle") ? roi.contains(QStringLiteral("radius"))
                               : strShape == QLatin1String("rect2") ? roi.contains(QStringLiteral("phi"))
                               : strShape == QLatin1String("rect1") ? roi.contains(QStringLiteral("r1"))
                                                                    : true;
         if (!bShapeOk) return;
-        if (!strKey.isEmpty() && m_onlineModel.value(strKey).toMap() != roi) setLive(strKey, roi);   // 20261105 ZJH 没变不写（停住与松手都会报）
+        QVariantMap roiIn = roi;   // 20261110 ZJH 要写的那一份
+        // 20261110 ZJH 找线第一次拖框：拖出来的是轴向的框（phi = 0、len1 = 半宽）；找线沿 len1 找边，人框一条竖边时拖的是竖长条——
+        // 按长边定线的方向（竖长条 = 竖线），不用再去转框。之后挂了手柄人自己转的不动它
+        if (boxMissing() && current()->strToolType == QLatin1String("FitLine") && strShape == QLatin1String("rect2")
+            && std::abs(roiIn.value(QStringLiteral("phi")).toDouble()) < 1e-9
+            && roiIn.value(QStringLiteral("len2")).toDouble() > roiIn.value(QStringLiteral("len1")).toDouble()) {
+            const double dLen1 = roiIn.value(QStringLiteral("len1")).toDouble();   // 原来的半宽
+            roiIn.insert(QStringLiteral("len1"), roiIn.value(QStringLiteral("len2")));
+            roiIn.insert(QStringLiteral("len2"), dLen1);
+            roiIn.insert(QStringLiteral("phi"), 1.5707963267948966);   // 90°：长轴竖着
+        }
+        // 20261110 ZJH Mark 工具链走查：跟着 Mark 基准走的链上工具——图上画的框换回参考系再写（原样写，工具就在另一处找）
+        HalconCpp::HHomMat2D hoBase;   // 20261110 ZJH 这一帧的基准
+        const int nBase = locatorBaseState(&hoBase);
+        if (nBase < 0) {   // 20261110 ZJH 上游这一帧没定到：换算不了，不写（写进去的是错的坐标）
+            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "「%1」跟着 Mark 的定位走，这张图上 Mark 没找到，框不了：先让 Mark 找到（换一张图或调 Mark）")
+                             .arg(current()->strNode), 2);
+            emit changed();   // 20261110 ZJH 页面把手柄放回原处
+            return;
+        }
+        if (nBase == 1) {
+            bool bBoxed = false;   // 20261110 ZJH rect1 被人转过、按外接框写的（这里不另提示）
+            const QVariantMap roiWrite = vision::roiToBase(strParamShape, vision::RoiShown{strShape, roiIn}, hoBase, &bBoxed);
+            const QVariantMap roiNow = m_onlineModel.value(strKey).toMap();   // 20261110 ZJH 参数此刻的值
+            bool bSame = roiNow.keys() == roiWrite.keys();   // 20261110 ZJH 来回换算只差舍入：不写（不白记一步、不白重评）
+            for (auto it = roiWrite.constBegin(); bSame && it != roiWrite.constEnd(); ++it) {
+                bSame = std::abs(it.value().toDouble() - roiNow.value(it.key()).toDouble()) <= 1e-6;
+            }
+            if (!strKey.isEmpty() && !bSame) setLive(strKey, roiWrite);
+            return;
+        }
+        // 20261105 ZJH 没变不写（停住与松手都会报）；20261110 ZJH 从没设过的框：与缺省一样也写（人就是要这个框）
+        if (!strKey.isEmpty() && (m_onlineModel.value(strKey).toMap() != roiIn || boxMissing())) setLive(strKey, roiIn);
         return;
     }
     const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿（撤销换回它）
@@ -1401,21 +1459,97 @@ const TemplateDraft& TemplatePageController::draft() const {
     return it == m_mapDraft.cend() ? s_emptyDraft : *it;  // 20261031 ZJH 找不到给空草稿
 }
 
+// 20261110 ZJH 线上那份在这张图上找到的位置相对训练时定位点挪了多少（见头文件 matchShift）
+bool TemplatePageController::evalShift(const EvalOutcome& o, double* pRow, double* pCol) const {
+    const TemplateEntry* pE = current();   // 选中的条目
+    if (!pE || pE->eKind != TrainKind::Template || pE->nTemplate >= 0) return false;   // 只管单模板的模板类
+    if (!o.bRan || !o.bFound || !std::isfinite(o.dX) || !std::isfinite(o.dY)) return false;   // 没找到：不知道挪到哪
+    const QJsonObject jo = currentModelJson();   // 线上训练摘要：训练时定位点在训练图上的位置 = 训练域重心 + 偏移
+    if (!jo.contains(QStringLiteral("domainCentroidRow")) || !jo.contains(QStringLiteral("domainCentroidCol"))) return false;   // 没训过 / 老摘要
+    const double dRefRow = jo.value(QStringLiteral("domainCentroidRow")).toDouble() + jo.value(QStringLiteral("originRow")).toDouble();
+    const double dRefCol = jo.value(QStringLiteral("domainCentroidCol")).toDouble() + jo.value(QStringLiteral("originCol")).toDouble();
+    const double dRow = o.dY - dRefRow, dCol = o.dX - dRefCol;   // 挪了多少
+    if (!std::isfinite(dRow) || !std::isfinite(dCol) || std::hypot(dRow, dCol) < 0.5) return false;   // 不到半个像素：就是训练图（手柄不抖）
+    if (pRow) *pRow = dRow;
+    if (pCol) *pCol = dCol;
+    return true;
+}
+
+bool TemplatePageController::matchShift(double* pRow, double* pCol) const {
+    if (draft().bRoi) return false;   // 草稿里拖过框：人在这张图上摆的，就是它
+    return evalShift(m_lastEval, pRow, pCol);
+}
+
+// 20261110 ZJH Mark 工具链走查：选中的几何定位条目此刻要不要按基准换算（见头文件）
+int TemplatePageController::locatorBaseState(HalconCpp::HHomMat2D* pOut) const {
+    const TemplateEntry* pE = current();   // 20261110 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Locator || m_lstLocBase.isEmpty()) return 0;   // 20261110 ZJH 不是几何定位 / 基准还没到：不换
+    const vision::StationDef* pSt = m_solution.station(pE->strStation);   // 20261110 ZJH 条目所在工位
+    const vision::FlowNode* pNode = pSt ? pSt->flow.node(pE->strNode) : nullptr;   // 20261110 ZJH 这个工具
+    // 20261110 ZJH 不跟基准的工具（链头的找圆等）运行时就是这一帧的坐标：不换
+    if (!pNode || !vision::followsBase(pNode->strType, pNode->params, &m_registry)) return 0;
+    if (!vision::roiBaseShapeKnown(specOf(locatorRoi()).lstEnumText.value(0))) return 0;   // 20261110 ZJH 形状换算不了：原样
+    bool bValid = m_lstLocBase.size() == 6;   // 20261110 ZJH 位姿六元组
+    for (const QVariant& v : m_lstLocBase) bValid = bValid && std::isfinite(v.toDouble());   // 20261110 ZJH 上游没定到是六个 NaN
+    if (!bValid) return -1;
+    const HalconCpp::HHomMat2D hoBase = abi::homFromTuple(m_lstLocBase);   // 20261110 ZJH 参考系 → 这一帧
+    if (abi::radiusScaleOfBase(hoBase) <= 1e-9) return -1;   // 20261110 ZJH 奇异的基准求不了逆：当没定到
+    // 20261110 ZJH 单位阵（上游没有发基准的）：不换——原样读写，一位舍入都不引入（老行为逐位不变）
+    const QVariantList lstId = abi::homToTuple(HalconCpp::HHomMat2D());
+    bool bIdentity = true;
+    for (qsizetype i = 0; i < 6; ++i) bIdentity = bIdentity && std::abs(m_lstLocBase.at(i).toDouble() - lstId.at(i).toDouble()) <= 1e-12;
+    if (bIdentity) return 0;
+    if (pOut) *pOut = hoBase;
+    return 1;
+}
+
 // 20261031 ZJH 图上该画的模型框：草稿里的，否则线上的
 QVariantMap TemplatePageController::displayRoi() const {
     const TemplateDraft& d = draft();  // 20261031 ZJH 选中条目的草稿
     if (d.bRoi) return d.roi;          // 20261031 ZJH 草稿里改过框：用草稿的
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE) return QVariantMap();        // 20261031 ZJH 没选中：空框
-    if (pE->eKind == TrainKind::Locator) return m_onlineModel.value(locatorRoi()).toMap();   // 20261105 ZJH P6-2 几何定位：正在改的那个搜索框
+    if (pE->eKind == TrainKind::Locator) {   // 20261105 ZJH P6-2 几何定位：正在改的那个搜索框
+        const QVariantMap roiRef = m_onlineModel.value(locatorRoi()).toMap();   // 20261110 ZJH 参数里那一份（跟基准的工具：参考系坐标）
+        HalconCpp::HHomMat2D hoBase;   // 20261110 ZJH 这一帧的基准
+        // 20261110 ZJH Mark 工具链走查：跟着 Mark 基准走的链上工具——运行时按基准把框变到图上，图上摆的也得是变过去的那一份
+        if (locatorBaseState(&hoBase) == 1) return vision::roiFromBase(specOf(locatorRoi()).lstEnumText.value(0), roiRef, hoBase).roi;
+        return roiRef;   // 20261110 ZJH 不换：原样
+    }
     if (pE->nTemplate >= 0) return m_onlineModel.value(QStringLiteral("modelRoi")).toMap();  // 20261031 ZJH 多模板：那一份的模型框
     const TrainKeys keys = trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType));  // 20261031 ZJH 条目的键集
-    return m_onlineModel.value(keys.strRoiKey).toMap();                                           // 20261102 ZJH 线上的模型框
+    QVariantMap roi = m_onlineModel.value(keys.strRoiKey).toMap();                                // 20261102 ZJH 线上的模型框
+    // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：这张图上找到了——框平移到找到的地方（行键加行、列键加列）
+    double dRow = 0.0, dCol = 0.0;
+    if (matchShift(&dRow, &dCol)) {
+        for (const char* pszKey : {"r1", "r2", "row"}) {
+            if (roi.contains(QLatin1String(pszKey))) roi.insert(QLatin1String(pszKey), roi.value(QLatin1String(pszKey)).toDouble() + dRow);
+        }
+        for (const char* pszKey : {"c1", "c2", "col"}) {
+            if (roi.contains(QLatin1String(pszKey))) roi.insert(QLatin1String(pszKey), roi.value(QLatin1String(pszKey)).toDouble() + dCol);
+        }
+    }
+    return roi;
 }
 
 // 20261102 ZJH P3-1：还没有能拿去训练的模型框——口径与 train() 那一道「没训练过又没拖模型框」完全一致（两处说的是同一件事）
+// 20261110 ZJH 回到调框（见头文件）
+void TemplatePageController::endTestView() {
+    if (!m_bTestView) return;   // 没在测试显示里
+    m_bTestView = false;
+    emit changed();             // 页面把手柄挂回去、框画回来
+}
+
 bool TemplatePageController::boxMissing() const {
     const TemplateEntry* pE = current();   // 20261102 ZJH 选中的条目
+    // 20261110 ZJH 用户 11-10 看真软件（20 MP 图上链上找线的缺省框只有 120×40 像素、横着，对不上竖边）：几何定位的框从没设过
+    //（节点参数里没有这个键 = 还是规格缺省）也算没有框——页面直接进拖框态，在要找的地方拖一个
+    if (pE && pE->eKind == TrainKind::Locator) {
+        const QString strKey = locatorRoi();   // 正在改的那个框
+        const vision::StationDef* pSt = m_solution.station(pE->strStation);
+        const vision::FlowNode* pNode = pSt ? pSt->flow.node(pE->strNode) : nullptr;
+        return !strKey.isEmpty() && pNode && !pNode->params.contains(strKey);
+    }
     // 20261102 ZJH 没选中、或不是要模型框的模板类（训练集 / 交付包没有模型框）：谈不上缺框
     if (!pE || pE->eKind != TrainKind::Template) return false;
     if (draft().bRoi) return false;          // 20261102 ZJH 草稿里拖过框：有框（挂手柄微调）
@@ -1455,6 +1589,13 @@ bool TemplatePageController::train() {
     }
     TemplateDraft d = draft();  // 20261031 ZJH 点训练这一刻的草稿（20261106 ZJH 位置工位首训可能补上定位点，所以不是 const）
     const bool bTrained = isTrained(m_onlineModel);  // 20261031 ZJH 线上有没有模型
+    // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：眼前这张图上框已经挪到找到的地方——没拖过框就按图上摆的那个训
+    //（原来按训练图的老坐标在这张图上训，训的是框下面随便什么东西）。只是平移，不算「换了模型框」：定位点的偏移照旧
+    const bool bShifted = !d.bRoi && matchShift(nullptr, nullptr);
+    if (bShifted) {
+        d.roi = displayRoi();
+        d.bRoi = true;
+    }
     if (!bTrained && !d.bRoi) {                      // 20261031 ZJH 没训练过又没拖模型框
         // 20261031 ZJH 警示级提示：先拖出模型框
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "这个模板还没训练：先在图上拖出模型框"), 2);
@@ -1471,7 +1612,7 @@ bool TemplatePageController::train() {
     // 20261106 ZJH 现场走查（AlignSim 标定点重画了模型框：定位点还按旧框的偏移挂在新框上，离 Mark 中心约 120 px）：训过之后这次换了模型框、
     // 没动定位点——也放回新框里形状的中心（偏移是相对框的，旧框的偏移搬到新框上没有意义）；同一个框只换图重训照旧不动
     const bool bFirstTrain = !bTrained;                                                             // 20261106 ZJH 第一次训练
-    const bool bReboxed = bTrained && d.bRoi && d.roi != m_onlineModel.value(keys.strRoiKey).toMap();   // 20261106 ZJH 训过、这次换了模型框
+    const bool bReboxed = bTrained && !bShifted && d.bRoi && d.roi != m_onlineModel.value(keys.strRoiKey).toMap();   // 20261106 ZJH 训过、这次换了模型框
     if ((bFirstTrain || bReboxed) && !d.bOrigin && keys.bOrigin && e.nTemplate < 0) {
         const vision::StationDef* pStOwn = m_solution.station(e.strStation);   // 20261106 ZJH 条目所在工位
         if (pStOwn && !vision::assemblyOwnerOf(*pStOwn).isEmpty()) {           // 20261106 ZJH 是装配的位置工位
@@ -2221,6 +2362,11 @@ bool TemplatePageController::currentOriginPoint(double* pRow, double* pCol) cons
     if (!o.contains(QStringLiteral("domainCentroidRow")) || !o.contains(QStringLiteral("domainCentroidCol"))) return false;   // 20261106 ZJH 没训过 / 老摘要
     *pRow = o.value(QStringLiteral("domainCentroidRow")).toDouble() + o.value(QStringLiteral("originRow")).toDouble();   // 20261106 ZJH 重心 + 偏移
     *pCol = o.value(QStringLiteral("domainCentroidCol")).toDouble() + o.value(QStringLiteral("originCol")).toDouble();
+    double dShiftRow = 0.0, dShiftCol = 0.0;   // 20261110 ZJH 框挪到了找到的地方：定位点一起挪（就是找到的那一点）
+    if (matchShift(&dShiftRow, &dShiftCol)) {
+        *pRow += dShiftRow;
+        *pCol += dShiftCol;
+    }
     return std::isfinite(*pRow) && std::isfinite(*pCol);
 }
 
@@ -3080,6 +3226,11 @@ QString TemplatePageController::currentRoiShape() const {
     const TrainKeys keys = currentKeys();     // 20261031 ZJH 选中条目的键集
     // 20261102 ZJH 取模型框的规格：多模板用那一份的键，其余用键集里的模型框键（20261105 ZJH P6-2 几何定位：正在改的那个框——找圆是圆、找矩形 / 找顶点是旋转矩形）
     const abi::ParamSpec s = specOf(pE->nTemplate >= 0 ? QStringLiteral("modelRoi") : (pE->eKind == TrainKind::Locator ? locatorRoi() : keys.strRoiKey));
+    // 20261110 ZJH Mark 工具链走查：跟基准的 rect1 在基准带旋转时摆成 rect2 柄（与运行时折成的转框一致）
+    HalconCpp::HHomMat2D hoBase;
+    if (pE->eKind == TrainKind::Locator && !s.lstEnumText.isEmpty() && locatorBaseState(&hoBase) == 1) {
+        return vision::roiFromBase(s.lstEnumText.first(), m_onlineModel.value(locatorRoi()).toMap(), hoBase).strShape;
+    }
     if (!s.lstEnumText.isEmpty()) return s.lstEnumText.first();   // 20261011 ZJH Roi 规格的形状写在 lstEnumText 里（rect1 / rect2）
     return displayRoi().contains(QStringLiteral("phi")) ? QStringLiteral("rect2") : QStringLiteral("rect1");  // 20261031 ZJH 规格没写形状：框里带角度就是旋转矩形
 }

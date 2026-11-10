@@ -2380,6 +2380,248 @@ This position is a calibration source: during the calibration walk the part move
         </message>
     </context>
     <context>
+        <name>AsmMarkChain</name>
+        <message>
+            <source>没有流程</source>
+            <translation>No flow</translation>
+        </message>
+        <message>
+            <source>位置工位里没有定位节点「%1」</source>
+            <translation>The position station has no locator node "%1"</translation>
+        </message>
+        <message>
+            <source>流程里已有叫「%1」的别的节点：改名或删掉它再加</source>
+            <translation>The flow already has another node named "%1": rename or delete it first</translation>
+        </message>
+        <message>
+            <source>「%1」是链头（粗定位），不能删：换定位方式用卡片上的下拉</source>
+            <translation>"%1" is the chain head (coarse locate) and cannot be removed: change the locate method with the card's drop-down</translation>
+        </message>
+        <message>
+            <source>「%1」随工具链：把链上的工具删光它就跟着删了</source>
+            <translation>"%1" comes with the tool chain: it goes away when the chain's last tool is removed</translation>
+        </message>
+        <message>
+            <source>「%1」不在这个位置的 Mark 工具链上</source>
+            <translation>"%1" is not on this position's Mark tool chain</translation>
+        </message>
+        <message>
+            <source>这个位置还没有 Mark 工具链：先加一个工具</source>
+            <translation>This position has no Mark tool chain yet: add a tool first</translation>
+        </message>
+        <message>
+            <source>「%1」不是这条工具链上的工具输出</source>
+            <translation>"%1" is not an output of a tool on this chain</translation>
+        </message>
+        <message>
+            <source>「%1」出不了这个%2</source>
+            <translation>"%1" does not give this %2</translation>
+        </message>
+        <message>
+            <source>角度</source>
+            <translation>angle</translation>
+        </message>
+        <message>
+            <source>坐标</source>
+            <translation>Axes</translation>
+        </message>
+        <message>
+            <source>按坐标取点要 X、Y 都选上</source>
+            <translation>Picking by coordinates needs both X and Y</translation>
+        </message>
+        <message>
+            <source>还没选 Mark 的点取自哪个工具</source>
+            <translation>Pick which tool gives the Mark point</translation>
+        </message>
+        <message>
+            <source>「%1」不是这条工具链上出点的工具</source>
+            <translation>"%1" is not a tool on this chain that gives a point</translation>
+        </message>
+        <message>
+            <source>两点连线要选两个不同的工具</source>
+            <translation>A two-point line needs two different tools</translation>
+        </message>
+        <message>
+            <source>「%1」不是这条工具链上的几何运算</source>
+            <translation>"%1" is not a geometry tool on this chain</translation>
+        </message>
+        <message>
+            <source>工具链上的几何运算只做两线交点或两点中点</source>
+            <translation>Geometry on the tool chain only does a two-line intersection or a two-point midpoint</translation>
+        </message>
+        <message>
+            <source>「%1」的元素要选链上排在它前面的工具</source>
+            <translation>The elements of "%1" must be tools before it on the chain</translation>
+        </message>
+        <message>
+            <source>「%1」的两个元素要选不同的工具</source>
+            <translation>The two elements of "%1" must be different tools</translation>
+        </message>
+        <message>
+            <source>「%1」不能当几何运算的元素（要找线或出点的工具：匹配、找圆、找矩形、找顶点、斑点、交点）</source>
+            <translation>"%1" cannot be a geometry element (pick a line or a tool that gives a point: match, circle, rectangle, corner, blob, intersection)</translation>
+        </message>
+        <message>
+            <source>求交点要两条线（找线）</source>
+            <translation>An intersection needs two lines (Find line)</translation>
+        </message>
+        <message>
+            <source>X 取 %1、Y 取 %2</source>
+            <translation>X from %1, Y from %2</translation>
+        </message>
+        <message>
+            <source>%1 连线</source>
+            <translation>%1 line</translation>
+        </message>
+        <message>
+            <source>不要</source>
+            <translation>None</translation>
+        </message>
+        <message>
+            <source>+ %1 → 点取 %2，角度取 %3</source>
+            <translation>+ %1 → point from %2, angle from %3</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmMarkChainBar</name>
+        <message>
+            <source>找线（拟合直线）</source>
+            <translation>Find line (fit line)</translation>
+        </message>
+        <message>
+            <source>交点 / 中点（几何运算）</source>
+            <translation>Intersection / midpoint (geometry)</translation>
+        </message>
+        <message>
+            <source>找圆</source>
+            <translation>Find Circle</translation>
+        </message>
+        <message>
+            <source>找矩形</source>
+            <translation>Find Rectangle</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>Blob（斑点）</source>
+            <translation>Blob</translation>
+        </message>
+        <message>
+            <source>二次匹配 · 形状</source>
+            <translation>Fine match · shape</translation>
+        </message>
+        <message>
+            <source>二次匹配 · 灰度</source>
+            <translation>Fine match · gray</translation>
+        </message>
+        <message>
+            <source>二次匹配 · 形变</source>
+            <translation>Fine match · deformable</translation>
+        </message>
+        <message>
+            <source>卡尺（边对中点）</source>
+            <translation>Caliper (edge pair centre)</translation>
+        </message>
+        <message>
+            <source>匹配中心</source>
+            <translation>Match centre</translation>
+        </message>
+        <message>
+            <source>圆心</source>
+            <translation>center</translation>
+        </message>
+        <message>
+            <source>矩形中心</source>
+            <translation>Rectangle centre</translation>
+        </message>
+        <message>
+            <source>顶点</source>
+            <translation>vertex</translation>
+        </message>
+        <message>
+            <source>最大斑中心</source>
+            <translation>Largest blob centre</translation>
+        </message>
+        <message>
+            <source>交点 / 中点</source>
+            <translation>Intersection / midpoint</translation>
+        </message>
+        <message>
+            <source>线段中点</source>
+            <translation>Segment midpoint</translation>
+        </message>
+        <message>
+            <source>边对中点</source>
+            <translation>Edge pair centre</translation>
+        </message>
+        <message>
+            <source>点</source>
+            <translation>Point</translation>
+        </message>
+        <message>
+            <source>直线方向</source>
+            <translation>Line direction</translation>
+        </message>
+        <message>
+            <source>顶点朝向</source>
+            <translation>Corner direction</translation>
+        </message>
+        <message>
+            <source>矩形角度</source>
+            <translation>Rectangle angle</translation>
+        </message>
+        <message>
+            <source>匹配角度</source>
+            <translation>Match angle</translation>
+        </message>
+        <message>
+            <source>列（X）</source>
+            <translation>Column (X)</translation>
+        </message>
+        <message>
+            <source>行（Y）</source>
+            <translation>Row (Y)</translation>
+        </message>
+        <message>
+            <source>起点列</source>
+            <translation>Start column</translation>
+        </message>
+        <message>
+            <source>起点行</source>
+            <translation>Start row</translation>
+        </message>
+        <message>
+            <source>终点列</source>
+            <translation>End column</translation>
+        </message>
+        <message>
+            <source>终点行</source>
+            <translation>End row</translation>
+        </message>
+        <message>
+            <source>边 1 列</source>
+            <translation>Edge 1 column</translation>
+        </message>
+        <message>
+            <source>边 1 行</source>
+            <translation>Edge 1 row</translation>
+        </message>
+        <message>
+            <source>边 2 列</source>
+            <translation>Edge 2 column</translation>
+        </message>
+        <message>
+            <source>边 2 行</source>
+            <translation>Edge 2 row</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmPick</name>
         <message>
             <source>料的 Mark 要 1 个（带角度）或 2 个（连线定朝向），现在 %1 个</source>
@@ -3249,6 +3491,10 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
         </message>
         <message>
             <source>补偿组号 %1 越界（0–%2）</source>
@@ -9483,6 +9729,57 @@ This position is a calibration source: during the calibration walk the part move
         </message>
     </context>
     <context>
+        <name>MarkPickTool</name>
+        <message>
+            <source>「%1」没找到</source>
+            <translation>"%1" found nothing</translation>
+        </message>
+        <message>
+            <source>「%1」一个都没找到</source>
+            <translation>"%1" found none</translation>
+        </message>
+        <message>
+            <source>「%1」判 NG</source>
+            <translation>"%1" judged NG</translation>
+        </message>
+        <message>
+            <source>读不到「%1」的点：节点名不对、这一轮没跑，或它不出点（要选匹配、找圆、交点、斑点这类出点的工具）</source>
+            <translation>Cannot read the point of "%1": wrong node name, it did not run this time, or it gives no point (pick a tool that gives a point: match, circle, intersection, blob)</translation>
+        </message>
+        <message>
+            <source>「%1」这一轮没量到点</source>
+            <translation>"%1" measured no point this time</translation>
+        </message>
+        <message>
+            <source>「%1」不是「工具.输出」的写法</source>
+            <translation>"%1" is not written as "tool.output"</translation>
+        </message>
+        <message>
+            <source>读不到「%1」：%2</source>
+            <translation>Cannot read "%1": %2</translation>
+        </message>
+        <message>
+            <source>「%1」这一轮没量到</source>
+            <translation>"%1" measured nothing this time</translation>
+        </message>
+        <message>
+            <source>按坐标取点要 X、Y 都选上（现在只选了一个）</source>
+            <translation>Picking by coordinates needs both X and Y (only one is picked)</translation>
+        </message>
+        <message>
+            <source>还没选 Mark 的点取自哪个工具</source>
+            <translation>Pick which tool gives the Mark point</translation>
+        </message>
+        <message>
+            <source>两点连线要选两个工具（现在是 %1 个）</source>
+            <translation>A two-point line needs two tools (now %1)</translation>
+        </message>
+        <message>
+            <source>「%1」和「%2」是同一个点，连不出方向</source>
+            <translation>"%1" and "%2" are the same point: no direction</translation>
+        </message>
+    </context>
+    <context>
         <name>MaskPaint</name>
         <message>
             <source>没有图：涂不了</source>
@@ -14260,8 +14557,24 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>: </translation>
         </message>
         <message>
+            <source>Mark 工具链上的「%1」没成</source>
+            <translation>"%1" on the Mark tool chain failed</translation>
+        </message>
+        <message>
+            <source>Mark 工具链上的「%1」没成：%2</source>
+            <translation>"%1" on the Mark tool chain failed: %2</translation>
+        </message>
+        <message>
+            <source>「%1」这一轮没有运行（被中止或上游失败）</source>
+            <translation>"%1" did not run this time (stopped or an upstream tool failed)</translation>
+        </message>
+        <message>
             <source>定位节点「%1」这一轮没有运行（被中止或上游失败）</source>
             <translation>Locating node "%1" did not run this round (aborted or upstream failed)</translation>
+        </message>
+        <message>
+            <source>（链上最早没成的是「%1」%2）</source>
+            <translation> (the first tool on the chain that failed is "%1"%2)</translation>
         </message>
         <message>
             <source>定位节点「%1」没有找到 Mark</source>
@@ -15468,6 +15781,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Camera "%1" shot just now</translation>
         </message>
         <message>
+            <source>改 Mark 工具链要在调机态</source>
+            <translation>Change the Mark tool chain in setup mode</translation>
+        </message>
+        <message>
             <source>改图像来源要在调机态、有「改参数」权限</source>
             <translation>Changing the image source needs setup mode and the “Edit parameters” permission</translation>
         </message>
@@ -16266,6 +16583,109 @@ Not available now: %1</translation>
         <message>
             <source>%1 %2 没改成：%3</source>
             <translation>%1 %2 was not changed: %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AsmMarkChainBar</name>
+        <message>
+            <source>+ 加工具</source>
+            <translation>+ Add tool</translation>
+        </message>
+        <message>
+            <source>Mark 取数</source>
+            <translation>Mark pick</translation>
+        </message>
+        <message>
+            <source>对位用的 Mark 点与角度从链上哪个工具来（同海康对位的「订阅」）：点可以按点取一个工具，也可以按坐标 X、Y 各取一个输出；角度可以不要、取某个工具的角度，或按两个点的连线定。改了就生效，每一步都能撤销</source>
+            <translation>Which tool on the chain gives the Mark point and angle for alignment (like subscribing in Hikvision alignment): the point can come from one tool, or X and Y from one output each; the angle can be none, a tool's angle, or the line through two points. Changes apply at once and each step can be undone</translation>
+        </message>
+        <message>
+            <source>点</source>
+            <translation>Point</translation>
+        </message>
+        <message>
+            <source>角度</source>
+            <translation>angle</translation>
+        </message>
+        <message>
+            <source>与</source>
+            <translation>and</translation>
+        </message>
+        <message>
+            <source>的</source>
+            <translation>'s</translation>
+        </message>
+        <message>
+            <source>交点（两条线）</source>
+            <translation>Intersection (two lines)</translation>
+        </message>
+        <message>
+            <source>中点（两个点）</source>
+            <translation>Midpoint (two points)</translation>
+        </message>
+        <message>
+            <source>Mark 工具</source>
+            <translation>Mark tools</translation>
+        </message>
+        <message>
+            <source>「%1」的 Mark 工具</source>
+            <translation>Mark tools of "%1"</translation>
+        </message>
+        <message>
+            <source>在链尾加一个工具：它跟着 Mark 的位置走（件偏了、转了，框跟着偏、跟着转）</source>
+            <translation>Add a tool at the end of the chain: it follows the Mark (when the part shifts or turns, its box shifts and turns too)</translation>
+        </message>
+        <message>
+            <source>从链上删掉「%1」（前后接上；取数里用到它的退回 Mark）</source>
+            <translation>Remove "%1" from the chain (the neighbours are joined; picks that used it fall back to Mark)</translation>
+        </message>
+        <message>
+            <source>① %1 · %2</source>
+            <translation>① %1 · %2</translation>
+        </message>
+        <message>
+            <source>看最终的 Mark：图上画十字与方向，提示行说位置与角度</source>
+            <translation>See the final Mark: a cross and its direction on the image, position and angle in the hint line</translation>
+        </message>
+        <message>
+            <source>在下面的图上调「%1」</source>
+            <translation>Adjust "%1" on the image below</translation>
+        </message>
+        <message>
+            <source>不要角度</source>
+            <translation>No angle</translation>
+        </message>
+        <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
+        </message>
+        <message>
+            <source>X = %1 · %2</source>
+            <translation>X = %1 · %2</translation>
+        </message>
+        <message>
+            <source>Y = %1 · %2</source>
+            <translation>Y = %1 · %2</translation>
+        </message>
+        <message>
+            <source>按坐标：X、Y 分开取…</source>
+            <translation>By coordinates: X and Y separately…</translation>
+        </message>
+        <message>
+            <source>两点连线…</source>
+            <translation>Two-point line…</translation>
+        </message>
+        <message>
+            <source>%1：</source>
+            <translation>%1:</translation>
+        </message>
+        <message>
+            <source>（选元素 A）</source>
+            <translation>(element A)</translation>
+        </message>
+        <message>
+            <source>（选元素 B）</source>
+            <translation>(element B)</translation>
         </message>
     </context>
     <context>
@@ -17979,6 +18399,34 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>拍到 %1 个；</source>
             <translation>Shot %1; </translation>
+        </message>
+        <message>
+            <source>标定来源的链头要是形状 / 灰度 / 形变匹配：标定走位时件在图里挪几毫米，后面的工具靠匹配的基准跟着走</source>
+            <translation>The chain head of a calibration source must be a shape / gray / deformable match: the part moves a few mm in the image during calibration moves, and the tools after it follow the match's frame</translation>
+        </message>
+        <message>
+            <source>没加上：%1</source>
+            <translation>Not added: %1</translation>
+        </message>
+        <message>
+            <source>加了「%1」：在下面的图上拖框、改参数；在「Mark 取数」里选它，对位才用它的点 / 角度</source>
+            <translation>Added "%1": drag its box and set its parameters on the image below; pick it in "Mark pick" for alignment to use its point / angle</translation>
+        </message>
+        <message>
+            <source>没删掉：%1</source>
+            <translation>Not removed: %1</translation>
+        </message>
+        <message>
+            <source>删了「%1」（可撤销）</source>
+            <translation>Removed "%1" (can be undone)</translation>
+        </message>
+        <message>
+            <source>Mark 取数没改成：%1</source>
+            <translation>Mark pick not changed: %1</translation>
+        </message>
+        <message>
+            <source>「%1」没改成：%2</source>
+            <translation>"%1" not changed: %2</translation>
         </message>
         <message>
             <source>还没生效：%1</source>
@@ -23491,6 +23939,46 @@ Rename anyway?</translation>
         <message>
             <source>「%1」改成读单张图片</source>
             <translation>“%1” now reads a single image</translation>
+        </message>
+        <message>
+            <source>Mark 工具链加不了「%1」这种工具</source>
+            <translation>The Mark tool chain cannot add a "%1" tool</translation>
+        </message>
+        <message>
+            <source>「%1」Mark 工具链加了 %2</source>
+            <translation>"%1" Mark tool chain: added %2</translation>
+        </message>
+        <message>
+            <source>「%1」Mark 工具链删了 %2</source>
+            <translation>"%1" Mark tool chain: removed %2</translation>
+        </message>
+        <message>
+            <source>「%1」改 Mark 取数</source>
+            <translation>"%1": change Mark pick</translation>
+        </message>
+        <message>
+            <source>「%1」改 %2</source>
+            <translation>"%1": change %2</translation>
+        </message>
+        <message>
+            <source>「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：Mark 工具链改不了</source>
+            <translation>"%1" is not a position station of the alignment station "%2" open in the editor: its Mark tool chain cannot be changed</translation>
+        </message>
+        <message>
+            <source>当前身份不能改流程</source>
+            <translation>The current user cannot change flows</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」的流程在这一步之后又被别处改过：Mark 工具链这一步撤不回 / 重做不了</source>
+            <translation>The flow of "%1" was changed elsewhere after this step: this Mark tool chain step cannot be undone / redone</translation>
+        </message>
+        <message>
+            <source>Mark 工具链没写进方案：%1</source>
+            <translation>The Mark tool chain was not written to the solution: %1</translation>
         </message>
         <message>
             <source>图像来源没写进方案：%1</source>
@@ -34013,6 +34501,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Test: found, score %1%2%3</translation>
         </message>
         <message>
+            <source>「%1」跟着 Mark 的定位走，这张图上 Mark 没找到，框不了：先让 Mark 找到（换一张图或调 Mark）</source>
+            <translation>"%1" follows the Mark's location and the Mark was not found on this image, so its box cannot be placed: get the Mark found first (use another image or adjust the Mark)</translation>
+        </message>
+        <message>
             <source>改动进了草稿：换回「训练图」或工位的调机图才会马上重训（或点「训练」用眼前这张图训）</source>
             <translation>The change went into the draft: switch back to the "Training image" or the station's setup image to retrain right away (or click "Train" to train on this image)</translation>
         </message>
@@ -35607,6 +36099,30 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>SPC</source>
             <translation>SPC</translation>
+        </message>
+        <message>
+            <source>Mark 取数</source>
+            <translation>Mark pick</translation>
+        </message>
+        <message>
+            <source>从前面的工具里选出 Mark 的点和角度交给对位：点按点或按坐标取，角度取某个工具的角度或两点连线</source>
+            <translation>Picks the Mark point and angle for alignment from the tools before it: point by tool or by coordinates, angle from a tool's angle or a two-point line</translation>
+        </message>
+        <message>
+            <source>取数</source>
+            <translation>pick</translation>
+        </message>
+        <message>
+            <source>选数据</source>
+            <translation>select data</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>Mark</source>
+            <translation>Mark</translation>
         </message>
         <message>
             <source>颜色识别</source>

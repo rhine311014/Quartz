@@ -67,6 +67,8 @@
 #include <QDateTime>             // 20261109 ZJH CPK 统计 P2：喂件的墙钟、工具字段从几点起
 #include "AsmStepStrip.h"        // 20261103 ZJH P5 被测：六步步骤条
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 被测：一排 Mark 卡
+#include "AsmMarkChainBar.h"   // 20261109 ZJH 被测：对位 Mark 工具链条
+#include "AsmMarkChain.h"      // 20261109 ZJH 对位 Mark 工具链的固定名（Mark 取数）
 #include "PathExpand.h"     // 20261104 ZJH P5-4 资产相对路径展开（abi::resolveRecipePath）
 #include "AsmKeyParams.h"   // 20261104 ZJH P5-3 被测：④ 关键参数卡
 #include "ElidedChip.h"     // 20261104 ZJH P5 走查：主干栏画布时那一句
@@ -10307,6 +10309,193 @@ int scenarioViewClip() {
 // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：① 每个位置的卡上选图像来源——
 // 相机 / 图片文件夹 / 单张图片（同检测图像源）：选了读盘的先弹选路径（取消什么都不改），写进位置工位的图像源（来源 + 路径、清掉调机图，一步撤销），
 // 卡上小图换成那张；读盘来源的「拍」= 文件夹换下一张（到头回第一张）/ 单张重读；「选…」重选路径；撤销回相机；在拍时不能换
+// 20261109 ZJH 对位 Mark 工具链 P2（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md §3.4，摆法 A）：真编辑器 + 真六步页 + 真模板页——
+// ③ 开一张卡露链条（只有 Mark）；加找圆：流程多「找圆1」与「Mark 取数」、一步撤销、模板页开到找圆1；取数选圆心：一步、模板页开到取数、卡上写组合；
+// 加两条找线与交点、选元素；撤销一路回到原样（流程逐字节同改前）、重做回来；点 × 删工具，删光取数跟着走
+int scenarioMarkChain() {
+    auto* pRig = new AsmUiRig();   // 20261109 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    auto* pSession = new UndoSession(pRig->sol);   // 20261109 ZJH 方案会话的撤销栈（故意不释放）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    TemplatePageHooks th;
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, th);   // 20261109 ZJH 故意不释放
+    auto* pTpl = new TemplatePage(pCtl);
+    pRig->pWin->setTemplatePage(pTpl);
+    AsmWizardHooks wh;
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    wh.fnMarkTrained = [](const QString&, const QString&) { return false; };
+    // 20261109 ZJH 工具链：同组合根——读方案那份流程，改交真编辑器（名下位置工位、权限、一步撤销）
+    wh.fnFlowOf = [r](const QString& strSt, qv::Flow* pOut) {
+        const qv::StationDef* pSt = std::as_const(r->sol).station(strSt);
+        if (!pSt) return false;
+        *pOut = pSt->flow;
+        return true;
+    };
+    wh.fnChainAdd = [r](const QString& strSt, const QString& strMark, const QString& strKey, QString* pNew, QString* pErr) {
+        return r->pEditor->markChainAdd(strSt, strMark, strKey, pNew, pErr);
+    };
+    wh.fnChainRemove = [r](const QString& strSt, const QString& strMark, const QString& strNode, QString* pErr) {
+        return r->pEditor->markChainRemove(strSt, strMark, strNode, pErr);
+    };
+    wh.fnChainSetPick = [r](const QString& strSt, const QString& strMark, const quartz::abi::ParamSet& ps, QString* pErr) {
+        return r->pEditor->markChainSetPick(strSt, strMark, ps, pErr);
+    };
+    wh.fnChainSetGeo = [r](const QString& strSt, const QString& strMark, const QString& strNode, const QString& strA, const QString& strB, const QString& strMeasure,
+                           QString* pErr) { return r->pEditor->markChainSetGeo(strSt, strMark, strNode, strA, strB, strMeasure, pErr); };
+    auto* pWiz = new AsmWizardPage();   // 20261109 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    expect(createAlignStation(pRig, QStringLiteral("装配2"), 4, {QStringLiteral("相机1"), QStringLiteral("相机2")}), "align station added");
+    expect(openAlignSteps(pRig, pWiz, QStringLiteral("装配2"), 3), "six-step page at step 3");
+    const QString strPos = QStringLiteral("目标1");                                              // 20261109 ZJH 开这张卡
+    const QString strSt = qa::positionStationName(QStringLiteral("装配2"), strPos);              // 20261109 ZJH 它的位置工位
+    const auto fnFlowJson = [pRig, strSt] {                                                      // 20261109 ZJH 位置工位流程的字节
+        const qv::StationDef* pSt = std::as_const(pRig->sol).station(strSt);
+        return pSt ? QJsonDocument(pSt->flow.toJson()).toJson(QJsonDocument::Compact) : QByteArray();
+    };
+    const auto fnNode = [pRig, strSt](const QString& strName) -> const qv::FlowNode* {           // 20261109 ZJH 位置工位里的节点
+        const qv::StationDef* pSt = std::as_const(pRig->sol).station(strSt);
+        return pSt ? pSt->flow.node(strName) : nullptr;
+    };
+    const auto fnOpenNode = [pCtl] {                                                              // 20261109 ZJH 模板页此刻对着
+        const TemplateEntry* pE = pCtl->current();
+        return pE ? pE->strNode : QString();
+    };
+    const QByteArray baBefore = fnFlowJson();                                                    // 20261109 ZJH 改前
+    AsmMarkChainBar* pBar = pWiz->markChainBar();
+    expect(pBar && !pBar->isVisible(), "no card open: the chain bar is hidden");
+    if (!pBar) return g_nFails;
+    // ① 开卡：链条露出来，只有 Mark，取数行藏着，「+ 加工具」十项
+    expect(pWiz->pressTrainMark(strPos), "open the 目标1 card");
+    pump(500);
+    expect(pBar->isVisible() && pBar->chips() == QStringList{QStringLiteral("Mark")} && !pBar->pickRowVisible() && pBar->addEnabled(),
+           "the chain bar shows under the open card: Mark only, no pick row yet", pBar->chips().join(QLatin1Char(',')));
+    expect(pBar->addChoices().size() == 10 && pBar->addChoices().contains(QStringLiteral("caliper")) && pBar->addChoices().contains(QStringLiteral("fineShape")),
+           "「+ 加工具」 lists the ten kinds (lines + intersect, four geometric, three fine matches, caliper)", pBar->addChoices().join(QLatin1Char(',')));
+    // 20261110 ZJH 真软件走查：六步页缩到三行时链条在卡片下面、被滚出视口，要自己往下滚才看得见——开着卡就得真露在屏幕上
+    expect(!pBar->visibleRegion().isEmpty() && pBar->visibleRegion().boundingRect().height() >= pBar->height() - 2,
+           "the chain bar is really on screen under the open card (not scrolled out of the viewport)",
+           QStringLiteral("visible %1 of %2").arg(pBar->visibleRegion().boundingRect().height()).arg(pBar->height()));
+    // ② 加找圆：流程多两个节点、一步撤销、模板页开到找圆1、取数行出来（缺省点取 Mark、角度取 Mark 的匹配角度）
+    const int nUndo0 = pSession->stack()->index();
+    expect(pBar->pickAdd(QStringLiteral("circle")), "add 找圆");
+    pump(500);
+    const qv::FlowNode* pPick = fnNode(qa::kMarkPickNode);
+    expect(fnNode(QStringLiteral("找圆1")) && pPick && pPick->params.value(QStringLiteral("pointFrom")).toString() == QStringLiteral("Mark")
+               && pPick->params.value(QStringLiteral("angleFrom")).toString() == QStringLiteral("Mark.angle"),
+           "the position station gets 找圆1 and Mark 取数 (point and angle still from Mark)");
+    expect(pSession->stack()->index() == nUndo0 + 1, "one undo step", QStringLiteral("%1 -> %2").arg(nUndo0).arg(pSession->stack()->index()));
+    expect(pBar->chips() == QStringList{QStringLiteral("Mark"), QStringLiteral("找圆1"), qa::kMarkPickNode} && pBar->pickRowVisible(),
+           "chips Mark → 找圆1 → Mark 取数, pick row shows", pBar->chips().join(QLatin1Char(',')));
+    expect(fnOpenNode() == QStringLiteral("找圆1") && pTpl->isVisible(), "the in-place template opens on 找圆1", fnOpenNode());
+    expect(!pBar->visibleRegion().isEmpty() && pBar->visibleRegion().boundingRect().height() >= pBar->height() - 2,
+           "after adding a tool the chain bar (with its pick row) is still on screen",
+           QStringLiteral("visible %1 of %2").arg(pBar->visibleRegion().boundingRect().height()).arg(pBar->height()));
+    expect(pBar->pointChoices().contains(QStringLiteral("p:找圆1")) && pBar->angleChoices().contains(QStringLiteral("a:Mark.angle"))
+               && !pBar->angleChoices().contains(QStringLiteral("a:找圆1.angle")),
+           "pick choices: the circle gives a point, no angle", pBar->angleChoices().join(QLatin1Char(',')));
+    // ③ 取数选圆心：一步、模板页开到 Mark 取数、卡上写组合
+    expect(pBar->choosePoint(QStringLiteral("p:找圆1")), "pick the circle centre");
+    pump(500);
+    pPick = fnNode(qa::kMarkPickNode);
+    expect(pPick && pPick->params.value(QStringLiteral("pointFrom")).toString() == QStringLiteral("找圆1")
+               && pPick->params.value(QStringLiteral("angleFrom")).toString() == QStringLiteral("Mark.angle"),
+           "Mark 取数 reads the circle centre, angle still the match");
+    expect(pSession->stack()->index() == nUndo0 + 2, "the pick is one more undo step", QString::number(pSession->stack()->index() - nUndo0));
+    expect(fnOpenNode() == qa::kMarkPickNode, "the template page shows the final Mark", fnOpenNode());
+    expect(pWiz->markCards()->cardSub(strPos).contains(QStringLiteral("找圆1")), "the card says the combination", pWiz->markCards()->cardSub(strPos));
+    // ④ 两条找线 + 交点：选元素与算法
+    expect(pBar->pickAdd(QStringLiteral("findLine")) && pBar->pickAdd(QStringLiteral("findLine")) && pBar->pickAdd(QStringLiteral("caliper"))
+               && pBar->pickAdd(QStringLiteral("intersect")),
+           "add two lines, a caliper and an intersection");
+    pump(500);
+    expect(fnOpenNode() == QStringLiteral("交点1") && pBar->geoRowVisible(), "the intersection is open with its element row", fnOpenNode());
+    expect(!pBar->chooseGeo(QStringLiteral("卡尺1"), QStringLiteral("找线1"), QStringLiteral("midpoint")), "a caliper is not offered as an intersection element");
+    expect(pBar->chooseGeo(QStringLiteral("找线1"), QStringLiteral("找线2"), QStringLiteral("intersect")), "pick the two lines");
+    pump(300);
+    const qv::FlowNode* pGeo = fnNode(QStringLiteral("交点1"));
+    expect(pGeo && pGeo->params.value(QStringLiteral("nodeA")).toString() == QStringLiteral("找线1") && pGeo->params.value(QStringLiteral("nodeB")).toString() == QStringLiteral("找线2")
+               && pGeo->params.value(QStringLiteral("kindA")).toString() == QStringLiteral("line"),
+           "the intersection reads the two lines");
+    expect(pBar->choosePoint(QStringLiteral("p:交点1")), "pick the intersection");
+    pump(300);
+    expect(pBar->chooseAngle(QStringLiteral("a:找线1.phi")), "pick the first line's direction");
+    pump(300);
+    pPick = fnNode(qa::kMarkPickNode);
+    expect(pPick && pPick->params.value(QStringLiteral("pointFrom")).toString() == QStringLiteral("交点1")
+               && pPick->params.value(QStringLiteral("angleFrom")).toString() == QStringLiteral("找线1.phi"),
+           "Mark 取数: point = intersection, angle = line direction");
+    // ⑤ 撤销一路回去：流程逐字节同改前，链条只剩 Mark
+    QString strWhy;
+    bool bUndoOk = true;
+    while (pSession->stack()->index() > nUndo0 && bUndoOk) bUndoOk = pSession->undo(&strWhy);
+    pump(500);
+    expect(bUndoOk && fnFlowJson() == baBefore, "undo all the way: the position station flow is byte-for-byte as before", strWhy);
+    expect(pBar->chips() == QStringList{QStringLiteral("Mark")} && !pBar->pickRowVisible(), "the chain bar is back to Mark only", pBar->chips().join(QLatin1Char(',')));
+    expect(!pWiz->markCards()->cardSub(strPos).contains(QStringLiteral("找圆1")), "the card no longer mentions the chain", pWiz->markCards()->cardSub(strPos));
+    // ⑥ 重做一步：找圆回来
+    expect(pSession->redo(&strWhy), "redo", strWhy);
+    pump(500);
+    expect(fnNode(QStringLiteral("找圆1")) && fnNode(qa::kMarkPickNode) && pBar->chips().size() == 3, "redo brings the circle back", pBar->chips().join(QLatin1Char(',')));
+    // ⑦ 点 × 删找圆：删光，取数跟着走，回到老样子
+    expect(pBar->pressRemove(QStringLiteral("找圆1")), "remove 找圆1");
+    pump(500);
+    expect(!fnNode(QStringLiteral("找圆1")) && !fnNode(qa::kMarkPickNode) && fnFlowJson() == baBefore && pBar->chips() == QStringList{QStringLiteral("Mark")},
+           "removing the last tool drops Mark 取数 too: back to the old flow");
+    // ⑦b 评审次要 11：加一步之后流程又被别处改了（没进撤销栈）——撤这一步要拒、说清楚，流程不被旧快照冲掉
+    expect(pBar->pickAdd(QStringLiteral("circle")), "add 找圆 again");
+    pump(500);
+    {
+        const qv::StationDef* pSt = std::as_const(pRig->sol).station(strSt);
+        qv::Flow flowOther = pSt ? pSt->flow : qv::Flow();
+        flowOther.extra.insert(QStringLiteral("touchedElsewhere"), true);   // 20261109 ZJH 别处改了一点（不进撤销栈）
+        QString strRep;
+        expect(pRig->sol.replaceFlow(strSt, flowOther, pRig->registry, &strRep), "the flow is changed elsewhere", strRep);
+    }
+    const QByteArray baOther = fnFlowJson();
+    // 20261109 ZJH 撤销会话自己先认出「记录之外改过」并作废旧记录；编辑器那道核对是第二道（会话认得的改动也不让整份快照冲掉）
+    expect(!pSession->undo(&strWhy) && !strWhy.isEmpty() && fnFlowJson() == baOther, "undoing the chain step is refused and the other change stays", strWhy);
+    // ⑧ ② 标定页（用户 11-09「标定点也做」）：开一张标定卡，它下面也有链条；链头是匹配能加工具
+    expect(pWiz->pressStep(2), "go to step 2");
+    pump(300);
+    AsmMarkChainBar* pCalBar = pWiz->calibChainBar();
+    const QStringList lstCal = pWiz->calibMarkPositions();
+    expect(pCalBar && !lstCal.isEmpty(), "step 2 has calibration cards", lstCal.join(QLatin1Char(',')));
+    if (pCalBar && !lstCal.isEmpty()) {
+        expect(pWiz->pressCalibMark(lstCal.first()), "open the first calibration card");
+        pump(500);
+        expect(pCalBar->isVisible() && pCalBar->chips() == QStringList{QStringLiteral("Mark")} && pCalBar->addEnabled(),
+               "the calibration card shows its chain bar too (match head: can add)", pCalBar->chips().join(QLatin1Char(',')));
+    }
+    if (g_nFails == 0) std::printf("PASS markchain\n");
+    return g_nFails;
+}
+
 int scenarioWizardSource() {
     auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出，不走析构）
     expect(pRig->bOk, "rig built");
@@ -16419,6 +16608,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tplstrip")) nRc = scenarioTplPositionStrip();   // 20261106 ZJH 现场简化 P3：位置条与训好跳下一个
     else if (strScenario == QStringLiteral("gridmerge")) nRc = scenarioGridMerge();         // 20261106 ZJH 现场简化 P3：同相机几个位置一格都画
     else if (strScenario == QStringLiteral("wizardsource")) nRc = scenarioWizardSource();   // 20261104 ZJH P5-5：① 卡上选图像来源
+    else if (strScenario == QStringLiteral("markchain")) nRc = scenarioMarkChain();         // 20261109 ZJH 对位 Mark 工具链：③ 页加工具、取数、撤销
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
 }
@@ -17249,6 +17439,14 @@ TEST_CASE("P5-4 six steps grab: step 1 one shot card per position, grab all one 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardgrab")));
+}
+
+TEST_CASE("Mark 工具链 P2 six steps: an open Mark card shows its tool chain; adding a circle adds it and Mark 取数 in one undo step and opens it in place, picking its centre is one more step and shows the final Mark, lines + intersection pick their elements, undo returns the flow byte-for-byte, removing the last tool drops Mark 取数") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("markchain"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS markchain")));
 }
 
 TEST_CASE("P5-5 six steps image source: a step-1 card picks camera / image folder / single image (asks for a path, cancel changes nothing), writes the position station's source in one undo step, grab on a folder steps to the next picture and wraps, 「选…」 repicks, undo goes back to the camera, no change while grabbing") {

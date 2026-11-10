@@ -72,6 +72,9 @@ add_library(quartz_ui STATIC
     # 20261104 ZJH P5-2 一排 Mark 卡（② 标定模板、③ 产品 Mark：训没训、小图、定位方式、就地训练 / 收起）
     装配/AsmMarkCards.h
     装配/AsmMarkCards.cpp
+    # 20261109 ZJH 对位 Mark 工具链条（③ / ② 页开着的卡下面：工具芯片、加工具、取数、交点）
+    装配/AsmMarkChainBar.h
+    装配/AsmMarkChainBar.cpp
     # 20261105 ZJH P6-1 定位方式下拉的共用填法（七种；标定点只给三种匹配）：卡片、① 位置表、六步页 ① 表同一份
     装配/AsmLocatorUi.h
     装配/AsmLocatorUi.cpp

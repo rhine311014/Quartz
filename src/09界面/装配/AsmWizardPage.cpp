@@ -2,6 +2,8 @@
 #include "AsmWizardPage.h"
 
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 一排 Mark 卡
+#include "AsmMarkChainBar.h"   // 20261109 ZJH 对位 Mark 工具链条
+#include "AsmMarkChain.h"      // 20261109 ZJH 对位 Mark 工具链的纯逻辑（链上的工具、卡上的一句话）
 #include "AsmLocatorUi.h"   // 20261105 ZJH P6-1 定位方式下拉的共用填法（七种；标定点三种匹配）
 #include "AsmKeyParams.h"   // 20261104 ZJH P5-3 ④ 关键参数卡
 #include "AsmInspectorRows.h"   // 20261104 ZJH P5-3 asmNodeDescription / asmValueText：卡上的说法与值
@@ -1166,6 +1168,12 @@ QWidget* AsmWizardPage::buildCalibPage(QWidget* pPlatformForm) {
     connect(m_pCalibCards, &AsmMarkCards::grabRequested, this, [this](const QString& strPos) { startGrabs({strPos}); });   // 20261104 ZJH P5-4 点了「拍」
     connect(m_pCalibCards, &AsmMarkCards::locatorPicked, this, &AsmWizardPage::pickCardLocator);   // 20261105 ZJH P6-1 标定卡也能换（只给三种匹配）
     pV->addWidget(m_pCalibCards);              // 20261104 ZJH 摆在参数与状态行上面
+    // 20261109 ZJH 对位 Mark 工具链（用户 11-09 拍板「标定点也做」）：开着的那张卡下面一条——链头是匹配才能加工具
+    m_pChainCalib = new AsmMarkChainBar(pPage);
+    m_pChainCalib->setObjectName(QStringLiteral("asmCalibChainBar"));   // 20261109 ZJH 用例 / 截图按名字找
+    wireChainBar(m_pChainCalib, m_pCalibCards);   // 20261109 ZJH 点芯片 / 加删 / 取数交钩子
+    m_pChainCalib->hide();                        // 20261109 ZJH 有卡开着才露
+    pV->addWidget(m_pChainCalib);
     // 20261106 ZJH 现场简化 P4（用户 11-06「全套流程执行应该是PLC触发控制软件上只需要做好模板选好单位幂，移动步长等就可以了」）：
     // 「全部开始」去掉——标定由 PLC 发命令字 6；这一页只填走位步长与 PLC 整数倍率，下面一行说此刻的状态
     auto* pParamRow = new QWidget(pPage);     // 20261106 ZJH 走位步长与倍率一行
@@ -1255,6 +1263,12 @@ QWidget* AsmWizardPage::buildMarkPage() {
     // 20261104 ZJH 卡上换定位方式：与 ① 位置表那一列同一处（草稿里按位置名找到那一行改，停手 0.8 s 生效）
     connect(m_pMarkCards, &AsmMarkCards::locatorPicked, this, &AsmWizardPage::pickCardLocator);   // 20261105 ZJH P6-1 与 ② 标定卡同一处
     pV->addWidget(m_pMarkCards);               // 20261104 ZJH 加进页面
+    // 20261109 ZJH 对位 Mark 工具链（用户 11-09「海康对位能组合不同算法工具再选数据」，摆法 A）：开着的那张卡下面一条——工具芯片、加工具、Mark 取数
+    m_pChainMark = new AsmMarkChainBar(pPage);
+    m_pChainMark->setObjectName(QStringLiteral("asmMarkChainBar"));   // 20261109 ZJH 用例 / 截图按名字找
+    wireChainBar(m_pChainMark, m_pMarkCards);     // 20261109 ZJH 点芯片 / 加删 / 取数交钩子
+    m_pChainMark->hide();                         // 20261109 ZJH 有卡开着才露
+    pV->addWidget(m_pChainMark);
     // ---- 20261026 ZJH P2-g3 目标+对象的基准：每个目标+对象位置一行（当前这件 / 图像中心 / 填数），进撤销栈、记审计 ----
     // 20261102 ZJH 第 2 刀 P1（A8）：换成与检查器共用的基准面板——数框改完离开（或停手 0.8 s）就写进去，没有「填入」
     m_pRefPanel = new AsmRefPanel(pPage);         // 20261102 ZJH 基准面板
@@ -2797,6 +2811,12 @@ AsmMarkCardRow AsmWizardPage::cardRowOf(const assembly::AsmPosition& p, bool bPr
     r.bLocatorEditable = true;                // 20261105 ZJH P6-1 产品 Mark 卡七种、标定卡三种匹配都能换
     r.bCalibLocator = !bProduct;              // 20261105 ZJH 标定卡（① 拍照位置的卡不训、不露下拉）
     r.nTrained = trainedOf(p);                // 20261104 ZJH 训没训（缓存）
+    // 20261109 ZJH 对位 Mark 工具链：有链的卡上用途一行后面写组合与取数（「+ 找圆1 → 点取 找圆1，角度取 Mark」）
+    vision::Flow flow;                        // 20261109 ZJH 位置工位此刻的流程
+    if (m_hooks.fnFlowOf && m_hooks.fnFlowOf(r.strStation, &flow)) {
+        const QString strChain = assembly::asmMarkChainSummary(flow, p.strMarkNode);
+        if (!strChain.isEmpty()) r.strSub = tr("%1 · %2").arg(r.strSub, strChain);
+    }
     return r;                                 // 20261104 ZJH 交回
 }
 
@@ -3195,13 +3215,25 @@ void AsmWizardPage::setTemplateOpen(const QString& strStation, const QString& st
     m_strTplOpenNode = strNode;         // 20261104 ZJH 同上
     syncCardsOpen();                    // 20261104 ZJH 两排卡跟上
     if (strStation.isEmpty()) return;   // 20261104 ZJH 收了：不用滚
-    // 20261104 ZJH 评审 6：六步页缩到三行时这一页在滚动区里——下一拍（布局落定）把开着的那排卡滚进视口
+    scrollOpenCardIntoView();           // 20261110 ZJH 开着的那排卡（与它下面的链条）滚进视口
+}
+
+// 20261104 ZJH 评审 6：六步页缩到三行时这一页在滚动区里——下一拍（布局落定）把开着的那排卡滚进视口。
+// 20261110 ZJH 真软件走查：卡片下面的 Mark 工具链条被滚在视口外（要自己往下滚才看得见、每加一个工具又滚回顶）——
+// 链条露着就滚到链条（卡的按钮行紧挨在它上面，一起进视口），没有链条照旧滚到卡
+void AsmWizardPage::scrollOpenCardIntoView() {
     QTimer::singleShot(0, this, [this] {
-        for (AsmMarkCards* pCards : {m_pCalibCards, m_pMarkCards}) {                 // 20261104 ZJH 两排里开着的那排
-            if (!pCards || pCards->openPosition().isEmpty() || !pCards->isVisible()) continue;
-            for (QWidget* w = pCards->parentWidget(); w; w = w->parentWidget()) {    // 20261104 ZJH 往上找它所在的滚动区
+        const struct {
+            AsmMarkCards* pCards;    // 20261110 ZJH 一排卡
+            AsmMarkChainBar* pBar;   // 20261110 ZJH 它下面的链条
+        } arr[] = {{m_pCalibCards, m_pChainCalib}, {m_pMarkCards, m_pChainMark}};
+        for (const auto& it : arr) {                                                  // 20261104 ZJH 两排里开着的那排
+            if (!it.pCards || it.pCards->openPosition().isEmpty() || !it.pCards->isVisible()) continue;
+            QWidget* pTarget = it.pBar && it.pBar->isVisible() ? static_cast<QWidget*>(it.pBar) : static_cast<QWidget*>(it.pCards);   // 20261110 ZJH 滚到谁
+            for (QWidget* w = it.pCards->parentWidget(); w; w = w->parentWidget()) {  // 20261104 ZJH 往上找它所在的滚动区
                 if (auto* pScroll = qobject_cast<QScrollArea*>(w)) {
-                    pScroll->ensureWidgetVisible(pCards);                             // 20261104 ZJH 滚到它
+                    if (pScroll->widget()) pScroll->widget()->layout()->activate();   // 20261110 ZJH 链条刚露出来 / 刚多一行：先让布局落定，位置才是对的
+                    pScroll->ensureWidgetVisible(pTarget, 0, 4);                      // 20261104 ZJH 滚到它
                     break;
                 }
             }
@@ -3214,12 +3246,166 @@ void AsmWizardPage::syncCardsOpen() {
     QString strPos;   // 20261104 ZJH 开着的那条是哪个位置（空 = 没开）
     if (!m_strTplOpenStation.isEmpty()) {
         for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {   // 20261104 ZJH 按方案里那份找
-            if (positionStationOf(p) == m_strTplOpenStation && p.strMarkNode == m_strTplOpenNode) strPos = p.strName;   // 20261104 ZJH 对上了
+            // 20261109 ZJH 对位 Mark 工具链：模板页开着的可能是链上别的工具（同一个位置工位）——按位置工位认
+            if (positionStationOf(p) != m_strTplOpenStation) continue;   // 20261109 ZJH 不是这个位置工位
+            // 20261109 ZJH 评审次要 8：同一个位置工位里还有卡槽的模板条目——只认 Mark、链上的工具与取数
+            vision::Flow flow;
+            const bool bChain = m_hooks.fnFlowOf && m_hooks.fnFlowOf(m_strTplOpenStation, &flow)
+                                && (assembly::asmMarkChainTools(flow, p.strMarkNode).contains(m_strTplOpenNode)
+                                    || (m_strTplOpenNode == assembly::kMarkPickNode && assembly::asmMarkReadNode(flow, p.strMarkNode) == assembly::kMarkPickNode)
+                                    // 20261109 ZJH 开着的那个工具刚被撤销 / 删掉（流程里已经没有它）：仍是这张卡（refreshMarkChain 会把模板页退回 Mark）
+                                    || !flow.node(m_strTplOpenNode));
+            if (p.strMarkNode == m_strTplOpenNode || bChain) strPos = p.strName;   // 20261104 ZJH 对上了
         }
     }
     for (AsmMarkCards* pCards : {m_pCalibCards, m_pMarkCards}) {   // 20261104 ZJH 两排
         if (pCards) pCards->setOpen(pCards->positions().contains(strPos) ? strPos : QString());   // 20261104 ZJH 这一排没有它 = 谁都不框
     }
+    syncChainBars();   // 20261109 ZJH 两条 Mark 工具链条跟着开着的卡
+}
+
+// 20261109 ZJH 对位 Mark 工具链：宿主叫（见头文件）——卡上的一句话与两条链条跟上
+void AsmWizardPage::refreshMarkChain() {
+    refreshTrainedCache(m_defApplied);   // 20261109 ZJH 链上多了 / 少了二次匹配：训没训重问
+    // 20261109 ZJH 模板页开着的那个工具没了（撤销 / 删掉）：退回这个位置的 Mark（不然模板页对着一个不存在的条目、链条上没有芯片按下）
+    vision::Flow flow;
+    if (!m_strTplOpenStation.isEmpty() && m_hooks.fnFlowOf && m_hooks.fnFlowOf(m_strTplOpenStation, &flow) && !flow.node(m_strTplOpenNode)) {
+        for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {
+            if (positionStationOf(p) != m_strTplOpenStation) continue;
+            const QString strSt = m_strTplOpenStation;   // 20261109 ZJH 先拷：宿主在槽里会改它
+            const QString strMark = p.strMarkNode;
+            emit templateRequested(strSt, strMark);
+            break;
+        }
+    }
+    syncMarkCards();    // 20261109 ZJH ③ 的卡（里面会摆链条）
+    syncCalibCards();   // 20261109 ZJH ② 的卡
+    scrollOpenCardIntoView();   // 20261110 ZJH 走查：卡重摆后滚动区回了顶——链条滚回视口
+}
+
+// 20261109 ZJH 这排卡开着的那张对应的位置（见头文件）
+const assembly::AsmPosition* AsmWizardPage::openChainPosition(AsmMarkCards* pCards) const {
+    if (!pCards || !m_model.created()) return nullptr;   // 20261109 ZJH 没对着工位：位置工位还不存在
+    const QString strPos = pCards->openPosition();       // 20261109 ZJH 开着的那张（卡的身份 = 位置名）
+    if (strPos.isEmpty()) return nullptr;
+    for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {   // 20261109 ZJH 按方案里那份找（位置工位名是真的）
+        if (p.strName == strPos) return &p;
+    }
+    return nullptr;
+}
+
+// 20261109 ZJH 一条链的内容（见头文件）
+bool AsmWizardPage::chainViewOf(const assembly::AsmPosition& p, bool bCalib, AsmChainView* pOut) const {
+    vision::Flow flow;                                                   // 20261109 ZJH 位置工位此刻的流程（方案那份）
+    const QString strSt = positionStationOf(p);                          // 20261109 ZJH 位置工位
+    if (!m_hooks.fnFlowOf || !m_hooks.fnFlowOf(strSt, &flow) || !flow.node(p.strMarkNode)) return false;   // 20261109 ZJH 读不到 / 没有 Mark：不露
+    AsmChainView v;                                                      // 20261109 ZJH 交回
+    v.strPosition = p.strName;
+    v.strStation = strSt;
+    v.strMark = p.strMarkNode;
+    for (const QString& strName : assembly::asmMarkChainTools(flow, p.strMarkNode)) {   // 20261109 ZJH 链上的工具（Mark 打头）
+        const vision::FlowNode* pNode = flow.node(strName);
+        v.vecTools.push_back(AsmChainTool{strName, pNode ? pNode->strType : QString()});
+        if (pNode && pNode->strType == QLatin1String("GeoCalc")) {      // 20261109 ZJH 几何运算：元素与算法
+            v.mapGeo.insert(strName, {pNode->params.value(QStringLiteral("nodeA")).toString(), pNode->params.value(QStringLiteral("nodeB")).toString(),
+                                      pNode->params.value(QStringLiteral("measure")).toString()});
+        }
+    }
+    v.bPick = assembly::asmMarkReadNode(flow, p.strMarkNode) == assembly::kMarkPickNode;   // 20261109 ZJH 有链
+    if (v.bPick) v.psPick = flow.node(assembly::kMarkPickNode)->params;
+    v.strSelected = m_strTplOpenStation == strSt ? m_strTplOpenNode : QString();         // 20261109 ZJH 模板页此刻对着的
+    v.bCanAdd = m_hooks.fnChainAdd && m_hooks.fnChainRemove && m_hooks.fnChainSetPick && m_hooks.fnChainSetGeo;   // 20261109 ZJH 钩子都接上才能改
+    if (bCalib && !assembly::asmLocatorCalibOk(p.strLocator)) {          // 20261109 ZJH 标定点的链头要是匹配（用户 11-09 拍板「标定点也做」）
+        v.bCanAdd = false;
+        v.strCantAdd = tr("标定来源的链头要是形状 / 灰度 / 形变匹配：标定走位时件在图里挪几毫米，后面的工具靠匹配的基准跟着走");
+    }
+    *pOut = v;
+    return true;
+}
+
+// 20261109 ZJH 两条链条按开着的卡摆（见头文件）
+void AsmWizardPage::syncChainBars() {
+    const struct {
+        AsmMarkChainBar* pBar;   // 20261109 ZJH 链条
+        AsmMarkCards* pCards;    // 20261109 ZJH 它上面那排卡
+        bool bCalib;             // 20261109 ZJH ② 标定页
+    } arr[] = {{m_pChainMark, m_pMarkCards, false}, {m_pChainCalib, m_pCalibCards, true}};
+    for (const auto& it : arr) {
+        if (!it.pBar) continue;                                          // 20261109 ZJH 构造期还没建好
+        const assembly::AsmPosition* p = openChainPosition(it.pCards);   // 20261109 ZJH 开着的那张
+        AsmChainView v;                                                  // 20261109 ZJH 它的链
+        const bool bShow = p && chainViewOf(*p, it.bCalib, &v);
+        it.pBar->setVisible(bShow);                                      // 20261109 ZJH 没开卡 / 读不到流程：藏
+        if (bShow) it.pBar->setView(v);
+    }
+}
+
+// 20261109 ZJH 链条发来的请求交钩子写（见头文件）。写成后编辑器发 markChainChangedFor，宿主叫 refreshMarkChain 刷回来；写不成提示行说原因、按方案刷回
+void AsmWizardPage::wireChainBar(AsmMarkChainBar* pBar, AsmMarkCards* pCards) {
+    // 20261109 ZJH 点芯片：模板页调它（就地模板开到这个位置工位的这个节点）
+    connect(pBar, &AsmMarkChainBar::toolSelected, this, [this, pCards](const QString& strNode) {
+        const assembly::AsmPosition* p = openChainPosition(pCards);
+        if (p) emit templateRequested(positionStationOf(*p), strNode);
+    });
+    // 20261109 ZJH 加工具：接在链尾，模板页开到新工具上（拖框、改参数）
+    connect(pBar, &AsmMarkChainBar::addRequested, this, [this, pCards](const QString& strKey) {
+        const assembly::AsmPosition* p = openChainPosition(pCards);
+        if (!p || !m_hooks.fnChainAdd) return;
+        const QString strSt = positionStationOf(*p);   // 20261109 ZJH 先拷：钩子里宿主会刷方案、换掉 m_defApplied
+        const QString strMark = p->strMarkNode;
+        QString strNew, strErr;
+        if (!m_hooks.fnChainAdd(strSt, strMark, strKey, &strNew, &strErr)) {
+            showMessage(tr("没加上：%1").arg(strErr), 2);
+            syncChainBars();
+            return;
+        }
+        showMessage(tr("加了「%1」：在下面的图上拖框、改参数；在「Mark 取数」里选它，对位才用它的点 / 角度").arg(strNew), 0);
+        emit templateRequested(strSt, strNew);
+    });
+    // 20261109 ZJH 删工具：模板页开着的正是它就回到 Mark
+    connect(pBar, &AsmMarkChainBar::removeRequested, this, [this, pCards](const QString& strNode) {
+        const assembly::AsmPosition* p = openChainPosition(pCards);
+        if (!p || !m_hooks.fnChainRemove) return;
+        const QString strSt = positionStationOf(*p);
+        const QString strMark = p->strMarkNode;
+        const bool bWasOpen = m_strTplOpenStation == strSt && m_strTplOpenNode == strNode;   // 20261109 ZJH 模板页正开着它
+        QString strErr;
+        if (!m_hooks.fnChainRemove(strSt, strMark, strNode, &strErr)) {
+            showMessage(tr("没删掉：%1").arg(strErr), 2);
+            syncChainBars();
+            return;
+        }
+        showMessage(tr("删了「%1」（可撤销）").arg(strNode), 0);
+        if (bWasOpen) emit templateRequested(strSt, strMark);
+    });
+    // 20261109 ZJH 改取数：成了模板页开到「Mark 取数」——图上画最终的 Mark、提示行说位置与角度（当场看到改对没有）
+    connect(pBar, &AsmMarkChainBar::pickChanged, this, [this, pCards](const abi::ParamSet& psRefs) {
+        const assembly::AsmPosition* p = openChainPosition(pCards);
+        if (!p || !m_hooks.fnChainSetPick) return;
+        const QString strSt = positionStationOf(*p);
+        const QString strMark = p->strMarkNode;
+        QString strErr;
+        if (!m_hooks.fnChainSetPick(strSt, strMark, psRefs, &strErr)) {
+            showMessage(tr("Mark 取数没改成：%1").arg(strErr), 2);
+            syncChainBars();
+            return;
+        }
+        emit templateRequested(strSt, assembly::kMarkPickNode);
+    });
+    // 20261109 ZJH 改几何运算：模板页留在它上面（重算出新的交点 / 中点）
+    connect(pBar, &AsmMarkChainBar::geoChanged, this, [this, pCards](const QString& strNode, const QString& strA, const QString& strB, const QString& strMeasure) {
+        const assembly::AsmPosition* p = openChainPosition(pCards);
+        if (!p || !m_hooks.fnChainSetGeo) return;
+        const QString strSt = positionStationOf(*p);
+        const QString strMark = p->strMarkNode;
+        QString strErr;
+        if (!m_hooks.fnChainSetGeo(strSt, strMark, strNode, strA, strB, strMeasure, &strErr)) {
+            showMessage(tr("「%1」没改成：%2").arg(strNode, strErr), 2);
+            syncChainBars();
+            return;
+        }
+        emit templateRequested(strSt, strNode);
+    });
 }
 
 // 20261104 ZJH P5-2 卡片点了「训练」（见头文件）
@@ -3545,7 +3731,18 @@ void AsmWizardPage::refreshTrainedCache(const assembly::AssemblyDef& def) {
         for (const assembly::AsmPosition& p : def.vecPositions) {   // 20261104 ZJH 逐个位置
             const QString strSt = positionStationOf(p);              // 20261104 ZJH 位置工位
             // 20261023 ZJH 位置工位 + Mark 节点训过没有（20261102 ZJH 删 BV：不再按这个装配工位的当前品种问）
-            m_mapTrained.insert(strSt + QLatin1Char('|') + p.strMarkNode, m_hooks.fnMarkTrained(strSt, p.strMarkNode));
+            bool bTrained = m_hooks.fnMarkTrained(strSt, p.strMarkNode);   // 20261109 ZJH Mark 自己
+            // 20261109 ZJH 对位 Mark 工具链：链上的二次匹配也要训过才算（几何工具不用训）
+            vision::Flow flow;
+            if (bTrained && m_hooks.fnFlowOf && m_hooks.fnFlowOf(strSt, &flow)) {
+                for (const QString& strTool : assembly::asmMarkChainTools(flow, p.strMarkNode).mid(1)) {
+                    const vision::FlowNode* pTool = flow.node(strTool);
+                    const bool bMatch = pTool && (pTool->strType == QLatin1String("ShapeMatch") || pTool->strType == QLatin1String("NccMatch")
+                                                  || pTool->strType == QLatin1String("DeformableMatch"));   // 20261109 ZJH 二次匹配要训练
+                    if (bMatch) bTrained = bTrained && m_hooks.fnMarkTrained(strSt, strTool);
+                }
+            }
+            m_mapTrained.insert(strSt + QLatin1Char('|') + p.strMarkNode, bTrained);
         }
     }
     // 20261023 ZJH 没训的标定来源（按标定同一套来源规则；不问时交回空 = 不核，同原来的门）

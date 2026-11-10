@@ -68,6 +68,7 @@
 | `49点集拟合` | `FitPoints` | `quartz_tool_fitpoints` | 测量 | Q16a-P3（10-21，MERLIC Fit Circle / Fit Segment）：读上游节点的 `rows / cols`（斑点各斑、三个匹配各实例、卡尺阵列 / 趋势边缘各点、颜色识别格中心）拟合圆或直线，输出与找圆 / 拟合直线同名（见文末「Q16a」） |
 | `50数据历史` | `DataHistory` | `quartz_tool_datahistory` | 判定 | Q16a-P4（10-21，MERLIC Determine Data History）：一个上游数值进环形缓冲，出均值 / 中位 / 最值 / 标准差 / 良率并判定（见文末「Q16a」） |
 | `51颜色识别` | `ColorRecognize` | `quartz_tool_colorrecognize` | 检测 | Q16c-P1（10-21，MERLIC Recognize Color）：按教过的颜色类（亮度归一化的 U / V 两维高斯，存在 `classes` 里）判识别框里每一格的颜色，出颜色名 / 分数 / 占比与序列；用「取样」教颜色（见文末「Q16c」） |
+| `52Mark取数` | `MarkPick` | `quartz_tool_markpick` | 定位 | 11-09 对位 Mark 工具链（设计 `docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md`）：位置工位 Mark 后挂一串工具，由它选点（按点读 row / col，卡尺取边对中点、线取两端中点；或按坐标 X / Y 各取一个字段）与角度（某工具的角度字段，dir 原样、其余取反；或两点连线），出对位口径 x / y / angle；对位端口看到它就读它。五个参数都是引用（连线键，随方案） |
 
 分类（按 `category()` 现状，共 9 类）：采集、定位、测量、检测、判定、追溯、通信、输出、AI。
 

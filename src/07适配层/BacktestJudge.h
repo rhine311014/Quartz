@@ -49,6 +49,12 @@ struct EvalOutcome {
     // 20261105 ZJH P6-2 几何定位读到的位置（像素：x = 列、y = 行；没读到为 NaN）
     double     dX = std::numeric_limits<double>::quiet_NaN();
     double     dY = std::numeric_limits<double>::quiet_NaN();
+    // 20261110 ZJH Mark 工具链走查：目标节点这一跑看到的输入基准（位姿六元组；上游没定到 = 六个 NaN；没记 = 空）——
+    // 模板页据此把跟基准走的链上工具的框在参考系与这一帧之间换算
+    QVariantList lstInputBase;
+    // 20261110 ZJH 用户 11-10「没有卡尺曲线图，检测工位是有的」：目标节点这一跑的曲线数据（没有 = 空）——
+    // wave（卡尺波形，一张表）/ profile、profileLen、edgePos、edgeAmp（拟合直线等的幅值曲线，各一列数），键同结果表字段
+    QVariantMap mapChart;
 };
 
 // 20261011 ZJH 一张样本在线上 / 候选两个版本下的结果

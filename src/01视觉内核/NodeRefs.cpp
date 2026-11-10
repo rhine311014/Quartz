@@ -146,6 +146,12 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
         {QString(), QStringLiteral("imageFromB"), NodeRefFormat::FieldRefList},   // 图像运算的第二张图
         {QStringLiteral("GeoCalc"), QStringLiteral("nodeA"), NodeRefFormat::BareName},
         {QStringLiteral("GeoCalc"), QStringLiteral("nodeB"), NodeRefFormat::BareName},
+        // 20261109 ZJH 对位 Mark 取数：五个键都是引用 → 连线键（配方合成取方案那份、改名跟着改；工具组合跟方案，用户 11-09 拍板）
+        {QStringLiteral("MarkPick"), QStringLiteral("pointFrom"), NodeRefFormat::BareName},
+        {QStringLiteral("MarkPick"), QStringLiteral("xFrom"), NodeRefFormat::FieldRef},
+        {QStringLiteral("MarkPick"), QStringLiteral("yFrom"), NodeRefFormat::FieldRef},
+        {QStringLiteral("MarkPick"), QStringLiteral("angleFrom"), NodeRefFormat::FieldRef},
+        {QStringLiteral("MarkPick"), QStringLiteral("lineFrom"), NodeRefFormat::NameList},
         // 20261103 ZJH 位置修正（Fixture）的 nodeA / nodeB 随算子删掉（用户 11-03「位置修正整个删掉」；老方案装载时节点被摘掉，见 RetiredTools.h）
         {QStringLiteral("PixelToPhysical"), QStringLiteral("nodeA"), NodeRefFormat::BareName},
         {QStringLiteral("PixelToPhysical"), QStringLiteral("nodeB"), NodeRefFormat::BareName},

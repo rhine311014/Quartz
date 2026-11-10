@@ -32,7 +32,7 @@ vision::Flow prepareEvalFlow(const vision::Flow& flow, const QString& strNode, c
 }
 
 // 20261031 ZJH 构造：注册表交给专用执行器
-LocalTemplateEvaluator::LocalTemplateEvaluator(const vision::ToolRegistry& registry) : m_runner(registry) {}
+LocalTemplateEvaluator::LocalTemplateEvaluator(const vision::ToolRegistry& registry) : m_runner(registry), m_registry(registry) {}
 
 // 20261031 ZJH 评估一张图：包成一帧，在流程拷贝上同步跑到目标节点，再从标量表取分数、角度与个数
 EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const HalconCpp::HImage& hoImage) {
@@ -54,6 +54,15 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
     pFrame->source = abi::TriggerSource::Software;  // 20261031 ZJH 触发来源记为软触发
     LocalRunRequest req;                 // 20261031 ZJH 交给执行器的一次试跑请求
     req.flow = prepareEvalFlow(target.flow, target.strNode, target.overrides);  // 20261031 ZJH 用改过的流程拷贝
+    // 20261110 ZJH 用户 11-10「没有卡尺曲线图，检测工位是有的」：目标节点的规格里有「输出幅值曲线」开关（卡尺、拟合直线）就在这份拷贝里打开——
+    // 同检测工位试跑（FlowEditController 试跑请求里那一段）：只改评估拷贝，方案不动、产线照旧关着
+    if (vision::FlowNode* pTarget = req.flow.node(target.strNode)) {
+        for (const abi::ParamSpec& spec : m_registry.paramSpecs(pTarget->strType)) {
+            if (spec.strKey != QLatin1String("outputProfile")) continue;
+            pTarget->params.set(QStringLiteral("outputProfile"), true);   // 有这个开关：打开
+            break;
+        }
+    }
     req.strStation = target.strStation;  // 20261031 ZJH 工位名照抄
     req.strStopAfter = target.strNode;   // 20261011 ZJH 跑到目标节点为止
     req.pFrame = pFrame;                 // 20261031 ZJH 喂这一帧
@@ -76,6 +85,15 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
         }
     }
     o.bRan = true;     // 20261031 ZJH 走到这里说明目标节点跑成了
+    {   // 20261110 ZJH 曲线数据：这一跑目标节点写了哪几项就带回哪几项
+        const QVariantList lstWave = res.scalars.value(target.strNode + QStringLiteral(".wave"));
+        if (!lstWave.isEmpty() && !lstWave.first().toMap().isEmpty()) o.mapChart.insert(QStringLiteral("wave"), lstWave.first());
+        for (const char* pszKey : {"profile", "profileLen", "edgePos", "edgeAmp"}) {
+            const QVariantList lst = res.scalars.value(target.strNode + QLatin1Char('.') + QLatin1String(pszKey));
+            if (!lst.isEmpty()) o.mapChart.insert(QLatin1String(pszKey), lst);
+        }
+    }
+    o.lstInputBase = res.report.inputBases.value(target.strNode);   // 20261110 ZJH Mark 工具链走查：目标节点看到的输入基准（执行器试跑时记）
     bool bStatusOk = false;   // 20261105 ZJH P6-2 目标节点状态是 Ok（几何定位判找到要它）
     for (const vision::NodeReport& nr : res.report.nodes) {  // 20261031 ZJH 再过一遍报告，取目标节点的耗时
         if (nr.strName != target.strNode) continue;
@@ -115,6 +133,13 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
         // 20261031 ZJH 目标节点的角度标量（键为「节点.angle」）
         const QVariantList lstAngle = res.scalars.value(target.strNode + QStringLiteral(".angle"));
         if (!lstAngle.isEmpty()) o.dAngleDeg = lstAngle.first().toDouble();  // 20261031 ZJH 有就取第一个，没有保持 NaN
+        // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：找到的位置（定位点落在这张图的哪：x = 列、y = 行）——模板页据此把模型框挪到找到的地方
+        const QVariantList lstRow = res.scalars.value(target.strNode + QStringLiteral(".row"));
+        const QVariantList lstCol = res.scalars.value(target.strNode + QStringLiteral(".col"));
+        if (!lstRow.isEmpty() && !lstCol.isEmpty()) {
+            o.dY = lstRow.first().toDouble();
+            o.dX = lstCol.first().toDouble();
+        }
         // 20261031 ZJH 目标节点找到的个数（键为「节点.count」）
         const QVariantList lstCount = res.scalars.value(target.strNode + QStringLiteral(".count"));
         if (!lstCount.isEmpty()) o.nCount = lstCount.first().toInt();        // 20261031 ZJH 有就取，没有保持 0

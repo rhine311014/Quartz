@@ -4,6 +4,7 @@
 #include "AsmCalibCore.h"     // 20261013 ZJH Q9b 评审 B-M2：改表时基准位跟着标定来源走
 #include "LocatorParams.h"    // 20261105 ZJH P6 评审 3：定位节点参数的认主与按类型暂存（与合成配方同一份）
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：改表后对齐卡槽
+#include "AsmMarkChain.h"     // 20261109 ZJH 对位 Mark 工具链：换定位方式时取数里 Mark 的角度跟着换
 #include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
 #include "RecipeDoc.h"        // 20261026 ZJH P2-f2a：标定点位置工位打方案级标记（kSolutionScopedKey）
 #include "Solution.h"         // vision::Solution（位置工位增删的作用对象）
@@ -490,6 +491,27 @@ bool asmLocatorOutputs(const QString& strType, AsmLocatorOutputs* pOut) {
         o.strX = QStringLiteral("x");        // 20261105 ZJH 找顶点自己出 x / y；角度键由请求给 dir（angle 是两边夹角）
         o.strY = QStringLiteral("y");
         o.strAngle = QStringLiteral("dir");
+    } else if (strType == QLatin1String("GeoCalc")) {
+        // 20261109 ZJH 对位 Mark 工具链上的几何运算（交点 / 中点）：结果点；不出角度（模板页就地看结果用）
+        o.strX = QStringLiteral("col");
+        o.strY = QStringLiteral("row");
+    } else if (strType == QLatin1String("FitLine")) {
+        // 20261109 ZJH 链上的找线：位置报起点、角度报方向（HALCON 逆时针为正，取反；模板页就地看结果用）
+        o.strX = QStringLiteral("col1");
+        o.strY = QStringLiteral("row1");
+        o.strAngle = QStringLiteral("phi");
+        o.bNegateAngle = true;
+    } else if (strType == QLatin1String("Caliper")) {
+        // 20261109 ZJH 链上的卡尺：位置报边 1（模板页就地看结果用）；边没找到时边 1 是 NaN（不看 count：单边模式边对数恒为 0）
+        o.strX = QStringLiteral("edge1Col");
+        o.strY = QStringLiteral("edge1Row");
+    } else if (strType == QLatin1String("MarkPick")) {
+        // 20261109 ZJH 对位 Mark 工具链的取数节点：已换成对位口径（x = 列、y = 行、角度顺时针为正），不取反；没取到 found 为假
+        o.strX = QStringLiteral("x");
+        o.strY = QStringLiteral("y");
+        o.strAngle = QStringLiteral("angle");
+        o.strFound = QStringLiteral("found");
+        o.strScore = QStringLiteral("score");   // 20261109 ZJH 评审次要 9：点的来源的匹配分
     } else {
         return false;                        // 20261105 ZJH 认不得
     }
@@ -615,6 +637,8 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
                     vision::swapLocatorParams(pMark, pMark->strType, strWant);
                     pMark->strType = strWant;  // 20261031 ZJH 换成新类型
                     pMark->extra.remove(QStringLiteral("recipeUnset"));    // 20261031 ZJH 撤掉「本配方尚未设定」标记
+                    // 20261109 ZJH 对位 Mark 工具链：取数里取 Mark 角度的那一项换成新类型的角度字段（找圆 / Blob 不出角度就清掉）；链上别的工具不动
+                    asmMarkPickReconcile(&pSt->flow, p.strMarkNode, strWant);
                 } else if (isPositionLocatorType(pMark->strType) && pMark->params.value(QLatin1String(vision::kLocatorOfKey)).toString() != pMark->strType) {
                     // 20261105 ZJH P6 评审 3：老节点补上认主、没跟上类型的认主改对（之后存的配方都带对的）
                     pMark->params.set(QLatin1String(vision::kLocatorOfKey), pMark->strType);
