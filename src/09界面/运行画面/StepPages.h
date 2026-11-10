@@ -58,6 +58,9 @@ public:
     void showRecord(const RecordView& view, const QString& strCaption);
     // 选中判定工具开的：右端露「工具页」（悬停写工具名）；空 = 从步骤条进的（藏）
     void setTool(const QString& strTool);
+    // 20261109 ZJH CPK 统计 P1：页底一块（CPK 设置：可折叠，收起时只占一行）——换父进来、摆在上下限总表下面、不伸缩。在 setBody 之后调
+    void setFootBlock(QWidget* pFoot);
+    QWidget* footBlock() const { return m_pFoot; }             // 20261109 ZJH 用例：页底那一块
     QString tool() const { return m_strTool; }                 // 20261104 ZJH 此刻按哪个判定工具开的（空 = 步骤条进的）
     HalconView* imageView() const { return m_pView; }          // 20261104 ZJH 用例：图（不是工具页那张预览图）
     QWidget* imageBlock() const { return m_pImageBox; }        // 20261104 ZJH 用例：图块（小字 + 图；量它在表上面）
@@ -82,6 +85,7 @@ private:
     quint64 m_nLastPartNo = 0;                       // 20261104 ZJH P4 评审修复第 7 条：上一回的件号（记录号之一：与运行序号任一个不同就重画）
     QPushButton* m_pBtnTool = nullptr;  // 20261104 ZJH 「工具页」（选中判定工具开的才露）
     QString m_strTool;                  // 20261104 ZJH 此刻按哪个判定工具开的
+    QWidget* m_pFoot = nullptr;         // 20261109 ZJH CPK 统计 P1：页底那一块（没给 = 空）
 };
 
 // 20261103 ZJH 运行步骤页：前五步一行一项（圆标 + 步骤名 + 说明 +「去这一步」），底下「精度体检」「试跑一帧」

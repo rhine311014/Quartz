@@ -42,6 +42,11 @@ public:
     static QString versionString();                  // "26.5"
     // 当前线程的自动并行线程数（tsp_thread_num）。20261029 ZJH 审核 A2-18：设完读回核对，读回 ≠ 所设（各线程专属预算之和超核数时读回 -1）返回假、*pErr 带读回值
     static bool    setThreadNum(int nThreads, QString* pErr);
+    // 20261106 ZJH 把当前线程的区域裁剪范围（tsp_width / tsp_height）撑到装得下这张图，只增不减。
+    // clip_region 按线程裁：线程第一次碰 HALCON 时抄一份全局值（缺省 128×128），之后只有本线程建更大的图才长——
+    // 图在别的线程建（相机帧在采集线程）、本线程又不转灰度不平滑时，本线程生成的搜索框 / ROI 会被悄悄裁成 128×128。
+    // 在别的线程建的图上生成区域之前调一次（FlowEngine::run 入口、HalconView 换上图）。没初始化的图不动；HALCON 报错每线程只记一次 WARN、不抛
+    static void    ensureRegionClipFits(const HalconCpp::HImage& hoImage);
 
     // 20260929 ZJH 讲义精读 P3：运行时读一遍库与授权信息。每一项各自 try：一项取不到不影响其余（关于框与启动日志都用它）
     static HalconRuntimeInfo runtimeInfo();

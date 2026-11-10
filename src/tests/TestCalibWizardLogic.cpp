@@ -2,10 +2,18 @@
 #include <doctest/doctest.h>
 #include "CalibWizardLogic.h"
 #include "PathExpand.h"
+#include "Solution.h"     // 20261107 ZJH calibgrab：相机候选按方案算
+#include "AsmCreate.h"    // 20261107 ZJH calibgrab：建一个对位（装配）工位（createAssemblyStation / defaultAssemblyDef）
+#include "AsmTrunk.h"     // 20261107 ZJH calibgrab：位置工位名（positionStationName）
+#include "CalibBoardSynth.h"   // 20261107 ZJH boards：合成的对称圆点 / 棋盘格板图（已知真值）
+#include "CalibPlateFiles.h"   // 20261108 ZJH T3：内置板描述文件（22 个、写法映射、一句人话）
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QRectF>          // 20261109 ZJH T4：遮挡块（像素矩形）
 #include <QTemporaryDir>
+#include <cmath>           // 20261109 ZJH T4：std::hypot
 using namespace quartz::ui;
 using namespace quartz::vision;
 using namespace HalconCpp;
@@ -232,4 +240,623 @@ TEST_CASE("CalibWizardLogic: 标定板模式——没检出的图带原因；JPG
     CHECK(strAll.contains(QStringLiteral("  原因：第 5 张：")));
     CHECK(strAll.contains(QStringLiteral("HALCON #")));
     CHECK(strAll.contains(QStringLiteral("第 3 张是 JPG")));
+}
+
+// ============================================================================
+// 20261107 ZJH calibgrab（用户 11-07「这个内参标定不能直接相机采图做标定」）：单张找板、标定图文件夹与命名、能从哪几台相机采
+// ============================================================================
+namespace {
+// 20261107 ZJH HALCON 例图里的第 n 张畸变板图（同上面标定板模式那几条用例）
+QString distortedBoardPath(int n) {
+    return quartz::abi::expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/calib/calib_distorted_%1.png").arg(n, 2, 10, QLatin1Char('0')));
+}
+// 20261107 ZJH 例图配的镜头起始参数（抄自 MVTec 例程 calibrate_cameras_precision.hdev，同 TestCalibSolver）
+CalibCameraSetup distortedSetup() {
+    CalibCameraSetup setup;
+    setup.strCameraType = QStringLiteral("area_scan_polynomial");
+    setup.dFocusMm = 5.0;
+    setup.dPixelSizeUm = 9.3;
+    return setup;
+}
+// 20261107 ZJH 在目录里放一个空文件（只占名字）
+void touchFile(const QString& strPath) {
+    QFile f(strPath);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.close();
+}
+}   // namespace
+
+TEST_CASE("CalibWizardLogic: calibgrab 单张找板——例图找到 49 个标志点与轮廓，空白图找不到并给与求解同一句原因；向导按模式分派；编码板同样") {
+    const QString strDescr = QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr");
+    REQUIRE_MESSAGE(QFileInfo::exists(distortedBoardPath(1)), distortedBoardPath(1).toStdString());
+    HImage hoBoard;
+    hoBoard.ReadImage(distortedBoardPath(1).toUtf8().constData());
+    Hlong nW = 0, nH = 0;
+    hoBoard.GetImageSize(&nW, &nH);
+    // 20261107 ZJH ① 圆点板：找到，49 个标志点（caltab_100mm 是 7×7）都在图内，每个点一条椭圆轮廓
+    const CalibBoardFindResult r = CalibSolver::findPlateOne(strDescr, distortedSetup(), hoBoard);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    CHECK(r.strError.isEmpty());
+    CHECK(r.vecPoints.size() == 49);
+    CHECK(r.vecContours.size() == 49);
+    bool bInside = !r.vecPoints.isEmpty();   // 20261107 ZJH 点都落在图内（x = 列、y = 行）
+    for (const QPointF& p : r.vecPoints) if (p.x() < 0 || p.y() < 0 || p.x() >= nW || p.y() >= nH) bInside = false;
+    CHECK(bInside);
+    bool bContourPts = !r.vecContours.isEmpty();   // 20261107 ZJH 每条轮廓都有点
+    for (const QVector<QPointF>& c : r.vecContours) if (c.size() < 4) bContourPts = false;
+    CHECK(bContourPts);
+    // 20261107 ZJH ② 空白图：找不到，原因带 HALCON 原码；没有点与轮廓
+    const HImage hoBlank = hoBoard.ScaleImage(0.0, 128.0);
+    const CalibBoardFindResult rBlank = CalibSolver::findPlateOne(strDescr, distortedSetup(), hoBlank);
+    CHECK_FALSE(rBlank.bOk);
+    CHECK(rBlank.strError.contains(QStringLiteral("HALCON #")));
+    CHECK(rBlank.vecPoints.isEmpty());
+    CHECK(rBlank.vecContours.isEmpty());
+    // 20261107 ZJH ③ 与求解同一段找板：4 张例图 + 这张空白图求解，报告里第 5 张的原因与单张找板逐字相同
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strBlankPath = tmp.filePath(QStringLiteral("blank.png"));
+    hoBlank.WriteImage("png", 0, strBlankPath.toUtf8().constData());
+    CalibWizardInput in;
+    in.mode = CalibWizardMode::Plate;
+    in.strPlateDescr = strDescr;
+    for (int i = 1; i <= 4; ++i) in.lstImagePaths << distortedBoardPath(i);
+    in.lstImagePaths << strBlankPath;
+    in.setup = distortedSetup();
+    CalibTable table;
+    const CalibWizardOutcome out = solveWizard(in, &table);
+    REQUIRE_MESSAGE(out.bOk, out.strError.toStdString());
+    REQUIRE(out.report.lstFailedReasons.size() == 1);
+    CHECK(out.report.lstFailedReasons.first() == QStringLiteral("第 5 张：") + rBlank.strError);
+    // 20261107 ZJH ④ 板描述文件不在 / 没图：说清
+    CHECK(CalibSolver::findPlateOne(QStringLiteral("${HALCONROOT}/calib/no_such_plate.descr"), distortedSetup(), hoBoard).strError.contains(QStringLiteral("不存在")));
+    CHECK_FALSE(CalibSolver::findPlateOne(strDescr, distortedSetup(), HImage()).bOk);
+    // 20261107 ZJH ⑤ 向导按模式分派：标定板模式与直接调 findPlateOne 同一结果；比例模式不找板
+    const CalibBoardFindResult rWiz = calibFindBoardOne(in, hoBoard);
+    CHECK(rWiz.bOk);
+    CHECK(rWiz.vecPoints.size() == 49);
+    CalibWizardInput scale = in;
+    scale.mode = CalibWizardMode::Scale;
+    CHECK_FALSE(calibFindBoardOne(scale, hoBoard).bOk);
+    CHECK_FALSE(calibFindBoardOne(scale, hoBoard).strError.isEmpty());
+    // 20261107 ZJH ⑥ 一句话与图元：找到 = 绿字写点数 + 49 条轮廓；没找到 = 一行红字写原因
+    CHECK(calibFindNote(r, CalibWizardMode::Plate).contains(QStringLiteral("49")));
+    CHECK(calibFindNote(rBlank, CalibWizardMode::Plate).contains(rBlank.strError));
+    const QVector<quartz::abi::OverlayItem> vecOk = calibFindOverlays(r, CalibWizardMode::Plate, static_cast<int>(nW));
+    int nPoly = 0, nOkText = 0;   // 20261107 ZJH 轮廓条数、绿字条数
+    for (const quartz::abi::OverlayItem& it : vecOk) {
+        if (it.kind == quartz::abi::OverlayKind::Polyline && it.color == quartz::abi::OverlayColor::Ok) ++nPoly;
+        if (it.kind == quartz::abi::OverlayKind::Text && it.color == quartz::abi::OverlayColor::Ok && it.strText.contains(QStringLiteral("49"))) ++nOkText;
+    }
+    CHECK(nPoly == 49);
+    CHECK(nOkText == 1);
+    const QVector<quartz::abi::OverlayItem> vecNg = calibFindOverlays(rBlank, CalibWizardMode::Plate, static_cast<int>(nW));
+    REQUIRE(vecNg.size() == 1);
+    CHECK(vecNg.first().kind == quartz::abi::OverlayKind::Text);
+    CHECK(vecNg.first().color == quartz::abi::OverlayColor::Ng);
+    CHECK(vecNg.first().strText.contains(rBlank.strError));
+
+    // 20261107 ZJH ⑦ 编码棋盘格：实拍图找到（角点够 4 个，画成小圆），空白图找不到并给原因；向导分派走格距
+    const QString strCoded = codedBoardImagePath();
+    REQUIRE_MESSAGE(!strCoded.isEmpty(), "找不到 tests_data/calib/coded_board_01.png");
+    HImage hoCoded;
+    hoCoded.ReadImage(strCoded.toUtf8().constData());
+    CalibCodedBoardSpec spec;
+    spec.dCellPitchMm = 1.0;
+    const CalibBoardFindResult rc = CalibSolver::findCodedBoardOne(spec, hoCoded);
+    REQUIRE_MESSAGE(rc.bOk, rc.strError.toStdString());
+    CHECK(rc.vecPoints.size() >= 4);
+    CHECK(rc.vecContours.isEmpty());
+    const CalibBoardFindResult rcBlank = CalibSolver::findCodedBoardOne(spec, hoCoded.ScaleImage(0.0, 128.0));
+    CHECK_FALSE(rcBlank.bOk);
+    CHECK_FALSE(rcBlank.strError.isEmpty());
+    CHECK(rcBlank.vecPoints.isEmpty());
+    CalibWizardInput coded;
+    coded.mode = CalibWizardMode::CodedBoard;
+    coded.dCellPitchMm = 1.0;
+    CHECK(calibFindBoardOne(coded, hoCoded).vecPoints.size() == rc.vecPoints.size());
+    int nCircles = 0;   // 20261107 ZJH 编码板没有轮廓：每个角点一个小圆
+    for (const quartz::abi::OverlayItem& it : calibFindOverlays(rc, CalibWizardMode::CodedBoard, 1000)) {
+        if (it.kind == quartz::abi::OverlayKind::Circle) ++nCircles;
+    }
+    CHECK(nCircles == rc.vecPoints.size());
+    CHECK(calibFindNote(rc, CalibWizardMode::CodedBoard).contains(QString::number(rc.vecPoints.size())));
+}
+
+TEST_CASE("CalibWizardLogic: calibgrab 标定图文件夹按工位分开、与标定文件同目录；采来的文件名带序号与时刻、绝不覆盖") {
+    CHECK(calibImageDirFor(QStringLiteral("对位1")) == QStringLiteral("对位1.calibimages"));
+    CHECK(calibImageDirFor(QStringLiteral("a/b\\c")) == QStringLiteral("a_b_c.calibimages"));   // 20261107 ZJH 斜杠换下划线（同 calibFileFor）
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QDateTime dt(QDate(2026, 11, 7), QTime(20, 1, 2, 3));
+    // 20261107 ZJH 空文件夹：第 1 张
+    const QString str1 = nextCalibImageName(tmp.path(), dt);
+    CHECK(str1 == QStringLiteral("calib_001_20261107-200102-003.png"));
+    touchFile(tmp.filePath(str1));
+    // 20261107 ZJH 同一时刻再采：序号往上加，不覆盖第 1 张
+    const QString str2 = nextCalibImageName(tmp.path(), dt);
+    CHECK(str2 == QStringLiteral("calib_002_20261107-200102-003.png"));
+    // 20261107 ZJH 删过号（只剩 7 号）：接着最大号往下排，不回头复用；别的文件不算
+    QFile::remove(tmp.filePath(str1));
+    touchFile(tmp.filePath(QStringLiteral("calib_007_20261101-080000-000.png")));
+    touchFile(tmp.filePath(QStringLiteral("other.png")));
+    touchFile(tmp.filePath(QStringLiteral("calib_x.png")));
+    CHECK(nextCalibImageName(tmp.path(), dt.addSecs(1)) == QStringLiteral("calib_008_20261107-200103-003.png"));
+    // 20261107 ZJH 文件夹还没建：第 1 张
+    CHECK(nextCalibImageName(tmp.filePath(QStringLiteral("not_yet")), dt) == QStringLiteral("calib_001_20261107-200102-003.png"));
+}
+
+TEST_CASE("CalibWizardLogic: calibgrab 相机候选——普通工位是自己的相机（去空去重保序）、读图片文件的工位没有；对位工位是位置表用到的相机，各配用它的位置工位") {
+    Solution sol = Solution::makeEmpty(QStringLiteral("采图用例"));
+    sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
+    sol.cameras.insert(QStringLiteral("相机2"), QJsonObject());
+    sol.cameras.insert(QStringLiteral("相机3"), QJsonObject());
+    // 20261107 ZJH 普通工位：相机表里有空名、有重名
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    st.lstCameras = QStringList{QStringLiteral("相机3"), QString(), QStringLiteral("相机1"), QStringLiteral("相机3")};
+    sol.stations << st;
+    const QVector<CalibGrabSource> vecSt = calibGrabSources(sol, QStringLiteral("工位1"));
+    REQUIRE(vecSt.size() == 2);
+    CHECK(vecSt[0] == CalibGrabSource{QStringLiteral("相机3"), QStringLiteral("工位1")});
+    CHECK(vecSt[1] == CalibGrabSource{QStringLiteral("相机1"), QStringLiteral("工位1")});
+    // 20261107 ZJH 图像源读图片文件的工位：不开相机，没有候选
+    StationDef stFile = st;
+    stFile.strName = QStringLiteral("工位2");
+    FlowNode src;
+    src.strName = QStringLiteral("图像源");
+    src.strType = QStringLiteral("ImageSource");
+    src.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    stFile.flow.nodes << src;
+    sol.stations << stFile;
+    CHECK(calibGrabSources(sol, QStringLiteral("工位2")).isEmpty());
+    // 20261107 ZJH 对位工位：目标1 在相机1、对象1 在相机2
+    quartz::assembly::AssemblyDef def = quartz::assembly::defaultAssemblyDef({QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
+    REQUIRE(def.vecPositions.size() >= 2);
+    def.vecPositions[1].strCamera = QStringLiteral("相机2");
+    // 20261107 ZJH 同新建方案框：每台相机补一个标定点——同一台相机挂两个位置，候选只列一次
+    CHECK(quartz::assembly::addMissingCalibPoints(&def) == 2);
+    quartz::assembly::AsmTableChange chg;
+    QString strErr;
+    REQUIRE_MESSAGE(quartz::assembly::createAssemblyStation(&sol, QStringLiteral("对位1"), def, &chg, &strErr), strErr.toStdString());
+    const QVector<CalibGrabSource> vecAsm = calibGrabSources(sol, QStringLiteral("对位1"));
+    REQUIRE(vecAsm.size() == 2);
+    CHECK(vecAsm[0] == CalibGrabSource{QStringLiteral("相机1"), quartz::assembly::positionStationName(QStringLiteral("对位1"), def.vecPositions[0].strName)});
+    CHECK(vecAsm[1] == CalibGrabSource{QStringLiteral("相机2"), quartz::assembly::positionStationName(QStringLiteral("对位1"), def.vecPositions[1].strName)});
+    // 20261107 ZJH 对象1 的位置工位改读图片文件夹：它不再替相机2 取图（宿主取不到相机帧），相机2 改由它的标定点位置工位取
+    REQUIRE(def.vecPositions.size() == 4);
+    StationDef* pObj = sol.station(quartz::assembly::positionStationName(QStringLiteral("对位1"), def.vecPositions[1].strName));
+    REQUIRE(pObj != nullptr);
+    bool bSrcSet = false;   // 20261107 ZJH 位置工位的图像源改成了文件夹
+    for (FlowNode& n : pObj->flow.nodes) {
+        if (n.strType != QStringLiteral("ImageSource")) continue;
+        n.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+        bSrcSet = true;
+        break;
+    }
+    REQUIRE(bSrcSet);
+    const QVector<CalibGrabSource> vecAsmDisk = calibGrabSources(sol, QStringLiteral("对位1"));
+    REQUIRE(vecAsmDisk.size() == 2);
+    CHECK(vecAsmDisk[0] == vecAsm[0]);
+    CHECK(vecAsmDisk[1] == CalibGrabSource{QStringLiteral("相机2"), quartz::assembly::positionStationName(QStringLiteral("对位1"), def.vecPositions[3].strName)});
+    // 20261107 ZJH 不在方案里的工位：空
+    CHECK(calibGrabSources(sol, QStringLiteral("没有这个")).isEmpty());
+}
+
+// ============================================================================
+// 20261107 ZJH boards（用户 11-07「要支持 AlignSim 所有的标定板」）：板型下拉 → 模式、无码规则板单张找板 / 一句话 / 求解入口
+// ============================================================================
+namespace {
+// 20261107 ZJH 合成一张 AlignSim 缺省板（10 × 7）：800×600、8 mm，板中心离镜头 16 cm，姿态 (α, β, γ)
+HImage synthBoardImage(quartz::vision::CalibGridBoardType e, double dAlpha, double dBeta, double dGamma) {
+    quartz::test::SynthCamera cam;   // 20261107 ZJH 缺省相机（800×600、8 mm、5 µm）
+    cam.dKappa = -2000.0;            // 20261107 ZJH 轻度桶形
+    quartz::test::SynthPose pose;    // 20261107 ZJH 位姿
+    pose.dTz = 0.16; pose.dAlpha = dAlpha; pose.dBeta = dBeta; pose.dGamma = dGamma;
+    CalibGridBoardSpec spec;         // 20261107 ZJH 缺省规格（10 × 7、直径比 0.5）
+    spec.eType = e;
+    spec.dPitchMm = 3.0;
+    quartz::test::SynthScene scene;  // 20261107 ZJH 轻噪声
+    scene.dNoiseSigma = 1.0;
+    return quartz::test::renderSynthBoard(spec, cam, pose, scene, nullptr);
+}
+}   // namespace
+
+TEST_CASE("CalibWizardLogic: boards 板型下拉映射到模式；无码规则板单张找板走 findGridBoardOne、一句话说圆点 / 角点；求解入口查张数与规格并跑通") {
+    // 20261107 ZJH ① 板型 → 模式 / 无码规则板板型
+    CHECK(calibModeForBoard(CalibBoardChoice::HalconPlate) == CalibWizardMode::Plate);
+    CHECK(calibModeForBoard(CalibBoardChoice::DmChessboard) == CalibWizardMode::CodedBoard);
+    CHECK(calibModeForBoard(CalibBoardChoice::Chessboard) == CalibWizardMode::GridBoard);
+    CHECK(calibModeForBoard(CalibBoardChoice::CircleSymmetric) == CalibWizardMode::GridBoard);
+    CHECK(calibModeForBoard(CalibBoardChoice::CircleAsymmetric) == CalibWizardMode::GridBoard);
+    CHECK(calibGridTypeForBoard(CalibBoardChoice::Chessboard) == CalibGridBoardType::Chessboard);
+    CHECK(calibGridTypeForBoard(CalibBoardChoice::CircleSymmetric) == CalibGridBoardType::CircleSymmetric);
+    CHECK(calibGridTypeForBoard(CalibBoardChoice::CircleAsymmetric) == CalibGridBoardType::CircleAsymmetric);
+    CHECK(calibWizardModeName(CalibWizardMode::GridBoard) == QStringLiteral("无码规则板"));
+    // 20261107 ZJH 缺省规格对上 AlignSim 缺省（10 × 7、直径比 0.5）
+    CalibWizardInput in;
+    CHECK(in.gridBoard.nCols == 10);
+    CHECK(in.gridBoard.nRows == 7);
+    CHECK(in.gridBoard.dCircleRatio == doctest::Approx(0.5));
+    // 20261107 ZJH ② 单张找板分派：与直接调 findGridBoardOne 同一结果；一句话说「找到 70 个圆点」，图上 70 个小圆 + 一行绿字
+    in.mode = CalibWizardMode::GridBoard;
+    in.gridBoard.dPitchMm = 3.0;
+    const HImage ho = synthBoardImage(CalibGridBoardType::CircleSymmetric, 5.0, -5.0, 3.0);
+    const CalibBoardFindResult r = calibFindBoardOne(in, ho);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    CHECK(r.vecPoints.size() == 70);
+    CHECK(r.vecPoints == CalibSolver::findGridBoardOne(in.gridBoard, ho).vecPoints);
+    CHECK(calibFindNote(r, CalibWizardMode::GridBoard, CalibGridBoardType::CircleSymmetric).contains(QStringLiteral("找到 70 个圆点")));
+    int nCircles = 0, nOkText = 0;   // 20261107 ZJH 小圆数、写着 70 的绿字数
+    for (const quartz::abi::OverlayItem& it : calibFindOverlays(r, CalibWizardMode::GridBoard, 800, CalibGridBoardType::CircleSymmetric)) {
+        if (it.kind == quartz::abi::OverlayKind::Circle) ++nCircles;
+        if (it.kind == quartz::abi::OverlayKind::Text && it.color == quartz::abi::OverlayColor::Ok && it.strText.contains(QStringLiteral("70"))) ++nOkText;
+    }
+    CHECK(nCircles == 70);
+    CHECK(nOkText == 1);
+    // 20261107 ZJH 棋盘格：说角点（内角点 9 × 6 = 54）
+    CalibWizardInput chess = in;
+    chess.gridBoard.eType = CalibGridBoardType::Chessboard;
+    const CalibBoardFindResult rc = calibFindBoardOne(chess, synthBoardImage(CalibGridBoardType::Chessboard, 5.0, -5.0, 3.0));
+    REQUIRE_MESSAGE(rc.bOk, rc.strError.toStdString());
+    CHECK(calibFindNote(rc, CalibWizardMode::GridBoard, CalibGridBoardType::Chessboard).contains(QStringLiteral("找到 54 个角点")));
+    // 20261107 ZJH 空白图：没找到，原因与检测器同一句
+    const CalibBoardFindResult rBlank = calibFindBoardOne(in, ho.ScaleImage(0.0, 128.0));
+    CHECK_FALSE(rBlank.bOk);
+    CHECK(calibFindNote(rBlank, CalibWizardMode::GridBoard).contains(rBlank.strError));
+    // 20261107 ZJH ③ 求解入口：不足 3 张、规格不合法要说清；3 张合成图跑通、摘要说检出 3 张
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const double arrPose[3][3] = {{5.0, -5.0, 3.0}, {28.0, 0.0, -4.0}, {0.0, 28.0, 8.0}};   // 20261107 ZJH 三个姿态
+    for (int i = 0; i < 3; ++i) {
+        const QString strPath = tmp.filePath(QStringLiteral("grid_%1.png").arg(i));
+        synthBoardImage(CalibGridBoardType::CircleSymmetric, arrPose[i][0], arrPose[i][1], arrPose[i][2]).WriteImage("png", 0, strPath.toUtf8().constData());
+        in.lstImagePaths << strPath;
+    }
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 8.0;
+    in.setup.dPixelSizeUm = 5.0;
+    CalibWizardInput few = in;
+    few.lstImagePaths.resize(2);
+    CalibTable table;
+    CHECK(solveWizard(few, &table).strError.contains(QStringLiteral("至少要 3 张")));
+    CalibWizardInput bad = in;
+    bad.gridBoard.dPitchMm = 0.0;
+    CHECK(solveWizard(bad, &table).strError.contains(QStringLiteral("格距")));
+    const CalibWizardOutcome out = solveWizard(in, &table);
+    REQUIRE_MESSAGE(out.bOk, out.strError.toStdString());
+    CHECK(out.report.nUsedPoses == 3);
+    CHECK(out.lstSummary.join(QLatin1Char('|')).contains(QStringLiteral("检出标定板：3 张")));
+    CHECK(table.plate().strPlateDescr.contains(QStringLiteral("对称圆点 10×7，圆心距 3 mm")));   // 20261107 ZJH 规格原样交到求解器
+}
+
+// 20261107 ZJH T2：Halcon 风格圆点板接上（归无码规则板模式、板型 HalconCircle）；单张找板把镜头起始参数带给 find_calib_object、一句话补上走了哪条路；
+// DM 码棋盘格的一句话补上码坐标口径
+TEST_CASE("CalibWizardLogic: boards T2 Halcon 风格圆点板归无码规则板、单张找板带镜头参数走 find_calib_object 并说一句；DM 码棋盘格一句话带码坐标口径") {
+    CHECK(calibModeForBoard(CalibBoardChoice::HalconCircle) == CalibWizardMode::GridBoard);
+    CHECK(calibGridTypeForBoard(CalibBoardChoice::HalconCircle) == CalibGridBoardType::HalconCircle);
+    // 20261107 ZJH 单张找板：AlignSim 画法的 Halcon 风格圆点板，镜头参数与合成相机标称一致
+    CalibWizardInput in;
+    in.mode = CalibWizardMode::GridBoard;
+    in.gridBoard.eType = CalibGridBoardType::HalconCircle;
+    in.gridBoard.dPitchMm = 3.0;
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 8.0;
+    in.setup.dPixelSizeUm = 5.0;
+    const HImage ho = synthBoardImage(CalibGridBoardType::HalconCircle, 5.0, -5.0, 3.0);
+    const CalibBoardFindResult r = calibFindBoardOne(in, ho);
+    REQUIRE_MESSAGE(r.bOk, r.strError.toStdString());
+    CHECK(r.vecPoints.size() == 70);
+    CHECK(r.strNote.contains(QStringLiteral("find_calib_object")));
+    CHECK(r.vecPoints == CalibSolver::findGridBoardOne(in.gridBoard, ho, in.setup).vecPoints);   // 20261107 ZJH 与直接调同一结果（镜头参数带过去了）
+    const QString strNote = calibFindNote(r, CalibWizardMode::GridBoard, CalibGridBoardType::HalconCircle);   // 20261107 ZJH 缩略图悬停那一句
+    CHECK(strNote.contains(QStringLiteral("找到 70 个圆点")));
+    CHECK(strNote.contains(QStringLiteral("find_calib_object 找到")));
+    // 20261107 ZJH 镜头型号不认识：find_calib_object 那条拼不出起始内参，退到圆点网格 + 定向三角照样找到，一句话说的是后一条
+    CalibWizardInput badCam = in;
+    badCam.setup.strCameraType = QStringLiteral("no_such_camera");
+    const CalibBoardFindResult rb = calibFindBoardOne(badCam, ho);
+    REQUIRE_MESSAGE(rb.bOk, rb.strError.toStdString());
+    CHECK(rb.strNote.contains(QStringLiteral("定向三角")));
+    CHECK(rb.strNote.contains(QStringLiteral("未知镜头型号")));   // 20261107 ZJH 退下来的原因说清（不是 HALCON 拼内参时报的一串错）
+    CHECK(rb.vecPoints.size() == 70);
+    // 20261107 ZJH DM 码棋盘格（AlignSim 口径，格距 2.5）：一句话说找到几个角点并补上「按格坐标读」
+    quartz::test::SynthDmBoard dm;
+    quartz::test::SynthCamera cam;   // 20261107 ZJH 1280×960、12 mm、4.8 µm（模块约 5 px）
+    cam.dFocusM = 0.012; cam.dSx = cam.dSy = 4.8e-6; cam.dCx = 640.0; cam.dCy = 480.0; cam.nWidth = 1280; cam.nHeight = 960;
+    quartz::test::SynthPose pose;
+    pose.dTz = 0.11; pose.dAlpha = 6.0; pose.dBeta = -4.0;
+    CalibWizardInput dmIn;
+    dmIn.mode = CalibWizardMode::CodedBoard;
+    dmIn.dCellPitchMm = 2.5;
+    const CalibBoardFindResult rd = calibFindBoardOne(dmIn, quartz::test::renderSynthDmBoard(dm, cam, pose, quartz::test::SynthScene(), nullptr));
+    REQUIRE_MESSAGE(rd.bOk, rd.strError.toStdString());
+    const QString strDm = calibFindNote(rd, CalibWizardMode::CodedBoard);
+    CHECK(strDm.contains(QStringLiteral("个角点")));
+    CHECK(strDm.contains(QStringLiteral("格坐标")));
+}
+
+// ============================================================================
+// 20261108 ZJH T3 板描述文件内置（用户 11-08 21:10「这个描述文件你怎么还在加载 halcon 文件夹下面的，应该是软件内置」）：
+// HALCON 官方标定板的 22 个 .descr / .cpd 随软件发（resources/calib/ → 构建拷到 exe 旁 calib/），写法 ${APPDIR}/calib/<名>；
+// 老写法 ${HALCONROOT}/calib/<内置名>、标定文件里只记的文件名映射到内置；HALCON 安装目录不在也照样找板
+// ============================================================================
+TEST_CASE("CalibWizardLogic: T3 内置板描述文件——构建产物 calib/ 里 22 个都在、与仓库里的逐字节相同；一句人话从文件内容读；${APPDIR} 展开成程序目录") {
+    const QStringList& lst = calibBuiltinPlateNames();
+    REQUIRE(lst.size() == 22);
+    CHECK(lst.filter(QStringLiteral(".descr")).size() == 10);
+    CHECK(lst.filter(QStringLiteral(".cpd")).size() == 12);
+    const QString strDir = calibBuiltinPlateDir();
+    CHECK(strDir == QCoreApplication::applicationDirPath() + QStringLiteral("/calib"));
+    // 20261108 ZJH 仓库里的 resources/calib（从程序目录往上找仓库根）
+    QString strRepo;
+    {
+        QDir dir(QCoreApplication::applicationDirPath());
+        for (int i = 0; i < 6 && strRepo.isEmpty(); ++i) {
+            if (QFileInfo::exists(dir.absoluteFilePath(QStringLiteral("resources/calib/caltab_100mm.descr")))) strRepo = dir.absoluteFilePath(QStringLiteral("resources/calib"));
+            if (!dir.cdUp()) break;
+        }
+    }
+    REQUIRE_MESSAGE(!strRepo.isEmpty(), "resources/calib not found above the exe");
+    for (const QString& strName : lst) {
+        QFile fBuilt(strDir + QLatin1Char('/') + strName);
+        QFile fRepo(strRepo + QLatin1Char('/') + strName);
+        INFO(strName.toStdString());
+        REQUIRE(fBuilt.open(QIODevice::ReadOnly));
+        REQUIRE(fRepo.open(QIODevice::ReadOnly));
+        CHECK(fBuilt.readAll() == fRepo.readAll());   // 20261108 ZJH 拷过去的就是仓库里那份
+    }
+    CHECK(QDir(strRepo).entryList(QDir::Files).size() == 22);   // 20261108 ZJH 仓库里没有多出来的（表与目录一一对应）
+    // 20261108 ZJH 一句人话：caltab 读 r / c / 圆心距 / 板尺寸；cpd 多读极性
+    CHECK(calibPlateDescrSummary(strDir + QStringLiteral("/caltab_100mm.descr")) == QStringLiteral("7×7 圆点、圆心距 12.5 mm、板 100×100 mm、黑点白底"));
+    CHECK(calibPlateDescrSummary(strDir + QStringLiteral("/calplate_20mm.cpd")) == QStringLiteral("六边形排布 31×27 圆点、圆心距 0.6452 mm、板 21.29×16.14 mm、白点黑底（light_on_dark）"));
+    CHECK(calibPlateDescrSummary(strDir + QStringLiteral("/calplate_20mm_dark_on_light.cpd")).endsWith(QStringLiteral("黑点白底（dark_on_light）")));
+    CHECK(calibPlateDescrSummary(strDir + QStringLiteral("/no_such.descr")).isEmpty());
+    for (const QString& strName : lst) CHECK_MESSAGE(!calibPlateDescrSummary(strDir + QLatin1Char('/') + strName).isEmpty(), strName.toStdString());   // 20261108 ZJH 22 个都读得出
+    // 20261108 ZJH ${APPDIR} = 程序目录（不看同名环境变量）
+    const QByteArray baOld = qgetenv("APPDIR");
+    qputenv("APPDIR", QByteArrayLiteral("C:/somewhere/else"));
+    const QString strExpanded = quartz::abi::expandEnv(QStringLiteral("${APPDIR}/calib/x.descr"));
+    if (baOld.isEmpty()) qunsetenv("APPDIR"); else qputenv("APPDIR", baOld);   // 20261108 ZJH 先恢复再断言
+    CHECK(strExpanded == QCoreApplication::applicationDirPath() + QStringLiteral("/calib/x.descr"));
+    CHECK(calibDefaultPlateRef() == QStringLiteral("${APPDIR}/calib/caltab_100mm.descr"));
+}
+
+TEST_CASE("CalibWizardLogic: T3 老写法映射到内置——${HALCONROOT}/calib/<内置名>、只记文件名、别的机器上 HALCON 目录的绝对路径都用内置的；不是内置名的照原路径") {
+    const QString strBuilt = calibBuiltinPlateDir() + QStringLiteral("/caltab_100mm.descr");
+    CHECK(calibBuiltinPlateNameOf(QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr")) == QStringLiteral("caltab_100mm.descr"));
+    CHECK(calibBuiltinPlateNameOf(QStringLiteral("${HALCONROOT}\\calib\\CALTAB_100MM.descr")) == QStringLiteral("caltab_100mm.descr"));   // 20261108 ZJH 反斜杠、大小写
+    CHECK(calibBuiltinPlateNameOf(QStringLiteral("${APPDIR}/calib/calplate_5mm.cpd")) == QStringLiteral("calplate_5mm.cpd"));
+    CHECK(calibBuiltinPlateNameOf(QStringLiteral("caltab_30mm.descr")) == QStringLiteral("caltab_30mm.descr"));
+    CHECK(calibBuiltinPlateNameOf(QStringLiteral("${HALCONROOT}/calib/no_such_plate.descr")).isEmpty());
+    CHECK(calibBuiltinPlateNameOf(QStringLiteral("D:/plates/caltab_100mm.descr")).isEmpty());   // 20261108 ZJH 别的目录：写法不算内置（解析时文件不在才按名字退到内置）
+    CHECK(calibNormalizePlateRef(QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr")) == QStringLiteral("${APPDIR}/calib/caltab_100mm.descr"));
+    CHECK(calibNormalizePlateRef(QStringLiteral(" D:/plates/my.descr ")) == QStringLiteral("D:/plates/my.descr"));
+    // 20261108 ZJH 解析成全路径：老写法、新写法、只有文件名 → 内置文件
+    CHECK(calibResolvePlateDescr(QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr")) == strBuilt);
+    CHECK(calibResolvePlateDescr(calibDefaultPlateRef()) == strBuilt);
+    CHECK(calibResolvePlateDescr(QStringLiteral("caltab_100mm.descr")) == strBuilt);
+    CHECK(calibResolvePlateDescr(QStringLiteral("Z:/no_such_machine/halcon/calib/caltab_100mm.descr")) == strBuilt);   // 20261108 ZJH 别的机器的绝对路径、文件不在：按名字用内置
+    CHECK(calibResolvePlateDescr(QString()).isEmpty());
+    // 20261108 ZJH 不是内置名：照原路径（不存在时报的就是展开后的原路径）
+    CHECK(calibResolvePlateDescr(QStringLiteral("${HALCONROOT}/calib/no_such_plate.descr")) == quartz::abi::expandEnv(QStringLiteral("${HALCONROOT}/calib/no_such_plate.descr")));
+    // 20261108 ZJH 存在的自定义文件（同名、别的目录）：照用，不抢
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strMine = tmp.filePath(QStringLiteral("caltab_100mm.descr"));
+    REQUIRE(QFile::copy(strBuilt, strMine));
+    CHECK(calibResolvePlateDescr(strMine) == strMine);
+}
+
+TEST_CASE("CalibWizardLogic: T3 HALCON 安装目录不在（HALCONROOT 指向不存在的目录）——缺省板与老写法照样找板、求解") {
+    REQUIRE_MESSAGE(QFileInfo::exists(distortedBoardPath(1)), distortedBoardPath(1).toStdString());
+    QVector<HImage> vecImg;   // 20261108 ZJH 先读图（HALCON 已初始化、许可已过，再改环境变量）
+    for (int i = 1; i <= 4; ++i) {
+        HImage ho;
+        ho.ReadImage(distortedBoardPath(i).toUtf8().constData());
+        vecImg << ho;
+    }
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    QStringList lstPaths;     // 20261108 ZJH 求解用的四张（写进临时目录）
+    for (int i = 0; i < 4; ++i) {
+        const QString strPath = tmp.filePath(QStringLiteral("b%1.png").arg(i));
+        vecImg[i].WriteImage("png", 0, strPath.toUtf8().constData());
+        lstPaths << strPath;
+    }
+    const QByteArray baOld = qgetenv("HALCONROOT");   // 20261108 ZJH 用完恢复
+    qputenv("HALCONROOT", QByteArrayLiteral("Z:/no_such_halcon_install"));
+    const bool bOldThere = QFileInfo::exists(quartz::abi::expandEnv(QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr")));   // 20261108 ZJH 前提：HALCON 目录里的确实没有
+    QStringList lstFind;      // 20261108 ZJH 两种写法单张找板的结果（恢复环境变量之后再断言）
+    for (const QString& strRef : {calibDefaultPlateRef(), QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr")}) {
+        CalibWizardInput in;                       // 20261108 ZJH 向导的标定板模式
+        in.mode = CalibWizardMode::Plate;
+        in.strPlateDescr = strRef;
+        in.setup = distortedSetup();
+        const CalibBoardFindResult r = calibFindBoardOne(in, vecImg[0]);   // 20261108 ZJH 单张找板
+        lstFind << QStringLiteral("%1|%2|%3").arg(r.bOk ? 1 : 0).arg(r.vecPoints.size()).arg(r.strError);
+    }
+    // 20261108 ZJH 求解（solveWizard 查板描述文件在不在、solvePlate 找板）同样走内置
+    CalibWizardInput in;
+    in.mode = CalibWizardMode::Plate;
+    in.strPlateDescr = QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr");
+    in.setup = distortedSetup();
+    in.lstImagePaths = lstPaths;
+    CalibTable table;
+    const CalibWizardOutcome out = solveWizard(in, &table);
+    if (baOld.isEmpty()) qunsetenv("HALCONROOT"); else qputenv("HALCONROOT", baOld);   // 20261108 ZJH 恢复（先恢复再断言，失败也不留坏环境）
+    CHECK_FALSE(bOldThere);
+    for (const QString& s : lstFind) CHECK_MESSAGE(s.startsWith(QStringLiteral("1|49|")), s.toStdString());   // 20261108 ZJH 两种写法都找到 49 点
+    INFO(out.strError.toStdString());
+    CHECK(out.bOk);
+    CHECK(table.plate().strPlateDescr == QStringLiteral("caltab_100mm.descr"));   // 20261108 ZJH 标定文件照旧只记文件名
+}
+
+// ============================================================================
+// 20261108 ZJH T3 打开已有标定按标定文件还原（用户 11-08 21:13：新缺省改成棋盘格，老的 plate 标定打开仍要是官方板）；认板型提示
+// ============================================================================
+namespace {
+// 20261108 ZJH 一份 plate 模式的标定 JSON（只要 mode 与 plateDescr）
+QJsonObject platedJson(const QString& strDescr) {
+    QJsonObject p;
+    p.insert(QStringLiteral("plateDescr"), strDescr);
+    QJsonObject o;
+    o.insert(QStringLiteral("mode"), calibModeToString(CalibMode::Plate));
+    o.insert(QStringLiteral("plate"), p);
+    return o;
+}
+}   // namespace
+
+TEST_CASE("CalibWizardLogic: T3 calibRecordedSetup——官方板 / DM / 四种无码规则板（含反色、「对称」不误认「非对称」）/ 比例 / 九点按记的还原；认不出不还原板型") {
+    CalibRecordedSetup r = calibRecordedSetup(platedJson(QStringLiteral("caltab_100mm.descr")));
+    CHECK((r.bValid && r.mode == CalibWizardMode::Plate && r.bBoardKnown && r.eBoard == CalibBoardChoice::HalconPlate));
+    CHECK(r.strPlateRef == QStringLiteral("${APPDIR}/calib/caltab_100mm.descr"));   // 20261108 ZJH 内置的规整成新写法
+    r = calibRecordedSetup(platedJson(QStringLiteral("my_plate.cpd")));
+    CHECK((r.eBoard == CalibBoardChoice::HalconPlate && r.strPlateRef == QStringLiteral("my_plate.cpd")));
+    r = calibRecordedSetup(platedJson(QStringLiteral("DataMatrix 编码棋盘格，格距 2.5 mm")));
+    CHECK((r.bBoardKnown && r.eBoard == CalibBoardChoice::DmChessboard && r.mode == CalibWizardMode::CodedBoard));
+    CHECK(r.dPitchMm == doctest::Approx(2.5));
+    // 20261108 ZJH 无码规则板：记的就是 calibGridBoardDescription 那句
+    for (CalibGridBoardType e : {CalibGridBoardType::Chessboard, CalibGridBoardType::CircleSymmetric, CalibGridBoardType::CircleAsymmetric, CalibGridBoardType::HalconCircle}) {
+        CalibGridBoardSpec spec;
+        spec.eType = e;
+        spec.nCols = 12;
+        spec.nRows = 9;
+        spec.dPitchMm = 1.5;
+        spec.bInvert = (e == CalibGridBoardType::CircleAsymmetric);
+        r = calibRecordedSetup(platedJson(calibGridBoardDescription(spec)));
+        INFO(calibGridBoardDescription(spec).toStdString());
+        CHECK((r.bBoardKnown && r.mode == CalibWizardMode::GridBoard));
+        CHECK(r.eBoard == calibBoardTypeOf(e));
+        CHECK((r.nCols == 12 && r.nRows == 9));
+        CHECK(r.dPitchMm == doctest::Approx(1.5));
+        CHECK(r.bInvert == spec.bInvert);
+    }
+    // 20261108 ZJH 比例 / 九点：只还原模式
+    QJsonObject oScale;
+    oScale.insert(QStringLiteral("mode"), calibModeToString(CalibMode::Scale));
+    r = calibRecordedSetup(oScale);
+    CHECK((r.bValid && r.mode == CalibWizardMode::Scale && !r.bBoardKnown));
+    QJsonObject oN;
+    oN.insert(QStringLiteral("mode"), calibModeToString(CalibMode::NPoint));
+    CHECK(calibRecordedSetup(oN).mode == CalibWizardMode::NPoint);
+    // 20261108 ZJH 板模式但板描述认不出：模式还原、板型不还原；认不出的模式整个不还原
+    r = calibRecordedSetup(platedJson(QStringLiteral("some board")));
+    CHECK((r.bValid && r.mode == CalibWizardMode::Plate && !r.bBoardKnown));
+    CHECK_FALSE(calibRecordedSetup(QJsonObject()).bValid);
+}
+
+TEST_CASE("CalibWizardLogic: T3 认板型提示——已改好（无码规则板说列行、DM 填了格距换说法）/ 不是同一块板？；认出的板一句话带列 × 行与反色；下拉与 AlignSim 同序") {
+    CalibBoardRecognition rec;
+    rec.bOk = true;
+    rec.eType = CalibBoardChoice::HalconCircle;
+    rec.grid.eType = CalibGridBoardType::HalconCircle;
+    rec.grid.nCols = 10;
+    rec.grid.nRows = 7;
+    CHECK(calibRecognizedBoardText(rec) == QStringLiteral("Halcon 风格圆点板 10×7"));
+    CHECK(calibRecognizeHint(CalibBoardChoice::HalconPlate, rec, true)
+          == QStringLiteral("按『HALCON 官方标定板』没找到；这张认出是『Halcon 风格圆点板 10×7』，已改好板型与列数行数——格距请照板上标称填"));
+    CHECK(calibRecognizeHint(CalibBoardChoice::CircleSymmetric, rec, false)
+          == QStringLiteral("按『对称圆点』没找到；这张像是『Halcon 风格圆点板 10×7』，跟前面几张不是同一块板？"));
+    rec.grid.bInvert = true;
+    CHECK(calibRecognizedBoardText(rec) == QStringLiteral("Halcon 风格圆点板 10×7（反色）"));
+    CalibBoardRecognition dm;
+    dm.bOk = true;
+    dm.eType = CalibBoardChoice::DmChessboard;
+    dm.dCodedPitchMm = 2.5;
+    CHECK(calibRecognizedBoardText(dm) == QStringLiteral("DM 码棋盘格"));
+    CHECK(calibRecognizeHint(CalibBoardChoice::Chessboard, dm, true) == QStringLiteral("按『棋盘格』没找到；这张认出是『DM 码棋盘格』，已改好板型，格距按码里写的填成 2.5 mm"));
+    dm.dCodedPitchMm = 0.0;
+    CHECK(calibRecognizeHint(CalibBoardChoice::Chessboard, dm, true) == QStringLiteral("按『棋盘格』没找到；这张认出是『DM 码棋盘格』，已改好板型——格距请照板上标称填"));
+    // 20261108 ZJH 板型与 AlignSim「图案」同序同名（前五项）、官方板在最后
+    const CalibBoardChoice arr[] = {CalibBoardChoice::Chessboard, CalibBoardChoice::CircleSymmetric, CalibBoardChoice::CircleAsymmetric, CalibBoardChoice::HalconCircle,
+                                    CalibBoardChoice::DmChessboard, CalibBoardChoice::HalconPlate};
+    const QStringList lstNames = {QStringLiteral("棋盘格"), QStringLiteral("对称圆点"), QStringLiteral("非对称圆点"), QStringLiteral("Halcon 风格圆点板"),
+                                  QStringLiteral("DM 码棋盘格"), QStringLiteral("HALCON 官方标定板")};
+    for (int i = 0; i < 6; ++i) {
+        CHECK(static_cast<int>(arr[i]) == i);
+        CHECK(calibBoardTypeName(arr[i]) == lstNames[i]);
+    }
+}
+
+// 20261109 ZJH T4（用户 11-09「倾斜后都找不到」）：找板结果画在图上——没找到时用警示色（Ng）画出找到的那片格（一眼看出缺在哪一角）；
+// Halcon 风格圆点板部分找到时，找到的照旧绿、缺的格位落在图内的画红叉
+TEST_CASE("CalibWizardLogic: T4 图上画出已经找到的圆——没找到用警示色画最大那片格，部分找到缺的格位画红叉") {
+    using quartz::abi::OverlayColor;
+    using quartz::abi::OverlayItem;
+    using quartz::abi::OverlayKind;
+    // 20261109 ZJH ① 没找到、带回最大那片格 3 个点：3 个警示色小圆 + 一行红字
+    CalibBoardFindResult ng;
+    ng.strError = QStringLiteral("板没拍全：找到 3 个排成格的圆点，要 4 个");
+    ng.vecCluster = {QPointF(100, 50), QPointF(130, 50), QPointF(100, 80)};
+    int nNgCircles = 0, nNgText = 0, nOther = 0;   // 20261109 ZJH 警示色小圆、红字、别的
+    for (const OverlayItem& it : calibFindOverlays(ng, CalibWizardMode::GridBoard, 800, CalibGridBoardType::HalconCircle)) {
+        if (it.kind == OverlayKind::Circle && it.color == OverlayColor::Ng) {
+            ++nNgCircles;
+            CHECK(ng.vecCluster.contains(QPointF(it.dCol, it.dRow)));   // 20261109 ZJH 圆心就是找到的点（x = 列、y = 行）
+        } else if (it.kind == OverlayKind::Text && it.color == OverlayColor::Ng && it.strText.contains(ng.strError)) {
+            ++nNgText;
+        } else {
+            ++nOther;
+        }
+    }
+    CHECK(nNgCircles == 3);
+    CHECK(nNgText == 1);
+    CHECK(nOther == 0);
+    // 20261109 ZJH ② 部分找到：2 个点绿圈、1 个缺位红叉（两笔折线，交点在缺位上）、一行绿字带「板没拍全」
+    CalibBoardFindResult part;
+    part.bOk = true;
+    part.bPartial = true;
+    part.nMissing = 1;
+    part.vecPoints = {QPointF(100, 50), QPointF(130, 50)};
+    part.vecMissing = {QPointF(160, 50)};
+    part.strNote = QStringLiteral("板没拍全：用看得见的 2 / 3 个圆点");
+    int nOkCircles = 0, nNgLines = 0, nOkText = 0;   // 20261109 ZJH 绿圈、红叉的笔数、绿字
+    for (const OverlayItem& it : calibFindOverlays(part, CalibWizardMode::GridBoard, 800, CalibGridBoardType::HalconCircle)) {
+        if (it.kind == OverlayKind::Circle && it.color == OverlayColor::Ok) ++nOkCircles;
+        if (it.kind == OverlayKind::Polyline && it.color == OverlayColor::Ng) {
+            ++nNgLines;
+            REQUIRE(it.pts.size() == 2);
+            const QPointF mid = (it.pts[0] + it.pts[1]) / 2.0;   // 20261109 ZJH 一笔的中点 = 叉的中心
+            CHECK(std::hypot(mid.x() - 160.0, mid.y() - 50.0) < 1e-9);
+        }
+        if (it.kind == OverlayKind::Text && it.color == OverlayColor::Ok && it.strText.contains(QStringLiteral("板没拍全"))) ++nOkText;
+    }
+    CHECK(nOkCircles == 2);
+    CHECK(nNgLines == 2);
+    CHECK(nOkText == 1);
+    // 20261109 ZJH ③ 真找一张：Halcon 风格 10 × 7、右下角那个圆连同到图右下角盖深 → 部分找到，69 个绿圈 + 缺的那一个在图内画红叉
+    quartz::test::SynthCamera cam;   // 20261109 ZJH 同 synthBoardImage
+    cam.dKappa = -2000.0;
+    quartz::test::SynthPose pose;
+    pose.dTz = 0.16; pose.dAlpha = 5.0; pose.dBeta = -5.0; pose.dGamma = 3.0;
+    CalibWizardInput in;
+    in.mode = CalibWizardMode::GridBoard;
+    in.gridBoard.eType = CalibGridBoardType::HalconCircle;
+    in.gridBoard.dPitchMm = 3.0;
+    in.setup.strCameraType = QStringLiteral("area_scan_division");
+    in.setup.dFocusMm = 8.0;
+    in.setup.dPixelSizeUm = 5.0;
+    const QVector<QPointF> vecTruth = quartz::test::synthTruthPoints(in.gridBoard, cam, pose);
+    REQUIRE(vecTruth.size() == 70);
+    const double dP = std::hypot(vecTruth[69].x() - vecTruth[68].x(), vecTruth[69].y() - vecTruth[68].y());   // 20261109 ZJH 那一角的圆心距
+    quartz::test::SynthScene scene;
+    scene.dNoiseSigma = 1.0;
+    scene.vecDarkBlocks = {QRectF(QPointF(vecTruth[69].x() - 0.4 * dP, vecTruth[69].y() - 0.4 * dP), QPointF(cam.nWidth, cam.nHeight))};
+    const CalibBoardFindResult r = calibFindBoardOne(in, quartz::test::renderSynthBoard(in.gridBoard, cam, pose, scene, nullptr));
+    INFO(r.strError.toStdString(), " | ", r.strNote.toStdString());
+    REQUIRE(r.bOk);
+    CHECK(r.bPartial);
+    CHECK(r.vecPoints.size() == 69);
+    REQUIRE(r.vecMissing.size() == 1);
+    CHECK(std::hypot(r.vecMissing[0].x() - vecTruth[69].x(), r.vecMissing[0].y() - vecTruth[69].y()) < 1.0);
+    CHECK(calibFindNote(r, CalibWizardMode::GridBoard, CalibGridBoardType::HalconCircle).contains(QStringLiteral("板没拍全：用看得见的 69 / 70 个圆点")));
+    nOkCircles = 0;
+    nNgLines = 0;
+    for (const OverlayItem& it : calibFindOverlays(r, CalibWizardMode::GridBoard, cam.nWidth, CalibGridBoardType::HalconCircle)) {
+        if (it.kind == OverlayKind::Circle && it.color == OverlayColor::Ok) ++nOkCircles;
+        if (it.kind == OverlayKind::Polyline && it.color == OverlayColor::Ng) ++nNgLines;
+    }
+    CHECK(nOkCircles == 69);
+    CHECK(nNgLines == 2);
 }

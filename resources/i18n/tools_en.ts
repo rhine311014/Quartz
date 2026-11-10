@@ -404,12 +404,36 @@
             <translation>Laws texture filter</translation>
         </message>
         <message>
+            <source>Mark x（列）</source>
+            <translation>Mark x (column)</translation>
+        </message>
+        <message>
+            <source>Mark y（行）</source>
+            <translation>Mark y (row)</translation>
+        </message>
+        <message>
             <source>Mark 个数</source>
             <translation>Mark count</translation>
         </message>
         <message>
+            <source>Mark 列</source>
+            <translation>Mark column</translation>
+        </message>
+        <message>
+            <source>Mark 取数</source>
+            <translation>Mark pick</translation>
+        </message>
+        <message>
             <source>Mark 坐标系</source>
             <translation>Mark coordinates</translation>
+        </message>
+        <message>
+            <source>Mark 行</source>
+            <translation>Mark row</translation>
+        </message>
+        <message>
+            <source>Mark 角度（顺时针为正）</source>
+            <translation>Mark angle (clockwise positive)</translation>
         </message>
         <message>
             <source>Mark 间距</source>
@@ -508,6 +532,10 @@
             <translation>Invert X</translation>
         </message>
         <message>
+            <source>X 取自</source>
+            <translation>X from</translation>
+        </message>
+        <message>
             <source>X 步长</source>
             <translation>X step</translation>
         </message>
@@ -522,6 +550,10 @@
         <message>
             <source>Y 取反</source>
             <translation>Invert Y</translation>
+        </message>
+        <message>
+            <source>Y 取自</source>
+            <translation>Y from</translation>
         </message>
         <message>
             <source>Y 步长</source>
@@ -1488,6 +1520,10 @@
             <translation>Score (all)</translation>
         </message>
         <message>
+            <source>分数（点的来源的匹配分）</source>
+            <translation>Score (match score of the point's source)</translation>
+        </message>
+        <message>
             <source>分格方向</source>
             <translation>Cell direction</translation>
         </message>
@@ -1856,14 +1892,6 @@
             <translation>Origin</translation>
         </message>
         <message>
-            <source>原点列偏移</source>
-            <translation>Origin column offset</translation>
-        </message>
-        <message>
-            <source>原点行偏移</source>
-            <translation>Origin row offset</translation>
-        </message>
-        <message>
             <source>去噪</source>
             <translation>Denoise</translation>
         </message>
@@ -1904,16 +1932,16 @@
             <translation>Region on the reference image where nothing should appear (.hobj). Draw it on the image with the "Edit clutter region" button.</translation>
         </message>
         <message>
-            <source>参考图上框出模板。**NCC 用的是框内每一个像素**（不是边缘），框里的背景也算模板的一部分——框要贴着零件画，背景会变的地方别框进来</source>
-            <translation>Box the template on the reference image. **NCC uses every pixel inside the box** (not edges), so the background inside the box is part of the template too — draw the box tight around the part and keep out background that may change.</translation>
+            <source>参考图上框出模板。**NCC 用的是框内每一个像素**（不是边缘），框里的背景也算模板的一部分——框要贴着零件画，背景会变的地方别框进来；斜着的件拖角上的手柄把框转过去</source>
+            <translation>Box the template on the reference image. **NCC uses every pixel inside the box** (not edges), so the background inside the box is part of the template too — draw the box tight around the part and keep out background that may change; for a slanted part drag the corner handle to rotate the box.</translation>
         </message>
         <message>
-            <source>参考图上框出模板。局部/透视形变吃的是框内的**边缘**，描述符吃的是框内的**角点**——描述符模式下框里至少要有几十个角点（光滑的件、纯色块不行）</source>
-            <translation>Box the template on the reference image. Local/perspective deformation uses the **edges** inside the box, the descriptor mode uses the **corner points** inside the box — in descriptor mode the box needs at least a few dozen corners (smooth parts and plain color patches will not work).</translation>
+            <source>参考图上框出模板。局部/透视形变吃的是框内的**边缘**，描述符吃的是框内的**角点**——描述符模式下框里至少要有几十个角点（光滑的件、纯色块不行）；斜着的件拖角上的手柄把框转过去</source>
+            <translation>Box the template on the reference image. Local/perspective deformation uses the **edges** inside the box, the descriptor mode uses the **corner points** inside the box — in descriptor mode the box needs at least a few dozen corners (smooth parts and plain color patches will not work); for a slanted part drag the corner handle to rotate the box.</translation>
         </message>
         <message>
-            <source>参考图上的模型区域；在图上画或填四个数</source>
-            <translation>Model region on the reference image; draw it on the image or enter the four numbers.</translation>
+            <source>参考图上的模型区域；在图上画，拖角上的手柄可以转——斜着的件框紧了，框外的东西不进模型</source>
+            <translation>Model region on the reference image; draw it on the image, the corner handle rotates it — a slanted part boxed tightly keeps everything outside the box out of the model.</translation>
         </message>
         <message>
             <source>参考图上要忽略的区域（.hobj）。用「编辑掩模」按钮在图上画，一般不用手填</source>
@@ -1978,6 +2006,10 @@
         <message>
             <source>取对</source>
             <translation>Pair selection</translation>
+        </message>
+        <message>
+            <source>取数</source>
+            <translation>Pick</translation>
         </message>
         <message>
             <source>取数的上游节点名。单点/圆读它的 row/col（圆另读 radius）；两点距离读 row1/col1、row2/col2；长度/面积读下面填的字段名</source>
@@ -2364,6 +2396,10 @@
             <translation>Draw the regions to ignore on the reference image (multiple shapes can be added).</translation>
         </message>
         <message>
+            <source>在图上把每个量测点画成一个小叉（含被剔除的点）：看得出哪一段没量到、哪些点偏了</source>
+            <translation>Draws every measure point on the image as a small cross (rejected points included): shows which stretch was not measured and which points are off</translation>
+        </message>
+        <message>
             <source>均值</source>
             <translation>Mean</translation>
         </message>
@@ -2646,6 +2682,14 @@
         <message>
             <source>定位</source>
             <translation>Locate</translation>
+        </message>
+        <message>
+            <source>定位点列偏移</source>
+            <translation>Locating point column offset</translation>
+        </message>
+        <message>
+            <source>定位点行偏移</source>
+            <translation>Locating point row offset</translation>
         </message>
         <message>
             <source>实轴 1 增量</source>
@@ -3524,6 +3568,14 @@
             <translation>This share of the range width is the expansion, half of it added at each end (as MERLIC Range Expansion: 1000–1500 with 1% → 997.5–1502.5): leaves margin so gray values at the edges are not clipped</translation>
         </message>
         <message>
+            <source>按坐标：X（列）取哪个工具的哪个输出，例如卡尺的边 1 列；要与「Y 取自」一起填</source>
+            <translation>By coordinates: which tool output gives X (column), e.g. a caliper's edge 1 column; fill together with "Y from"</translation>
+        </message>
+        <message>
+            <source>按坐标：Y（行）取哪个工具的哪个输出，例如另一把卡尺的边 1 行；要与「X 取自」一起填</source>
+            <translation>By coordinates: which tool output gives Y (row), e.g. another caliper's edge 1 row; fill together with "X from"</translation>
+        </message>
+        <message>
             <source>按基准摆正</source>
             <translation>Align by base</translation>
         </message>
@@ -3542,6 +3594,10 @@
         <message>
             <source>按灰度区间缩放到 8 位</source>
             <translation>Scale gray range to 8 bit</translation>
+        </message>
+        <message>
+            <source>按点：Mark 的点取哪个工具的点（匹配中心、圆心、交点、斑中心……）。X、Y 都按坐标选了时不用它</source>
+            <translation>By point: which tool gives the Mark point (match centre, circle centre, intersection, blob centre...). Not used when X and Y are picked by coordinates</translation>
         </message>
         <message>
             <source>按预设</source>
@@ -3834,6 +3890,10 @@
         <message>
             <source>显示名</source>
             <translation>Display name</translation>
+        </message>
+        <message>
+            <source>显示拟合点</source>
+            <translation>Show fit points</translation>
         </message>
         <message>
             <source>景深融合</source>
@@ -4980,6 +5040,10 @@
             <translation>Point half-width</translation>
         </message>
         <message>
+            <source>点取自</source>
+            <translation>Point from</translation>
+        </message>
+        <message>
             <source>点号</source>
             <translation>Point</translation>
         </message>
@@ -5576,8 +5640,20 @@
             <translation>Line model</translation>
         </message>
         <message>
+            <source>线段</source>
+            <translation>Segment</translation>
+        </message>
+        <message>
+            <source>线段：只画量到的那一段；直线：延长到整幅图（看它与别的边交在哪）。只改画法，结果字段不变</source>
+            <translation>Segment: draws only the measured stretch; Line: extends it across the whole image (to see where it meets other edges). Drawing only, result fields unchanged</translation>
+        </message>
+        <message>
             <source>线的极性</source>
             <translation>Line polarity</translation>
+        </message>
+        <message>
+            <source>线的画法</source>
+            <translation>Line drawing</translation>
         </message>
         <message>
             <source>终止角</source>
@@ -6088,8 +6164,24 @@
             <translation>Angle</translation>
         </message>
         <message>
+            <source>角度取哪个工具的哪个角度（匹配角度、直线方向、矩形角度、顶点朝向）；空 = 不出角度（0°）。各工具的正负号这里统一换成对位口径（顺时针为正）</source>
+            <translation>Which tool angle gives the angle (match angle, line direction, rectangle angle, corner direction); empty = no angle (0°). Each tool's sign is converted here to the alignment convention (clockwise positive)</translation>
+        </message>
+        <message>
+            <source>角度取自</source>
+            <translation>Angle from</translation>
+        </message>
+        <message>
             <source>角度容差</source>
             <translation>Angle tolerance</translation>
+        </message>
+        <message>
+            <source>角度按两个点的连线：填两个工具名、用分号隔开（「孔A;孔B」），方向从第一个指向第二个；填了就不用「角度取自」</source>
+            <translation>Angle from the line through two points: two tool names separated by a semicolon ("HoleA;HoleB"), pointing from the first to the second; when set, "Angle from" is not used</translation>
+        </message>
+        <message>
+            <source>角度按两点连线</source>
+            <translation>Angle by two-point line</translation>
         </message>
         <message>
             <source>角度步长</source>

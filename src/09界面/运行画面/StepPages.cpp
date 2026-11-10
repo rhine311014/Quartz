@@ -127,6 +127,20 @@ void JudgeStepPage::setTool(const QString& strTool) {
 // 20261104 ZJH 用例：图上方那一行
 QString JudgeStepPage::captionText() const { return m_pCaption->text(); }
 
+// 20261109 ZJH CPK 统计 P1：页底一块（换父进来、接在页身最后、不伸缩：图与上下限总表照旧各占一半，它展开时从两者里分一点）
+void JudgeStepPage::setFootBlock(QWidget* pFoot) {
+    if (pFoot == m_pFoot) return;           // 20261109 ZJH 同一个：不动
+    if (m_pFoot) {                          // 20261109 ZJH 有旧的
+        bodyLayout()->removeWidget(m_pFoot);   // 20261109 ZJH 摘下
+        m_pFoot->hide();                       // 20261109 ZJH 藏起
+    }
+    m_pFoot = pFoot;                        // 20261109 ZJH 记下
+    if (!pFoot) return;                     // 20261109 ZJH 清空：到此为止
+    pFoot->setParent(this);                 // 20261109 ZJH 换父进来（普通部件，没有原生窗口）
+    bodyLayout()->addWidget(pFoot, 0);      // 20261109 ZJH 接在最后（setBody 摆的上下限总表下面），不伸缩
+    pFoot->show();                          // 20261109 ZJH 露出（页本身藏着时它跟着不可见）
+}
+
 // ============================================================================
 // 20261103 ZJH 运行步骤页
 // ============================================================================

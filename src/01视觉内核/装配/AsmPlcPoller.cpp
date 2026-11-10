@@ -108,16 +108,16 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
         // 20261011 ZJH Q4-T4 有实轴就写实轴（UVW 的 X1 / X2 / Y …；XYθ 时实轴 = 虚拟轴，数值不变）；没有才写虚拟 A
         if (pResult->bHasStageAxes && pResult->stageAxes.nCount >= 3) {
             const align::AxisVec& a = pResult->stageAxes;   // 20261011 ZJH 前三根占 X / Y / D 的字
-            bEncOk = encodeAxis(align::Axis3{a.arrV[0], a.arrV[1], a.arrV[2]}, &w, &strEnc) && bEncOk;  // 20261031 ZJH 前三根实轴编成六个字
+            bEncOk = encodeAxis(align::Axis3{a.arrV[0], a.arrV[1], a.arrV[2]}, &w, &strEnc, m_nIntExp) && bEncOk;  // 20261031 ZJH 前三根实轴编成六个字
             if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[i] = w.at(i);  // 20261031 ZJH 编成了才填进结果块前六个字
         } else if (pResult->bHasAxis) {                     // 20261031 ZJH 没有实轴：写虚拟轴位 A
-            bEncOk = encodeAxis(pResult->axisOut, &w, &strEnc) && bEncOk;  // 20261031 ZJH 虚拟轴位编成六个字
+            bEncOk = encodeAxis(pResult->axisOut, &w, &strEnc, m_nIntExp) && bEncOk;  // 20261031 ZJH 虚拟轴位编成六个字
             if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[i] = w.at(i);   // 20261031 ZJH 编成了才填进结果块前六个字
         }
         // 20261012 ZJH Q4 评审 B-10：第 4 根与前三根同一口径——编不进 32 位就整块清零、改报计算失败（原来静默写 0 还回 OK）
         if (bEncOk && m_nStageAxes == 4 && pResult->bHasStageAxes && pResult->stageAxes.nCount == 4) {
             qint32 n4 = 0;   // 20261012 ZJH × 1000 的整数
-            if (scaleToInt(pResult->stageAxes.arrV[3], &n4)) {  // 20261031 ZJH 第 4 根整数化成功
+            if (scaleToInt(pResult->stageAxes.arrV[3], &n4, m_nIntExp)) {  // 20261031 ZJH 第 4 根整数化成功
                 putI32(&vec4, 0, n4);  // 20261031 ZJH 按低字在前写进两个字
             } else {                   // 20261031 ZJH 第 4 根编不进 32 位
                 bEncOk = false;        // 20261031 ZJH 记为编码失败，下面整块清零
@@ -125,7 +125,7 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
             }
         }
         if (pResult->bHasDev && bEncOk) {  // 20261031 ZJH 有偏差且前面都编成：写偏差
-            bEncOk = encodePose(pResult->poseDev, &w, &strEnc) && bEncOk;       // 20261031 ZJH 偏差 / 残差编成六个字
+            bEncOk = encodePose(pResult->poseDev, &w, &strEnc, m_nIntExp) && bEncOk;       // 20261031 ZJH 偏差 / 残差编成六个字
             if (bEncOk) for (int i = 0; i < 6; ++i) vecRes[6 + i] = w.at(i);    // 20261031 ZJH 编成了才填进结果块第 6 到 11 个字
         }
         vecRes[12] = static_cast<quint16>(qBound(0, pResult->nLoops, 65535));   // 20261010 ZJH 闭环次数

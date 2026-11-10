@@ -49,6 +49,9 @@ add_executable(quartz_tests
     # 20260927 ZJH ① P5：记录导出 CSV 与底栏「存图」格（纯函数）
     TestRecordExport.cpp
     TestPersistFooter.cpp
+    # 20261109 ZJH CPK 统计 P1：统计项 / 规格的存取与撤销、能力计算（手算值）、抽值、页签数据层（TestCpk.cpp）；记录库读取（TestCpkRecords.cpp）
+    TestCpk.cpp
+    TestCpkRecords.cpp
     # 20260913 ZJH HC4-T1：帧持有者账。五条判据——与 HC1 的账逐字一致、清单完备性
     # （漏登记一项会被抓到）、无头时界面那几项消失、落盘出口的份额恰好是 容量+1
     # （那正是 HC3 开的洞）、配不够时报告说得出差多少
@@ -180,6 +183,8 @@ add_executable(quartz_tests
     TestColorRecognize.cpp
     TestDataHistory.cpp
     TestFitPoints.cpp
+    TestMarkPick.cpp          # 20261109 ZJH 对位 Mark 工具链：Mark 取数（按点 / 按坐标、角度来源与正负号、取不到点名）
+    TestAsmMarkChain.cpp      # 20261109 ZJH 对位 Mark 工具链：端口读取数节点、链上失败点名（含图像级全流程）
     # 20261102 ZJH 第 3 刀 P3：BV 粗定位插件（48粗定位）删除，TestBvRoughLocate / TestBvFineLocate / TestBvImageTransfer 随之删掉
     TestTrendEdge.cpp
     TestDlSegment.cpp
@@ -192,6 +197,10 @@ add_executable(quartz_tests
     TestShapeMatch.cpp
     TestShapeMatchGenericApi.cpp
     TestShapeMatchMask.cpp
+    # 20261106 ZJH 区域裁剪按线程定格：工位线程定格 128、帧在别的线程建时搜索区 / ROI 被裁（AlignSim 实测 11-06）
+    TestRegionClipThread.cpp
+    # 20261106 ZJH 现场简化 P2：定位点放到图形中心
+    TestTemplateOrigin.cpp
     TestShapeMatchMulti.cpp
     TestShapeMatchTexture.cpp
     TestRegionEdit.cpp
@@ -232,6 +241,11 @@ add_executable(quartz_tests
     # 核心判据是「量一段已知长度」——板上相距 10 格就是 10.000 mm，这个真值来自板的制造、
     # 不来自标定，所以它是唯一能证明全局点表与逐图观测的下标没错位的判据
     TestCalibCodedSolve.cpp
+    # 20261107 ZJH 无码规则标定板（棋盘格 / 对称圆点 / 非对称圆点，AlignSim 的板）：合成图生成器（真投影 + 畸变 + 噪声 + 杂物，
+    # 每个点有像素真值、每套图有内参真值）+ 检测（点数 / 行列顺序 / 亚像素 / 找不全说人话）+ 求解（焦距 / 主点 / 畸变对真值）+ #8404 追加提示
+    CalibBoardSynth.h
+    CalibBoardSynth.cpp
+    TestCalibGridBoard.cpp
     # 20260913 ZJH M5-T3：像素转物理节点。核心两条都是「精确档确实精确」的存在证明——
     # 带畸变的标定下两点距离必须等于「两端各自映到世界再求距离」而**不等于**「像素距离 × 标称比例」；
     # 各向异性下圆直径取两条对径弦的平均而非「半径 × 比例」。另有一条守产品决定：
@@ -292,6 +306,9 @@ add_executable(quartz_tests
     # 20261029 ZJH 全仓审核 P3a：三个匹配节点输出的 row/col 是不是参考点的实际像素位置（超采样渲染器给口径无关的真值，
     # 0 / 90 / 180° 与任意角；含「形状匹配 → 位置修正 → 卡尺」链路）
     TestMatchPointPixel.cpp
+    # 20261109 ZJH R1：三种匹配的模型框能旋转（rect2 五键）——口径、训练区域、找到位姿对真值、参考点钉在框中心、
+    # 老四键配方与改前逐位相同（金样取自基点构建）、存盘往返、界面侧纯逻辑
+    TestModelBoxRotate.cpp
     # 20260918 ZJH P3：二值化。核心判据是「四种阈值方式都数出同一块手算面积」——
     # 大津法与动态阈值走的是完全不同的代码路径，只测其中一档拦不住另一档没接通；
     # 另有一条「结果必须是真二值图」用直方图核对（只判 min/max 的话 0/128/255 三档也能蒙混过关）
@@ -637,6 +654,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecordExport.cpp
     # 20261011 ZJH Q2c-T6 最近生产图（同理编进测试目标）
     ${CMAKE_SOURCE_DIR}/src/10应用/存储/RecentImages.cpp
+    # 20261109 ZJH CPK 统计 P1：从记录库读一个工位的逐件检查项值（同理编进测试目标，见 TestCpkRecords.cpp）
+    ${CMAKE_SOURCE_DIR}/src/10应用/存储/CpkRecords.cpp
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
@@ -1022,6 +1041,10 @@ add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::QSQLiteDriverPlugin>
         $<TARGET_FILE_DIR:quartz_tests>/sqldrivers)
+# 20261108 ZJH T3：内置板描述文件（resources/calib/ 的 22 个）拷到测试程序旁 calib/——${APPDIR}/calib/<名> 在测试进程里指的是这里；
+# quartz 的 POST_BUILD 也拷，但它只在 quartz 重链时跑（只改测试时不跑），这里再拷一份。TestCalibGridBoard 的部署用例数这 22 个
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources/calib $<TARGET_FILE_DIR:quartz_tests>/calib)
 
 # 20260903 ZJH 无头测试要跑 quartz.exe：quartz_tests 只声明链接 quartz_vision，构建期不会自动把 quartz 这个可执行目标编出来，
 # 必须显式加编译期依赖，否则单独编 quartz_tests 时 TestHeadless.cpp 会因为找不到 quartz.exe 而 REQUIRE 失败

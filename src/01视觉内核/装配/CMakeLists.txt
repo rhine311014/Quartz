@@ -11,6 +11,9 @@ add_library(quartz_assembly STATIC
     # 20261010 ZJH Q1-2 主干生成、结构校验与位置工位增删
     AsmTrunk.h
     AsmTrunk.cpp
+    # 20261109 ZJH 对位 Mark 工具链：端口读哪个节点、链上游的执行顺序（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md）
+    AsmMarkChain.h
+    AsmMarkChain.cpp
     # 20261010 ZJH Q1-3 引擎变量（工位 × 品种落盘）与标定存取（按工位）
     AsmVars.h
     AsmVars.cpp

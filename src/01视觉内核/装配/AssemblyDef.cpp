@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-1 装配工位定义：JSON 读写与规则校验（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.1）
 #include "AssemblyDef.h"
 #include "AsmPlcCodec.h"      // 20261011 ZJH Q2a-T6 plcmap::kSpan：基址上界
+#include "AsmMarkChain.h"     // 20261109 ZJH 卡槽名不能撞 Mark 工具链的固定节点名
 #include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：点名平台构型
 #include "Solution.h"         // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案（20261102 ZJH 第 2 刀去掉了；setAssemblyMachine 照用）
 #include "Station.h"          // vision::StationDef、kAssemblyKey
@@ -801,6 +802,8 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readInt(oPlc, QStringLiteral("base"), QStringLiteral("plc.base"), &d.plc.nBase, pErr)) return false;
     // 20261031 ZJH 轮询周期（毫秒）
     if (!readInt(oPlc, QStringLiteral("pollMs"), QStringLiteral("plc.pollMs"), &d.plc.nPollMs, pErr)) return false;
+    // 20261106 ZJH 现场简化 P4：整数倍率指数（缺键 = 3；范围由校验核）
+    if (!readInt(oPlc, QStringLiteral("intExp"), QStringLiteral("plc.intExp"), &d.plc.nIntExp, pErr)) return false;
     // 20261012 ZJH Q9a-T4 机器人请求：有就必须是对象（缺键 = 关、其余取缺省口径）
     QJsonObject oReq;   // 20261012 ZJH robotReq 段
     if (!readObject(o, QStringLiteral("robotReq"), &oReq, pErr)) return false;  // 20261031 ZJH robotReq 段（缺 = 空对象）
@@ -1023,6 +1026,7 @@ QJsonObject AssemblyDef::toJson() const {
     oPlc.insert(QStringLiteral("channel"), plc.strChannel);          // 20261031 ZJH 字读写通道名
     oPlc.insert(QStringLiteral("base"), plc.nBase);                  // 20261031 ZJH 命令字映射基址
     oPlc.insert(QStringLiteral("pollMs"), plc.nPollMs);              // 20261031 ZJH 轮询周期（毫秒）
+    if (plc.nIntExp != 3) oPlc.insert(QStringLiteral("intExp"), plc.nIntExp);   // 20261106 ZJH 现场简化 P4：整数倍率指数，只在改过时写
     o.insert(QStringLiteral("plc"), oPlc);  // 20261031 ZJH 挂进装配定义
     // 20261012 ZJH Q9a-T4 机器人请求：只在开着时写（没开的老方案存一次不多一个键）；开着就全写（现场照着改机器人程序）
     if (robotReq.bEnabled) {
@@ -1483,6 +1487,10 @@ bool AssemblyDef::validate(QString* pErr) const {
         // 20261031 ZJH 拒：报出写的值
         return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字触发的轮询周期 %1 ms 不合法（1–1000）").arg(plc.nPollMs));
     }
+    if (plc.nIntExp < 1 || plc.nIntExp > 4) {   // 20261106 ZJH 现场简化 P4：整数倍率指数只收 1–4
+        // 20261106 ZJH 拒：报出写的值、说清口径
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 整数倍率 ×10^%1 不合法：只能填 1–4（3 = 寄存器里的 1 是 0.001 mm）").arg(plc.nIntExp));
+    }
     // 20261014 ZJH ⑨a Q11a 评审 B-m4：周期交换的两块不压同一条通道上 PLC 命令字的映射区（本工位；跨工位由组合根核）
     if (!checkWordClaims({qMakePair(QString(), this)}, pErr)) return false;
     // 20261012 ZJH ⑨b Q9a-T4 机器人请求：要文本通道、不与机械手运动输出同一条（裁定 Q9a-R5）、关键字与回复模板合法
@@ -1613,7 +1621,8 @@ bool AssemblyDef::validate(QString* pErr) const {
         // 20261031 ZJH 没选工具：拒
         if (s.strToolType.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽「%1」没有选工具").arg(s.strName));
         // 20261011 ZJH 卡槽名就是挂载处的节点名：与图像源、定位节点、拍照阶段、两个阶段门重名会顶掉它们
-        const QStringList lstFixed = {slotnode::kImage, pPos->strMarkNode, slotnode::kShotPhase, slotnode::kGateIncoming, slotnode::kGateRecheck};
+        const QStringList lstFixed = {slotnode::kImage, pPos->strMarkNode, slotnode::kShotPhase, slotnode::kGateIncoming, slotnode::kGateRecheck,
+                                         kMarkPickNode};   // 20261109 ZJH 评审次要 12：Mark 工具链的取数节点也是固定名
         if (lstFixed.contains(s.strName)) {  // 20261031 ZJH 与固定节点重名
             // 20261031 ZJH 拒：点名卡槽并列出不能用的名字
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "卡槽名「%1」与位置工位里的固定节点重名（%2 不能用作卡槽名）")
@@ -1815,6 +1824,61 @@ bool asmCheckMotionAxisClaims(const QVector<QPair<QString, AssemblyDef>>& vecDef
 }
 
 // 20261014 ZJH Q11a 评审 A-M6 / B-m4 映射区占用核对（实现在 checkWordClaims）
+namespace {
+// 20261106 ZJH 现场简化 P5 一个工位的 PLC 通用映射区：通道、[起, 止)、用处（地址用 64 位：没校验过的定义里基址可能接近 INT_MAX）
+struct PlcRange {
+    QString strChannel;   // 20261106 ZJH 通道名（去首尾空白）
+    qint64  nBegin = 0;   // 20261106 ZJH 起始地址
+    qint64  nEnd = 0;     // 20261106 ZJH 结束地址（不含）
+    QString strUse;       // 20261106 ZJH 「命令字触发」「运动输出」
+};
+// 20261106 ZJH bAll 真：不论开没开都算（挑基址用）；假：只算开着的命令字、走 PLC 的运动输出（核重叠用）。同通道同基址的两者算一块
+QVector<PlcRange> plcRangesOf(const AssemblyDef& d, bool bAll) {
+    QVector<PlcRange> vec;   // 20261106 ZJH 交回
+    const qint64 nSpan = align::stageAxisCount(d.stage) == 4 ? plcmap::kSpan4 : plcmap::kSpan;   // 20261106 ZJH 映射占的字数
+    const bool bCmd = bAll || d.plc.bEnabled;                         // 20261106 ZJH 命令字算不算
+    const bool bMot = bAll || d.motion.eKind == AsmMotionKind::Plc;   // 20261106 ZJH 运动输出算不算
+    if (bCmd) vec.append(PlcRange{d.plc.strChannel.trimmed(), d.plc.nBase, d.plc.nBase + nSpan, QCoreApplication::translate("AssemblyDef", "命令字触发")});
+    const bool bShared = bCmd && d.motion.strChannel.trimmed() == d.plc.strChannel.trimmed() && d.motion.nBase == d.plc.nBase;   // 20261106 ZJH 两者共用一份
+    if (bMot && !bShared) {
+        vec.append(PlcRange{d.motion.strChannel.trimmed(), d.motion.nBase, d.motion.nBase + nSpan, QCoreApplication::translate("AssemblyDef", "运动输出")});
+    }
+    return vec;
+}
+}   // namespace
+
+// 20261106 ZJH 现场简化 P5 PLC 通用映射跨工位重叠（见头文件）
+QStringList asmPlcMapClashes(const AssemblyDef& self, const QVector<QPair<QString, AssemblyDef>>& vecOthers) {
+    QStringList lst;   // 20261106 ZJH 交回
+    const QVector<PlcRange> vecSelf = plcRangesOf(self, false);   // 20261106 ZJH 自己开着的映射
+    for (const auto& o : vecOthers) {                             // 20261106 ZJH 逐个别的工位
+        for (const PlcRange& b : plcRangesOf(o.second, false)) {
+            for (const PlcRange& a : vecSelf) {
+                if (a.strChannel.isEmpty() || a.strChannel != b.strChannel) continue;   // 20261106 ZJH 不同通道（空名由别的检查管）
+                if (a.nEnd <= b.nBegin || b.nEnd <= a.nBegin) continue;                 // 20261106 ZJH 不重叠
+                // 20261106 ZJH 叠了：点名自己的用处与地址、对方工位与用处、地址（一次多参数替换：通道名、工位名是用户填的）
+                lst << QCoreApplication::translate("AssemblyDef", "%1（通道「%2」地址 %3–%4）与「%5」的%6（地址 %7–%8）重叠：两边会互相改写对方的字，把基址改开")
+                           .arg(a.strUse, a.strChannel, QString::number(a.nBegin), QString::number(a.nEnd - 1), o.first, b.strUse, QString::number(b.nBegin),
+                                QString::number(b.nEnd - 1));
+            }
+        }
+    }
+    return lst;
+}
+
+// 20261106 ZJH 现场简化 P5 给新建工位挑基址（见头文件）
+int asmFreePlcBase(const AssemblyDef& self, const QVector<AssemblyDef>& vecOthers) {
+    const qint64 nSpan = align::stageAxisCount(self.stage) == 4 ? plcmap::kSpan4 : plcmap::kSpan;   // 20261106 ZJH 自己要占的字数
+    QVector<PlcRange> vecTaken;                                          // 20261106 ZJH 别的工位占着的（不论开没开）
+    for (const AssemblyDef& d : vecOthers) vecTaken += plcRangesOf(d, true);
+    for (qint64 nBase = 100; nBase + nSpan <= 65536; nBase += 100) {     // 20261106 ZJH 100、200、300…（最后一个字不超过 65535）
+        const bool bFree = std::none_of(vecTaken.cbegin(), vecTaken.cend(),
+                                        [nBase, nSpan](const PlcRange& r) { return nBase < r.nEnd && r.nBegin < nBase + nSpan; });   // 20261106 ZJH 跟谁都不交叠
+        if (bFree) return static_cast<int>(nBase);
+    }
+    return 100;   // 20261106 ZJH 挑不到（不会：要六百多个工位才占满）
+}
+
 bool asmCheckWordRangeClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
     QVector<QPair<QString, const AssemblyDef*>> vecPtr;   // 20261014 ZJH 转成指针版（不拷）
     vecPtr.reserve(vecDefs.size());   // 20261014 ZJH 一次分配

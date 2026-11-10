@@ -1129,6 +1129,86 @@ TEST_CASE("Q10a-T4 assembly sync section: absent by default, round trip when on,
     }
 }
 
+// 20261106 ZJH 现场简化 P5（用户 11-06「PLC 基址可以改，和别的工位撞了当场提示」）：同一条通道上命令字 / 运动输出的地址区间交叠才算撞——
+// 点名自己的用处、对方工位与地址；不同通道、没开、区间挨着不算；同一工位命令字与运动输出同址共用一份不算
+TEST_CASE("FieldSimplify P5 assembly def: PLC map clashes across stations are named only on the same channel with overlapping words") {
+    AssemblyDef self;
+    self.plc.bEnabled = true;
+    self.plc.strChannel = QStringLiteral("PLC1");
+    self.plc.nBase = 100;
+    self.motion.eKind = AsmMotionKind::Plc;
+    self.motion.strChannel = QStringLiteral("PLC1");
+    self.motion.nBase = 100;   // 20261106 ZJH 自己同址共用一份
+    AssemblyDef other = self;
+    other.plc.nBase = 120;     // 20261106 ZJH 120–167 与 100–147 交叠
+    other.motion.nBase = 120;
+    QStringList lst = asmPlcMapClashes(self, {{QStringLiteral("装配2"), other}});
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.first().contains(QStringLiteral("装配2")));
+    CHECK(lst.first().contains(QStringLiteral("PLC1")));
+    CHECK(lst.first().contains(QStringLiteral("100–147")));
+    CHECK(lst.first().contains(QStringLiteral("120–167")));
+    other.plc.nBase = 148;   // 20261106 ZJH 挨着：不撞
+    other.motion.nBase = 148;
+    CHECK(asmPlcMapClashes(self, {{QStringLiteral("装配2"), other}}).isEmpty());
+    other.plc.nBase = 100;   // 20261106 ZJH 同址但另一条通道：不撞
+    other.motion.nBase = 100;
+    other.plc.strChannel = QStringLiteral("PLC2");
+    other.motion.strChannel = QStringLiteral("PLC2");
+    CHECK(asmPlcMapClashes(self, {{QStringLiteral("装配2"), other}}).isEmpty());
+    other.plc.strChannel = QStringLiteral("PLC1");   // 20261106 ZJH 同通道同址、但对方没开 PLC：不撞
+    other.motion.strChannel = QStringLiteral("PLC1");
+    other.plc.bEnabled = false;
+    other.motion.eKind = AsmMotionKind::Sim;
+    CHECK(asmPlcMapClashes(self, {{QStringLiteral("装配2"), other}}).isEmpty());
+    other.motion.eKind = AsmMotionKind::Plc;   // 20261106 ZJH 对方运动输出走 PLC1 同址：撞（点名运动输出）
+    lst = asmPlcMapClashes(self, {{QStringLiteral("装配2"), other}});
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.first().contains(QStringLiteral("运动输出")));
+}
+
+// 20261106 ZJH 现场简化 P5：新建工位挑基址——从 100 起每次 100，跳过别的工位（不论开没开、不论通道）占着的区间；四轴占 54 个字
+TEST_CASE("FieldSimplify P5 assembly def: a new station's base skips every range other stations hold") {
+    AssemblyDef self;
+    CHECK(asmFreePlcBase(self, {}) == 100);
+    AssemblyDef a;   // 20261106 ZJH 缺省 100（没开 PLC 也占着）
+    CHECK(asmFreePlcBase(self, {a}) == 200);
+    AssemblyDef b;
+    b.plc.nBase = 200;
+    b.motion.nBase = 330;   // 20261106 ZJH 330–377 占了 300 那一档
+    CHECK(asmFreePlcBase(self, {a, b}) == 400);
+    AssemblyDef c;
+    c.plc.nBase = 152;      // 20261106 ZJH 152–199：100 那一档的尾巴不碰它，但 a 还占着 100
+    c.motion.nBase = 152;
+    CHECK(asmFreePlcBase(self, {c}) == 100);
+}
+
+// 20261106 ZJH 现场简化 P4：plc.intExp 缺省 3、只在改过时写（老方案存一次逐字节不变）；1–4 才合法，越界的报错说清口径
+TEST_CASE("FieldSimplify P4 assembly def: plc intExp defaults to 3 and is written only when changed; 1-4 validated") {
+    AssemblyDef d;
+    QString strErr;
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(obj(R"({"plc": {"enabled": false}})"), &d, &strErr), strErr.toStdString());
+    CHECK(d.plc.nIntExp == 3);
+    CHECK_FALSE(d.toJson().value(QStringLiteral("plc")).toObject().contains(QStringLiteral("intExp")));
+    REQUIRE_MESSAGE(AssemblyDef::fromJson(obj(R"({"plc": {"enabled": false, "intExp": 2}})"), &d, &strErr), strErr.toStdString());
+    CHECK(d.plc.nIntExp == 2);
+    CHECK(d.toJson().value(QStringLiteral("plc")).toObject().value(QStringLiteral("intExp")).toInt() == 2);
+    CHECK_FALSE(AssemblyDef::fromJson(obj(R"({"plc": {"intExp": "x"}})"), &d, &strErr));   // 20261106 ZJH 类型不对点名
+    CHECK(strErr.contains(QStringLiteral("intExp")));
+    AssemblyDef v = twoPointDef();
+    for (const int n : {0, 5, -1}) {
+        v.plc.nIntExp = n;
+        INFO(n);
+        CHECK(why(v).contains(QStringLiteral("整数倍率")));
+        CHECK(why(v).contains(QStringLiteral("1–4")));
+    }
+    for (const int n : {1, 4}) {
+        v.plc.nIntExp = n;
+        INFO(n);
+        CHECK(why(v).isEmpty());
+    }
+}
+
 // 20261014 ZJH Q11a-T2（裁定 Q11a-R8）：motion.pollMs 缺省 10、只在改过时写（老方案存一次逐字节不变）；1–1000 才合法
 TEST_CASE("Q11a-T2 assembly def: motion pollMs defaults to 10 and is written only when changed; 1-1000 validated") {
     AssemblyDef d;

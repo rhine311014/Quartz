@@ -1,5 +1,6 @@
 #pragma once
 #include "Paths.h"
+#include <QCoreApplication>   // 20261108 ZJH T3：${APPDIR} 取程序所在目录
 #include <QDir>
 #include <QRegularExpression>
 #include <QString>
@@ -19,7 +20,17 @@ inline QString expandEnv(const QString& strIn) {
     // 20261031 ZJH 逐个占位处理，直到再找不到
     while (m.hasMatch()) {
         const QByteArray baName = m.captured(1).toUtf8();     // 20261031 ZJH 变量名，转成 UTF-8 字节串查环境
-        if (qEnvironmentVariableIsSet(baName.constData())) {  // 20261031 ZJH 环境里设了这个变量才替换
+        // 20261108 ZJH T3：${APPDIR} = 程序（exe）所在目录——随软件发的文件（内置板描述文件 ${APPDIR}/calib/…）不依赖装机目录。
+        // 不查同名环境变量（它可能是别的软件设的任何东西）；没有 QCoreApplication 时拿不到程序目录，按「没设」原样保留
+        if (baName == QByteArrayLiteral("APPDIR")) {
+            const QString strApp = QCoreApplication::instance() ? QCoreApplication::applicationDirPath() : QString();   // 20261108 ZJH 程序目录
+            if (!strApp.isEmpty()) {                                              // 20261108 ZJH 拿得到：替换
+                strOut.replace(m.capturedStart(0), m.capturedLength(0), strApp);  // 20261108 ZJH 整个占位换成程序目录
+                nOffset = m.capturedStart(0) + strApp.size();                     // 20261108 ZJH 接着往后找（不再展开值里的东西）
+            } else {
+                nOffset = m.capturedEnd(0);                                       // 20261108 ZJH 拿不到：原样保留、跳过
+            }
+        } else if (qEnvironmentVariableIsSet(baName.constData())) {  // 20261031 ZJH 环境里设了这个变量才替换
             const QString strVal = qEnvironmentVariable(baName.constData());  // 20261031 ZJH 变量的值
             strOut.replace(m.capturedStart(0), m.capturedLength(0), strVal);  // 20261031 ZJH 把整个占位换成变量值
             nOffset = m.capturedStart(0) + strVal.size();                     // 20261031 ZJH 下次从替换后的文字后面接着找，防止值里的占位被再展开

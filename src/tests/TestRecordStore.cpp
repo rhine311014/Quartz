@@ -357,7 +357,9 @@ TEST_CASE("④ 写库: 不适用的节点逐件留痕；老库开库时幂等补
     }
     Reader rd(strDb);
     CHECK(rd.count() == 3);   // 老行 + 两轮各一行
-    CHECK(rd.scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'schema'")).toString() == QStringLiteral("1"));   // 不升版本
+    // 20261109 ZJH CPK 统计 P2：skips 这一列照旧不单独升版本；P2 加 vals 列升到 schema 2——老库开库就到本版（同一份老库，版本号只能是本版）
+    CHECK(rd.scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'schema'")).toString() == QString::number(RecordStore::kSchemaVersion));
+    CHECK(RecordStore::kSchemaVersion == 2);
     CHECK(rd.scalar(QStringLiteral("SELECT skips FROM runs WHERE run_seq IS NULL")).isNull());   // 老行：空
     const QJsonArray arr = QJsonDocument::fromJson(rd.scalar(QStringLiteral("SELECT skips FROM runs WHERE run_seq = 10")).toString().toUtf8()).array();
     REQUIRE(arr.size() == 1);   // 只记不适用的，停用的不记
@@ -457,4 +459,63 @@ TEST_CASE("P5d 写库: 提示项带 w=1 且 ok 仍是 1，合格的项不多键"
     CHECK_FALSE(arr[0].toObject().contains(QStringLiteral("w")));
     CHECK(arr[1].toObject().value(QStringLiteral("w")).toInt() == 1);
     CHECK(arr[1].toObject().value(QStringLiteral("ok")).toInt() == 1);   // 提示不改合格
+}
+
+// 20261109 ZJH CPK 统计 P2（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §4「P2 定」）：库升 schema 2——runs 加 vals 列（随件落盘的数，JSON 对象 {键: 值}，NaN 写 null）。
+// schema 1 的老库（有老行）开库：补列、版本号改成 2、老行照读（vals 为空）；新行带 vals；没有随件落盘的数的行写 NULL；再开一次不再 ALTER
+TEST_CASE("CPK2 schema 2: an old schema-1 database is upgraded on open (vals column added, old rows untouched), new rows carry vals with NaN as null") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strDb = tmp.path() + QStringLiteral("/db/records.sqlite");
+    QDir().mkpath(tmp.path() + QStringLiteral("/db"));
+    {   // 20261109 ZJH 按 schema 1（带 skips 列、没有 vals 列）造一个老库，里面已有一行
+        Reader old(strDb);
+        QSqlQuery q(old.db);
+        REQUIRE(q.exec(QStringLiteral("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")));
+        REQUIRE(q.exec(QStringLiteral("INSERT INTO meta(key, value) VALUES('schema', '1')")));
+        REQUIRE(q.exec(QStringLiteral("CREATE TABLE runs(id INTEGER PRIMARY KEY, ts_ms INTEGER NOT NULL, day TEXT NOT NULL, station TEXT NOT NULL, "
+                                      "recipe TEXT, run_seq INTEGER, frame_id INTEGER, part_no INTEGER, ok INTEGER NOT NULL, aborted INTEGER NOT NULL, "
+                                      "has_frame INTEGER NOT NULL, origin TEXT, trig TEXT, total_us INTEGER, image TEXT, "
+                                      "image_state INTEGER NOT NULL DEFAULT 0, items TEXT, fails TEXT, skips TEXT)")));
+        REQUIRE(q.exec(QStringLiteral("INSERT INTO runs(ts_ms, day, station, run_seq, ok, aborted, has_frame, items) "
+                                      "VALUES(1, '2026-09-27', '工位1', 7, 1, 0, 1, '[{\"n\":\"甲\",\"i\":\"宽\",\"v\":1.5,\"ok\":1}]')")));
+    }
+    const double dNan = std::numeric_limits<double>::quiet_NaN();
+    for (int nRound = 0; nRound < 2; ++nRound) {   // 20261109 ZJH 开两次：第二次看到列已在，不能再 ALTER（重复列会让库再也打不开）
+        RecordStore::Config cfg = cfgFor(tmp.path());
+        cfg.nRecordDays = 0;
+        RecordStore store(cfg);
+        REQUIRE_MESSAGE(store.start(), store.stats().strLastError.toStdString());
+        RunRow r = makeRow(QStringLiteral("工位1"), 10 + nRound, true, msOf(2026, 9, 28, 9));
+        if (nRound == 0) r.mapVals = {{QStringLiteral("asm.dx"), 0.012}, {QStringLiteral("卡尺.width"), dNan}};   // 20261109 ZJH 第一轮带两个数（一个量不到）
+        REQUIRE(store.submit(RecordOp::insert(r)));
+        REQUIRE_MESSAGE(waitUntil([&store] { return store.stats().sink.nWritten == 1; }, 10000), store.stats().strLastError.toStdString());
+        store.stop();
+        CHECK(store.stats().sink.nFailed == 0);
+    }
+    Reader rd(strDb);
+    CHECK(rd.count() == 3);   // 20261109 ZJH 老行 + 两轮各一行
+    CHECK(rd.scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'schema'")).toString() == QStringLiteral("2"));   // 20261109 ZJH 升到 2
+    CHECK(rd.scalar(QStringLiteral("SELECT vals FROM runs WHERE run_seq = 7")).isNull());   // 20261109 ZJH 老行：新列为空
+    CHECK(rd.scalar(QStringLiteral("SELECT items FROM runs WHERE run_seq = 7")).toString().contains(QStringLiteral("\"v\":1.5")));   // 20261109 ZJH 老行照读
+    const QJsonObject o = QJsonDocument::fromJson(rd.scalar(QStringLiteral("SELECT vals FROM runs WHERE run_seq = 10")).toString().toUtf8()).object();
+    REQUIRE(o.size() == 2);
+    CHECK(o.value(QStringLiteral("asm.dx")).toDouble() == doctest::Approx(0.012).epsilon(1e-12));   // 20261109 ZJH 数照写
+    CHECK(o.value(QStringLiteral("卡尺.width")).isNull());                    // 20261109 ZJH NaN 写 null
+    CHECK(rd.scalar(QStringLiteral("SELECT vals FROM runs WHERE run_seq = 11")).isNull());   // 20261109 ZJH 没有随件落盘的数：NULL（不写 {}）
+    // 20261109 ZJH 新库直接是 2、建表后也有这一列
+    QTemporaryDir tmp2;
+    REQUIRE(tmp2.isValid());
+    {
+        RecordStore store(cfgFor(tmp2.path()));
+        REQUIRE(store.start());
+        RunRow r = makeRow(QStringLiteral("工位1"), 1, true, msOf(2026, 9, 28, 9));
+        r.mapVals = {{QStringLiteral("asm.rck.dx"), -0.003}};
+        REQUIRE(store.submit(RecordOp::insert(r)));
+        REQUIRE(waitUntil([&store] { return store.stats().sink.nWritten == 1; }, 10000));
+        store.stop();
+    }
+    Reader rd2(tmp2.path() + QStringLiteral("/db/records.sqlite"));
+    CHECK(rd2.scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'schema'")).toString() == QStringLiteral("2"));
+    CHECK(rd2.scalar(QStringLiteral("SELECT vals FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("{\"asm.rck.dx\":-0.003}"));
 }

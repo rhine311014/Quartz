@@ -1,4 +1,5 @@
 #pragma once
+#include "ModelBox.h"   // 20261109 ZJH R1：模型框的两种存法（老四键 / rect2 五键），口径只此一份
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>
@@ -20,7 +21,7 @@ struct TemplateEntry {
     QString strName;         // = HALCON 的 model_identifier，**必须非空且互不相同**（文档：否则抛异常）
     bool    bOn = true;      // 勾选：不启用的不参与训练也不参与查找
     QString strRefImage;     // 20261031 ZJH 这份模板的参考图路径
-    Rect1   roi;             // 20261031 ZJH 参考图上的模型区域（rect1）
+    abi::ModelBox roi;       // 20261031 ZJH 参考图上的模型区域（20261109 ZJH R1：老四键 rect1 或可转的 rect2 五键，见 ModelBox.h）
     QString strMaskFile;     // 20261031 ZJH 掩模文件（训练时要忽略的区域）
     QString strClutterFile;  // 20261031 ZJH 负区域文件（不该出现东西的区域）
     // 20260920 ZJH 原点十字（用户 09-20：「增加一个可以拖动的十字架，定位成功了输出十字架的坐标就好了，
@@ -46,7 +47,7 @@ public:
     QString maskFile() const { return m_strMaskFile; }         // 20261031 ZJH 掩模文件
     QString clutterFile() const { return m_strClutterFile; }   // 20261031 ZJH 负区域文件
     int     trainRequest() const { return m_nTrainRequest; }   // 20261031 ZJH 训练计数：值一变就重训
-    Rect1   modelRoi() const { return m_roi; }                 // 20261031 ZJH 模型区域
+    abi::ModelBox modelRoi() const { return m_roi; }           // 20261031 ZJH 模型区域（20261109 ZJH R1：能转，搜索区域照旧轴向 Rect1）
     // 20260912 ZJH A3-T1：搜索范围 full=整幅图（缺省，老行为）/ roi=只在 searchRoi 内搜
     QString searchMode() const { return m_strSearchMode; }
     Rect1   searchRoi() const { return m_searchRoi; }          // 20261031 ZJH 搜索区域（只在「指定区域」档用）
@@ -110,7 +111,7 @@ private:
     QString m_strImageFrom = QStringLiteral("图像源.image");              // 20261031 ZJH 输入图键，缺省读图像源节点的图
     QString m_strRefImage, m_strModelFile, m_strMaskFile, m_strClutterFile;  // 20261031 ZJH 参考图、模型、掩模、负区域四个路径
     int     m_nTrainRequest = 0;                        // 20261031 ZJH 训练计数
-    Rect1   m_roi;  // 20261031 ZJH 模型区域
+    abi::ModelBox m_roi;  // 20261031 ZJH 模型区域（20261109 ZJH R1：读法 / 原样写回见 ModelBox.h）
     QString m_strSearchMode = QStringLiteral("full");   // 20260912 ZJH A3-T1
     Rect1   m_searchRoi;                                // 20260912 ZJH A3-T1
     // 20261031 ZJH 查找参数：最低分数、起始角、角度范围、最大重叠（成员初值，读过参数后以规格与配方为准）

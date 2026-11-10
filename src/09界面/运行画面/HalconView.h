@@ -94,6 +94,7 @@ public:
     // 20260907 ZJH 静态图期间要画的叠加：与实况的 m_pDisplay->overlays 是两条独立的数据源，互不干扰；
     // 不过 setNodeFilter 的节点过滤——静态图场景（编辑/检视）没有"选中节点看它的图元"这回事，全部一起画
     void setStaticOverlays(const QVector<abi::OverlayItem>& vec);
+    const QVector<abi::OverlayItem>& staticOverlays() const { return m_vecStaticOverlays; }   // 20261107 ZJH 用例读：静态底图上此刻的叠加（标定向导的找板结果）
     // 20260907 ZJH 累计编辑区域（Task 7/8 的掩膜/杂散光编辑会话用）：半透明填充叠在底图上，strColor 是带
     // alpha 的 HALCON 颜色串（'#rrggbbaa'）；传空区域等价于 clearEditRegion()，调用方不用分两次调
     void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor);   // 半透明填充；空区域等于清除

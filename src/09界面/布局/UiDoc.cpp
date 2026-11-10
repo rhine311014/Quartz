@@ -23,6 +23,8 @@ namespace {
 
 constexpr int kLegacyCell = 100;   // 20261019 ZJH 旧网格一格 = 100 设计像素（R11）
 constexpr int kLegacyInset = 2;    // 20261019 ZJH 相邻两块之间各缩 2 px（旧 QGridLayout 间距 4 px）
+// 20261110 ZJH S1：设计页贴边 / 整理用的标准缝（UiGeometry.h 的 kUiPanelGap）就是这里两边各缩的合计——改一个必须改另一个
+static_assert(kUiPanelGap == 2 * kLegacyInset, "kUiPanelGap must equal the legacy inset on both sides");
 static_assert(kUiDefaultViewW == kLayoutCols * kLegacyCell && kUiDefaultViewH == kLayoutRows * kLegacyCell,   // 20261019 ZJH 缺省工作区必须正好是 12 × 8 个 100 px 格
               "default view size must map the legacy 12 x 8 grid to 100 px cells");   // 20261019 ZJH 缺省工作区与旧网格对不上：编译期拦下
 
@@ -270,7 +272,8 @@ void uiRepairView(UiView* pView, QStringList* pLstNotes) {
 QStringList uiSideTabsPages(const UiView& view) {
     QStringList lstPages;   // 20261022 ZJH 收下的页（面板编号 = 种类）
     // 20261102 ZJH 第 1 刀 A9：检查项也是候选（排最后）——装配出厂不单独摆它，混线时检测工位的检查项从页签里看
-    for (const char* szId : {PanelId::kTplStatus, PanelId::kHistory, PanelId::kAlarm, PanelId::kChecks}) {   // 20261022 ZJH 固定先后：模板、历史、报警（20261102 ZJH 加检查项）
+    // 20261109 ZJH CPK 统计 P1：过程能力表也是候选（排最后）——出厂不单独摆它，进页签
+    for (const char* szId : {PanelId::kTplStatus, PanelId::kHistory, PanelId::kAlarm, PanelId::kChecks, PanelId::kCpk}) {   // 20261022 ZJH 固定先后：模板、历史、报警（20261102 ZJH 加检查项）
         const QString strId = QLatin1String(szId);   // 20261022 ZJH 这一页的面板编号
         bool bPlaced = false;                         // 20261022 ZJH 视图里是不是单独摆了它
         for (const UiWidget& w : view.vecWidgets) bPlaced = bPlaced || w.strKind == strId;   // 20261022 ZJH 按种类认（内建面板编号 = 种类）

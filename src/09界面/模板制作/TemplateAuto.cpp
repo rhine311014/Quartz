@@ -1,5 +1,6 @@
 // 20261026 ZJH P2-t3：查找期「自动」按实拍定值与告警（规则见 TemplateAuto.h）
 #include "TemplateAuto.h"
+#include "ModelBox.h"   // 20261109 ZJH R1：模型框两种存法（自动层数按框自己的短边）
 
 #include <QCoreApplication>   // 依据 / 告警翻译
 #include <algorithm>
@@ -63,10 +64,11 @@ TemplateAutoValues templateAutoValues(const BacktestInputs& in) {
 
 // 20261031 ZJH 按模型框短边推金字塔层数（与算子里的自动公式一致）
 int autoPyramidLevels(const QVariantMap& modelRoi) {
-    if (!modelRoi.contains(QStringLiteral("r1")) || !modelRoi.contains(QStringLiteral("c2"))) return 0;   // 20261026 ZJH 不是正框
+    bool bComplete = false;                                              // 20261109 ZJH R1：两种存法有一种键齐
+    const abi::ModelBox box = abi::modelBoxOf(modelRoi, &bComplete);    // 20261109 ZJH R1：老四键原样、rect2 五键按框自己的边长（同 ShapeMatchTool::pyramidLevelsFor）
+    if (!bComplete) return 0;                                            // 20261026 ZJH 不是正框（20261109 ZJH R1：两种框都读不出）
     // 20261031 ZJH 框的短边长（像素，含端点所以加 1）
-    const double dShort = std::min(std::abs(modelRoi.value(QStringLiteral("r2")).toDouble() - modelRoi.value(QStringLiteral("r1")).toDouble()),
-                                   std::abs(modelRoi.value(QStringLiteral("c2")).toDouble() - modelRoi.value(QStringLiteral("c1")).toDouble())) + 1.0;
+    const double dShort = std::min(std::abs(box.dR2 - box.dR1), std::abs(box.dC2 - box.dC1)) + 1.0;
     if (dShort < 32.0) return 3;   // 20261026 ZJH 同 ShapeMatchTool::pyramidLevelsFor：小框钳 3
     return std::max(3, std::min(6, static_cast<int>(std::floor(std::log2(dShort / 16.0)))));  // 20261031 ZJH 短边除以 16 取以 2 为底的对数，钳进 3 到 6 层
 }

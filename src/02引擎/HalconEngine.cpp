@@ -359,4 +359,33 @@ bool HalconEngine::setThreadNum(int nThreads, QString* pErr) {
     }
 }
 
+// 20261106 ZJH 撑大本线程的区域裁剪范围（见头文件）。AlignSim 实测 11-06：工位线程在 onStarted 设线程数时第一次碰 HALCON，
+// 裁剪范围定格 128×128；相机帧在采集线程建，单色图不转灰度不平滑，工位线程从头到尾没建过大图——搜索框被裁成 (0,0)-(127,127)，
+// searchMode=roi 一律找不到、算子还报 Ok。不选全局 clip_region=false：负坐标区域、贴边膨胀的面积会变，CropRectangle1 报 #1301
+void HalconEngine::ensureRegionClipFits(const HalconCpp::HImage& hoImage) {
+    thread_local bool s_bWarned = false;   // 20261106 ZJH 本线程是否已记过一次失败（每帧都调，别刷屏）
+    try {  // 20261106 ZJH 问图幅、读写系统参数的 HException 在下面接住
+        // 20261106 ZJH 没初始化的句柄 / 空对象：没有图幅可撑，什么都不做（FrameClock 的节拍帧就不带像素）
+        if (!hoImage.IsInitialized() || hoImage.CountObj() < 1) return;
+        // 20261106 ZJH 图像数组时每张一个宽高：取最大的，一次撑够
+        const Hlong nW = hoImage.Width().TupleMax()[0].L();    // 20261106 ZJH 要装下的宽
+        const Hlong nH = hoImage.Height().TupleMax()[0].L();   // 20261106 ZJH 要装下的高
+        // 20261106 ZJH 只增不减：本线程读过更大的图时不往回压，否则前面那张大图上的区域反而被裁
+        if (HalconCpp::HSystem::GetSystem("tsp_width")[0].L() < nW) {
+            HalconCpp::HSystem::SetSystem(HalconCpp::HTuple("tsp_width"), HalconCpp::HTuple(nW));    // 20261106 ZJH 只动本线程（tsp_ 前缀）
+        }
+        // 20261106 ZJH 高同理
+        if (HalconCpp::HSystem::GetSystem("tsp_height")[0].L() < nH) {
+            HalconCpp::HSystem::SetSystem(HalconCpp::HTuple("tsp_height"), HalconCpp::HTuple(nH));   // 20261106 ZJH 只动本线程
+        }
+    } catch (HalconCpp::HException& e) {  // 20261106 ZJH 撑不上：区域照旧可能被裁，记下原因，不打断这一轮
+        // 20261106 ZJH 每线程只记第一次
+        if (!s_bWarned) {
+            s_bWarned = true;   // 20261106 ZJH 记过了
+            QZ_LOGW("HalconEngine", QStringLiteral("本线程区域裁剪范围撑不到图幅（区域可能被裁成小块、搜索区找不到）：%1")
+                                        .arg(QString::fromUtf8(e.ErrorMessage().Text())));
+        }
+    }
+}
+
 }

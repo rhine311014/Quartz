@@ -3,6 +3,7 @@
 #include <QMutex>
 #include <QThread>
 #include <QVector>
+#include <thread>
 
 using namespace quartz::foundation;
 
@@ -95,4 +96,32 @@ TEST_CASE("Watchdog: 注销后不再出现；重复登记覆盖周期并复位")
     CHECK(v[0].nPeriodMs == 20);
     CHECK(v[0].state == Watchdog::State::Ok);
     CHECK(QString(Watchdog::stateName(Watchdog::State::Alarm)) == "Alarm");
+}
+
+// 20261106 ZJH 现场简化 P4（AlignSim 实测：标定走位时工位线程 6 s 没心跳，看门狗误报）：工作线程登记了自己的名字，长等待里 beatCurrentThread 就喂到它；
+// 没登记名字的线程喂了不算；名字按线程各记各的
+TEST_CASE("FieldSimplify P4 watchdog: a worker thread that named itself is fed by beatCurrentThread during a long wait; an unnamed thread feeds nothing") {
+    DogFixture fx;
+    Watchdog& dog = Watchdog::instance();
+    dog.registerWorker("fs-p4-station", 100);
+    QThread::msleep(450);   // 20261106 ZJH 沉默 > 3 倍周期
+    dog.checkNow();
+    REQUIRE(dog.stateOf("fs-p4-station") == Watchdog::State::Warn);
+    // 20261106 ZJH 没登记名字的线程：喂了不算
+    std::thread thAnon([] { Watchdog::instance().beatCurrentThread(); });
+    thAnon.join();
+    dog.checkNow();
+    CHECK(dog.stateOf("fs-p4-station") == Watchdog::State::Warn);
+    // 20261106 ZJH 登记了名字的线程：喂到它；名字只在那条线程上
+    QString strSeen;
+    std::thread thNamed([&strSeen] {
+        Watchdog::setCurrentThreadWorker(QStringLiteral("fs-p4-station"));
+        strSeen = Watchdog::currentThreadWorker();
+        Watchdog::instance().beatCurrentThread();
+    });
+    thNamed.join();
+    dog.checkNow();
+    CHECK(strSeen == QStringLiteral("fs-p4-station"));
+    CHECK(dog.stateOf("fs-p4-station") == Watchdog::State::Ok);
+    CHECK(Watchdog::currentThreadWorker().isEmpty());   // 20261106 ZJH 主线程没登记
 }

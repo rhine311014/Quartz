@@ -73,6 +73,7 @@ enum class CalibBoardKind {
     HexDots,        // .cpd 六边形点阵：文档「至少 6 张，其中至少 4 张倾斜」
     RectDots,       // .descr 矩形点阵：文档「至少 15 张」
     CodedChecker,   // Quartz 编码棋盘格：码自识别、可以拍不全、点多，参照六边形板
+    GridBoard,      // 20261107 ZJH 无码规则板（棋盘格 / 对称圆点 / 非对称圆点）：整块板要在图内、点数几十个，参照矩形点阵板
 };
 
 // 20260929 ZJH 由板描述文件扩展名判板型（.cpd → 六边形，.descr → 矩形，其余 Unknown）

@@ -521,7 +521,9 @@ TEST_CASE("Q6-T6 step 5 intrinsics: plate calib + one plate image; descr guessed
     // 板描述文件的猜法
     CalibPlateData plate;
     plate.strPlateDescr = QStringLiteral("caltab_100mm.descr");
-    CHECK(guessPlateDescr(plate) == QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr"));
+    CHECK(guessPlateDescr(plate) == QStringLiteral("${APPDIR}/calib/caltab_100mm.descr"));   // 20261108 ZJH T3：内置的 22 个走软件自带的 calib/（不靠 HALCON 安装目录）
+    plate.strPlateDescr = QStringLiteral("my_own_plate.descr");
+    CHECK(guessPlateDescr(plate) == QStringLiteral("${HALCONROOT}/calib/my_own_plate.descr"));   // 20261108 ZJH 不是内置名：老规矩
     plate.strPlateDescr = QStringLiteral("DataMatrix coded board 2 mm");
     CHECK(guessPlateDescr(plate).isEmpty());
 

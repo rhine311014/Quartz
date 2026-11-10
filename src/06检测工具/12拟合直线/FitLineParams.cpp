@@ -70,6 +70,14 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         // 20261031 ZJH 悬停提示：开了能在节点设置里看剖面与边候选
         op.strTip = QStringLiteral("打开后在节点设置里画出每个量测点的灰度剖面与边候选，可拖阈值线调参；产线上关着");
         v.push_back(op);  // 20261031 ZJH 加进规格表
+        // 20261110 ZJH 用户 11-10「找到的线要能选择显示拟合点，显示直线还是线段」：两项只管叠加怎么画（缺省：画点、画线段）
+        abi::ParamSpec sp = spec("showPoints", "显示拟合点", T::Field, "显示", P::Bool, true);
+        sp.strTip = QStringLiteral("在图上把每个量测点画成一个小叉（含被剔除的点）：看得出哪一段没量到、哪些点偏了");
+        v.push_back(sp);
+        abi::ParamSpec ld = spec("lineDisplay", "线的画法", T::Field, "显示", P::Enum, QStringLiteral("segment"));
+        ld.lstEnumText = {QStringLiteral("线段"), QStringLiteral("直线")}; ld.lstEnumValue = {QStringLiteral("segment"), QStringLiteral("line")};
+        ld.strTip = QStringLiteral("线段：只画量到的那一段；直线：延长到整幅图（看它与别的边交在哪）。只改画法，结果字段不变");
+        v.push_back(ld);
         // 20261031 ZJH 角度容差（度）：缺省与上界都是哨兵 1e9，即不判
         abi::ParamSpec atol = spec("angleTol", "角度容差", T::Judge, "判定", P::Double, 1e9); atol.varMin = 0.0; atol.varMax = 1e9; atol.strSuffix = QStringLiteral("°"); atol.nDecimals = 3; v.push_back(atol);
         // 20260910 ZJH T2 P1 Task4：新键一律追加在现有条目之后（JSON 按键名读写，顺序不影响老配方兼容）。
@@ -152,6 +160,8 @@ bool FitLineParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dThreshold = c.value(QStringLiteral("threshold")).toDouble();         // 20261031 ZJH 边幅值阈值
     m_bOutputProfile = c.value(QStringLiteral("outputProfile")).toBool();   // 20260922 ZJH 幅值曲线开关
     m_strTransition = c.value(QStringLiteral("transition")).toString();     // 20261031 ZJH 边极性
+    m_bShowPoints = c.value(QStringLiteral("showPoints")).toBool();         // 20261110 ZJH 画量测点
+    m_strLineDisplay = c.value(QStringLiteral("lineDisplay")).toString();   // 20261110 ZJH 线的画法
     m_dMinScore = c.value(QStringLiteral("minScore")).toDouble();           // 20261031 ZJH 拟合分数下限
     // 20261031 ZJH 参考角与角度容差
     m_dAngleRef = c.value(QStringLiteral("angleRef")).toDouble(); m_dAngleTol = c.value(QStringLiteral("angleTol")).toDouble();
@@ -182,6 +192,8 @@ void FitLineParams::toJson(QJsonObject& o) const {
     // 漏掉的表现极隐蔽：界面上勾得上、当场也生效，**一存盘再打开就没了**——
     // 因为它从来没被写进 JSON。下面那条往返用例就是为了不再靠人记得
     o.insert(QStringLiteral("outputProfile"), m_bOutputProfile);
+    o.insert(QStringLiteral("showPoints"), m_bShowPoints);         // 20261110 ZJH 画量测点
+    o.insert(QStringLiteral("lineDisplay"), m_strLineDisplay);     // 20261110 ZJH 线的画法
 }
 // 20261031 ZJH 从配方 JSON 恢复：转成参数集走同一条校验，失败原因不往外报
 void FitLineParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }

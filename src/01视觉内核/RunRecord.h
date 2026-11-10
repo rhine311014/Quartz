@@ -4,6 +4,7 @@
 #include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：开放结果的值（轻头文件）
 #include "FlowEngine.h"
 #include "Frame.h"
+#include <QMap>      // 20261109 ZJH CPK 统计 P2：mapVals
 #include <QString>
 #include <QVector>   // 20261015 ZJH Q13c-T2：vecExposed
 #include <functional>
@@ -41,6 +42,9 @@ struct RunRecord {
     bool                              bMissed = false;
     // 20261021 ZJH HC13-P3（评审 B-I4）：漏检的原因——1 = 帧在队列里被挤掉 / 过期（硬触发）；2 = 触发来时上一件还没检完、这一下被拒（IO 触发）。尾部追加
     int                               nMissedKind = 0;
+    // 20261109 ZJH CPK 统计 P2：这一件随件落盘的数（键 → 值；NaN = 结果表里有这个键但不是数）——对位工位的对位结果键 + 被选进统计项的工具字段。
+    // 结果表里没有的键（节点没跑、门没开）不写；超时 / 漏检记录为空。PersistService 写进 runs.vals，桥原样转给 RecordView。**尾部追加**
+    QMap<QString, double>             mapVals;
 };
 
 // 20260903 ZJH 发布走 std::function（spec §5.5）：在工位线程上调用，接收方必须线程安全且不阻塞；适配层转成 Qt 信号

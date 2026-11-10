@@ -1,4 +1,5 @@
 #include "CalibCodedBoard.h"
+#include "CalibGridBoard.h"   // 20261107 ZJH T2：严格档复用棋盘格角点细化（calibRefineChessCorners）
 #include "CalibTable.h"
 #include <QHash>
 #include <QSet>
@@ -31,6 +32,18 @@ constexpr double kGridPeriodCell = 1.0;
 constexpr double kHalfPeriodGain   = 2.0;
 constexpr double kDoublePeriodKeep = 0.5;  // 20261031 ZJH 放粗一倍的收成比门槛
 constexpr double kPi = 3.14159265358979323846;  // 20261031 ZJH 圆周率，算圆均值用
+// 20261107 ZJH T2 码坐标口径判定的相对容差：码值差 / 格数与 1、与格距比，差在 4% 以内算「≈」。
+// 合成图实测比值偏差 ≤ 0.4%（AlignSim 格坐标板 1.000–1.004、毫米板 2.49–2.51，含 28° 透视、σ2 噪声），4% 留十倍余量；
+// 再宽就会把 1.05 mm 这类近 1 的格距也当成「判不出」（读数差 5%），再窄现场离焦 / 只解出 2 个码时会判不出
+constexpr double kCodeRatioTol = 0.04;
+// 20261107 ZJH 码符号边长约合几格：AlignSim 码块 2 格 = 符号 S 模块 + 两侧各 1 模块黑边，符号 = 2S/(S+2) 格（S = 10–22 → 1.67–1.83）；
+// 现场两块真板实测 1.77 / 1.81。只用来定去重半径与码块排除半径（不进任何读数），差一成无妨
+constexpr double kSymbolCells = 1.75;
+// 20261107 ZJH 鞍点核验：四个象限最亮与最暗至少差这么多灰度级才信（再低就是没对比、看不出，按不是鞍点算）
+constexpr double kSaddleMinContrast = 10.0;
+// 20261107 ZJH 严格档的吸附残差上限（格）：AlignSim 合成图正常板实测 0.011–0.013 格（含 28° 透视、κ 到 −6000）；码间距 4 的密码板码块外只剩
+// 隔两格的稀疏角点、映射拟不准，实测 0.097 格且有角点认错一格。0.06 格离两边都有约 2 倍余量：超了就不交结果，说清是码太密 / 角点太少
+constexpr double kStrictMaxSnapRms = 0.06;
 
 struct Vec2 { double x = 0.0, y = 0.0; };       // 20261031 ZJH 二维向量：装格坐标时是 X、Y，装像素坐标时 x 放 row、y 放 col
 
@@ -50,6 +63,8 @@ bool parseCodeText(const QString& strText, const QString& strSep, CalibBoardCode
     pOut->dCodeY = 0.0;            // 20261029 ZJH 原值 Y
     pOut->bUnitFromCode = false;   // 20261029 ZJH 缺省：没有单位字段
     pOut->strUnit.clear();         // 20261029 ZJH 缺省：单位串为空
+    pOut->bHasP = false;           // 20261107 ZJH 缺省：没有 P 字段（同上，复用出参对象时不沿用上一个码的）
+    pOut->dCodeP = 0.0;            // 20261107 ZJH 缺省：P 值 0
     const QStringList lstComma = strText.trimmed().split(strSep);  // 20261031 ZJH 按分隔符切开：前段是 X，后段是 Y 加附加字段
     if (lstComma.size() != 2) return false;                        // 20261031 ZJH 不是恰好两段：不认
     bool bOkX = false;             // 20261031 ZJH X 是否解析成功
@@ -69,6 +84,12 @@ bool parseCodeText(const QString& strText, const QString& strSep, CalibBoardCode
     // 附加字段里找单位：不是 V…/P… 开头、且不是纯数字的那一段就是单位（实测是 "MM"）
     for (int i = 1; i < lstTail.size(); ++i) {
         const QString t = lstTail[i];  // 20261031 ZJH 当前附加字段
+        // 20261107 ZJH P 字段记下数值（真板口径 = 符号跨几格，AlignSim 口径 = 格距；用哪种由 calibJudgeCodeUnits 定），只认第一个
+        if (!pOut->bHasP && t.size() > 1 && t.startsWith(QLatin1Char('P'), Qt::CaseInsensitive)) {
+            bool bOkP = false;                                // 20261107 ZJH P 后面是不是数
+            const double dP = t.mid(1).toDouble(&bOkP);       // 20261107 ZJH P 后面的数
+            if (bOkP) { pOut->bHasP = true; pOut->dCodeP = dP; }   // 20261107 ZJH 是数才记（"PX" 之类不算）
+        }
         // 20261031 ZJH V 开头是格式版本、P 开头是符号跨几格，都不是单位
         if (t.startsWith(QLatin1Char('V'), Qt::CaseInsensitive)
             || t.startsWith(QLatin1Char('P'), Qt::CaseInsensitive)) continue;
@@ -88,9 +109,23 @@ bool parseCodeText(const QString& strText, const QString& strSep, CalibBoardCode
 struct BoardMap {
     HHomMat2D hoMat;  // 20261031 ZJH 板到像素（或反向）的二维变换矩阵
     bool      bProjective = false;  // 20261031 ZJH 真为投影矩阵，假为仿射矩阵
+    // 20261107 ZJH T2：三次多项式一档（严格档用）。投影只装得下「针孔看平面」，装不下镜头畸变——视场角上 2% 的桶形畸变（合成图 κ = −1500）
+    // 在板边让预测格点偏出 0.25 格以上、挑错候选。二元三次多项式（10 项）在板所在的那一片里把畸变吃到百分之一格量级
+    bool      bPoly = false;        // 20261107 ZJH 真 = 用下面的多项式
+    double    arrPolyA[10] = {};    // 20261107 ZJH 第一个输出（row 或板 X）的系数
+    double    arrPolyB[10] = {};    // 20261107 ZJH 第二个输出（col 或板 Y）的系数
+    double    dInCx = 0.0, dInCy = 0.0, dInS = 1.0;   // 20261107 ZJH 输入归一化：(x − cx) / s、(y − cy) / s（条件数）
 
     // 20261031 ZJH 把一个点按映射变换过去：板格坐标进、像素 row/col 出（反向映射则相反），失败返回假
     bool toPixel(double dBx, double dBy, double* pRow, double* pCol) const {
+        if (bPoly) {                // 20261107 ZJH T2：多项式档
+            const double x = (dBx - dInCx) / dInS, y = (dBy - dInCy) / dInS;   // 20261107 ZJH 归一化输入
+            const double arrT[10] = {1.0, x, y, x * x, x * y, y * y, x * x * x, x * x * y, x * y * y, y * y * y};   // 20261107 ZJH 基函数
+            double a = 0.0, b = 0.0;   // 20261107 ZJH 两个输出
+            for (int k = 0; k < 10; ++k) { a += arrPolyA[k] * arrT[k]; b += arrPolyB[k] * arrT[k]; }
+            *pRow = a; *pCol = b;      // 20261107 ZJH 交回
+            return std::isfinite(a) && std::isfinite(b);   // 20261107 ZJH 数值正常才算成
+        }
         try {                       // 20261031 ZJH HALCON 运算可能抛异常
             if (!bProjective) { *pRow = hoMat.AffineTransPoint2d(dBx, dBy, pCol); return true; }  // 20261031 ZJH 仿射：直接变换
             double dQy = 0.0, dQw = 0.0;  // 20261031 ZJH 齐次坐标的另外两个分量
@@ -132,6 +167,52 @@ bool fitBoardMap(const QVector<Vec2>& vecCell, const QVector<Vec2>& vecPx,
     } catch (HException&) {  // 20261031 ZJH HALCON 拟合失败
         return false;  // 20261031 ZJH 拟合失败返回假
     }
+}
+
+// 20261107 ZJH T2：最小二乘拟一个方向的二元三次多项式（in → out），交回成没成。10×10 正规方程、列主元高斯消元；点太少或退化交回假
+bool fitPolyOneWay(const QVector<Vec2>& vecIn, const QVector<Vec2>& vecOut, BoardMap* pMap) {
+    const qsizetype n = vecIn.size();                  // 20261107 ZJH 点数
+    if (n < 30 || vecOut.size() != n) return false;    // 20261107 ZJH 至少 3 倍于未知数才拟
+    double dCx = 0.0, dCy = 0.0;                       // 20261107 ZJH 输入重心
+    for (const Vec2& v : vecIn) { dCx += v.x; dCy += v.y; }
+    dCx /= static_cast<double>(n); dCy /= static_cast<double>(n);
+    double dS = 0.0;                                   // 20261107 ZJH 输入尺度（到重心的均方根距离）
+    for (const Vec2& v : vecIn) dS += (v.x - dCx) * (v.x - dCx) + (v.y - dCy) * (v.y - dCy);
+    dS = std::sqrt(dS / static_cast<double>(n));
+    if (!(dS > 1e-9)) return false;                    // 20261107 ZJH 点挤成一团：拟不了
+    double arrM[10][12] = {};                          // 20261107 ZJH 增广正规方程 [AᵀA | Aᵀa | Aᵀb]
+    for (qsizetype i = 0; i < n; ++i) {                // 20261107 ZJH 逐点累加
+        const double x = (vecIn[i].x - dCx) / dS, y = (vecIn[i].y - dCy) / dS;   // 20261107 ZJH 归一化输入
+        const double arrT[10] = {1.0, x, y, x * x, x * y, y * y, x * x * x, x * x * y, x * y * y, y * y * y};
+        for (int r = 0; r < 10; ++r) {
+            for (int c = 0; c < 10; ++c) arrM[r][c] += arrT[r] * arrT[c];
+            arrM[r][10] += arrT[r] * vecOut[i].x;
+            arrM[r][11] += arrT[r] * vecOut[i].y;
+        }
+    }
+    for (int c = 0; c < 10; ++c) {                     // 20261107 ZJH 列主元消元
+        int nPiv = c;                                  // 20261107 ZJH 主元行
+        for (int r = c + 1; r < 10; ++r) if (std::fabs(arrM[r][c]) > std::fabs(arrM[nPiv][c])) nPiv = r;
+        if (!(std::fabs(arrM[nPiv][c]) > 1e-12)) return false;   // 20261107 ZJH 奇异：点排成一条线之类
+        if (nPiv != c) for (int k = 0; k < 12; ++k) std::swap(arrM[c][k], arrM[nPiv][k]);
+        for (int r = 0; r < 10; ++r) {                 // 20261107 ZJH 消去其余行
+            if (r == c) continue;
+            const double f = arrM[r][c] / arrM[c][c];
+            for (int k = c; k < 12; ++k) arrM[r][k] -= f * arrM[c][k];
+        }
+    }
+    for (int k = 0; k < 10; ++k) { pMap->arrPolyA[k] = arrM[k][10] / arrM[k][k]; pMap->arrPolyB[k] = arrM[k][11] / arrM[k][k]; }   // 20261107 ZJH 解
+    pMap->dInCx = dCx; pMap->dInCy = dCy; pMap->dInS = dS;   // 20261107 ZJH 归一化参数
+    pMap->bPoly = true;                                      // 20261107 ZJH 用多项式
+    return true;                                             // 20261107 ZJH 拟成
+}
+
+// 20261107 ZJH T2：正反两个方向都拟成三次多项式（板格 ↔ 像素）
+bool fitBoardPoly(const QVector<Vec2>& vecCell, const QVector<Vec2>& vecPx, BoardMap* pFwd, BoardMap* pInv) {
+    BoardMap f, i;   // 20261107 ZJH 先拟到临时量，两个都成才替换
+    if (!fitPolyOneWay(vecCell, vecPx, &f) || !fitPolyOneWay(vecPx, vecCell, &i)) return false;
+    *pFwd = f; *pInv = i;   // 20261107 ZJH 替换
+    return true;            // 20261107 ZJH 拟成
 }
 
 // 20260913 ZJH 两个码就能定姿态（相似变换：平移+旋转+尺度），够用来起步。
@@ -180,6 +261,96 @@ int snapCount(const BoardMap& mapInv, const HalconCpp::HTuple& htRow, const Halc
     return static_cast<int>(setCell.size());
 }
 
+// 20261107 ZJH T2：量「码值差与实测格数之比」——码值空间里角点格的周期（码值单位 / 格）。
+// 做法：只用码中心拟「码原值 → 像素」的映射，把原始角点（去掉码块里的、去掉成簇的重复点）投回码值空间：
+//   ① 起步值：码符号边长（px）折成格（÷ kSymbolCells）、乘该码处映射的局部尺度（码值单位 / px），各码取中位数——±6% 以内。
+//      不用角点最近邻起步：AlignSim 最小码间距 4 时码块几乎铺满板，码块外剩下的角点彼此隔两格，最近邻量出来不是一格（实测比值 0.295）；
+//   ② 在起步值 ±20% 里找「格点对齐度」最高的周期：x、y 两向各算 |Σ e^{2πi·u/q}| / N（相位无关），两者之积最大处。
+//      ±20% 里不会撞上半周期 / 倍周期（那在 50% / 100% 开外），所以不会认错倍数；对齐度太低（映射拟得太差）交回 0（量不出，按现有口径）
+// 参数：vecVal - 码原值（X、Y）；vecPx - 码中心像素（x 放 row、y 放 col）；vecSide - 码符号边长（px）；htRow / htCol - 原始角点。
+// 返回：比值（量不出 0）
+double measureCodeRatio(const QVector<Vec2>& vecVal, const QVector<Vec2>& vecPx, const QVector<double>& vecSide,
+                        const HTuple& htRow, const HTuple& htCol) {
+    const qsizetype nCodes = vecVal.size();                       // 20261107 ZJH 码数
+    if (nCodes < 2 || vecPx.size() != nCodes || vecSide.size() != nCodes) return 0.0;   // 20261107 ZJH 不足两个码：量不了
+    BoardMap mapFwd, mapInv;   // 20261107 ZJH 码原值 ↔ 像素
+    bool bFit = false;         // 20261107 ZJH 拟成没有
+    if (nCodes >= 3) {         // 20261107 ZJH 三个码起：仿射 / 投影（码共线时拟不出）
+        bFit = fitBoardMap(vecVal, vecPx, &mapFwd, &mapInv);
+    }
+    if (!bFit) {               // 20261107 ZJH 两个码（或三个以上拟不出）：前两个码起相似变换，反向求逆
+        bFit = fitFromTwoCodes(vecVal, vecPx, &mapFwd);
+        if (bFit) {
+            try { mapInv.hoMat = mapFwd.hoMat.HomMat2dInvert(); mapInv.bProjective = false; }   // 20261107 ZJH 仿射求逆
+            catch (HException&) { bFit = false; }                                               // 20261107 ZJH 求逆失败
+        }
+    }
+    if (!bFit) return 0.0;     // 20261107 ZJH 拟不出：量不了
+    std::vector<double> vecS(vecSide.cbegin(), vecSide.cend());   // 20261107 ZJH 符号边长
+    std::nth_element(vecS.begin(), vecS.begin() + static_cast<std::ptrdiff_t>(vecS.size() / 2), vecS.end());
+    const double dCellPx = vecS[vecS.size() / 2] / kSymbolCells;  // 20261107 ZJH 估计的格距（px）：符号边长中位数折成格
+    if (!(dCellPx > 2.0)) return 0.0;                             // 20261107 ZJH 码小得离谱：量不了
+    // 20261107 ZJH 去掉码块里的（码块 2×2 格，内部模块角点离码中心不到 √2 格，留到 1.6 格）、去掉成簇的重复点（同一角点 0.25 格内只留一个）
+    const double dMerge = 0.25 * dCellPx;   // 20261107 ZJH 去重半径
+    const double dBlock = 1.6 * dCellPx;    // 20261107 ZJH 码块排除半径
+    QHash<qint64, QVector<int>> mapBucket;  // 20261107 ZJH 去重用的桶（桶边 = 去重半径）
+    QVector<Vec2> vecKept;                  // 20261107 ZJH 留下的角点（x = row、y = col）
+    for (Hlong i = 0; i < htRow.Length(); ++i) {   // 20261107 ZJH 逐个原始角点
+        const double r = htRow[i].D(), c = htCol[i].D();   // 20261107 ZJH 位置
+        bool bSkip = false;                                // 20261107 ZJH 丢不丢
+        for (const Vec2& p : vecPx) if (std::hypot(p.x - r, p.y - c) < dBlock) { bSkip = true; break; }   // 20261107 ZJH 在码块里
+        if (bSkip) continue;
+        const qint64 bx = static_cast<qint64>(std::floor(c / dMerge)), by = static_cast<qint64>(std::floor(r / dMerge));   // 20261107 ZJH 所在桶
+        for (qint64 dy = -1; dy <= 1 && !bSkip; ++dy) for (qint64 dx = -1; dx <= 1 && !bSkip; ++dx) {   // 20261107 ZJH 附近 9 个桶
+            const auto it = mapBucket.constFind(((bx + dx) << 32) ^ static_cast<quint32>(static_cast<qint32>(by + dy)));
+            if (it == mapBucket.constEnd()) continue;
+            for (int k : *it) if (std::hypot(vecKept[k].x - r, vecKept[k].y - c) < dMerge) { bSkip = true; break; }   // 20261107 ZJH 已有一个：重复
+        }
+        if (bSkip) continue;
+        mapBucket[(bx << 32) ^ static_cast<quint32>(static_cast<qint32>(by))].push_back(static_cast<int>(vecKept.size()));   // 20261107 ZJH 入桶
+        vecKept.push_back(Vec2{r, c});   // 20261107 ZJH 留下
+    }
+    if (vecKept.size() < 8) return 0.0;   // 20261107 ZJH 角点太少：量不了
+    QVector<Vec2> vecVal2;                // 20261107 ZJH 留下的角点投回码值空间
+    QVector<int> vecSrc;                  // 20261107 ZJH 对应 vecKept 下标
+    for (int k = 0; k < vecKept.size(); ++k) {
+        Vec2 v;   // 20261107 ZJH 码值空间坐标
+        if (!mapInv.toPixel(vecKept[k].x, vecKept[k].y, &v.x, &v.y)) continue;   // 20261107 ZJH 投不回：跳过
+        vecVal2.push_back(v);
+        vecSrc.push_back(k);
+    }
+    if (vecVal2.size() < 8) return 0.0;   // 20261107 ZJH 太少
+    // 20261107 ZJH ① 起步值：每个码处映射的局部尺度（码值单位 / px，雅可比行列式开方）× 符号边长折成的格（px），取中位数
+    std::vector<double> vecQ0;   // 20261107 ZJH 各码给的起步值
+    for (qsizetype i = 0; i < nCodes; ++i) {
+        double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;   // 20261107 ZJH 码中心与行、列各挪 1 px 处的码值
+        if (!mapInv.toPixel(vecPx[i].x, vecPx[i].y, &x0, &y0) || !mapInv.toPixel(vecPx[i].x + 1.0, vecPx[i].y, &x1, &y1)
+            || !mapInv.toPixel(vecPx[i].x, vecPx[i].y + 1.0, &x2, &y2)) continue;   // 20261107 ZJH 映射失败：这个码不给
+        const double dScale = std::sqrt(std::fabs((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)));   // 20261107 ZJH 局部尺度（码值单位 / px）
+        if (dScale > 0.0 && vecSide[i] > 0.0) vecQ0.push_back(dScale * vecSide[i] / kSymbolCells);  // 20261107 ZJH 一格合多少码值单位
+    }
+    if (vecQ0.empty()) return 0.0;   // 20261107 ZJH 一个都给不出
+    std::nth_element(vecQ0.begin(), vecQ0.begin() + static_cast<std::ptrdiff_t>(vecQ0.size() / 2), vecQ0.end());
+    const double dQ0 = vecQ0[vecQ0.size() / 2];   // 20261107 ZJH 起步周期
+    if (!(dQ0 > 0.0) || !std::isfinite(dQ0)) return 0.0;   // 20261107 ZJH 量出来不像话
+    // 20261107 ZJH ② 起步值 ±20% 里按 0.2% 一步找格点对齐度最高的周期
+    double dBestQ = dQ0, dBestScore = -1.0;   // 20261107 ZJH 最好的周期与对齐度
+    for (double dQ = dQ0 * 0.8; dQ <= dQ0 * 1.2; dQ *= 1.002) {
+        double sx = 0.0, cx = 0.0, sy = 0.0, cy = 0.0;   // 20261107 ZJH 两向的正弦 / 余弦和
+        for (const Vec2& v : vecVal2) {
+            sx += std::sin(2.0 * kPi * v.x / dQ); cx += std::cos(2.0 * kPi * v.x / dQ);
+            sy += std::sin(2.0 * kPi * v.y / dQ); cy += std::cos(2.0 * kPi * v.y / dQ);
+        }
+        const double dScore = std::hypot(sx, cx) * std::hypot(sy, cy);   // 20261107 ZJH 对齐度（未归一，只比大小）
+        if (dScore > dBestScore) { dBestScore = dScore; dBestQ = dQ; }
+    }
+    const double n = static_cast<double>(vecVal2.size());   // 20261107 ZJH 点数
+    // 20261107 ZJH 对齐度太低（两向结果长度之积不到 0.04，即平均每向不到 0.2）：映射拟得太差，量不出（起步值只准到 ±6%，拿它判口径会误判）。
+    // 随机点的结果长度约 1/√N（百来个点时积约 0.01），0.04 在它四倍之上；门槛取 0.09 时最小码间距 4 的格坐标板量不出（码块外只剩隔两格的角点、
+    // 其余多是板边杂点），判不出口径后格距自检还误报「大了一倍」——0.04 下实测量出 0.993
+    return (dBestScore / (n * n) >= 0.04) ? dBestQ : 0.0;
+}
+
 }   // namespace
 
 // 20261029 ZJH 全仓审核 A2-17：见头文件（原样转给本文件的 parseCodeText，检测器与用例走同一份）
@@ -201,6 +372,61 @@ void calibBoardCodeCell(const CalibBoardCode& code, double dCellPitchMm, double*
     *pCellY = code.nCellY;   // 20261029 ZJH 同上
 }
 
+// 20261107 ZJH 码坐标口径判定（见头文件的规则 0–6）
+CalibCodeUnitsJudgement calibJudgeCodeUnits(bool bUnitFromCode, int nCodes, double dRatio, double dPitchMm, bool bHasP, double dP) {
+    CalibCodeUnitsJudgement j;   // 20261107 ZJH 交回值
+    if (!bUnitFromCode) {        // 20261107 ZJH 0. 简式码：数字本身就是格（现有口径），不用判
+        j.eUnits = CalibCodeUnits::Cells;   // 20261107 ZJH 格坐标
+        return j;                           // 20261107 ZJH 交回：不判
+    }
+    j.eUnits = CalibCodeUnits::Millimeters;   // 20261107 ZJH 带单位全式码的现有口径：毫米（判不出时就按它）
+    if (nCodes < 2 || !(dRatio > 0.0) || !std::isfinite(dRatio)) {   // 20261107 ZJH 1. 少于 2 个码 / 比值量不出
+        j.strReason = QCoreApplication::translate("CalibCodedBoard", "只有 %1 个码、量不出码值差与格数之比：码坐标口径判不出，按毫米读").arg(nCodes);   // 20261107 ZJH 说清为什么不判
+        return j;                                                    // 20261107 ZJH 交回：按现有口径
+    }
+    const bool bNear1 = std::fabs(dRatio - 1.0) <= kCodeRatioTol;                 // 20261107 ZJH 比值 ≈ 1（格坐标的样子）
+    const bool bNearPitch = std::fabs(dRatio - dPitchMm) <= kCodeRatioTol * dPitchMm;   // 20261107 ZJH 比值 ≈ 格距（毫米的样子）
+    if (bNear1 && bNearPitch) {   // 20261107 ZJH 2. 格距 ≈ 1：两种读法数值一样
+        j.strReason = QCoreApplication::translate("CalibCodedBoard", "格距 %1 mm 与 1 太近，码坐标是格还是毫米读数一样，按毫米读")
+                          .arg(dPitchMm, 0, 'g', 6);   // 20261107 ZJH 说清判不出的原因
+        return j;                                      // 20261107 ZJH 交回：按现有口径
+    }
+    if (bNearPitch) {             // 20261107 ZJH 3. 比值 ≈ 格距：码值是毫米（真板口径，P 是码跨几格，不核对）
+        j.bJudged = true;         // 20261107 ZJH 判出来了
+        j.strReason = QCoreApplication::translate("CalibCodedBoard", "码坐标按毫米读（码值差 / 格数 = %1 ≈ 格距）").arg(dRatio, 0, 'f', 3);   // 20261107 ZJH 判定依据
+        return j;                 // 20261107 ZJH 交回：毫米
+    }
+    if (bNear1) {                 // 20261107 ZJH 比值 ≈ 1、格距 ≉ 1：码值是格（格坐标板），或真板（毫米、格距 1 mm）而格距填错——两者图上一样，看 P
+        // 20261107 ZJH P2 是真板「码跨 2 格」的写法，AlignSim 码块也恰好跨 2 格：P2 两种口径都说得通，当不了格距的证据
+        const bool bP2 = bHasP && std::fabs(dP - 2.0) < 1e-9;
+        if (bHasP && !bP2) {      // 20261107 ZJH 4. 有 P 且不是 P2：只能是 AlignSim 的格距 → 格坐标
+            j.eUnits = CalibCodeUnits::Cells;   // 20261107 ZJH 格坐标
+            j.bJudged = true;                   // 20261107 ZJH 判出来了
+            j.strReason = QCoreApplication::translate("CalibCodedBoard", "码坐标按格坐标读（AlignSim 口径，码值差 / 格数 = %1）").arg(dRatio, 0, 'f', 3);   // 20261107 ZJH 判定依据
+            if (std::fabs(dP - dPitchMm) > kCodeRatioTol * dPitchMm) {   // 20261107 ZJH P（板上印的格距）与填的不一致：说一句，按填的读
+                j.strNote = QCoreApplication::translate("CalibCodedBoard", "码里写的格距 P%1 与填的 %2 mm 不一致，物理坐标按填的算，请核对")
+                                .arg(dP, 0, 'g', 6).arg(dPitchMm, 0, 'g', 6);
+            }
+            return j;             // 20261107 ZJH 交回：格坐标
+        }
+        // 20261107 ZJH 5. 没有 P，或 P2：判不出，按现有口径（毫米）——真板格距填错时现有格距自检照旧拦
+        j.bAmbiguousP2 = bP2 && std::fabs(dP - dPitchMm) <= kCodeRatioTol * dPitchMm;   // 20261107 ZJH P2 又正好等于填的格距：两义
+        j.strReason = bP2 ? QCoreApplication::translate("CalibCodedBoard", "码值差 / 格数 = %1 而格距填 %2 mm，码里 P2 分不出是「码跨 2 格」还是「格距 2 mm」：按毫米读")
+                                .arg(dRatio, 0, 'f', 3).arg(dPitchMm, 0, 'g', 6)
+                          : QCoreApplication::translate("CalibCodedBoard", "码值差 / 格数 = %1 而格距填 %2 mm，码里没有 P 字段可核对：按毫米读")
+                                .arg(dRatio, 0, 'f', 3).arg(dPitchMm, 0, 'g', 6);
+        return j;                 // 20261107 ZJH 交回：按现有口径
+    }
+    // 20261107 ZJH 6. 比值既不 ≈ 1 也不 ≈ 格距：码值只能是毫米、格距应是比值那么多——与填的矛盾，拒
+    j.bReject = true;                    // 20261107 ZJH 拒
+    j.dMeasuredPitchMm = dRatio;         // 20261107 ZJH 该填多少
+    // 20261107 ZJH 只给约数、让照板上的标称填：比值量得准到 0.3% 量级，照抄量到的数（如 2.49）会把这点误差变成整块板的比例误差
+    j.strReason = QCoreApplication::translate("CalibCodedBoard", "码值差与实测格数之比是 %1：码坐标若是格坐标这个比应为 1，若是毫米则格距约 %3 mm，"
+                                          "与填的 %2 mm 对不上——照板上的标称格距改了再试（或换回对应的板）")
+                      .arg(dRatio, 0, 'f', 3).arg(dPitchMm, 0, 'g', 6).arg(dRatio, 0, 'g', 3);
+    return j;                            // 20261107 ZJH 交回：拒
+}
+
 // 20261031 ZJH 检出一张图上的角点并赋予板坐标：码定身份、鞍点定精度、映射吸附，失败时 strError 写原因
 CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const CalibCodedBoardSpec& spec) {
     CalibBoardDetection out;  // 20261031 ZJH 检测结果，缺省为失败
@@ -214,11 +440,13 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
         // 20260913 ZJH 按模块尺寸窗口逐档试，解出 ≥2 个码就停。**不能开一个大范围**：
         // 实测 2–100 在 3648×5472 的真图上一个码都解不出（搜索空间炸了），15–60 立刻解出 13 个
         QVector<Vec2> vecCodeCell, vecCodePx;
+        QVector<double> vecCodeSide;   // 20261107 ZJH T2：每个码的符号边长（px），量码值差 / 格数时估格距用
         for (int nWin = 0; nWin < spec.vecModuleWindows.size(); ++nWin) {  // 20261031 ZJH 按模块尺寸窗口逐档试
             const QPair<int, int>& win = spec.vecModuleWindows[nWin];      // 20261031 ZJH 本档的模块尺寸上下限（像素）
             out.vecCodes.clear();  // 20261031 ZJH 每档重来：清掉上一档的码
             vecCodeCell.clear();   // 20261031 ZJH 清掉上一档的码格坐标
             vecCodePx.clear();     // 20261031 ZJH 清掉上一档的码像素坐标
+            vecCodeSide.clear();   // 20261107 ZJH 清掉上一档的符号边长
             HDataCode2D hoModel;   // 20261031 ZJH DataMatrix 码模型
             HTuple htCreateName, htCreateVal;  // 20261031 ZJH 建模型的参数名与参数值
             htCreateName.Append(HTuple("default_parameters"));  // 20261031 ZJH 用最大识别率的缺省参数组
@@ -248,14 +476,26 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                 for (Hlong k = 0; k < htR.Length(); ++k) { dR += htR[k].D(); dC += htC[k].D(); }  // 20261031 ZJH 累加轮廓点的行列坐标
                 code.dRow = dR / htR.Length();   // 20261031 ZJH 码中心行：轮廓点的平均
                 code.dCol = dC / htR.Length();   // 20261031 ZJH 码中心列：轮廓点的平均
+                // 20261107 ZJH T2：轮廓点不是等距的（符号轮廓是四个角点外加首尾重复点），点平均会偏向重复的那个角——
+                // AlignSim 合成图上实测偏 0.2 格以上，码中心那个格点就被码里的模块角点冒名顶替。改用多边形面积重心（与点的疏密无关），轮廓退化时才用点平均
+                {
+                    double dA2 = 0.0, dSr = 0.0, dSc = 0.0;   // 20261107 ZJH 有向面积 × 2、重心累加
+                    for (Hlong k = 0; k < htR.Length(); ++k) {   // 20261107 ZJH 鞋带公式
+                        const Hlong k1 = (k + 1) % htR.Length();                                  // 20261107 ZJH 下一点（首尾相接）
+                        const double dCross = htC[k].D() * htR[k1].D() - htC[k1].D() * htR[k].D();  // 20261107 ZJH 叉积
+                        dA2 += dCross; dSc += (htC[k].D() + htC[k1].D()) * dCross; dSr += (htR[k].D() + htR[k1].D()) * dCross;
+                    }
+                    if (std::fabs(dA2) > 1.0) { code.dRow = dSr / (3.0 * dA2); code.dCol = dSc / (3.0 * dA2); }   // 20261107 ZJH 面积够才用重心
+                }
                 out.vecCodes.push_back(code);    // 20261031 ZJH 收进结果
-                // 20260913 ZJH 码内容自带单位（如 MM）时那对数字是**毫米**，要先折成「格」才能与棋盘格对齐；
-                // 简式内容本来就是格。折在这一处，下游的吸附、去重、实测格距、物理坐标就只认一个坐标系
-                // 20261029 ZJH 全仓审核 A2-17：折算收进 calibBoardCodeCell（用例同一份）
-                Vec2 cell;   // 20261029 ZJH 这个码的格坐标
-                calibBoardCodeCell(code, spec.dCellPitchMm, &cell.x, &cell.y);   // 20261029 ZJH 码坐标 → 格坐标
-                vecCodeCell.push_back(cell);   // 20261029 ZJH 收进拟映射用的点对
+                // 20261107 ZJH T2：码折成格坐标挪到口径判定之后（带单位的全式码先要判 X,Y 是格还是毫米，见 calibJudgeCodeUnits）
                 vecCodePx.push_back(Vec2{code.dRow, code.dCol});                 // 20261031 ZJH 码中心像素坐标
+                double dArea2 = 0.0;   // 20261107 ZJH 轮廓围成的面积 × 2（鞋带公式）
+                for (Hlong k = 0; k < htR.Length(); ++k) {   // 20261107 ZJH 逐条边
+                    const Hlong k1 = (k + 1) % htR.Length();  // 20261107 ZJH 下一个点（首尾相接）
+                    dArea2 += htC[k].D() * htR[k1].D() - htC[k1].D() * htR[k].D();
+                }
+                vecCodeSide.push_back(std::sqrt(0.5 * std::fabs(dArea2)));   // 20261107 ZJH 符号边长 ≈ 面积开方
             }
             if (out.vecCodes.size() >= 2) { out.nModuleWindowUsed = nWin; break; }  // 20261031 ZJH 本档解出至少两个码：记下档位，不再试
         }
@@ -265,6 +505,54 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                                           "检查码是否在视野内、是否过曝或离焦")
                                .arg(out.vecCodes.size());
             return out;  // 20261031 ZJH 返回失败结果
+        }
+
+        // ---------------- ② 鞍点 → 精度 ----------------
+        // 20261107 ZJH T2：挪到拟板→像素映射之前——码坐标口径要拿这批角点量「码值差 / 格数」，判完才知道码怎么折成格
+        HTuple htRow, htCol;  // 20261031 ZJH 原始角点的行列坐标
+        // HALCON 偏差：SigmaW 只准落在 [2.0, 3.0]、SigmaD 只准落在 [0.6, 1.0]，
+        // 越界报的是「控制参数 3 取值错误」这种看不出是哪一个的错。这里用文档缺省值组合，
+        // 只把两个门槛开成参数（它们才是随现场成像变的）
+        hoImage.PointsSojka(9, 2.5, 0.75, spec.dMinGrad, spec.dMinApparentness, 0.5,
+                            HString("true"), &htRow, &htCol);
+        out.nRawCorners = static_cast<int>(htRow.Length());  // 20261031 ZJH 原始角点数，诊断用
+        if (out.nRawCorners < 4) {  // 20261031 ZJH 角点太少：图不对
+            // 20261031 ZJH 报出角点数，提示离焦、过曝或不是棋盘格
+            out.strError = QCoreApplication::translate("CalibCodedBoard", "只找到 %1 个角点：图可能离焦、过曝，或者根本不是棋盘格")
+                               .arg(out.nRawCorners);
+            return out;             // 20261031 ZJH 返回失败结果
+        }
+
+        // ---------------- ②½ 码坐标口径：X,Y 是格还是毫米（20261107 ZJH T2）----------------
+        // 20261107 ZJH 带单位的全式码有两种口径（现场真板 = 毫米、AlignSim = 格坐标），格距 ≠ 1 时读错整块板按格距倍数缩放而检测照样「成功」。
+        // 判据是几何：码值差与它们之间实测角点格数之比（≈ 1 格坐标、≈ 格距毫米），规则见 calibJudgeCodeUnits
+        CalibCodeUnitsJudgement judge;   // 20261107 ZJH 判定结果（简式码不判：格坐标）
+        judge.eUnits = CalibCodeUnits::Cells;
+        if (out.vecCodes.first().bUnitFromCode) {   // 20261107 ZJH 带单位的全式码才要判
+            QVector<Vec2> vecVal;                   // 20261107 ZJH 码原值
+            for (const CalibBoardCode& c : out.vecCodes) vecVal.push_back(Vec2{c.dCodeX, c.dCodeY});
+            out.dCodeRatio = measureCodeRatio(vecVal, vecCodePx, vecCodeSide, htRow, htCol);   // 20261107 ZJH 量比值
+            const CalibBoardCode& c0 = out.vecCodes.first();   // 20261107 ZJH P 字段（同一块板上各码一样）
+            judge = calibJudgeCodeUnits(true, static_cast<int>(out.vecCodes.size()), out.dCodeRatio, spec.dCellPitchMm, c0.bHasP, c0.dCodeP);
+            if (judge.bReject) {                    // 20261107 ZJH 与填的格距矛盾：拒，说该填多少，不留角点
+                out.dMeasuredPitchMm = judge.dMeasuredPitchMm;
+                out.strError = judge.strReason;
+                return out;                         // 20261107 ZJH 返回失败结果
+            }
+        }
+        out.eCodeUnits = judge.eUnits;              // 20261107 ZJH 按哪种口径读
+        out.bCodeUnitsJudged = judge.bJudged;       // 20261107 ZJH 是不是判出来的
+        // 20261107 ZJH 给单张找板结果的一句：判出来的说依据（含 P 不一致），判不出的说原因；简式码不说
+        if (out.vecCodes.first().bUnitFromCode) out.strNote = judge.strNote.isEmpty() ? judge.strReason : judge.strReason + QCoreApplication::translate("CalibCodedBoard", "；") + judge.strNote;
+        // 20260913 ZJH 码内容自带单位（如 MM）时那对数字是**毫米**，要先折成「格」才能与棋盘格对齐；
+        // 简式内容本来就是格。折在这一处，下游的吸附、去重、实测格距、物理坐标就只认一个坐标系
+        // 20261029 ZJH 全仓审核 A2-17：折算收进 calibBoardCodeCell（用例同一份）
+        // 20261107 ZJH T2：判成格坐标时按「格距 1」折（码值本身就是格），毫米口径照旧除格距
+        const double dCodeDivisor = (out.eCodeUnits == CalibCodeUnits::Cells) ? 1.0 : spec.dCellPitchMm;
+        for (const CalibBoardCode& c : out.vecCodes) {   // 20261107 ZJH 逐码折成格坐标
+            Vec2 cell;   // 20261029 ZJH 这个码的格坐标
+            calibBoardCodeCell(c, dCodeDivisor, &cell.x, &cell.y);   // 20261029 ZJH 码坐标 → 格坐标
+            vecCodeCell.push_back(cell);   // 20261029 ZJH 收进拟映射用的点对
         }
 
         BoardMap mapFwd, mapInv;  // 20261031 ZJH 正向（板到像素）与反向映射
@@ -286,27 +574,61 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
             return out;  // 20261031 ZJH 返回失败结果
         }
 
-        // ---------------- ② 鞍点 → 精度 ----------------
-        HTuple htRow, htCol;  // 20261031 ZJH 原始角点的行列坐标
-        // HALCON 偏差：SigmaW 只准落在 [2.0, 3.0]、SigmaD 只准落在 [0.6, 1.0]，
-        // 越界报的是「控制参数 3 取值错误」这种看不出是哪一个的错。这里用文档缺省值组合，
-        // 只把两个门槛开成参数（它们才是随现场成像变的）
-        hoImage.PointsSojka(9, 2.5, 0.75, spec.dMinGrad, spec.dMinApparentness, 0.5,
-                            HString("true"), &htRow, &htCol);
-        out.nRawCorners = static_cast<int>(htRow.Length());  // 20261031 ZJH 原始角点数，诊断用
-        if (out.nRawCorners < 4) {  // 20261031 ZJH 角点太少：图不对
-            // 20261031 ZJH 报出角点数，提示离焦、过曝或不是棋盘格
-            out.strError = QCoreApplication::translate("CalibCodedBoard", "只找到 %1 个角点：图可能离焦、过曝，或者根本不是棋盘格")
-                               .arg(out.nRawCorners);
-            return out;             // 20261031 ZJH 返回失败结果
-        }
-
         // ---------------- ③ 投回板坐标、吸附到整格，并**迭代重拟** ----------------
         // 20260913 ZJH 起步的映射只由几个码中心拟出来，跨过整幅图就不够准（实测残差 0.119 格 ≈ 6 px，
         // 已经逼近 0.25 格的接受门槛，边缘上随时会错认一格）。认出一批角点之后立刻用它们重拟——
         // 几百个铺满全图的点比四个码中心强得多。迭代两轮即收敛
         double dOffX = 0.0, dOffY = 0.0;
-        for (int nIter = 0; nIter < 3; ++nIter) {  // 20261031 ZJH 最多三轮：吸附、重拟、再吸附
+        // 20261107 ZJH T2 严格档：码坐标口径是几何判出来的板（格距 ≠ 1，AlignSim 那一类）。吸附只看位置，L 形角（板外沿、码块边中点：三白一黑）
+        // 与码里落到格点附近的模块角点（码中心、码块边上那几个格点）也会被收进来，它们的像素位置是偏的（L 形角偏半个像素量级，模块角点偏到 0.2 格），
+        // 进了重拟连映射一起带歪——AlignSim 合成图实测不核验时角点最大偏 17 px、标定重投影 2–3 px。所以每轮重拟前：每个格点只留离预测位置最近的候选，
+        // 再核验这个格点是不是真鞍点（格坐标 ±0.3 格处四个象限对角同色、相邻异色），码中心那个格点直接不要（被码块盖住，不可能有棋盘格角点）。
+        // 格距 1 mm 的现场真板判不出口径，照旧不核验（原有实测用例的点数含这些点；真板也该核验，记为相邻问题）
+        const bool bStrict = out.bCodeUnitsJudged;   // 20261107 ZJH 开不开严格档
+        HImage hoGray;                               // 20261107 ZJH 严格档取样用的单通道图
+        Hlong nImgW = 0, nImgH = 0;                  // 20261107 ZJH 图幅
+        QSet<qint64> setCodeCell;                    // 20261107 ZJH 码中心落在的格点（每轮按偏置重算）
+        double dStrictBlockPx = 0.0;                 // 20261107 ZJH 码块排除半径（px，1.6 格：码块里的模块角点离码中心不到 √2 格）
+        if (bStrict) {
+            hoGray = (hoImage.CountChannels()[0].L() > 1) ? hoImage.AccessChannel(1) : hoImage;   // 20261107 ZJH 多通道取第一通道
+            hoGray.GetImageSize(&nImgW, &nImgH);
+            std::vector<double> vecS(vecCodeSide.cbegin(), vecCodeSide.cend());   // 20261107 ZJH 符号边长
+            std::nth_element(vecS.begin(), vecS.begin() + static_cast<std::ptrdiff_t>(vecS.size() / 2), vecS.end());
+            dStrictBlockPx = 1.6 * vecS[vecS.size() / 2] / kSymbolCells;          // 20261107 ZJH 中位符号边长折成格再乘 1.6
+        }
+        // 20261107 ZJH 一个格点是不是真鞍点：四个象限（左上、右上、左下、右下）取样，对角同色、相邻异色且有对比；取样出图的核验不了，不收——
+        // 强畸变大板实测：贴图边那一圈外推出来的格点（板外留白的外角）取样出图、按「算是」收进来就是一个板外的身份（κ −3500 合成图实测 (−1,−1)）
+        auto fnSaddleCells = [&](const QVector<qint64>& vecKey, const QVector<QPair<int, int>>& vecCell) {
+            QVector<bool> vecOk(vecKey.size(), true);   // 20261107 ZJH 交回值（缺省算是）
+            HTuple htSr, htSc;                          // 20261107 ZJH 取样点
+            QVector<int> vecWhich;                      // 20261107 ZJH 取样点属于第几个格点（四个一组）
+            static const double s_arrQ[4][2] = {{-0.3, -0.3}, {0.3, -0.3}, {-0.3, 0.3}, {0.3, 0.3}};   // 20261107 ZJH 四个象限
+            for (int k = 0; k < vecKey.size(); ++k) {   // 20261107 ZJH 逐个格点
+                if (setCodeCell.contains(vecKey[k])) { vecOk[k] = false; continue; }   // 20261107 ZJH 码中心：不要
+                double arrR[4], arrC[4];   // 20261107 ZJH 四个取样像素
+                bool bIn = true;           // 20261107 ZJH 都在图内
+                for (int q = 0; q < 4 && bIn; ++q) {
+                    if (!mapFwd.toPixel(vecCell[k].first + s_arrQ[q][0], vecCell[k].second + s_arrQ[q][1], &arrR[q], &arrC[q])) bIn = false;
+                    else if (arrR[q] < 0.0 || arrC[q] < 0.0 || arrR[q] > nImgH - 1.0 || arrC[q] > nImgW - 1.0) bIn = false;
+                }
+                if (!bIn) { vecOk[k] = false; continue; }   // 20261107 ZJH 核验不了：不收
+                for (int q = 0; q < 4; ++q) { htSr.Append(HTuple(arrR[q])); htSc.Append(HTuple(arrC[q])); }
+                vecWhich.push_back(k);
+            }
+            if (vecWhich.isEmpty()) return vecOk;   // 20261107 ZJH 没有要取样的
+            const HTuple htG = hoGray.GetGrayvalInterpolated(htSr, htSc, HString("bilinear")).TupleReal();   // 20261107 ZJH 一次取完
+            for (int w = 0; w < vecWhich.size(); ++w) {   // 20261107 ZJH 逐个核验
+                const double g0 = htG[4 * w].D(), g1 = htG[4 * w + 1].D(), g2 = htG[4 * w + 2].D(), g3 = htG[4 * w + 3].D();   // 20261107 ZJH 左上、右上、左下、右下
+                const double dLo = std::min({g0, g1, g2, g3}), dHi = std::max({g0, g1, g2, g3});   // 20261107 ZJH 最暗、最亮
+                const double dMargin = 0.25 * (dHi - dLo);                                         // 20261107 ZJH 对角之间至少拉开这么多
+                const bool bA = std::min(g0, g3) - std::max(g1, g2) > dMargin;   // 20261107 ZJH 左上右下亮、右上左下暗
+                const bool bB = std::min(g1, g2) - std::max(g0, g3) > dMargin;   // 20261107 ZJH 反过来
+                vecOk[vecWhich[w]] = (bA || bB) && dHi - dLo >= kSaddleMinContrast;   // 20261107 ZJH 真鞍点
+            }
+            return vecOk;   // 20261107 ZJH 交回
+        };
+        constexpr int nIterMax = 3;                // 20261107 ZJH 轮数（原写死 3；T2 严格档的多项式重拟也是 3 轮够：κ −6000 的大板实测照样铺满）
+        for (int nIter = 0; nIter < nIterMax; ++nIter) {  // 20261031 ZJH 最多三轮：吸附、重拟、再吸附
             QVector<Vec2> vecBoard;                // 20261031 ZJH 角点映回的板格坐标
             vecBoard.reserve(out.nRawCorners);     // 20261031 ZJH 按上限预留容量，免得边收边扩容
             QVector<int> vecSrc;                   // 20261031 ZJH 对应的原始角点下标
@@ -322,9 +644,20 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
             // 20260913 ZJH 棋盘格角点在板坐标里落在整格点上，但**整不整**取决于码内容标的是
             // 格心还是格角——这一点不猜，从数据里量：看小数部分的**圆均值**聚在 0 还是 0.5。
             // 用圆均值而不是算术平均：后者会被 0 与 1 附近的点撕成 0.5
-            auto fracOffset = [&vecBoard](bool bUseX) {
+            // 20261107 ZJH T2 严格档：圆均值只用码块外的点——码里成百个模块角点落在 0.1 格的模块格上，会把相位拉偏（AlignSim 合成图实测偏 0.18 格，
+            // 离 0.25 格的吸附门槛只差一点，再偏就收不进真角点）
+            std::vector<char> vecUse(static_cast<size_t>(vecBoard.size()), 1);   // 20261107 ZJH 参不参与圆均值
+            if (bStrict) {
+                for (int k = 0; k < vecBoard.size(); ++k) {   // 20261107 ZJH 逐个映回的角点
+                    const double r = htRow[vecSrc[k]].D(), c = htCol[vecSrc[k]].D();   // 20261107 ZJH 它的像素
+                    for (const Vec2& p : vecCodePx) if (std::hypot(p.x - r, p.y - c) < dStrictBlockPx) { vecUse[static_cast<size_t>(k)] = 0; break; }   // 20261107 ZJH 在码块里：不用
+                }
+            }
+            auto fracOffset = [&vecBoard, &vecUse](bool bUseX) {
                 double dSumSin = 0.0, dSumCos = 0.0;  // 20261031 ZJH 小数部分换成角度后的正弦、余弦累加
-                for (const Vec2& b : vecBoard) {      // 20261031 ZJH 逐个映回的角点
+                for (int k = 0; k < vecBoard.size(); ++k) {   // 20261031 ZJH 逐个映回的角点
+                    if (!vecUse[static_cast<size_t>(k)]) continue;   // 20261107 ZJH T2：码块里的不参与
+                    const Vec2& b = vecBoard[k];      // 20261107 ZJH 这个角点
                     const double v = (bUseX ? b.x : b.y) / kGridPeriodCell;  // 20261031 ZJH 取 X 或 Y 的格坐标
                     const double a = 2.0 * kPi * (v - std::floor(v));        // 20261031 ZJH 小数部分换成 0 到 2π 的角度
                     dSumSin += std::sin(a);           // 20261031 ZJH 累加正弦
@@ -340,6 +673,7 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
             QVector<CalibBoardCorner> vecAccept;      // 20261031 ZJH 本轮接受的角点
             QVector<Vec2> vecFitCell, vecFitPx;       // 20261031 ZJH 本轮用于重拟映射的点对
             double dSumSq = 0.0;                      // 20261031 ZJH 吸附残差平方和
+            QVector<double> vecErr;                   // 20261107 ZJH T2：每个候选离整格点多远（严格档按它挑最近的）
             for (int k = 0; k < vecBoard.size(); ++k) {  // 20261031 ZJH 逐个映回的角点
                 const double dGx = (vecBoard[k].x - dOffX) / kGridPeriodCell;  // 20261031 ZJH 去掉偏置后的格坐标 X
                 const double dGy = (vecBoard[k].y - dOffY) / kGridPeriodCell;  // 20261031 ZJH 去掉偏置后的格坐标 Y
@@ -357,15 +691,68 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                 vecFitCell.push_back(Vec2{static_cast<double>(c.nCellX), static_cast<double>(c.nCellY)});  // 20261031 ZJH 重拟用的板格坐标
                 vecFitPx.push_back(Vec2{c.dRow, c.dCol});       // 20261031 ZJH 重拟用的像素坐标
                 dSumSq += dErr * dErr;   // 20261031 ZJH 累加残差平方
+                vecErr.push_back(dErr);  // 20261107 ZJH T2：记下吸附误差
+            }
+            if (bStrict && !vecAccept.isEmpty()) {   // 20261107 ZJH T2 严格档：每个格点留最近的候选，再核验鞍点（见 bStrict 的注释）
+                setCodeCell.clear();                 // 20261107 ZJH 码中心格点按本轮偏置重算
+                for (const Vec2& v : vecCodeCell) {  // 20261107 ZJH 码格坐标（与角点同一套：判过口径、折过格距）
+                    const double dX = v.x - dOffX, dY = v.y - dOffY;   // 20261107 ZJH 去掉格点偏置
+                    if (std::hypot(dX - std::round(dX), dY - std::round(dY)) > 0.3) continue;   // 20261107 ZJH 码中心不在格点上（码标在格心）：没有要剔的
+                    // 20261107 ZJH 码块 2×2 格以码中心为中心：中心与四个边中点不是鞍点（被码块盖住 / 三黑一白），四个块角虽是鞍点，
+                    // 但一个象限就是码块、细化窗口里全是模块边——象限取样落在随机模块上会让 L 形角蒙混过关、细化也会被模块边带偏。周围 3×3 一律不要
+                    const qint64 nX0 = std::llround(std::round(dX) + dOffX), nY0 = std::llround(std::round(dY) + dOffY);   // 20261107 ZJH 码中心那个格点
+                    for (qint64 dy = -1; dy <= 1; ++dy) for (qint64 dx = -1; dx <= 1; ++dx) {
+                        setCodeCell.insert(((nX0 + dx) << 32) ^ static_cast<quint32>(static_cast<qint32>(nY0 + dy)));   // 20261107 ZJH 码块里外这 9 个格点
+                    }
+                }
+                QHash<qint64, int> mapBest;          // 20261107 ZJH 格点 → 离它最近的候选
+                QVector<qint64> vecKey;              // 20261107 ZJH 出现过的格点（保持先后）
+                QVector<QPair<int, int>> vecCell;    // 20261107 ZJH 对应的格坐标
+                for (int k = 0; k < vecAccept.size(); ++k) {   // 20261107 ZJH 逐个候选
+                    const qint64 nKey = (static_cast<qint64>(vecAccept[k].nCellX) << 32) ^ static_cast<quint32>(static_cast<qint32>(vecAccept[k].nCellY));
+                    const auto it = mapBest.find(nKey);
+                    if (it == mapBest.end()) { mapBest.insert(nKey, k); vecKey.push_back(nKey); vecCell.push_back(qMakePair(vecAccept[k].nCellX, vecAccept[k].nCellY)); }
+                    else if (vecErr[k] < vecErr[*it]) *it = k;   // 20261107 ZJH 更近：换它
+                }
+                const QVector<bool> vecOk = fnSaddleCells(vecKey, vecCell);   // 20261107 ZJH 逐格点核验
+                QVector<CalibBoardCorner> vecKeep;   // 20261107 ZJH 留下的
+                vecFitCell.clear(); vecFitPx.clear(); dSumSq = 0.0;   // 20261107 ZJH 重拟点对与残差按留下的重算
+                for (int k = 0; k < vecKey.size(); ++k) {
+                    if (!vecOk[k]) continue;                           // 20261107 ZJH 不是鞍点 / 码中心：不要
+                    const int nIdx = mapBest.value(vecKey[k]);         // 20261107 ZJH 这个格点最近的候选
+                    vecKeep.push_back(vecAccept[nIdx]);
+                    vecFitCell.push_back(Vec2{static_cast<double>(vecAccept[nIdx].nCellX), static_cast<double>(vecAccept[nIdx].nCellY)});
+                    vecFitPx.push_back(Vec2{vecAccept[nIdx].dRow, vecAccept[nIdx].dCol});
+                    dSumSq += vecErr[nIdx] * vecErr[nIdx];
+                }
+                vecAccept = vecKeep;                 // 20261107 ZJH 换成核验后的
             }
             if (vecAccept.isEmpty()) break;                     // 20261031 ZJH 一个都没接受：不再迭代
             out.vecCorners = vecAccept;  // 20261031 ZJH 本轮结果覆盖上一轮
             out.dSnapRmsCell = std::sqrt(dSumSq / vecAccept.size());  // 20261031 ZJH 吸附残差均方根（格）
             // 最后一轮不必再重拟（重拟出来也没人用了）
-            if (nIter + 1 < 3 && vecFitCell.size() >= 4) {
+            if (nIter + 1 < nIterMax && vecFitCell.size() >= 4) {
                 BoardMap f2, i2;  // 20261031 ZJH 重拟出的正反映射
-                if (fitBoardMap(vecFitCell, vecFitPx, &f2, &i2)) { mapFwd = f2; mapInv = i2; }  // 20261031 ZJH 重拟成功才替换原映射
+                // 20261107 ZJH T2：严格档点够（≥ 30）时拟三次多项式扛畸变，不够或拟不成退回投影
+                if (bStrict && fitBoardPoly(vecFitCell, vecFitPx, &f2, &i2)) { mapFwd = f2; mapInv = i2; }
+                else if (fitBoardMap(vecFitCell, vecFitPx, &f2, &i2)) { mapFwd = f2; mapInv = i2; }  // 20261031 ZJH 重拟成功才替换原映射
             }
+        }
+        // 20261107 ZJH T2 严格档：吸附残差太大 = 映射没拟准，有角点认错格的风险——不交半套结果，说清
+        if (bStrict && !out.vecCorners.isEmpty() && out.dSnapRmsCell > kStrictMaxSnapRms) {
+            out.strError = QCoreApplication::translate("CalibCodedBoard", "角点与码定出的格对不齐（吸附残差 %1 格，正常在 0.02 格以内）：码太密或畸变太大，"
+                                                       "码块外剩下的角点不够定格——AlignSim 生成板时把码间距放大到 6 以上再拍")
+                               .arg(out.dSnapRmsCell, 0, 'f', 3);
+            out.vecCorners.clear();   // 20261107 ZJH 不留半套结果
+            return out;               // 20261107 ZJH 返回失败结果
+        }
+        // 20261107 ZJH T2 严格档：认下的角点做亚像素细化（梯度正交法，同棋盘格板）——points_sojka 在合成图上实测中位偏 0.7 px、p90 1 px，
+        // 喂给标定重投影就是像素级；细化后与棋盘格板同一量级。码周围 3×3 格点已剔，细化窗口（0.4 格）碰不到码块
+        if (bStrict && out.vecCorners.size() >= 2) {
+            QVector<QPointF> vecPts;   // 20261107 ZJH 角点（x = 列、y = 行）
+            for (const CalibBoardCorner& c : out.vecCorners) vecPts.push_back(QPointF(c.dCol, c.dRow));
+            calibRefineChessCorners(hoImage, &vecPts);   // 20261107 ZJH 细化
+            for (int k = 0; k < vecPts.size(); ++k) { out.vecCorners[k].dCol = vecPts[k].x(); out.vecCorners[k].dRow = vecPts[k].y(); }   // 20261107 ZJH 写回
         }
         if (out.vecCorners.isEmpty()) {  // 20261031 ZJH 迭代完一个角点都没认出
             // 20261031 ZJH 报出原始角点数与填写的格距，提示多半是格距填错
@@ -409,7 +796,14 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
         // 反过来，简式内容（`"80,10"`）没有单位字段，数字本身就是格，
         // 「一格几毫米」在图里**根本没有答案**——那是板的制造参数，查不了。
         // 这不是偷懒，是信息量的边界；用例 ④ 钉的就是那一档的行为
-        if (!out.vecCodes.isEmpty() && out.vecCodes.first().bUnitFromCode) {
+        // 20261107 ZJH T2：口径是几何判出来的板不跑——码值差 / 格数的比值已经直接量过尺度（这个自检是它的粗版，只认 2 倍 / 0.5 倍）；
+        // 而 AlignSim 那类码块 2×2 格的板码一密（最小码间距 4），码里的模块角点会落满半格格点，自检误报「大了一倍」（实测 38 → 80）
+        if (!out.vecCodes.isEmpty() && out.vecCodes.first().bUnitFromCode && !out.bCodeUnitsJudged) {
+            // 20261107 ZJH 码里 P2 正好等于填的格距时，格距自检拦下的也可能是 AlignSim 的 2 mm 板：拦的话补一句
+            const QString strP2 = judge.bAmbiguousP2
+                                      ? QCoreApplication::translate("CalibCodedBoard", "（码里 P2 也可能是 AlignSim 口径的「格距 2 mm」——那种板与 1 mm 的真板在图上分不出；"
+                                                                    "若手上是 AlignSim 生成的 2 mm 板，换一个格距重新生成）")
+                                      : QString();
             const int nAtFull   = snapCount(mapInv, htRow, htCol, kGridPeriodCell, spec.dSnapToleranceCell);  // 20261031 ZJH 按填写格距吸到的格点数
             const int nAtHalf   = snapCount(mapInv, htRow, htCol, 0.5 * kGridPeriodCell,                      // 20261031 ZJH 网格加密一倍吸到的格点数
                                             0.5 * spec.dSnapToleranceCell);
@@ -428,7 +822,8 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                                               "把格距改成 %5 mm 再试")
                                    .arg(nAtHalf - nAtFull).arg(nAtFull).arg(nAtHalf)
                                    .arg(spec.dCellPitchMm, 0, 'g', 3)
-                                   .arg(out.dMeasuredPitchMm, 0, 'g', 3);
+                                   .arg(out.dMeasuredPitchMm, 0, 'g', 3)
+                               + strP2;   // 20261107 ZJH T2：P2 两义时补一句
                 out.vecCorners.clear();   // 不留半套结果：这些角点的物理坐标是错的
                 return out;               // 20261031 ZJH 返回失败结果
             }
@@ -444,7 +839,8 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                                               "把格距改成 %4 mm 再试")
                                    .arg(nAtDouble).arg(nAtFull)
                                    .arg(spec.dCellPitchMm, 0, 'g', 3)
-                                   .arg(out.dMeasuredPitchMm, 0, 'g', 3);
+                                   .arg(out.dMeasuredPitchMm, 0, 'g', 3)
+                               + strP2;   // 20261107 ZJH T2：P2 两义时补一句
                 out.vecCorners.clear();  // 20261031 ZJH 不留半套结果
                 return out;              // 20261031 ZJH 返回失败结果
             }
@@ -476,6 +872,7 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                                .arg(out.nSnapAtFullPeriod).arg(out.nSnapAtHalfPeriod)
                                .arg(out.nSnapAtDoublePeriod);
         }
+        if (!out.strNote.isEmpty()) out.strHint += QCoreApplication::translate("CalibCodedBoard", "；") + out.strNote;   // 20261107 ZJH T2：码坐标口径的那一句也进诊断
         return out;  // 20261031 ZJH 返回成功结果
     } catch (HException& e) {  // 20261031 ZJH HALCON 运算抛了异常
         out.strError = QCoreApplication::translate("CalibCodedBoard", "编码板检测失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));  // 20261031 ZJH 报出 HALCON 原文

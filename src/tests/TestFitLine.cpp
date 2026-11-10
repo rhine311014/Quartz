@@ -599,3 +599,62 @@ TEST_CASE("拟合直线 A5-规定1: 关掉「输出幅值曲线」后单跑，�
     CHECK(table.scalar("拟合线.profile").isEmpty());                           // 20261029 ZJH 早退也不留剖面
     CHECK(table.scalar("拟合线.edgePos").isEmpty());                           // 20261029 ZJH 也不留边候选
 }
+
+// 20261110 ZJH 用户 11-10「找到的线要能选择显示拟合点，显示直线还是线段」：两项只改叠加怎么画，结果字段不变
+TEST_CASE("FitLine display 11-10: fit points drawn as crosses (can be turned off); the line is drawn as a segment or extended to the image border") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadFitLine(registry);
+    REQUIRE(pTool);
+    // 20261110 ZJH 跑一次，交回叠加与两端点
+    const auto fnRun = [&pTool](const ParamSet& psExtra, QVector<OverlayItem>* pOv, double* pC1, double* pC2) {
+        ParamSet ps = psExtra;
+        ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+        QString strErr;
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        ResultTable table;
+        table.setImage("图像源", "image", edgeImage(100.0));
+        RunContext rc; rc.pTable = &table;
+        ToolContext ctx(rc); ctx.strNode = "拟合线";
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        *pOv = overlaysFromList(table.scalar(QStringLiteral("拟合线.") + QLatin1String(kFieldOverlay)));
+        *pC1 = table.scalar("拟合线.col1").value(0).toDouble();
+        *pC2 = table.scalar("拟合线.col2").value(0).toDouble();
+    };
+    // 20261110 ZJH 数：两点的折线（拟合线）、五点的折线（一个量测点一个叉）、框
+    const auto fnCount = [](const QVector<OverlayItem>& ov, int nPts) {
+        int n = 0;
+        for (const OverlayItem& it : ov) n += it.kind == OverlayKind::Polyline && it.pts.size() == nPts ? 1 : 0;
+        return n;
+    };
+    QVector<OverlayItem> ov;
+    double dC1 = 0.0, dC2 = 0.0;
+    // ① 缺省：画点（每个量测点一个叉，缺省 30 个量测区、干净的边全量到）、画线段（两端点就是结果字段）
+    fnRun(ParamSet(), &ov, &dC1, &dC2);
+    CHECK(fnCount(ov, 5) >= 20);
+    REQUIRE(fnCount(ov, 2) == 1);
+    for (const OverlayItem& it : ov) {
+        if (it.kind != OverlayKind::Polyline || it.pts.size() != 2) continue;
+        CHECK(std::min(it.pts[0].x(), it.pts[1].x()) == doctest::Approx(std::min(dC1, dC2)).epsilon(1e-9));
+        CHECK(std::max(it.pts[0].x(), it.pts[1].x()) == doctest::Approx(std::max(dC1, dC2)).epsilon(1e-9));
+        CHECK(it.color == OverlayColor::Ok);   // 20261110 ZJH 叉是五点折线：不会被当成拟合线上色；拟合线照旧按判定上色
+    }
+    const double dSegC1 = dC1, dSegC2 = dC2;
+    // ② 关掉点：一个叉都不画，线照画
+    ParamSet psNo; psNo.set("showPoints", false);
+    fnRun(psNo, &ov, &dC1, &dC2);
+    CHECK(fnCount(ov, 5) == 0);
+    CHECK(fnCount(ov, 2) == 1);
+    // ③ 画成直线：两端到图框（200 宽：列 0 与 199），结果字段还是那两个端点
+    ParamSet psLine; psLine.set("lineDisplay", QStringLiteral("line"));
+    fnRun(psLine, &ov, &dC1, &dC2);
+    CHECK(dC1 == doctest::Approx(dSegC1).epsilon(1e-9));
+    CHECK(dC2 == doctest::Approx(dSegC2).epsilon(1e-9));
+    REQUIRE(fnCount(ov, 2) == 1);
+    for (const OverlayItem& it : ov) {
+        if (it.kind != OverlayKind::Polyline || it.pts.size() != 2) continue;
+        CHECK(std::min(it.pts[0].x(), it.pts[1].x()) == doctest::Approx(0.0).epsilon(1e-9));
+        CHECK(std::max(it.pts[0].x(), it.pts[1].x()) == doctest::Approx(199.0).epsilon(1e-9));
+        CHECK(std::abs(it.pts[0].y() - 100.0) < 1.0);
+        CHECK(std::abs(it.pts[1].y() - 100.0) < 1.0);
+    }
+}

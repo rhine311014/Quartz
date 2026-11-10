@@ -4,6 +4,7 @@
 #include "BaseTransform.h"
 #include <QMetaType>
 #include <QPointF>
+#include <algorithm>   // 20261110 ZJH std::max / std::min（画直线时夹到图框）
 #include <cmath>
 #include <limits>
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
@@ -159,6 +160,25 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 dLength = std::hypot(dR2 - dR1, dC2 - dC1);          // 20261031 ZJH 拟合线段长度
                 abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline;  // 20261031 ZJH 叠加：拟合出的线段
                 seg.pts = {QPointF(dC1, dR1), QPointF(dC2, dR2)};    // 20261031 ZJH 两端点（列为 x、行为 y）
+                // 20261110 ZJH 用户 11-10「显示直线还是线段」：选了直线就沿方向延长到图框（只改画法，row1 / col1 … 结果字段照旧是两端点）
+                if (m_params.drawFullLine()) {
+                    const double dDx = dC2 - dC1, dDy = dR2 - dR1;   // 方向（列、行）
+                    double dT0 = -1e18, dT1 = 1e18;                  // 参数区间：点 = 起点 + t × 方向，落在图框里的那一段
+                    bool bHit = std::hypot(dDx, dDy) > 1e-9;         // 两端点重合：没有方向，照线段画
+                    // 逐轴夹（Liang–Barsky）：p = 起点坐标、d = 方向分量、[0, dMax] = 这一轴的图框
+                    const auto fnClip = [&dT0, &dT1, &bHit](double p, double d, double dMax) {
+                        if (std::abs(d) < 1e-12) {           // 平行于这一轴的边：起点在框外就整条不进框
+                            if (p < 0.0 || p > dMax) bHit = false;
+                            return;
+                        }
+                        const double dA = (0.0 - p) / d, dB = (dMax - p) / d;   // 进 / 出这一轴两条边的参数
+                        dT0 = std::max(dT0, std::min(dA, dB));
+                        dT1 = std::min(dT1, std::max(dA, dB));
+                    };
+                    fnClip(dC1, dDx, dWidth - 1.0);    // 列方向
+                    fnClip(dR1, dDy, dHeight - 1.0);   // 行方向
+                    if (bHit && dT0 < dT1) seg.pts = {QPointF(dC1 + dT0 * dDx, dR1 + dT0 * dDy), QPointF(dC1 + dT1 * dDx, dR1 + dT1 * dDy)};
+                }
                 ov.push_back(seg);                                   // 颜色在判定算出后再定，见下
                 // 20260905 ZJH 量测点折线（青）：现场看得出哪一段没量到，照找圆 FindCircleTool::run 里量测点折线那段
                 // ================= 20260922 ZJH 幅值曲线（用户 09-22 点名要的那张图）=================
@@ -311,7 +331,17 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
                 // 20261012 ZJH Q6-T5：两点恒共线、残差恒 0（报出去会被读成「零噪声」），至少三个内点才给数。
                 // 去掉均值再求均方根：拟合线若因稳健加权没穿过点的重心，那段整体偏移是拟合口径，不是边的抖动
                 if (bInliers && nResid >= 3) dRms = std::sqrt(dM2 / static_cast<double>(nResid));
-                if (pts.pts.size() >= 2) ov.push_back(pts);  // 20261031 ZJH 至少两点才画折线
+                // 20261110 ZJH 用户 11-10「要能选择显示拟合点」：原来把全部量测点连成一条折线（看不出一个个点），改成每点一个小叉；关了不画。
+                // 一个叉是一条 5 点折线（不能是两点：两点的折线下面会被当成拟合线段按判定上色）；叉的大小按图的短边取，大图上也看得见
+                if (m_params.showPoints()) {
+                    const double dS = std::max(2.0, std::min(dWidth, dHeight) / 400.0);   // 叉的半边长（像素）
+                    for (const QPointF& pt : pts.pts) {
+                        abi::OverlayItem cross; cross.kind = abi::OverlayKind::Polyline; cross.color = abi::OverlayColor::Info;
+                        cross.pts = {QPointF(pt.x() - dS, pt.y() - dS), QPointF(pt.x() + dS, pt.y() + dS), pt,
+                                     QPointF(pt.x() - dS, pt.y() + dS), QPointF(pt.x() + dS, pt.y() - dS)};
+                        ov.push_back(cross);
+                    }
+                }
             } else {  // 20261031 ZJH 拟合失败（分数或点数不够）
                 // 20261031 ZJH 记下原因（带当前分数下限），读数留 NaN，后面判不合格
                 ctx.strError = QCoreApplication::translate("FitLineTool", "直线拟合失败（minScore=%1）").arg(m_params.minScore());

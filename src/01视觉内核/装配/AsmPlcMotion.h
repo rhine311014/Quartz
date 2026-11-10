@@ -6,6 +6,7 @@
 // 20261011 ZJH Q4-T3 实轴 3 / 4 根：前三根照旧占 X / Y / D 的字；第 4 根（四轴 UVW）当前值 B+48..49、下发目标 B+52..53（扩展字，裁定 Q4-R8）
 // 只认 vision::IWordIo（字读写接口，01 不含 04）；接到通信通道的适配器在组合根
 #include "AsmMotion.h"
+#include "AsmPlcCodec.h"   // 20261106 ZJH 现场简化 P4：kPlcIntExpDefault
 #include "IWordIo.h"
 
 namespace quartz::assembly {
@@ -19,6 +20,8 @@ public:
     AsmPlcMotion(vision::IWordIo* pIo, int nBase, int nPollMs, int nAxes, align::StageKind eKind);
     // 20261014 ZJH 三轴 XYθ（3 根实轴 = X / Y / D）
     explicit AsmPlcMotion(vision::IWordIo* pIo, int nBase, int nPollMs = 10);
+    // 20261106 ZJH 现场简化 P4：整数倍率 ×10^n 的 n（AsmPlcDef::nIntExp；缺省 3）。组合根建好就设、在用之前（不加锁）
+    void setIntExp(int nExp) { m_nIntExp = nExp; }
 
     // ---- IAsmMotion（XYθ：3 根实轴 = X / Y / D；四轴或接的不是 XYθ（20261014 ZJH Q11a-T1）时拒——要经平台换算） ----
     bool moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
@@ -43,6 +46,7 @@ private:
     int               m_nPollMs;  // 轮询周期
     int               m_nAxes;    // 20261011 ZJH Q4-T3 实轴根数（3 或 4）
     align::StageKind  m_eKind;    // 20261014 ZJH Q11a-T1 接的构型（XYθ 才能当虚拟接口用）
+    int               m_nIntExp = kPlcIntExpDefault;   // 20261106 ZJH 现场简化 P4：整数倍率指数
 };
 
 }   // namespace quartz::assembly

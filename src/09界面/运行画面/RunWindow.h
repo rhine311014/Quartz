@@ -105,6 +105,11 @@ class TemplateStatusService;  // 20261015 ZJH Q12c-T3：模板状态服务（后
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;          // 20261031 ZJH 前向声明：SPC 页签面板
+class CpkStore;          // 20261109 ZJH CPK 统计 P1：数据层
+class CpkPanel;          // 20261109 ZJH CPK 统计 P1：右栏页签「CPK」
+class CpkSettingsPanel;  // 20261109 ZJH CPK 统计 P1：调机态判定页下面的 CPK 设置
+class CpkStatsPage;      // 20261109 ZJH CPK 统计 P3：独立统计页
+struct CpkSeenItem;      // 20261109 ZJH CPK 统计 P2：设置页「添加」下拉的候选（CpkStats.h）
 class LimitSheetPanel;   // 20260925 ZJH B8：「④ 判定」上下限总表，只在 .cpp 里 new
 
 // 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格（每工位一格，格内各有一个
@@ -195,7 +200,10 @@ public:
     // 20261025 ZJH P2-b2：本窗口还给会话挂「写回过盘上文件之后」（重扫方案库），其余钩子在组合根与编辑器
     void setUndoSession(UndoSession* pSession);
     UndoSession* undoSession() const { return m_pUndoSession; }  // 20261031 ZJH 当前挂着的撤销会话（没有 = 空）
-    bool undoGate(QString* pWhy) const;              // 20261025 ZJH 窗口这一侧此刻能不能撤：只在调机态（P2b-5）
+    // 20261025 ZJH 窗口这一侧此刻能不能撤：只在调机态（P2b-5）。
+    // 20261109 ZJH CPK 统计 P3：生产态统计页开着、要撤 / 重做的那一步只差 CPK 两键、有「改参数」权限时也放行，*pCpkOnly = 真——
+    // 那一步撤销走热换（applyCpkStep），不重装、不碰产线，组合根的闸见它为真就不再核产线闸（受控没接管、产线忙）
+    bool undoGate(QString* pWhy, bool* pCpkOnly = nullptr) const;
     // 20261025 ZJH 顶栏按钮与快捷键同一条路，结果写底栏；P2-b3：交回同一句（设备窗口里按 Ctrl+Z 在它自己的页脚也说），*pOk = 撤成了、没有告警
     QString undoRedo(bool bUndo, bool* pOk = nullptr);
     // 20261025 ZJH 已写进方案的改动事后登记成一步（判定总表、上下限框、开放参数控件；没有会话、生产态不做事）；strMergeKey 见 UndoSession::recordApplied
@@ -204,6 +212,11 @@ public:
     // 先核栈外写入、交回改前；不登记时交回空），做完 undoStepEnd（改前空 = 不登记；方案没变不压；记上了底栏带「撤销这一步」）
     QByteArray undoStepBegin();
     void undoStepEnd(const QString& strText, const QByteArray& baBefore, bool bHint = true);   // 20261025 ZJH 评审：bHint 假 = 不挂底栏提示（调用方自己有提示）
+    // 20261107 ZJH 对位 ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」；组合根接给六步页的钩子 fnCreatePlcChannel）：开编辑器里检测输出页同一个框、
+    // 同一套校验 → 取改前 → 通道加进方案 comm 段 → fnUse(新通道名) 把它用上（六步页切触发 / 运动、整份重装）→ 两件登记成一步撤销（一个快照步：
+    // 撤销连 comm 段带工位定义一起换回去、重装）。fnUse 交回假：comm 段放回、不登记，*pWhy 说原因。取消交回假、*pWhy 空、什么都不动；
+    // 成了 *pName = 新通道名、*pSummary = 一句话（「Modbus TCP 192.168.0.10:502」）
+    bool createPlcChannelThen(const std::function<bool(const QString& strName, QString* pWhy)>& fnUse, QString* pName, QString* pSummary, QString* pWhy);
     // 20261025 ZJH P2-b5a：包过撤销的那一份（用例经它调）——别再回灌给 setAssemblyHooks（会再包一层、一下登记两步）
     const AssemblyHooks& assemblyHooks() const { return m_asmHooks; }
     // 20261025 ZJH P2-b5c：这一次装配标定发出去之前叫——取一份标定文件与引擎变量，轮询到这个工位下一次标定完成再登记一步（调机态才登记；
@@ -331,6 +344,27 @@ public:
     // 只读访问器，不改任何状态；帧是 shared_ptr，取出来的这一份会多钉住一块池块一会儿（设置窗口深拷贝后即释放）
     abi::FramePtr currentFrame(const QString& strStation) const;
     SpcStore* spcStore() { return m_pSpcStore; }   // 20260913 ZJH main.cpp 用它把桥的 recordReady 接过来
+    // ---- 20261109 ZJH CPK 统计 P1（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md）----
+    CpkStore* cpkStore() { return m_pCpkStore; }                        // 20261109 ZJH main.cpp 接桥的 recordReady、注入读库函数；用例喂件
+    CpkPanel* cpkPanel() const { return m_pCpkPanel; }                  // 20261109 ZJH 右栏页签「CPK」（用例读行）
+    CpkSettingsPanel* cpkSettingsPanel() const { return m_pCpkSettings; }   // 20261109 ZJH 调机态判定页下面的 CPK 设置（用例改规格）
+    // 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置（同一个类的另一个实例，挂在对位六步页「④ 闭环试对」页底；没接六步页时藏在中央区）
+    CpkSettingsPanel* cpkSettingsPanelAsm() const { return m_pCpkSettingsAsm; }
+    // 20261109 ZJH CPK 统计 P2：这个工位可加的取值（设置页「添加」下拉）——见过的检查项（数据层的 + 最近一次的）、对位工位的对位结果键、
+    // 流程里各节点的数值输出（按注册表的输出规格：单值的数，不含 ok / err）
+    QVector<CpkSeenItem> cpkCandidates(const QString& strStation) const;
+    // 20261109 ZJH 页签「设置…」：进调机态（闸门框）→ 工作台 → 这个工位 →「判定」页、展开 CPK 统计项；
+    // P2：对位工位 → 六步页「④ 闭环试对」、展开页底的 CPK 统计项；没接编辑器 / 六步页时底栏说去哪
+    // 20261109 ZJH P3（设计「P3 定」）：改成开统计页、选这个工位、展开页上的 CPK 统计项——不过进调机的闸、不切态（生产态看着数就能填规格）；
+    // 判定页底、④ 页底那两块照旧留着（调机流程里顺手），三处改的是同一份数据
+    void openCpkSettings(const QString& strStation);
+    // ---- 20261109 ZJH CPK 统计 P3：独立统计页（设计「P3 定」）----
+    // 开统计页：两态都能开（同系统设置页：盖住面板区、只藏不换父，「返回」回原来的画面），不过权限闸（看数谁都能看；改规格要「改参数」，设置块按权限只读）。
+    // strStation 空 = 留着页上原来选的工位；bExpandSettings 真 = 展开页上的 CPK 统计项（页签「设置…」）
+    void openCpkStatsPage(const QString& strStation = QString(), bool bExpandSettings = false);
+    void closeCpkStatsPage();                                       // 20261109 ZJH 收起统计页，露回原来的画面
+    bool cpkStatsPageOpen() const { return m_bStatsOpen; }          // 20261109 ZJH 用例：统计页此刻开着没有
+    CpkStatsPage* cpkStatsPage() const { return m_pCpkStatsPage; }  // 20261109 ZJH 用例：统计页（读表、改筛选、改规格）
 
 signals:
     // 20260907 ZJH TopBar::editFlowClicked 原样转发：窗口自己不认识"流程编辑器"是什么（那是 U1-b 的活），
@@ -401,6 +435,10 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     TemplateStatusPanel* templateStatusPanel() const { return m_pTplStatus; }   // 20261011 ZJH 模板状态面板（同上）
     SideTabsPanel* sideTabsPanel() const { return m_pSideTabs; }   // 20261022 ZJH 界面 P1-b：右栏页签（用例看页、当前页）
     QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）；20261026 ZJH P2-e2：交的是格子键（多相机工位的副格「工位 · 相机」也在）
+    // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：生产网格此刻每一格标题条上那句（网格顺序、跨页全部，与 gridStations 一一对应）——
+    // 直接从格子上读（单相机工位「工位 · 触发」、多相机副格「工位 · 相机 · 触发」、装配合格格「装配 · 相机 · 几个位置 · 触发」或来帧后那一句），
+    // 不另算一套。组合根打开「界面」设计页时交给工位画面骨架画抬头（格数、标题照生产）
+    QStringList gridTileTitles() const;
     // 20261015 ZJH Q12c-T3 模板状态的快照来源（组合根给：templateStatusSnapshot(方案, 注册表, recipes)；只读方案、不碰盘；20261102 ZJH 删 BV：末尾的品种参数 -1 去掉了）。
     // 第一次调时建模板状态服务（本窗口作父）接给两块面板（看板「当前品种的模板」与模板状态面板共用一份），读盘挪到服务的后台线程；
     // 再调 = 换来源（作废在读的那次）。取代原来的 setTemplateStatusFn（在界面线程读版本库）
@@ -1098,6 +1136,31 @@ private:
     // **不是** onFlushed（那条每工位只留最新一条、100 ms 一次，会丢件）
     SpcStore* m_pSpcStore = nullptr;
     SpcPanel* m_pSpcPanel = nullptr;       // 20261031 ZJH SPC 页签面板
+    // 20261109 ZJH CPK 统计 P1：数据层（接桥的 recordReady，同 SPC）、右栏页签「CPK」（布局面板 cpk，认 m_pPanelHost 作父）、
+    // 调机态判定页下面的 CPK 设置（接了编辑器后进判定步骤页；没接时藏在中央区）
+    CpkStore* m_pCpkStore = nullptr;
+    CpkPanel* m_pCpkPanel = nullptr;               // 20261109 ZJH 右栏页签「CPK」
+    CpkSettingsPanel* m_pCpkSettings = nullptr;    // 20261109 ZJH CPK 设置
+    CpkSettingsPanel* m_pCpkSettingsAsm = nullptr; // 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置（六步页 ④ 页底）
+    UndoSession* m_pCpkHookedFor = nullptr;        // 20261109 ZJH CPK 的撤销还原监听挂在哪个会话上（同一个只挂一次）
+    // 20261109 ZJH CPK 统计 P3：独立统计页（与系统设置页并排在中央布局里、缺省藏着；开着时面板区藏起、它吃那份伸缩空间）
+    CpkStatsPage* m_pCpkStatsPage = nullptr;
+    bool m_bStatsOpen = false;                     // 20261109 ZJH 统计页此刻开着
+    int m_nUndoDir = 0;                            // 20261109 ZJH 正在撤（+1）/ 重做（-1）/ 不在（0）：撤销闸据此看要撤的是哪一步（生产态只放行 CPK 步）
+    // 20261109 ZJH CPK 统计 P2：一块 CPK 设置接上本窗口的提交与候选（三块共用一套：权限、撤销登记、通知页签同一条路）。
+    // P3：bStatsPage = 统计页那一块——生产态也登记撤销（见 commitCpkStep）
+    void wireCpkSettings(CpkSettingsPanel* pPanel, bool bStatsPage = false);
+    // 20261109 ZJH CPK 统计 P2：一块 CPK 设置跟着这个工位（同一个不重填）、按「改参数」权限设只读
+    void syncCpkSettingsStation(CpkSettingsPanel* pPanel, const QString& strStation);
+    // 20261109 ZJH 方案里的统计项 / 规格变了（设置页改了、撤销、换配方、别处改参数之后）：数据层与设置页按方案重读
+    void syncCpk();
+    // 20261109 ZJH 设置页的一步：权限 → 核对栈外写入 → 写 → 登记撤销（调机态）→ 重读；交回写成没有。
+    // P3：bStatsPage 真（统计页那一块）时生产态也登记——先核栈外写入（PLC / 远程写过就清栈，同进调机态那一次核对，只是提前），
+    // 改前 = 写之前那一刻认得的方案，这一步只含这一格的 CPK 改动；不认编辑器的工位（撤它不切工位）
+    bool commitCpkStep(const QString& strText, const QString& strMergeKey, const std::function<bool(QString*)>& fnWrite, QString* pWhy, bool bStatsPage = false);
+    bool cpkOnlyNextStep(bool bUndo) const;        // 20261109 ZJH P3：要撤（真）/ 重做（假）的那一步是不是只差 CPK 两键的快照步
+    void applyCpkShifts();                         // 20261109 ZJH P3：按系统页的班次设置（AppSettings）给页签数据层与统计页
+    void refreshStatsUndo();                       // 20261109 ZJH P3：统计页的撤销 / 重做两颗钮按会话与态摆（生产态才露）
     AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）

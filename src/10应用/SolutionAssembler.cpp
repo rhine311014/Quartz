@@ -428,7 +428,10 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 pRunner->setTriggerFn([pClockRaw] { return pClockRaw->tick(); });  // 20261031 ZJH 触发函数改成推节拍器出一帧
             }
             m_mapClocks[def.strName] = std::move(pClock);                     // 20261031 ZJH 节拍器归本表持有
-            if (m_pPersist) m_pPersist->noteStation(def.strName, true, {});   // 20260927 ZJH ① 文件来源：图进 images_replay、行里 origin=file
+            // 20260927 ZJH ① 文件来源：图进 images_replay、行里 origin=file。
+            // 20261109 ZJH CPK 统计 P3（设计「P3 定」origin）：装配节拍来源（对位工位）这里先按文件来源登记，AssemblyAssembler::build 再按它拍照位置用的相机补登
+            //（本装配器不认识装配定义：本文件还编进 quartz_host，那里不链装配库）
+            if (m_pPersist) m_pPersist->noteStation(def.strName, true, {});   // 20261109 ZJH 先登文件来源（对位工位由组合根补登，见上）
             pRunner->setCommAccess(makeStationComm(pRunner.get()));   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入（20261011 ZJH Q2d：包了一层，加触发工位）
             m_vecRunners.push_back(std::move(pRunner));               // 20261031 ZJH 收进工位表
             continue;   // 20260909 ZJH 整段相机装配跳过；节拍器的启动在 startAll()（build() 只组装，不起任何线程）
@@ -815,6 +818,16 @@ void SolutionAssembler::bindSolution(Solution& solution) {
         StationRunner* pRunner = runner(strStation);   // 20261015 ZJH 本机的运行实例
         if (pRunner) pRunner->setExposedResults(vecResults);   // 20261015 ZJH 锁内换，下一轮用；本机不跑它（远程工位、没装配）不是错误
         if (m_fnExposesListener) m_fnExposesListener();   // 20261015 ZJH Q13d-T4：组合根重算结果区清单
+    });
+    // 20261109 ZJH CPK 统计 P2（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §4「P2 定」）：统计项改了（设置页加 / 删工具字段、撤 / 重做）→
+    // 按此刻的方案热换这个工位运行器的「选中组」（只存被选进统计项的工具字段；整份快照原子换，不重装，下一件生效）。
+    // 只认绑定的这一份方案（按对象地址比，不解引用存下的指针）：方案拷贝时回调跟着拷，在副本上试改不会经这条路动运行器
+    const vision::Solution* pBound = &solution;   // 20261109 ZJH 绑定的方案（只拿来比地址）
+    solution.setCpkItemsChanged([this, pBound](const vision::Solution& sol, const QString& strStation) {
+        if (&sol != pBound) return;                              // 20261109 ZJH 副本发的：不管
+        StationRunner* pRunner = runner(strStation);             // 20261109 ZJH 本机的运行实例
+        const vision::StationDef* pSt = sol.station(strStation);   // 20261109 ZJH 此刻方案里的这个工位
+        if (pRunner && pSt) pRunner->setSelectedRecordValues(vision::cpkFieldValueSpecs(*pSt));   // 20261109 ZJH 本机不跑它 / 工位没了：不是错误
     });
 }
 

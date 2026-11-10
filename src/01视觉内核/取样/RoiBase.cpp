@@ -2,6 +2,7 @@
 #include "RoiBase.h"
 
 #include "BaseTransform.h"   // 20261026 ZJH transformBasePoint / rotationOfBase / lengthScaleOfBase / radiusScaleOfBase（与工具运行时同一套）
+#include "ModelBox.h"        // 20261109 ZJH R1：rect2 规格配老四键值时换成同一个框、转角 0
 
 #include <algorithm>
 #include <cmath>
@@ -55,7 +56,9 @@ bool roiBaseShapeKnown(const QString& strShape) {
 }
 
 // 20261031 ZJH 参考系里的 ROI 按基准摆到这一帧图上，供界面显示
-RoiShown roiFromBase(const QString& strShape, const QVariantMap& roiRef, const HalconCpp::HHomMat2D& hoBase) {
+RoiShown roiFromBase(const QString& strShape, const QVariantMap& roiRefIn, const HalconCpp::HHomMat2D& hoBase) {
+    // 20261109 ZJH R1：rect2 规格配老四键值（匹配模型框的老配方）——按同一个框、转角 0 摆（ModelBox.h 口径）；别的原样
+    const QVariantMap roiRef = (strShape == QStringLiteral("rect2")) ? abi::modelBoxAsRect2(roiRefIn) : roiRefIn;
     RoiShown out{strShape, roiRef};   // 20261026 ZJH 缺省原样（没认得的形状）
     if (strShape == QStringLiteral("rect2")) {   // 20261026 ZJH 转框：中心变换、方向加旋转、长宽按参考系方向缩放（同 CaliperTool / placeShapeRoi）
         const double dPhi = roiRef.value(QStringLiteral("phi")).toDouble();   // 20261026 ZJH 参考系里的方向

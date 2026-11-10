@@ -31,6 +31,7 @@ struct TemplateEffect {
     QString strInfo;               // 版本 / 点数 / 金字塔 / 耗时
     bool    bWorse = false;        // 20261026 ZJH P2-t3：线上这一版是「变差也照用」换上的（标红）
     QString strWorse;              // 20261026 ZJH P2-t3：差在哪（结论后面接着写）
+    bool    bMultiMatch = false;   // 20261106 ZJH 现场简化 P1b：图上还有别处也过门限（结论接一句提醒、标警告色）
 };
 
 // 20261026 ZJH 算效果条。dMinScore 是评估结果没带门限时的后备；dAngleStartDeg / dAngleExtentDeg 是查找期角度窗（度；NaN = 没有角度窗）；
@@ -40,6 +41,8 @@ TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, doubl
 
 // 20261026 ZJH P2-t3：线上这一版是变差也照用换上的——标红、结论后接「比调之前差：…」（strWorse 空 = 不差）
 void markEffectWorse(TemplateEffect* pE, const QString& strWorse);
+// 20261106 ZJH 现场简化 P1b：图上还有别处也过门限（vecScores 是那几处的分数；空 = 没有）——标 bMultiMatch、结论后接一句提醒
+void markEffectMulti(TemplateEffect* pE, const QVector<double>& vecScores);
 
 // 20261026 ZJH 角度在刻度上的位置（0 = 左端 −半宽，1 = 右端 +半宽；钳进 [0, 1]）
 double effectAngleFrac(const TemplateEffect& e, double dDeg);

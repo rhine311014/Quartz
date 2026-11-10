@@ -43,6 +43,22 @@ void Watchdog::unregisterWorker(const QString& strName) {
 }
 
 // 20261031 ZJH 报一次心跳：从 Warn 或 Alarm 回来时记日志并回调 Ok
+namespace {
+thread_local QString t_strCurrentWorker;   // 20261106 ZJH 现场简化 P4：本线程登记的工作名（空 = 不是登记过的工作线程）
+}
+
+// 20261106 ZJH 现场简化 P4：记下本线程的工作名（见头文件）
+void Watchdog::setCurrentThreadWorker(const QString& strName) { t_strCurrentWorker = strName; }
+
+// 20261106 ZJH 现场简化 P4：本线程的工作名（见头文件）
+QString Watchdog::currentThreadWorker() { return t_strCurrentWorker; }
+
+// 20261106 ZJH 现场简化 P4：按本线程的工作名喂一下（没记名字：什么都不做）
+void Watchdog::beatCurrentThread() {
+    if (t_strCurrentWorker.isEmpty()) return;   // 20261106 ZJH 不是登记过的工作线程
+    beat(t_strCurrentWorker);                   // 20261106 ZJH 同普通心跳（没登记的名字照旧忽略）
+}
+
 void Watchdog::beat(const QString& strName) {
     Callback cb;  // 20261031 ZJH 锁内拷出的回调，锁外调
     State oldState = State::Ok;  // 20261031 ZJH 恢复之前的状态，日志用

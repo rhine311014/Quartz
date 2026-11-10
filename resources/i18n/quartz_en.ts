@@ -780,10 +780,6 @@
             <translation>%1 comes in %2</translation>
         </message>
         <message>
-            <source>方案里还没有通信通道：先在方案的通信段（comm）里配一个 PLC 通道</source>
-            <translation>The solution has no comm channel yet: add a PLC channel to the solution's comm section first</translation>
-        </message>
-        <message>
             <source>方案里还没有文本通道：先在方案的通信段（comm）里配一条 protocol.type = text 的通道（连机械手控制器）</source>
             <translation>The solution has no text channel yet: first add a channel with protocol.type = text in the solution's communication section (comm), connected to the robot controller</translation>
         </message>
@@ -870,6 +866,66 @@
         <message>
             <source>只拾取</source>
             <translation>Pick only</translation>
+        </message>
+        <message>
+            <source>方案里还没有 PLC 通道：选下拉末尾的「新建 PLC 通道…」建一条</source>
+            <translation>No PLC channel in the solution yet: pick “New PLC channel…” at the end of the dropdown to create one</translation>
+        </message>
+        <message>
+            <source>对基准</source>
+            <translation>To a reference</translation>
+        </message>
+        <message>
+            <source>对治具上的固定 Mark</source>
+            <translation>To fixed Marks on the fixture</translation>
+        </message>
+        <message>
+            <source>对另一件</source>
+            <translation>To another part</translation>
+        </message>
+        <message>
+            <source>自定义</source>
+            <translation>Custom</translation>
+        </message>
+        <message>
+            <source>产品上的 Mark 对到事先设好的图像位置（没有实物目标 Mark，基准在「③ 产品 Mark」里设）：每个 Mark 一行「目标+对象」、一次拍完，相机只许固定安装；1 个 Mark 就是原来的上料定位</source>
+            <translation>The product's Marks go to image positions set beforehand (no physical target Mark; set the reference in "③ Product Mark"): one target+object row per Mark, all shot at once, fixed cameras only; 1 Mark is the old feed locating</translation>
+        </message>
+        <message>
+            <source>产品上的 Mark 对到治具 / 机台上的固定 Mark：每个 Mark 一行目标 + 一行对象，目标拍一次留着（换件不重拍），对象每件都拍</source>
+            <translation>The product's Marks go to fixed Marks on the fixture / machine: one target row and one object row per Mark; the target is shot once and kept (not re-shot for each part), the object is shot for every part</translation>
+        </message>
+        <message>
+            <source>产品对到另一件工件上（两件都会换）：每个 Mark 一行目标 + 一行对象，目标、对象每件都拍</source>
+            <translation>The product goes onto another part (both change): one target row and one object row per Mark; target and object are shot for every part</translation>
+        </message>
+        <message>
+            <source>位置表是逐行手改的，不是三种对位方式之一：用途、点号照旧在表里改；选一种方式会按它重排位置表</source>
+            <translation>The position table was edited row by row and is none of the three align modes: change roles and points in the table as before; picking a mode rebuilds the position table for it</translation>
+        </message>
+        <message>
+            <source>。一台相机看几个 Mark 时，每个 Mark 在模板里框自己的搜索区（几个一模一样的 Mark 整图搜只会随机报其中一个）</source>
+            <translation>. When one camera sees several Marks, each Mark frames its own search area in its template (several identical Marks searched over the whole image report just one of them at random)</translation>
+        </message>
+        <message>
+            <source>对位方式要选一种：对基准 / 对治具上的固定 Mark / 对另一件</source>
+            <translation>Pick an align mode: to a reference / to fixed Marks on the fixture / to another part</translation>
+        </message>
+        <message>
+            <source>%1的 Mark 数要在 1–%2（现在 %3）</source>
+            <translation>%1: the Mark count must be 1–%2 (now %3)</translation>
+        </message>
+        <message>
+            <source>没有相机：先给这个对位工位选相机</source>
+            <translation>No camera: pick cameras for this alignment station first</translation>
+        </message>
+        <message>
+            <source>只拾取的工位没有对位方式（拾取照旧）：要对位先在「工艺模板」里按下引导对位或贴装</source>
+            <translation>A pick-only station has no align mode (pick stays as it is): to align, press Guided alignment or Place under "Process template" first</translation>
+        </message>
+        <message>
+            <source>位置表放不下：%1 个 Mark 要 %2 行，加上标定点 / 料共 %3 行，超过 %4 行——少几个 Mark，或删掉用不着的标定点 / 料</source>
+            <translation>The position table cannot hold it: %1 Marks need %2 rows, %3 rows with the calibration points / parts, more than %4 rows - use fewer Marks or remove calibration points / parts you do not need</translation>
         </message>
         <message>
             <source>图像来源只能是相机 / 图片文件夹 / 单张图片：%1</source>
@@ -2324,6 +2380,248 @@ This position is a calibration source: during the calibration walk the part move
         </message>
     </context>
     <context>
+        <name>AsmMarkChain</name>
+        <message>
+            <source>没有流程</source>
+            <translation>No flow</translation>
+        </message>
+        <message>
+            <source>位置工位里没有定位节点「%1」</source>
+            <translation>The position station has no locator node "%1"</translation>
+        </message>
+        <message>
+            <source>流程里已有叫「%1」的别的节点：改名或删掉它再加</source>
+            <translation>The flow already has another node named "%1": rename or delete it first</translation>
+        </message>
+        <message>
+            <source>「%1」是链头（粗定位），不能删：换定位方式用卡片上的下拉</source>
+            <translation>"%1" is the chain head (coarse locate) and cannot be removed: change the locate method with the card's drop-down</translation>
+        </message>
+        <message>
+            <source>「%1」随工具链：把链上的工具删光它就跟着删了</source>
+            <translation>"%1" comes with the tool chain: it goes away when the chain's last tool is removed</translation>
+        </message>
+        <message>
+            <source>「%1」不在这个位置的 Mark 工具链上</source>
+            <translation>"%1" is not on this position's Mark tool chain</translation>
+        </message>
+        <message>
+            <source>这个位置还没有 Mark 工具链：先加一个工具</source>
+            <translation>This position has no Mark tool chain yet: add a tool first</translation>
+        </message>
+        <message>
+            <source>「%1」不是这条工具链上的工具输出</source>
+            <translation>"%1" is not an output of a tool on this chain</translation>
+        </message>
+        <message>
+            <source>「%1」出不了这个%2</source>
+            <translation>"%1" does not give this %2</translation>
+        </message>
+        <message>
+            <source>角度</source>
+            <translation>angle</translation>
+        </message>
+        <message>
+            <source>坐标</source>
+            <translation>Axes</translation>
+        </message>
+        <message>
+            <source>按坐标取点要 X、Y 都选上</source>
+            <translation>Picking by coordinates needs both X and Y</translation>
+        </message>
+        <message>
+            <source>还没选 Mark 的点取自哪个工具</source>
+            <translation>Pick which tool gives the Mark point</translation>
+        </message>
+        <message>
+            <source>「%1」不是这条工具链上出点的工具</source>
+            <translation>"%1" is not a tool on this chain that gives a point</translation>
+        </message>
+        <message>
+            <source>两点连线要选两个不同的工具</source>
+            <translation>A two-point line needs two different tools</translation>
+        </message>
+        <message>
+            <source>「%1」不是这条工具链上的几何运算</source>
+            <translation>"%1" is not a geometry tool on this chain</translation>
+        </message>
+        <message>
+            <source>工具链上的几何运算只做两线交点或两点中点</source>
+            <translation>Geometry on the tool chain only does a two-line intersection or a two-point midpoint</translation>
+        </message>
+        <message>
+            <source>「%1」的元素要选链上排在它前面的工具</source>
+            <translation>The elements of "%1" must be tools before it on the chain</translation>
+        </message>
+        <message>
+            <source>「%1」的两个元素要选不同的工具</source>
+            <translation>The two elements of "%1" must be different tools</translation>
+        </message>
+        <message>
+            <source>「%1」不能当几何运算的元素（要找线或出点的工具：匹配、找圆、找矩形、找顶点、斑点、交点）</source>
+            <translation>"%1" cannot be a geometry element (pick a line or a tool that gives a point: match, circle, rectangle, corner, blob, intersection)</translation>
+        </message>
+        <message>
+            <source>求交点要两条线（找线）</source>
+            <translation>An intersection needs two lines (Find line)</translation>
+        </message>
+        <message>
+            <source>X 取 %1、Y 取 %2</source>
+            <translation>X from %1, Y from %2</translation>
+        </message>
+        <message>
+            <source>%1 连线</source>
+            <translation>%1 line</translation>
+        </message>
+        <message>
+            <source>不要</source>
+            <translation>None</translation>
+        </message>
+        <message>
+            <source>+ %1 → 点取 %2，角度取 %3</source>
+            <translation>+ %1 → point from %2, angle from %3</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmMarkChainBar</name>
+        <message>
+            <source>找线（拟合直线）</source>
+            <translation>Find line (fit line)</translation>
+        </message>
+        <message>
+            <source>交点 / 中点（几何运算）</source>
+            <translation>Intersection / midpoint (geometry)</translation>
+        </message>
+        <message>
+            <source>找圆</source>
+            <translation>Find Circle</translation>
+        </message>
+        <message>
+            <source>找矩形</source>
+            <translation>Find Rectangle</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>Blob（斑点）</source>
+            <translation>Blob</translation>
+        </message>
+        <message>
+            <source>二次匹配 · 形状</source>
+            <translation>Fine match · shape</translation>
+        </message>
+        <message>
+            <source>二次匹配 · 灰度</source>
+            <translation>Fine match · gray</translation>
+        </message>
+        <message>
+            <source>二次匹配 · 形变</source>
+            <translation>Fine match · deformable</translation>
+        </message>
+        <message>
+            <source>卡尺（边对中点）</source>
+            <translation>Caliper (edge pair centre)</translation>
+        </message>
+        <message>
+            <source>匹配中心</source>
+            <translation>Match centre</translation>
+        </message>
+        <message>
+            <source>圆心</source>
+            <translation>center</translation>
+        </message>
+        <message>
+            <source>矩形中心</source>
+            <translation>Rectangle centre</translation>
+        </message>
+        <message>
+            <source>顶点</source>
+            <translation>vertex</translation>
+        </message>
+        <message>
+            <source>最大斑中心</source>
+            <translation>Largest blob centre</translation>
+        </message>
+        <message>
+            <source>交点 / 中点</source>
+            <translation>Intersection / midpoint</translation>
+        </message>
+        <message>
+            <source>线段中点</source>
+            <translation>Segment midpoint</translation>
+        </message>
+        <message>
+            <source>边对中点</source>
+            <translation>Edge pair centre</translation>
+        </message>
+        <message>
+            <source>点</source>
+            <translation>Point</translation>
+        </message>
+        <message>
+            <source>直线方向</source>
+            <translation>Line direction</translation>
+        </message>
+        <message>
+            <source>顶点朝向</source>
+            <translation>Corner direction</translation>
+        </message>
+        <message>
+            <source>矩形角度</source>
+            <translation>Rectangle angle</translation>
+        </message>
+        <message>
+            <source>匹配角度</source>
+            <translation>Match angle</translation>
+        </message>
+        <message>
+            <source>列（X）</source>
+            <translation>Column (X)</translation>
+        </message>
+        <message>
+            <source>行（Y）</source>
+            <translation>Row (Y)</translation>
+        </message>
+        <message>
+            <source>起点列</source>
+            <translation>Start column</translation>
+        </message>
+        <message>
+            <source>起点行</source>
+            <translation>Start row</translation>
+        </message>
+        <message>
+            <source>终点列</source>
+            <translation>End column</translation>
+        </message>
+        <message>
+            <source>终点行</source>
+            <translation>End row</translation>
+        </message>
+        <message>
+            <source>边 1 列</source>
+            <translation>Edge 1 column</translation>
+        </message>
+        <message>
+            <source>边 1 行</source>
+            <translation>Edge 1 row</translation>
+        </message>
+        <message>
+            <source>边 2 列</source>
+            <translation>Edge 2 column</translation>
+        </message>
+        <message>
+            <source>边 2 行</source>
+            <translation>Edge 2 row</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmPick</name>
         <message>
             <source>料的 Mark 要 1 个（带角度）或 2 个（连线定朝向），现在 %1 个</source>
@@ -2361,8 +2659,8 @@ This position is a calibration source: during the calibration walk the part move
     <context>
         <name>AsmPlcCodec</name>
         <message>
-            <source>值 %1 放大 1000 倍后超出 32 位整数，写不进 PLC</source>
-            <translation>Value %1 times 1000 exceeds a 32-bit integer and cannot be written to the PLC</translation>
+            <source>值 %1 放大 %2 倍后超出 32 位整数，写不进 PLC</source>
+            <translation>Value %1 times %2 exceeds a 32-bit integer and cannot be written to the PLC</translation>
         </message>
     </context>
     <context>
@@ -3195,6 +3493,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>; </translation>
         </message>
         <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
             <source>补偿组号 %1 越界（0–%2）</source>
             <translation>Offset group %1 is out of range (0–%2)</translation>
         </message>
@@ -3266,8 +3568,8 @@ This position is a calibration source: during the calibration walk the part move
             <translation>No camera can be calibrated yet: add a calibration point or an object position for the camera</translation>
         </message>
         <message>
-            <source>已标 %1 / %2：先训好标定模板，再「全部开始」</source>
-            <translation>%1 / %2 calibrated: train the calibration templates, then "Start all"</translation>
+            <source>已标 %1 / %2：先训好标定模板，再让 PLC 发标定（命令字 6）</source>
+            <translation>Calibrated %1 / %2: train the calibration templates first, then let the PLC send calibrate (command 6)</translation>
         </message>
         <message>
             <source>训没训看不到（没接上）</source>
@@ -3298,24 +3600,20 @@ This position is a calibration source: during the calibration walk the part move
             <translation>No Marks to train</translation>
         </message>
         <message>
-            <source>试跑 %1 次过了 %2 次：%3</source>
-            <translation>Trial: %2 of %1 runs passed: %3</translation>
-        </message>
-        <message>
-            <source>试跑 %1 次都过了</source>
-            <translation>Trial: all %1 runs passed</translation>
-        </message>
-        <message>
             <source>这一回成功算过</source>
             <translation>Computed successfully this session</translation>
         </message>
         <message>
-            <source>还没试对：点「试跑」（拍目标 → 拍对象 → 计算，不动平台）</source>
-            <translation>Not tried yet: press "Trial Run" (capture target → capture object → compute, the stage does not move)</translation>
+            <source>PLC 发过了没成（%1）：看右栏「最近一次」哪一步红，改好再让 PLC 发</source>
+            <translation>The PLC sent it but it failed (%1): see which step is red under "Last run" on the right, fix it and let the PLC send again</translation>
         </message>
         <message>
-            <source>还没试拾取：先示教，再点「试跑」</source>
-            <translation>Pick not tried yet: teach first, then press "Trial Run"</translation>
+            <source>还没试对：让 PLC 发一次「计算」（命令字 3）或「全流程」（5），算成了就打勾</source>
+            <translation>Not tried yet: have the PLC send "compute" (command 3) or "full flow" (5) once; the step is ticked when it succeeds</translation>
+        </message>
+        <message>
+            <source>还没试拾取：先示教，再点「拾取」或让 PLC 发「拾取」（命令字 8）</source>
+            <translation>Pick not tried yet: teach first, then click "Pick" or have the PLC send "pick" (command 8)</translation>
         </message>
         <message>
             <source>触发：%1 · 运动：%2</source>
@@ -3332,6 +3630,26 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>还差：%1</source>
             <translation>Still to do: %1</translation>
+        </message>
+        <message>
+            <source>等 PLC 发标定（命令字 6）</source>
+            <translation>waiting for the PLC to send calibrate (command 6)</translation>
+        </message>
+        <message>
+            <source>等机器人请求发标定</source>
+            <translation>waiting for the robot request to send calibrate</translation>
+        </message>
+        <message>
+            <source>等数字 I/O 发标定</source>
+            <translation>waiting for digital I/O to send calibrate</translation>
+        </message>
+        <message>
+            <source>触发来源是手动——到「⑥ 运行」在阶段板上点「标定」（接 PLC 后在「⑤ PLC 指令」选 PLC，由 PLC 发命令字 6）</source>
+            <translation>the trigger source is manual: go to "⑥ Run" and click "Calibration" on the stage board (once a PLC is connected, choose PLC under "⑤ PLC commands" and the PLC sends command 6)</translation>
+        </message>
+        <message>
+            <source>但运动输出是仿真：标定走位不会动真平台——真机先在「⑤ PLC 指令」选运动输出</source>
+            <translation>but the motion output is simulated: the calibration walk will not move the real stage (on a real machine choose the motion output under "⑤ PLC commands" first)</translation>
         </message>
         <message>
             <source>① 拍照位置</source>
@@ -3708,6 +4026,18 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Position "%1" has no reference yet: in setup, click the "拍照定位·对象" card on the stage board and set it under Reference in the inspector</translation>
         </message>
         <message>
+            <source>标定模板没训：%1 的 Mark 还没训练，平台没动——在「模板制作」里训好再让 PLC 发标定</source>
+            <translation>Calibration template not trained: the Mark of %1 is not trained yet and the stage did not move. Train it in "Template" and have the PLC send calibrate again</translation>
+        </message>
+        <message>
+            <source>「%1」</source>
+            <translation>"%1"</translation>
+        </message>
+        <message>
+            <source>」「</source>
+            <translation>", "</translation>
+        </message>
+        <message>
             <source>装配工位「%1」的动作还没下发就被中止了（拆工位或停止）</source>
             <translation>The action of assembly station "%1" was aborted before it was dispatched (station teardown or stop)</translation>
         </message>
@@ -4048,6 +4378,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>No reference</translation>
         </message>
         <message>
+            <source>标定模板没训</source>
+            <translation>Calibration template not trained</translation>
+        </message>
+        <message>
             <source>标定走位</source>
             <translation>Calibration moves</translation>
         </message>
@@ -4272,22 +4606,6 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>，</source>
             <translation>, </translation>
-        </message>
-        <message>
-            <source>没给原因</source>
-            <translation>no reason given</translation>
-        </message>
-        <message>
-            <source>第 %1 次：%2</source>
-            <translation>Run %1: %2</translation>
-        </message>
-        <message>
-            <source>还没试跑</source>
-            <translation>No trial run yet</translation>
-        </message>
-        <message>
-            <source>试跑 %1 次，通过 %2 次；平均 %3 ms；最大偏差 X %4 mm、Y %5 mm、角度 %6°</source>
-            <translation>Trial %1 runs, %2 passed; average %3 ms; max deviation X %4 mm, Y %5 mm, angle %6°</translation>
         </message>
         <message>
             <source>工艺模板「%1」不认识</source>
@@ -5276,6 +5594,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Invalid PLC command trigger poll period %1 ms (1–1000)</translation>
         </message>
         <message>
+            <source>PLC 整数倍率 ×10^%1 不合法：只能填 1–4（3 = 寄存器里的 1 是 0.001 mm）</source>
+            <translation>PLC integer multiplier x10^%1 is invalid: only 1-4 are allowed (3 = one register count is 0.001 mm)</translation>
+        </message>
+        <message>
             <source>机器人请求开着却没选文本通道</source>
             <translation>Robot requests are on but no text channel is selected</translation>
         </message>
@@ -5414,6 +5736,18 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>运动设备「%1」的轴 %2 被「%3」与「%4」同时用：一根轴只给一个装配工位（不同的轴可以分给不同的工位）</source>
             <translation>Axis %2 of motion device "%1" is used by both "%3" and "%4": an axis belongs to one assembly station only (different axes can go to different stations)</translation>
+        </message>
+        <message>
+            <source>命令字触发</source>
+            <translation>Command word trigger</translation>
+        </message>
+        <message>
+            <source>运动输出</source>
+            <translation>Motion output</translation>
+        </message>
+        <message>
+            <source>%1（通道「%2」地址 %3–%4）与「%5」的%6（地址 %7–%8）重叠：两边会互相改写对方的字，把基址改开</source>
+            <translation>%1 (channel "%2", words %3-%4) overlaps %6 of "%5" (words %7-%8): the two would overwrite each other's words. Move one of the bases</translation>
         </message>
     </context>
     <context>
@@ -5575,8 +5909,52 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Only %1 corners found: the image may be out of focus or overexposed, or it is not a chessboard at all</translation>
         </message>
         <message>
+            <source>只有 %1 个码、量不出码值差与格数之比：码坐标口径判不出，按毫米读</source>
+            <translation>Only %1 code(s), the code-value / corner-count ratio cannot be measured: code units undecided, read as millimeters</translation>
+        </message>
+        <message>
+            <source>格距 %1 mm 与 1 太近，码坐标是格还是毫米读数一样，按毫米读</source>
+            <translation>Pitch %1 mm is too close to 1: grid coordinates and millimeters read the same, read as millimeters</translation>
+        </message>
+        <message>
+            <source>码坐标按毫米读（码值差 / 格数 = %1 ≈ 格距）</source>
+            <translation>Codes read as millimeters (code-value difference / corner count = %1 ≈ pitch)</translation>
+        </message>
+        <message>
+            <source>码坐标按格坐标读（AlignSim 口径，码值差 / 格数 = %1）</source>
+            <translation>Codes read as grid coordinates (AlignSim convention, code-value difference / corner count = %1)</translation>
+        </message>
+        <message>
+            <source>码里写的格距 P%1 与填的 %2 mm 不一致，物理坐标按填的算，请核对</source>
+            <translation>The pitch P%1 written in the codes differs from the entered %2 mm; physical coordinates use the entered value, please check</translation>
+        </message>
+        <message>
+            <source>码值差 / 格数 = %1 而格距填 %2 mm，码里 P2 分不出是「码跨 2 格」还是「格距 2 mm」：按毫米读</source>
+            <translation>Code-value difference / corner count = %1 but the pitch is %2 mm; the code's P2 may mean "symbol spans 2 cells" or "pitch 2 mm": read as millimeters</translation>
+        </message>
+        <message>
+            <source>码值差 / 格数 = %1 而格距填 %2 mm，码里没有 P 字段可核对：按毫米读</source>
+            <translation>Code-value difference / corner count = %1 but the pitch is %2 mm; the codes have no P field to check against: read as millimeters</translation>
+        </message>
+        <message>
+            <source>码值差与实测格数之比是 %1：码坐标若是格坐标这个比应为 1，若是毫米则格距约 %3 mm，与填的 %2 mm 对不上——照板上的标称格距改了再试（或换回对应的板）</source>
+            <translation>The ratio of code-value difference to measured corner count is %1: for grid coordinates it should be 1, for millimeters the pitch would be about %3 mm, which does not match the entered %2 mm — enter the nominal pitch printed on the board and retry (or use the matching board)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>角点与码定出的格对不齐（吸附残差 %1 格，正常在 0.02 格以内）：码太密或畸变太大，码块外剩下的角点不够定格——AlignSim 生成板时把码间距放大到 6 以上再拍</source>
+            <translation>Corners do not line up with the grid defined by the codes (snap residual %1 cells, normally within 0.02): codes too dense or distortion too strong, too few corners outside the code blocks to fix the grid — regenerate the board in AlignSim with a code spacing of 6 or more</translation>
+        </message>
+        <message>
             <source>%1 个角点没有一个落在格点上：码与棋盘格对不上，多半是格距填错了（现填 %2 mm）</source>
             <translation>None of the %1 corners falls on a grid point: the codes do not match the chessboard; most likely the cell pitch is wrong (currently %2 mm)</translation>
+        </message>
+        <message>
+            <source>（码里 P2 也可能是 AlignSim 口径的「格距 2 mm」——那种板与 1 mm 的真板在图上分不出；若手上是 AlignSim 生成的 2 mm 板，换一个格距重新生成）</source>
+            <translation> (the code's P2 may also be an AlignSim "pitch 2 mm" — such a board cannot be told apart from a 1 mm real board in the image; if this is a 2 mm board generated by AlignSim, regenerate it with another pitch)</translation>
         </message>
         <message>
             <source>把网格加密一倍能多收出 %1 个格点（%2 → %3）：说明填写的格距 %4 mm 比真实格距至少大了一倍。码内容里带了单位，这个错会让每个读数都偏半格而毫无提示——把格距改成 %5 mm 再试</source>
@@ -5597,6 +5975,196 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>编码板检测失败：%1</source>
             <translation>Coded board detection failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>CalibGridBoard</name>
+        <message>
+            <source>内角点 %1 × %2</source>
+            <translation>inner corners %1 × %2</translation>
+        </message>
+        <message>
+            <source>%1 列 × %2 行</source>
+            <translation>%1 columns × %2 rows</translation>
+        </message>
+        <message>
+            <source>角点</source>
+            <translation>corner</translation>
+        </message>
+        <message>
+            <source>圆点</source>
+            <translation>dots</translation>
+        </message>
+        <message>
+            <source>按当前「反色」设置只找到 %1 个排成格的%2，反过来能找全 %3 个（%4）：反色没选对——%5</source>
+            <translation>With the current Invert setting only %1 %2 in a grid were found; inverted, all %3 are found (%4): Invert is set wrong — %5</translation>
+        </message>
+        <message>
+            <source>这块板是黑点白底，把「反色」去掉</source>
+            <translation>this board has black dots on white, clear Invert</translation>
+        </message>
+        <message>
+            <source>这块板是白点黑底，勾上「反色」</source>
+            <translation>this board has white dots on black, check Invert</translation>
+        </message>
+        <message>
+            <source>找到 %1 个排成格的角点（%2），但左上角方格的颜色与「反色」设置不符：反色没选对？</source>
+            <translation>Found %1 corners in a grid (%2), but the top-left square's color does not match the Invert setting: is Invert set wrong?</translation>
+        </message>
+        <message>
+            <source>定向三角看不出：找到 %1 个排成格的圆点（%2），但三角那一角出了画面或被挡住——Halcon 风格圆点板靠它编号，不猜方向</source>
+            <translation>Orientation triangle not visible: found %1 dots in a grid (%2), but the triangle's corner is out of view or covered — a Halcon-style dot board is numbered by it, so the direction is not guessed</translation>
+        </message>
+        <message>
+            <source>板没拍全，定向三角那一角也看不见：找到 %1 个排成格的圆点，要 %2 个（%3）——Halcon 风格圆点板靠三角编号，把三角那一角挪回画面里</source>
+            <translation>Board not fully in view, and the orientation triangle's corner is not visible either: found %1 dots in a grid, expected %2 (%3) — a Halcon-style dot board is numbered by the triangle; bring that corner back into view</translation>
+        </message>
+        <message>
+            <source>行列数填多了？找到 %1 个排成格的圆点，要 %2 个（%3），缺的位置上是空白板面——数一下板上每行几个、几行</source>
+            <translation>Too many columns / rows entered? Found %1 dots in a grid, expected %2 (%3), and the missing positions are blank board — count the dots per row and the rows on the board</translation>
+        </message>
+        <message>
+            <source>有圆点没看见：找到 %1 个排成格的圆点，要 %2 个（%3），中间该有圆点的地方是空白——反光、过曝或圆点被擦掉？</source>
+            <translation>Some dots are not visible: found %1 dots in a grid, expected %2 (%3); places inside the grid that should hold a dot are blank — glare, overexposure or a dot wiped off?</translation>
+        </message>
+        <message>
+            <source>行列数填少了？找到 %1 个排成格的%2，比要的 %3 个（%4）多、放得下不止一种——数一下板上每行几个、几行</source>
+            <translation>Too few columns / rows entered? Found %1 %2 in a grid, more than the %3 expected (%4), and the board fits in more than one place — count the dots per row and the rows on the board</translation>
+        </message>
+        <message>
+            <source>行列数或板型不对：找到 %1 个排成格的%2，排不成 %3 的「%4」</source>
+            <translation>Columns / rows or board type wrong: found %1 %2 in a grid, but they do not form a %3 "%4"</translation>
+        </message>
+        <message>
+            <source>没找到像%1的东西（要 %2 个，%3）：板不在画面里、太小或对比太低%4</source>
+            <translation>Nothing that looks like %1 was found (expected %2, %3): the board is out of view, too small or too low in contrast%4</translation>
+        </message>
+        <message>
+            <source>，或反色没选对</source>
+            <translation>, or Invert is set wrong</translation>
+        </message>
+        <message>
+            <source>板没拍全：找到 %1 个排成格的圆点，要 %2 个（%3）——板有一角出了画面或被挡住，把板挪回视野里或缩小</source>
+            <translation>Board not fully in view: found %1 dots in a grid, expected %2 (%3) — a corner of the board is out of view or covered; move the board back into view or make it smaller</translation>
+        </message>
+        <message>
+            <source>板没拍全（或有%1被挡住）：找到 %2 个排成格的%1，要 %3 个（%4）——这种板没有方向标记，要整块在画面里，把板挪回视野里或缩小</source>
+            <translation>Board not fully in view (or some %1 covered): found %2 %1 in a grid, expected %3 (%4) — this board has no orientation mark and must be entirely in view; move it back into view or make it smaller</translation>
+        </message>
+        <message>
+            <source>找到 %1 个排成格的%2，要 %3 个（%4）：板没拍全、被遮挡或反光，%5</source>
+            <translation>Found %1 %2 in a grid, expected %3 (%4): the board is not fully in view, occluded or reflecting, %5</translation>
+        </message>
+        <message>
+            <source>或行列数填多了</source>
+            <translation>or columns / rows are set too large</translation>
+        </message>
+        <message>
+            <source>或行列数填多了、反色没选对</source>
+            <translation>or columns / rows are set too large, or Invert is set wrong</translation>
+        </message>
+        <message>
+            <source>棋盘格</source>
+            <translation>Chessboard</translation>
+        </message>
+        <message>
+            <source>对称圆点</source>
+            <translation>Symmetric dots</translation>
+        </message>
+        <message>
+            <source>非对称圆点</source>
+            <translation>Asymmetric dots</translation>
+        </message>
+        <message>
+            <source>Halcon 风格圆点板</source>
+            <translation>Halcon-style dot board</translation>
+        </message>
+        <message>
+            <source>列数、行数至少 %1（现在 %2 × %3）</source>
+            <translation>Columns and rows must be at least %1 (now %2 × %3)</translation>
+        </message>
+        <message>
+            <source>列数、行数最多 200（现在 %1 × %2）</source>
+            <translation>Columns and rows can be at most 200 (now %1 × %2)</translation>
+        </message>
+        <message>
+            <source>格距 / 圆心距必须是正数，收到 %1 mm</source>
+            <translation>Pitch / dot spacing must be positive, got %1 mm</translation>
+        </message>
+        <message>
+            <source>直径比要在 0.1–0.9 之间，收到 %1</source>
+            <translation>Diameter ratio must be between 0.1 and 0.9, got %1</translation>
+        </message>
+        <message>
+            <source>%1 %2×%3，%4 %5 mm%6</source>
+            <translation>%1 %2×%3, %4 %5 mm%6</translation>
+        </message>
+        <message>
+            <source>格距</source>
+            <translation>pitch</translation>
+        </message>
+        <message>
+            <source>圆心距</source>
+            <translation>dot spacing</translation>
+        </message>
+        <message>
+            <source>（反色）</source>
+            <translation> (inverted)</translation>
+        </message>
+        <message>
+            <source>没有板图</source>
+            <translation>No plate image</translation>
+        </message>
+        <message>
+            <source>找到 %1 个角点（内角点 %2 × %3），实测格距 %4 px</source>
+            <translation>Found %1 corners (inner corners %2 × %3), measured pitch %4 px</translation>
+        </message>
+        <message>
+            <source>找到 %1 个圆点（%2 列 × %3 行），实测格距 %4 px，直径比约 %5（填的 %6）</source>
+            <translation>Found %1 dots (%2 columns × %3 rows), measured pitch %4 px, diameter ratio about %5 (entered %6)</translation>
+        </message>
+        <message>
+            <source>板没拍全：用看得见的 %1 / %2 个圆点（缺的 %3 个出了画面或被挡住，靠定向三角编号）</source>
+            <translation>Board not fully in view: using the %1 / %2 visible dots (the %3 missing are out of view or covered; numbered by the orientation triangle)</translation>
+        </message>
+        <message>
+            <source>找到 %1 / %2 个圆点（%3 列 × %4 行），实测格距 %5 px，直径比约 %6（填的 %7）；%8</source>
+            <translation>Found %1 / %2 dots (%3 columns × %4 rows), measured pitch %5 px, diameter ratio about %6 (entered %7); %8</translation>
+        </message>
+        <message>
+            <source>标定板检测失败：%1</source>
+            <translation>Calibration board detection failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>CalibPlateFiles</name>
+        <message>
+            <source>六边形排布 %1×%2 圆点</source>
+            <translation>hexagonal %1×%2 dots</translation>
+        </message>
+        <message>
+            <source>%1×%2 圆点</source>
+            <translation>%1×%2 dots</translation>
+        </message>
+        <message>
+            <source>、圆心距 %1 mm</source>
+            <translation>, dot spacing %1 mm</translation>
+        </message>
+        <message>
+            <source>、板 %1×%2 mm</source>
+            <translation>, plate %1×%2 mm</translation>
+        </message>
+        <message>
+            <source>、黑点白底</source>
+            <translation>, dark dots on light</translation>
+        </message>
+        <message>
+            <source>、黑点白底（dark_on_light）</source>
+            <translation>, dark dots on light (dark_on_light)</translation>
+        </message>
+        <message>
+            <source>、白点黑底（light_on_dark）</source>
+            <translation>, light dots on dark (light_on_dark)</translation>
         </message>
     </context>
     <context>
@@ -5840,6 +6408,50 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Unknown lens model: %1</translation>
         </message>
         <message>
+            <source>。图里有一大簇规则排布的圆点，不是这个 .descr 描述的板：AlignSim 画的板请把板型改成对应的那种</source>
+            <translation>. The image holds a large regular cluster of dots that is not the plate this .descr describes: for a board drawn by AlignSim, switch the board type to the matching one</translation>
+        </message>
+        <message>
+            <source>建不了临时目录 %1</source>
+            <translation>Cannot create temporary directory %1</translation>
+        </message>
+        <message>
+            <source>写不了板描述文件 %1</source>
+            <translation>Cannot write board description file %1</translation>
+        </message>
+        <message>
+            <source>按 %1 生成的 .descr，HALCON find_calib_object 找到%2</source>
+            <translation>HALCON find_calib_object found it with the .descr generated by %1%2</translation>
+        </message>
+        <message>
+            <source>（放宽平滑才找到：偏噪或偏暗，建议重拍）</source>
+            <translation> (found only with relaxed smoothing: noisy or dark, consider re-taking)</translation>
+        </message>
+        <message>
+            <source>找到 %1 个圆点（%2 列 × %3 行），实测格距 %4 px；%5</source>
+            <translation>Found %1 dots (%2 columns × %3 rows), measured pitch %4 px; %5</translation>
+        </message>
+        <message>
+            <source>find_calib_object 交回的标志点序号对不上</source>
+            <translation>find_calib_object returned mark indices that do not match</translation>
+        </message>
+        <message>
+            <source>find_calib_object 找到 %1 个标志点，要 %2 个</source>
+            <translation>find_calib_object found %1 marks, expected %2</translation>
+        </message>
+        <message>
+            <source>按 %1 生成的 .descr 没找到（%2；外框可能与官方 caltab 不同）：改用圆点网格 + 定向三角找到</source>
+            <translation>Not found with the .descr generated by %1 (%2; the frame may differ from the official caltab): found by dot grid + orientation triangle instead</translation>
+        </message>
+        <message>
+            <source>DM 码棋盘格</source>
+            <translation>DM-code chessboard</translation>
+        </message>
+        <message>
+            <source>HALCON 官方标定板</source>
+            <translation>HALCON official calibration plate</translation>
+        </message>
+        <message>
             <source>标定板标定至少要 %1 张不同姿态的图，收到 %2 张</source>
             <translation>Plate calibration needs at least %1 images in different poses; got %2</translation>
         </message>
@@ -5874,6 +6486,10 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>标定失败：%1</source>
             <translation>Calibration failed: %1</translation>
+        </message>
+        <message>
+            <source>板图尺寸非法</source>
+            <translation>Invalid board image size</translation>
         </message>
         <message>
             <source>没有标定</source>
@@ -5914,6 +6530,10 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>这个工位没有标定板标定的内参，算不了重投影</source>
             <translation>This station has no intrinsics from a calibration-plate calibration; reprojection cannot be computed</translation>
+        </message>
+        <message>
+            <source>标定板标定失败：%1</source>
+            <translation>Calibration board calibration failed: %1</translation>
         </message>
         <message>
             <source>没选板描述文件（.descr / .cpd）</source>
@@ -5958,6 +6578,18 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>第 %1 张：%2</source>
             <translation>Image %1: %2</translation>
+        </message>
+        <message>
+            <source>找到 %1 个点，要 %2 个</source>
+            <translation>Found %1 points, expected %2</translation>
+        </message>
+        <message>
+            <source>板没拍全：用看得见的 %1 / %2 个圆点（按 %3 生成的 .descr 要整块板，HALCON find_calib_object 没找到；改用圆点网格 + 定向三角编号）</source>
+            <translation>Board not fully in view: using the %1 / %2 visible dots (the .descr generated by %3 needs the whole board, so HALCON find_calib_object did not find it; numbered by dot grid + orientation triangle instead)</translation>
+        </message>
+        <message>
+            <source>%1（按 %2 生成的 .descr 用 HALCON find_calib_object 也没找到：%3）</source>
+            <translation>%1 (HALCON find_calib_object with the .descr generated by %2 did not find it either: %3)</translation>
         </message>
         <message>
             <source>测量面抬高：内部错误，输出为空</source>
@@ -9097,6 +9729,57 @@ This position is a calibration source: during the calibration walk the part move
         </message>
     </context>
     <context>
+        <name>MarkPickTool</name>
+        <message>
+            <source>「%1」没找到</source>
+            <translation>"%1" found nothing</translation>
+        </message>
+        <message>
+            <source>「%1」一个都没找到</source>
+            <translation>"%1" found none</translation>
+        </message>
+        <message>
+            <source>「%1」判 NG</source>
+            <translation>"%1" judged NG</translation>
+        </message>
+        <message>
+            <source>读不到「%1」的点：节点名不对、这一轮没跑，或它不出点（要选匹配、找圆、交点、斑点这类出点的工具）</source>
+            <translation>Cannot read the point of "%1": wrong node name, it did not run this time, or it gives no point (pick a tool that gives a point: match, circle, intersection, blob)</translation>
+        </message>
+        <message>
+            <source>「%1」这一轮没量到点</source>
+            <translation>"%1" measured no point this time</translation>
+        </message>
+        <message>
+            <source>「%1」不是「工具.输出」的写法</source>
+            <translation>"%1" is not written as "tool.output"</translation>
+        </message>
+        <message>
+            <source>读不到「%1」：%2</source>
+            <translation>Cannot read "%1": %2</translation>
+        </message>
+        <message>
+            <source>「%1」这一轮没量到</source>
+            <translation>"%1" measured nothing this time</translation>
+        </message>
+        <message>
+            <source>按坐标取点要 X、Y 都选上（现在只选了一个）</source>
+            <translation>Picking by coordinates needs both X and Y (only one is picked)</translation>
+        </message>
+        <message>
+            <source>还没选 Mark 的点取自哪个工具</source>
+            <translation>Pick which tool gives the Mark point</translation>
+        </message>
+        <message>
+            <source>两点连线要选两个工具（现在是 %1 个）</source>
+            <translation>A two-point line needs two tools (now %1)</translation>
+        </message>
+        <message>
+            <source>「%1」和「%2」是同一个点，连不出方向</source>
+            <translation>"%1" and "%2" are the same point: no direction</translation>
+        </message>
+    </context>
+    <context>
         <name>MaskPaint</name>
         <message>
             <source>没有图：涂不了</source>
@@ -9461,10 +10144,6 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>方案名「%1」当不了文件名：不能含斜杠、冒号、星号、问号、引号、尖括号、竖线与控制字符，也不能是 CON、NUL、COM1 这类设备名</source>
             <translation>The solution name "%1" cannot be used as a file name: it must not contain slashes, colons, asterisks, question marks, quotes, angle brackets, vertical bars or control characters, and must not be a device name such as CON, NUL or COM1</translation>
-        </message>
-        <message>
-            <source>拍照位置数要是 1（上料定位）或 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）</source>
-            <translation>The number of shot positions must be 1 (feed locating) or an even number 2-16 (a point = a target and an object position; now %1)</translation>
         </message>
         <message>
             <source>第一个配方名不能为空</source>
@@ -13878,8 +14557,24 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>: </translation>
         </message>
         <message>
+            <source>Mark 工具链上的「%1」没成</source>
+            <translation>"%1" on the Mark tool chain failed</translation>
+        </message>
+        <message>
+            <source>Mark 工具链上的「%1」没成：%2</source>
+            <translation>"%1" on the Mark tool chain failed: %2</translation>
+        </message>
+        <message>
+            <source>「%1」这一轮没有运行（被中止或上游失败）</source>
+            <translation>"%1" did not run this time (stopped or an upstream tool failed)</translation>
+        </message>
+        <message>
             <source>定位节点「%1」这一轮没有运行（被中止或上游失败）</source>
             <translation>Locating node "%1" did not run this round (aborted or upstream failed)</translation>
+        </message>
+        <message>
+            <source>（链上最早没成的是「%1」%2）</source>
+            <translation> (the first tool on the chain that failed is "%1"%2)</translation>
         </message>
         <message>
             <source>定位节点「%1」没有找到 Mark</source>
@@ -13911,6 +14606,25 @@ These tools in the target recipe are not trained yet: %1. Train them before star
         <message>
             <source>PLC 通道「%1」一次最多 %2 个字，这一笔要 %3 个</source>
             <translation>PLC channel "%1" takes at most %2 words per request; this one needs %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::CpkRecords</name>
+        <message>
+            <source>记录库没开（落盘出口没起来）</source>
+            <translation>The record database is not open (the persistence outlet did not start)</translation>
+        </message>
+        <message>
+            <source>打不开记录库：%1</source>
+            <translation>Cannot open the record database: %1</translation>
+        </message>
+        <message>
+            <source>查记录库失败：%1</source>
+            <translation>Record database query failed: %1</translation>
+        </message>
+        <message>
+            <source>读记录库被取消</source>
+            <translation>Reading the record database was cancelled</translation>
         </message>
     </context>
     <context>
@@ -14883,28 +15597,16 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>Settings of assembly station "%1" changed: trunk and position stations rearranged to match</translation>
         </message>
         <message>
-            <source>拍照要在调机态、有「改参数」权限</source>
-            <translation>Shooting needs setup mode and the “Edit parameters” permission</translation>
+            <source>没有改流程的权限</source>
+            <translation>No permission to edit the flow</translation>
         </message>
         <message>
-            <source>方案里没有位置工位「%1」</source>
-            <translation>The solution has no position station “%1”</translation>
-        </message>
-        <message>
-            <source>「%1」没配相机：先在 ① 位置表里选一台</source>
-            <translation>“%1” has no camera: pick one in the step ① position table first</translation>
+            <source>改标定走位：%1</source>
+            <translation>Change calibration walk: %1</translation>
         </message>
         <message>
             <source>产线在跑，「%1」还没拍过：等它拍一次（或先停线再拍）</source>
             <translation>The line is running and “%1” has not been shot yet: wait for it to shoot once (or stop the line and shoot)</translation>
-        </message>
-        <message>
-            <source>产线在跑：「%1」钉的是它最近一帧</source>
-            <translation>Line running: “%1” pinned its latest frame</translation>
-        </message>
-        <message>
-            <source>「%1」拍了一张（%2），已钉成它的调机图</source>
-            <translation>“%1” shot one frame (%2) and pinned it as its setup image</translation>
         </message>
         <message>
             <source>相机「%1」拍不了：%2</source>
@@ -15057,6 +15759,30 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>相机「%1」到时没出图：看相机连接、触发与光源</source>
             <translation>Camera “%1” gave no image in time: check the camera connection, trigger and lighting</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>图像源读的是图片文件，不用拍</source>
+            <translation>The image source reads image files; nothing to shoot</translation>
+        </message>
+        <message>
+            <source>「%1」没配相机</source>
+            <translation>"%1" has no camera</translation>
+        </message>
+        <message>
+            <source>产线在跑，用的是最近一帧</source>
+            <translation>The line is running: using the latest frame</translation>
+        </message>
+        <message>
+            <source>相机「%1」现拍</source>
+            <translation>Camera "%1" shot just now</translation>
+        </message>
+        <message>
+            <source>改 Mark 工具链要在调机态</source>
+            <translation>Change the Mark tool chain in setup mode</translation>
         </message>
         <message>
             <source>改图像来源要在调机态、有「改参数」权限</source>
@@ -15232,10 +15958,6 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Camera</translation>
         </message>
         <message>
-            <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
-            <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
-        </message>
-        <message>
             <source>新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。方案里没有的相机名先记成模拟相机。</source>
             <translation>A new inspection station gets one "Image Source" per camera (continuous acquisition); add tools in the tool flow. An alignment station is created with its trunk and position stations. Camera names not in the solution become simulated cameras.</translation>
         </message>
@@ -15252,16 +15974,32 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>How many cameras this station uses: each trigger takes one shot per camera, one image source per camera; extra cameras take free ones in the solution first, then new names (simulated at first; connect real cameras under Devices in the top bar)</translation>
         </message>
         <message>
-            <source>拍照位置</source>
-            <translation>Capture positions</translation>
+            <source>对位方式</source>
+            <translation>Align mode</translation>
         </message>
         <message>
-            <source> 个拍照位置</source>
-            <translation> shot positions</translation>
+            <source> 个 Mark</source>
+            <translation> Marks</translation>
         </message>
         <message>
-            <source>引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿。1 个拍照位置（上料定位）只用引导对位</source>
-            <translation>Guided alignment: capture target → capture object → compute the offset → move the stage (closed loop and recheck optional); Place: after placing, the up-looking camera cannot see it (open loop); Pick only: capture parts and solve the grip pose. With 1 capture position (feed locating) only guided alignment applies</translation>
+            <source>产品上有几个 Mark：一个 Mark 一个点（对基准一行「目标+对象」，另两种一行目标 + 一行对象）</source>
+            <translation>How many Marks the product has: one point per Mark (one target+object row for a reference, a target row and an object row for the other two)</translation>
+        </message>
+        <message>
+            <source> 台相机</source>
+            <translation> cameras</translation>
+        </message>
+        <message>
+            <source>这个工位用几台相机：Mark 按相机轮流分（1 台 = 几个 Mark 一次拍完）；先挑方案里空着的，不够起新名字（先记成模拟相机）</source>
+            <translation>How many cameras this station uses: Marks are spread over the cameras in turn (1 camera = several Marks in one shot); free cameras in the solution go first, then new names (simulated cameras for now)</translation>
+        </message>
+        <message>
+            <source>Mark 数</source>
+            <translation>Marks</translation>
+        </message>
+        <message>
+            <source>引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿（对位方式不生效，建成一个料位置）。对位方式选对基准时照上料定位建（引导对位、开环）</source>
+            <translation>Guided alignment: shoot target -&gt; shoot object -&gt; compute offset -&gt; move the stage (closed loop and recheck possible); Place: the up-looking camera cannot see it after placing (open loop); Pick only: shoot the part and compute the grip pose (the align mode does not apply; builds one part position). With the align mode "to a reference" it is built like feed locating (guided alignment, open loop)</translation>
         </message>
         <message>
             <source>工艺模板</source>
@@ -15308,8 +16046,8 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Alignment</translation>
         </message>
         <message>
-            <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
-            <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
+            <source>相机：%1（Mark 按相机轮流分；建好后在「① 拍照位置」表里逐行改）</source>
+            <translation>Cameras: %1 (Marks spread over the cameras in turn; change row by row in the "① Capture positions" table once built)</translation>
         </message>
         <message>
             <source>（还没选：点「选…」）</source>
@@ -15845,6 +16583,109 @@ Not available now: %1</translation>
         <message>
             <source>%1 %2 没改成：%3</source>
             <translation>%1 %2 was not changed: %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AsmMarkChainBar</name>
+        <message>
+            <source>+ 加工具</source>
+            <translation>+ Add tool</translation>
+        </message>
+        <message>
+            <source>Mark 取数</source>
+            <translation>Mark pick</translation>
+        </message>
+        <message>
+            <source>对位用的 Mark 点与角度从链上哪个工具来（同海康对位的「订阅」）：点可以按点取一个工具，也可以按坐标 X、Y 各取一个输出；角度可以不要、取某个工具的角度，或按两个点的连线定。改了就生效，每一步都能撤销</source>
+            <translation>Which tool on the chain gives the Mark point and angle for alignment (like subscribing in Hikvision alignment): the point can come from one tool, or X and Y from one output each; the angle can be none, a tool's angle, or the line through two points. Changes apply at once and each step can be undone</translation>
+        </message>
+        <message>
+            <source>点</source>
+            <translation>Point</translation>
+        </message>
+        <message>
+            <source>角度</source>
+            <translation>angle</translation>
+        </message>
+        <message>
+            <source>与</source>
+            <translation>and</translation>
+        </message>
+        <message>
+            <source>的</source>
+            <translation>'s</translation>
+        </message>
+        <message>
+            <source>交点（两条线）</source>
+            <translation>Intersection (two lines)</translation>
+        </message>
+        <message>
+            <source>中点（两个点）</source>
+            <translation>Midpoint (two points)</translation>
+        </message>
+        <message>
+            <source>Mark 工具</source>
+            <translation>Mark tools</translation>
+        </message>
+        <message>
+            <source>「%1」的 Mark 工具</source>
+            <translation>Mark tools of "%1"</translation>
+        </message>
+        <message>
+            <source>在链尾加一个工具：它跟着 Mark 的位置走（件偏了、转了，框跟着偏、跟着转）</source>
+            <translation>Add a tool at the end of the chain: it follows the Mark (when the part shifts or turns, its box shifts and turns too)</translation>
+        </message>
+        <message>
+            <source>从链上删掉「%1」（前后接上；取数里用到它的退回 Mark）</source>
+            <translation>Remove "%1" from the chain (the neighbours are joined; picks that used it fall back to Mark)</translation>
+        </message>
+        <message>
+            <source>① %1 · %2</source>
+            <translation>① %1 · %2</translation>
+        </message>
+        <message>
+            <source>看最终的 Mark：图上画十字与方向，提示行说位置与角度</source>
+            <translation>See the final Mark: a cross and its direction on the image, position and angle in the hint line</translation>
+        </message>
+        <message>
+            <source>在下面的图上调「%1」</source>
+            <translation>Adjust "%1" on the image below</translation>
+        </message>
+        <message>
+            <source>不要角度</source>
+            <translation>No angle</translation>
+        </message>
+        <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
+        </message>
+        <message>
+            <source>X = %1 · %2</source>
+            <translation>X = %1 · %2</translation>
+        </message>
+        <message>
+            <source>Y = %1 · %2</source>
+            <translation>Y = %1 · %2</translation>
+        </message>
+        <message>
+            <source>按坐标：X、Y 分开取…</source>
+            <translation>By coordinates: X and Y separately…</translation>
+        </message>
+        <message>
+            <source>两点连线…</source>
+            <translation>Two-point line…</translation>
+        </message>
+        <message>
+            <source>%1：</source>
+            <translation>%1:</translation>
+        </message>
+        <message>
+            <source>（选元素 A）</source>
+            <translation>(element A)</translation>
+        </message>
+        <message>
+            <source>（选元素 B）</source>
+            <translation>(element B)</translation>
         </message>
     </context>
     <context>
@@ -16574,28 +17415,12 @@ Not available now: %1</translation>
             <translation>Status</translation>
         </message>
         <message>
-            <source>全部开始</source>
-            <translation>Start all</translation>
-        </message>
-        <message>
             <source>一键调优</source>
             <translation>Auto tune</translation>
         </message>
         <message>
             <source>拾取</source>
             <translation>Pick</translation>
-        </message>
-        <message>
-            <source>试跑</source>
-            <translation>Trial Run</translation>
-        </message>
-        <message>
-            <source> 次</source>
-            <translation> runs</translation>
-        </message>
-        <message>
-            <source>试跑（拍目标 → 拍对象 → 计算，不下发运动）</source>
-            <translation>Trial run (capture target → capture object → calculate, no motion)</translation>
         </message>
         <message>
             <source>拾取示教</source>
@@ -16764,6 +17589,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Cannot read the current pose: %1 — type in the three numbers (takes effect once filled in)</translation>
         </message>
         <message>
+            <source>标定 / 一键调优 / 示教在跑：跑完再拍、再训</source>
+            <translation>Calibration / auto tune / teaching is running: shoot and train after it finishes</translation>
+        </message>
+        <message>
             <source>改曝光要在调机态、有「设备设置」权限</source>
             <translation>Changing exposure needs setup mode and the “Device settings” permission</translation>
         </message>
@@ -16784,36 +17613,40 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Auto tune is running: calibrate after it finishes</translation>
         </message>
         <message>
+            <source>刚改的设置还没生效（停手 0.8 秒自动生效）</source>
+            <translation>The latest change is not applied yet (it applies 0.8 s after you stop editing)</translation>
+        </message>
+        <message>
+            <source>刚改的设置还没生效：%1</source>
+            <translation>The latest change is not applied yet: %1</translation>
+        </message>
+        <message>
+            <source>标定中：走位第 %1 / %2 步</source>
+            <translation>Calibrating: walk step %1 / %2</translation>
+        </message>
+        <message>
+            <source>标定中：求精 / 回起点（第 %1 步）</source>
+            <translation>Calibrating: refining / returning to start (step %1)</translation>
+        </message>
+        <message>
+            <source>标定中…</source>
+            <translation>Calibrating...</translation>
+        </message>
+        <message>
+            <source>PLC 发标定（命令字 6）之前还差：%1</source>
+            <translation>Still missing before the PLC sends calibrate (command 6): %1</translation>
+        </message>
+        <message>
+            <source>%1 PLC 发的标定没接（错误码 %2 %3）：%4</source>
+            <translation>%1 calibrate from the PLC was refused (error %2 %3): %4</translation>
+        </message>
+        <message>
+            <source>%1 标定没成（错误码 %2 %3）：%4</source>
+            <translation>%1 calibration failed (error %2 %3): %4</translation>
+        </message>
+        <message>
             <source>「%1」（%2）</source>
             <translation>"%1" (%2)</translation>
-        </message>
-        <message>
-            <source>能开始；但 %1 是标定来源：标定走位时件在图里挪动，它的搜索区不跟着走，可能拍丢——换成形状 / 灰度 / 形变匹配，或加一个标定点</source>
-            <translation>Ready to start; but %1 is a calibration source: during the calibration walk the part moves in the image and its search area does not follow, so it may be lost. Switch to shape / gray-value / deformable matching, or add a calibration point</translation>
-        </message>
-        <message>
-            <source>一键调优在跑：跑完再试跑</source>
-            <translation>Auto tune is running: run the trial after it finishes</translation>
-        </message>
-        <message>
-            <source>拾取示教进行中…</source>
-            <translation>Pick teach in progress…</translation>
-        </message>
-        <message>
-            <source>拾取进行中…</source>
-            <translation>Pick in progress…</translation>
-        </message>
-        <message>
-            <source>试跑（拾取：拍料 → 求抓取位姿，不下发运动）</source>
-            <translation>Trial run (pick: snap the part → solve the grip pose, no motion sent)</translation>
-        </message>
-        <message>
-            <source>每次依次发「拍目标」「拍对象」「计算」并等各自完成：只拍照与计算，不动平台、不写 PLC</source>
-            <translation>Each run sends "Capture target", "Capture object" and "Calculate" in turn and waits for each: capture and calculate only, no stage motion, no PLC writes</translation>
-        </message>
-        <message>
-            <source>每次发「拾取」并等完成：只拍料与求抓取位姿，不动平台、不写 PLC（先在上面示教）</source>
-            <translation>Each run sends "Pick" and waits until done: only snaps the part and solves the grip pose; does not move the platform or write the PLC (teach above first)</translation>
         </message>
         <message>
             <source>「拾取求解」的抓取位来源是当前位姿：不用记，机械手 / 平台停在抓取位直接点「示教」</source>
@@ -16832,10 +17665,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Auto tune is running: each station runs one trial on its latest frame…</translation>
         </message>
         <message>
-            <source>试跑中：跑完再调</source>
-            <translation>Trial running: tune after it finishes</translation>
-        </message>
-        <message>
             <source>标定进行中：完成后再调</source>
             <translation>Calibration in progress: tune after it finishes</translation>
         </message>
@@ -16844,8 +17673,52 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>An assembly station action is running: tune after it finishes</translation>
         </message>
         <message>
-            <source>标定已发出：平台按标定走位带着对象 / 标定点的 Mark 走一遍…</source>
-            <translation>Calibration sent: the platform carries the Marks of the objects / calibration points through the calibration walk…</translation>
+            <source>只拾取的工位没有对位方式（拾取照旧）：要对位先在「工艺模板」里按下引导对位或贴装</source>
+            <translation>A pick-only station has no align mode (pick stays as it is): to align, press Guided alignment or Place under "Process template" first</translation>
+        </message>
+        <message>
+            <source>位置表是自定义的：先选一种对位方式，再改 Mark 数</source>
+            <translation>The position table is custom: pick an align mode first, then change the Mark count</translation>
+        </message>
+        <message>
+            <source>产品上有几个 Mark（一个 Mark 一个点）：改了就按这种方式重排位置表——同一个点上的位置与训好的 Mark 留着，减掉的点连模板一起删（会删训好的 Mark 时先在旁边说一句、再改一次才删）</source>
+            <translation>How many Marks the product has (one point per Mark): changing it rebuilds the position table for this mode - positions on the same point keep their trained Marks, removed points go with their templates (when trained Marks would go, a note comes first and a second change removes them)</translation>
+        </message>
+        <message>
+            <source>要「编辑流程」权限才能改对位方式</source>
+            <translation>Changing the align mode needs the "Edit Flow" permission</translation>
+        </message>
+        <message>
+            <source>装配工位动作进行中：跑完再改对位方式</source>
+            <translation>An assembly action is running: change the align mode when it is done</translation>
+        </message>
+        <message>
+            <source>还有没生效的改动（%1）：先处理它再改对位方式</source>
+            <translation>There is a change not in effect yet (%1): deal with it before changing the align mode</translation>
+        </message>
+        <message>
+            <source>改不了对位方式：%1</source>
+            <translation>Cannot change the align mode: %1</translation>
+        </message>
+        <message>
+            <source>3 秒内再选一次确认：会删掉 %1 的位置工位（训好的 Mark 与挂在上面的 %2 个卡槽一起没了；改了能 Ctrl+Z 撤回）</source>
+            <translation>Pick again within 3 s to confirm: the position stations of %1 will be removed (their trained Marks and the %2 slots on them go too; Ctrl+Z undoes it)</translation>
+        </message>
+        <message>
+            <source>对位方式改成「%1」、%2 个 Mark</source>
+            <translation>Align mode changed to "%1", %2 Marks</translation>
+        </message>
+        <message>
+            <source>；删了 %1 的位置工位</source>
+            <translation>; removed the position stations of %1</translation>
+        </message>
+        <message>
+            <source>；新加 %1（去「③ 产品 Mark」训）</source>
+            <translation>; added %1 (train them in "③ Product Mark")</translation>
+        </message>
+        <message>
+            <source>（Ctrl+Z 撤回）</source>
+            <translation> (Ctrl+Z undoes it)</translation>
         </message>
         <message>
             <source>引导对位：平台带着对象对到目标（拍目标 / 拍对象 / 计算，可闭环）；与贴装二选一</source>
@@ -16888,18 +17761,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Teach failed: %1</translation>
         </message>
         <message>
-            <source>试跑停了：「%1」没发出去：%2</source>
-            <translation>Trial stopped: "%1" was not sent: %2</translation>
-        </message>
-        <message>
-            <source>「%1」30 秒没回</source>
-            <translation>"%1" did not reply within 30 s</translation>
-        </message>
-        <message>
-            <source>「%1」：%2</source>
-            <translation>"%1": %2</translation>
-        </message>
-        <message>
             <source>一键调优没开始：%1</source>
             <translation>Auto tune did not start: %1</translation>
         </message>
@@ -16924,6 +17785,26 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Locating method</translation>
         </message>
         <message>
+            <source>每一拍组（同一台相机、同一侧的位置）从相机取一帧（不用开线），钉成组里每个位置的调机图：② ③ 训练、框 Mark 都用这一张</source>
+            <translation>Each shot group (positions on one camera and one side) grabs one camera frame (no need to run the line), pinned as the setup image of every position in it: training and framing Marks in ② ③ use this image</translation>
+        </message>
+        <message>
+            <source>停线并拍</source>
+            <translation>Stop line and shoot</translation>
+        </message>
+        <message>
+            <source>产线在跑时「拍」只能用最近一帧：点它先停线（等在跑的动作做完），停稳后每个位置现拍一张</source>
+            <translation>While the line runs, "Shoot" can only use the latest frame: click this to stop the line first (running actions finish), then every position is shot once it has stopped</translation>
+        </message>
+        <message>
+            <source>正在停线：等在跑的动作做完…</source>
+            <translation>Stopping the line: waiting for running actions to finish...</translation>
+        </message>
+        <message>
+            <source>停线没成：%1</source>
+            <translation>Could not stop the line: %1</translation>
+        </message>
+        <message>
             <source>选一个拍照阶段，再在右边选它用哪条采集序列</source>
             <translation>Pick a shot, then pick which acquisition sequence it uses on the right</translation>
         </message>
@@ -16934,6 +17815,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>采集序列</source>
             <translation>Acquisition sequence</translation>
+        </message>
+        <message>
+            <source>基址</source>
+            <translation>Base</translation>
+        </message>
+        <message>
+            <source>PLC 通用映射从这个寄存器起（命令字 B+0、状态字 B+10、结果 B+20…占 48 个字）；两个工位接同一台 PLC 要错开</source>
+            <translation>The PLC general map starts at this register (command B+0, status B+10, result B+20... 48 words); two stations on the same PLC must not overlap</translation>
         </message>
         <message>
             <source>数字 I/O</source>
@@ -16978,6 +17867,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>这一单工艺上不合格：超限、没收敛、复检超差、卡槽判 NG（保持到下一单开始）；出错线在方案 io.outputs.error 里接</source>
             <translation>This job failed the process: over range, not converged, recheck out of tolerance, slot NG (held until the next job starts); the error line is connected in the solution's io.outputs.error</translation>
+        </message>
+        <message>
+            <source>运动输出的 PLC 通用映射从这个寄存器起（目标 B+40、请求 B+46、到位 B+47）；与命令字同一台 PLC 时一般同一个基址</source>
+            <translation>The motion output's PLC general map starts at this register (target B+40, request B+46, in position B+47); usually the same base as the command word on the same PLC</translation>
         </message>
         <message>
             <source>机械手文本协议</source>
@@ -17076,8 +17969,40 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Use the pose the motion output reports right now as this camera's base pose (the assembly station must be running; not while an action is in progress)</translation>
         </message>
         <message>
+            <source>标定走位拍的是这些 Mark（每个标定来源一张：对象位置或标定点）——没训过拍不到、整次标定作废。点卡上的「训练」在下面就地框选、训练，回测通过就生效；有一张没训，PLC 发的标定当场拒（错误码 20）。</source>
+            <translation>The calibration walk shoots these Marks (one card per calibration source: object position or calibration point) - untrained ones cannot be found and the whole calibration fails. Click "Train" on a card to frame and train it in place below; it goes live once the backtest passes. If one card is untrained, calibrate from the PLC is refused (error 20).</translation>
+        </message>
+        <message>
+            <source>走位步长</source>
+            <translation>Walk step</translation>
+        </message>
+        <message>
+            <source>PLC 整数倍率 ×10^</source>
+            <translation>PLC integer multiplier x10^</translation>
+        </message>
+        <message>
+            <source>走位步长：标定走位每一步平台挪多少（X / Y 毫米、θ 度），改了就生效、可撤销；Mark 走出视野就调小，九点挤成一团就调大。PLC 整数倍率：PLC 寄存器里放整数——轴位、偏差乘 10^n 取整写进去，读回时除 10^n；n 填 1–4（缺省 3 = ×1000），要和 PLC 程序里的换算一致，改了就生效（工位重新装配）。</source>
+            <translation>Walk step: how far the stage moves per calibration walk step (X / Y in mm, theta in degrees); takes effect at once and can be undone. Make it smaller if the Mark leaves the view, larger if the nine points crowd together. PLC integer multiplier: PLC registers hold integers - axis positions and offsets are multiplied by 10^n and rounded when written, divided by 10^n when read; enter n = 1-4 (default 3 = x1000). It must match the PLC program; takes effect at once (the station is reassembled).</translation>
+        </message>
+        <message>
+            <source>标定状态</source>
+            <translation>Calibration status</translation>
+        </message>
+        <message>
+            <source>标定由 PLC 发命令字 6 触发：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，高度差会让比例差一截）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能先做别的步。</source>
+            <translation>Calibration is triggered by the PLC sending command 6: the stage walks the object / calibration point Marks through the calibration walk and every camera that can be calibrated is done in one go (targets on the same camera follow the object); a camera that only shoots targets is calibrated with a calibration point (the stage / robot brings a Mark into its view, added in step 1; this Mark must be at the same height as the Mark that camera shoots in production, a height difference skews the scale). When two cameras are far apart and one base pose cannot see both, give it its own calibration base. You can do other steps before calibration is finished.</translation>
+        </message>
+        <message>
             <source>产品 Mark</source>
             <translation>Product Mark</translation>
+        </message>
+        <message>
+            <source>超限</source>
+            <translation>Out of travel limits</translation>
+        </message>
+        <message>
+            <source>对位求出的单次修正量（平台坐标：X / Y 毫米、θ 度）超出这个范围就判超限（NG、平台不动）；来料偏得多就放宽。改了就生效</source>
+            <translation>If the single correction computed by alignment (platform coordinates: X / Y in mm, theta in degrees) leaves this range it is out of limits (NG, the stage does not move); widen it when parts arrive far off. Takes effect at once</translation>
         </message>
         <message>
             <source>接 PLC 线的 IO 设备（方案 io 段里的；不能是 IO 控制线 line_io.json 用的那台）</source>
@@ -17100,16 +18025,76 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Every shot uses Basic</translation>
         </message>
         <message>
+            <source>没接上：新建 PLC 通道</source>
+            <translation>Not connected: new PLC channel</translation>
+        </message>
+        <message>
+            <source>先在左栏选一个对位工位</source>
+            <translation>Select an alignment station in the left column first</translation>
+        </message>
+        <message>
+            <source>装配工位动作进行中：跑完再新建 PLC 通道</source>
+            <translation>An assembly station action is in progress: create the PLC channel after it finishes</translation>
+        </message>
+        <message>
+            <source>还有没生效的改动（%1）：先处理它再新建 PLC 通道</source>
+            <translation>There is a change that has not taken effect (%1): deal with it before creating a PLC channel</translation>
+        </message>
+        <message>
+            <source>已新建 PLC 通道「%1」（%2），运动输出切到 PLC（Ctrl+Z 两件一起撤回）</source>
+            <translation>Created PLC channel “%1” (%2) and switched the motion output to PLC (Ctrl+Z undoes both)</translation>
+        </message>
+        <message>
+            <source>已新建 PLC 通道「%1」（%2），触发来源切到 PLC · 通用映射（Ctrl+Z 两件一起撤回）</source>
+            <translation>Created PLC channel “%1” (%2) and switched the trigger source to PLC · generic mapping (Ctrl+Z undoes both)</translation>
+        </message>
+        <message>
+            <source>就绪：%1</source>
+            <translation>Ready: %1</translation>
+        </message>
+        <message>
+            <source>上次标定 %1 成功；就绪：%2</source>
+            <translation>Last calibration %1 succeeded; ready: %2</translation>
+        </message>
+        <message>
+            <source>%1；%2</source>
+            <translation>%1; %2</translation>
+        </message>
+        <message>
+            <source>%1；但 %2 是标定来源：标定走位时件在图里挪动，它的搜索区不跟着走，可能拍丢——换成形状 / 灰度 / 形变匹配，或加一个标定点</source>
+            <translation>%1; but %2 is a calibration source: during the calibration walk the part moves in the image while its search area stays put, so it may be lost - switch to shape / gray / deformable matching, or add a calibration point</translation>
+        </message>
+        <message>
+            <source>标定完成（PLC 触发）</source>
+            <translation>Calibration done (triggered by the PLC)</translation>
+        </message>
+        <message>
+            <source>PLC 发的标定没接（错误码 %1）：%2</source>
+            <translation>Calibrate from the PLC was refused (error %1): %2</translation>
+        </message>
+        <message>
+            <source>标定没成（错误码 %1）：%2</source>
+            <translation>Calibration failed (error %1): %2</translation>
+        </message>
+        <message>
             <source>；</source>
             <translation>; </translation>
         </message>
         <message>
-            <source>全部位置一起拍</source>
-            <translation>Shoot all positions</translation>
+            <source>——点下面标定模板卡的「训练」，在模板页点「测试」看找不找得到；画了搜索框的，框要罩住整个走位范围</source>
+            <translation> (click "Train" on the calibration template card below and press "Test" on the template page to see whether it is found; a search box must cover the whole walk range)</translation>
         </message>
         <message>
-            <source>每个位置从自己的相机取一帧（不用开线），钉成它的调机图：② ③ 训练、框 Mark 都用这一张</source>
-            <translation>Each position takes one frame from its own camera (no need to start the line) and pins it as its setup image: training and the Mark box in ② ③ use this one</translation>
+            <source> 个 Mark</source>
+            <translation> Marks</translation>
+        </message>
+        <message>
+            <source>对位方式</source>
+            <translation>Align mode</translation>
+        </message>
+        <message>
+            <source>全部位置一起拍</source>
+            <translation>Shoot all positions</translation>
         </message>
         <message>
             <source>曝光读不到</source>
@@ -17124,16 +18109,28 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Shoot</translation>
         </message>
         <message>
+            <source>方案里还没有 PLC 通道，PLC / 周期交换选不了</source>
+            <translation>No PLC channel in the solution yet, so PLC / cyclic exchange cannot be picked</translation>
+        </message>
+        <message>
+            <source>新建 PLC 通道…</source>
+            <translation>New PLC channel…</translation>
+        </message>
+        <message>
+            <source>开一个小框填协议、IP / 端口、站号（同检测输出页那一个）；建好当场选作触发来源，Ctrl+Z 两件一起撤回</source>
+            <translation>Opens a small dialog for the protocol, IP / port and unit ID (the same one as on the inspection output page); the new channel becomes the trigger source at once, Ctrl+Z undoes both</translation>
+        </message>
+        <message>
+            <source>方案里还没有文本通道，机器人请求、机械手（文本协议）选不了</source>
+            <translation>No text channel in the solution yet, so robot request and robot (text protocol) cannot be picked</translation>
+        </message>
+        <message>
+            <source>方案里还没有 IO 设备，数字 I/O 选不了</source>
+            <translation>No IO device in the solution yet, so digital I/O cannot be picked</translation>
+        </message>
+        <message>
             <source>标定模板</source>
             <translation>Calibration templates</translation>
-        </message>
-        <message>
-            <source>标定走位拍的是这些 Mark（每个标定来源一张：对象位置或标定点）——没训过拍不到、整次标定作废。点卡上的「训练」在下面就地框选、训练，回测通过就生效；都训好了「全部开始」才放开。</source>
-            <translation>Calibration moves capture these Marks (one card per calibration source: object position or calibration point) — untrained ones cannot be found and the whole calibration is void. Press "Train" on a card to box and train it in place below; it takes effect once the back-test passes. "Start all" opens up once all are trained.</translation>
-        </message>
-        <message>
-            <source>「全部开始」发动作 6（标定）：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，高度差会让比例差一截）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能先做别的步。</source>
-            <translation>"Start all" sends action 6 (calibrate): the stage walks the calibration moves carrying the object / calibration-point Marks, and every camera that can be calibrated is done in one go (targets handled by the same camera are calibrated with the object); a camera that only captures the target is calibrated with a calibration point (the stage / robot carries a Mark into its view, added in step 1; that Mark must be at the same height as the Mark the camera captures in production — a height difference skews the scale). When two cameras are far apart and one base pose cannot see both, give it its own calibration base pose. You can do other steps before calibration is finished.</translation>
         </message>
         <message>
             <source>主干按工艺模板生成、锁定；闭环 / 复检是可选的段（不生成，它对应的动作就发不了：关闭环「全流程」发不了，PLC 用「计算」自己走位）。卡槽在「⑥ 运行」的阶段板上挂。改了就生效。</source>
@@ -17178,6 +18175,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>要「编辑流程」权限才能改对位工位</source>
             <translation>Changing alignment stations needs the "Edit Flow" permission</translation>
+        </message>
+        <message>
+            <source>错误码 %1 %2</source>
+            <translation>error %1 %2</translation>
+        </message>
+        <message>
+            <source>错误码 %1 %2：%3</source>
+            <translation>error %1 %2: %3</translation>
         </message>
         <message>
             <source>对位主干（%1 · %2）</source>
@@ -17268,6 +18273,18 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>On position "%1"</translation>
         </message>
         <message>
+            <source>寄存器里的 1 = %1 mm（角度 %1°）；PLC 程序要按同一个倍率换算</source>
+            <translation>One register count = %1 mm (angle %1 deg); the PLC program must use the same multiplier</translation>
+        </message>
+        <message>
+            <source>走位步长没改成：%1</source>
+            <translation>Walk step not changed: %1</translation>
+        </message>
+        <message>
+            <source>走位步长 %1 = %2%3（下次 PLC 发标定起作用）</source>
+            <translation>Walk step %1 = %2%3 (used the next time the PLC sends calibrate)</translation>
+        </message>
+        <message>
             <source>没有能标的相机</source>
             <translation>No camera can be calibrated</translation>
         </message>
@@ -17288,8 +18305,32 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Shooting “%1”: click again when it is back</translation>
         </message>
         <message>
-            <source>标定 / 试跑 / 一键调优在跑：跑完再拍、再训</source>
-            <translation>Calibration / trial / one-click tuning running: shoot and train when it finishes</translation>
+            <source>同一拍：%1 个位置共用一张图</source>
+            <translation>One shot: %1 positions share one image</translation>
+        </message>
+        <message>
+            <source>已训练</source>
+            <translation>Trained</translation>
+        </message>
+        <message>
+            <source>没训练</source>
+            <translation>Not trained</translation>
+        </message>
+        <message>
+            <source>训没训看不到</source>
+            <translation>Training state unknown</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · %3</source>
+            <translation>%1 · %2 · %3</translation>
+        </message>
+        <message>
+            <source>同一张图里找几个 Mark：每个 Mark 框自己的搜索区，或者 Mark 形状不同</source>
+            <translation>Several Marks in one image: give each Mark its own search area, or use Marks of different shapes</translation>
+        </message>
+        <message>
+            <source>与「%1」同一拍</source>
+            <translation>shot together with "%1"</translation>
         </message>
         <message>
             <source>曝光（µs）：改了下发到这个对位工位用的全部相机（%1）、写进方案，能撤销；显示的是第一台的</source>
@@ -17336,6 +18377,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Shooting, or calibration / trial running: shoot when it is done</translation>
         </message>
         <message>
+            <source>同一拍的「%1」都没拍：%2</source>
+            <translation>None of the shot "%1" was taken: %2</translation>
+        </message>
+        <message>
             <source>正在拍「%1」…</source>
             <translation>Shooting “%1”…</translation>
         </message>
@@ -17344,8 +18389,44 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Shot %1 positions, each pinned as its setup image</translation>
         </message>
         <message>
+            <source>拍了 %1 次、%2 个位置（同一拍的几个位置共用一张图），各自钉成了调机图</source>
+            <translation>Took %1 shots for %2 positions (positions of one shot share one image), each pinned as its setup image</translation>
+        </message>
+        <message>
+            <source>；产线在跑：用的是各组第一个位置的产线最近一帧</source>
+            <translation>; the line is running: each group used the latest line frame of its first position</translation>
+        </message>
+        <message>
             <source>拍到 %1 个；</source>
             <translation>Shot %1; </translation>
+        </message>
+        <message>
+            <source>标定来源的链头要是形状 / 灰度 / 形变匹配：标定走位时件在图里挪几毫米，后面的工具靠匹配的基准跟着走</source>
+            <translation>The chain head of a calibration source must be a shape / gray / deformable match: the part moves a few mm in the image during calibration moves, and the tools after it follow the match's frame</translation>
+        </message>
+        <message>
+            <source>没加上：%1</source>
+            <translation>Not added: %1</translation>
+        </message>
+        <message>
+            <source>加了「%1」：在下面的图上拖框、改参数；在「Mark 取数」里选它，对位才用它的点 / 角度</source>
+            <translation>Added "%1": drag its box and set its parameters on the image below; pick it in "Mark pick" for alignment to use its point / angle</translation>
+        </message>
+        <message>
+            <source>没删掉：%1</source>
+            <translation>Not removed: %1</translation>
+        </message>
+        <message>
+            <source>删了「%1」（可撤销）</source>
+            <translation>Removed "%1" (can be undone)</translation>
+        </message>
+        <message>
+            <source>Mark 取数没改成：%1</source>
+            <translation>Mark pick not changed: %1</translation>
+        </message>
+        <message>
+            <source>「%1」没改成：%2</source>
+            <translation>"%1" not changed: %2</translation>
         </message>
         <message>
             <source>还没生效：%1</source>
@@ -17404,18 +18485,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>An action is running: send after it finishes</translation>
         </message>
         <message>
-            <source>标定进行中…</source>
-            <translation>Calibrating…</translation>
-        </message>
-        <message>
-            <source>一次走完全部相机（固定相机：标定点或对象位置；随动 / 眼在手上：世界里固定的 Mark）</source>
-            <translation>Walk all cameras in one go (fixed camera: calibration point or object position; follow / eye-in-hand: a world-fixed Mark)</translation>
-        </message>
-        <message>
-            <source>试跑中：还剩 %1 次</source>
-            <translation>Trial running: %1 left</translation>
-        </message>
-        <message>
             <source>拍料、把此刻的位姿当抓取位写进当前朝向那一槽（机械手 / 平台要停在抓取位、相机拍得到料）</source>
             <translation>Snaps the part and stores the current pose as the grip in the slot of the current orientation (the robot / stage must stand at the grip and the camera must see the part)</translation>
         </message>
@@ -17426,22 +18495,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>发一次「拾取」：拍料、按示教求抓取位姿（只算不走），结果写在这一行</source>
             <translation>Sends one "Pick": snaps the part and solves the grip pose from the teach (calculated, not moved); the result is written on this row</translation>
-        </message>
-        <message>
-            <source>标定没发出去：%1</source>
-            <translation>Calibration not sent: %1</translation>
-        </message>
-        <message>
-            <source>标定完成</source>
-            <translation>Calibration done</translation>
-        </message>
-        <message>
-            <source>标定没成：%1</source>
-            <translation>Calibration failed: %1</translation>
-        </message>
-        <message>
-            <source>标定两分钟没回：到工作台看工步追踪</source>
-            <translation>No calibration reply for two minutes: check the step trace on the workbench</translation>
         </message>
         <message>
             <source>再点一次确认：会删掉 %1 的位置工位（训练好的 Mark 与挂在上面的 %2 个卡槽一起没了）</source>
@@ -17466,10 +18519,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>「%1」的 Mark 还没训练：标定走位要拍它，先在上面那排卡里点「训练」</source>
             <translation>The Mark of "%1" is not trained: the calibration moves capture it — press "Train" on the cards above first</translation>
-        </message>
-        <message>
-            <source>位置「%1」还没设基准：在「③ 产品 Mark」设为基准</source>
-            <translation>Position "%1" has no reference yet: set it on "③ Product Mark"</translation>
         </message>
         <message>
             <source>
@@ -17758,20 +18807,8 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>Pixel points matched one to one with machine coordinates (at least 3 pairs, 4 in projective mode). Suits robot picking and tilted views.</translation>
         </message>
         <message>
-            <source>标定板标定</source>
-            <translation>Calibration Plate</translation>
-        </message>
-        <message>
-            <source>多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。</source>
-            <translation>Several calibration plate images in different poses → intrinsics and distortion. The only way to correct lens distortion and image-plane tilt; choose it for precision measurement.</translation>
-        </message>
-        <message>
-            <source>编码棋盘格标定</source>
-            <translation>Coded checkerboard calibration</translation>
-        </message>
-        <message>
-            <source>DataMatrix 编码棋盘格（如 BH-CF240）：每个码自带格坐标，板可以拍不全、不要板描述文件，填格距即可。其余与标定板标定相同，同样纠正畸变。</source>
-            <translation>DataMatrix-coded checkerboard (e.g. BH-CF240): every code carries its grid coordinates, so the plate may be partly out of view and no plate description file is needed — just enter the cell pitch. Otherwise the same as plate calibration, and it corrects distortion as well.</translation>
+            <source>多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。下一步选板型：棋盘格、对称 / 非对称圆点、Halcon 风格圆点板、DM 码棋盘格（同 AlignSim「图案」）或 HALCON 官方标定板。</source>
+            <translation>Several calibration-board images in different poses → intrinsics and distortion. The only way to correct lens distortion and image-plane tilt; pick it for precision measurement. Next you choose the board type: chessboard, symmetric / asymmetric dots, Halcon-style dot board, DM-code chessboard (as AlignSim's "Pattern") or the HALCON official calibration plate.</translation>
         </message>
         <message>
             <source>这个工位已有标定：%1（做完本向导会覆盖）</source>
@@ -17830,6 +18867,26 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>Click the point for row %1 on the right image</translation>
         </message>
         <message>
+            <source>棋盘格</source>
+            <translation>Chessboard</translation>
+        </message>
+        <message>
+            <source>对称圆点</source>
+            <translation>Symmetric dots</translation>
+        </message>
+        <message>
+            <source>非对称圆点</source>
+            <translation>Asymmetric dots</translation>
+        </message>
+        <message>
+            <source>DM 码棋盘格</source>
+            <translation>DM-code chessboard</translation>
+        </message>
+        <message>
+            <source>板型</source>
+            <translation>Board type</translation>
+        </message>
+        <message>
             <source>选目录…</source>
             <translation>Choose Folder…</translation>
         </message>
@@ -17842,6 +18899,100 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>Choose Plate Image Folder</translation>
         </message>
         <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>其它文件…</source>
+            <translation>Other file…</translation>
+        </message>
+        <message>
+            <source>软件自带 HALCON 官方标定板的 22 个板描述文件（随软件装在程序目录的 calib 里，不用装 HALCON 安装目录）；手上的板不在里面选「其它文件…」</source>
+            <translation>The 22 description files of the HALCON official calibration plates ship with the software (in the calib folder of the program directory; no HALCON install folder needed); if your plate is not among them, pick "Other file…"</translation>
+        </message>
+        <message>
+            <source>每行几个：棋盘格填方格数，圆点填每行圆数（与 AlignSim「列数」相同）</source>
+            <translation>How many per row: squares for a chessboard, dots per row for dot boards (same as AlignSim "Columns")</translation>
+        </message>
+        <message>
+            <source>列数</source>
+            <translation>Columns</translation>
+        </message>
+        <message>
+            <source>几行：棋盘格填方格行数，圆点填圆的行数（与 AlignSim「行数」相同）</source>
+            <translation>How many rows: rows of squares for a chessboard, rows of dots for dot boards (same as AlignSim "Rows")</translation>
+        </message>
+        <message>
+            <source>行数</source>
+            <translation>Rows</translation>
+        </message>
+        <message>
+            <source>格距</source>
+            <translation>Pitch</translation>
+        </message>
+        <message>
+            <source>圆直径 / 格距（AlignSim「直径比」）：只作检测参考，求解按图上实测的圆大小算</source>
+            <translation>Dot diameter / pitch (AlignSim "Diameter ratio"): only a detection hint, the solve uses the dot size measured in the images</translation>
+        </message>
+        <message>
+            <source>直径比</source>
+            <translation>Diameter ratio</translation>
+        </message>
+        <message>
+            <source>反色（白点黑底 / 左上角是白格）</source>
+            <translation>Invert (white dots on black / top-left square white)</translation>
+        </message>
+        <message>
+            <source>AlignSim「反色」勾了就勾：圆点板按它分黑白，棋盘格按它认左上角方格</source>
+            <translation>Check it if AlignSim "Invert" is checked: dot boards are split into black and white by it, chessboards find the top-left square by it</translation>
+        </message>
+        <message>
+            <source>方向</source>
+            <translation>Direction</translation>
+        </message>
+        <message>
+            <source>从列表去掉选中的图：采来的连文件一起删；选目录来的不删你的文件</source>
+            <translation>Remove the selected images from the list: grabbed ones are deleted with their files; images from a chosen folder keep your files</translation>
+        </message>
+        <message>
+            <source>在采…</source>
+            <translation>Grabbing…</translation>
+        </message>
+        <message>
+            <source>抓一帧存进 recipes/%1，当场找一遍板</source>
+            <translation>Grab a frame into recipes/%1 and look for the board right away</translation>
+        </message>
+        <message>
+            <source>这个工位没有能采图的相机（没配相机，或图像源读的是图片文件）：用「选目录…」</source>
+            <translation>This station has no camera to grab from (no camera set, or the image source reads image files): use "Choose Folder…"</translation>
+        </message>
+        <message>
+            <source>能用的板图只有 %1 张（没找到板的 %2 张不算），还差 %3 张：把板换个姿态再采</source>
+            <translation>Only %1 usable board images (%2 without a board found do not count), %3 more needed: move the board to another pose and grab again</translation>
+        </message>
+        <message>
+            <source>第 %1 张
+找到</source>
+            <translation>#%1
+found</translation>
+        </message>
+        <message>
+            <source>第 %1 张
+没找到</source>
+            <translation>#%1
+not found</translation>
+        </message>
+        <message>
+            <source>第 %1 张
+未检</source>
+            <translation>#%1
+unchecked</translation>
+        </message>
+        <message>
+            <source>还没按当前参数找过板：点开这张当场找</source>
+            <translation>Not checked with the current parameters yet: open it to look for the board</translation>
+        </message>
+        <message>
             <source>%1 张</source>
             <translation>%1 images</translation>
         </message>
@@ -17850,8 +19001,40 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>Plate images (several poses)</translation>
         </message>
         <message>
-            <source>浏览…</source>
-            <translation>Browse…</translation>
+            <source>标定板（多姿态，求内参与畸变）</source>
+            <translation>Calibration board (multi-pose, intrinsics and distortion)</translation>
+        </message>
+        <message>
+            <source>Halcon 风格圆点板</source>
+            <translation>Halcon-style dot board</translation>
+        </message>
+        <message>
+            <source>AlignSim 的 Halcon 风格圆点板（圆点阵列 + 外框 + 左上角定向三角）：先按 gen_caltab(列数, 行数, 圆心距, 直径比) 生成板描述用 HALCON 找，找不到（外框尺寸不同、反色等）再按圆点网格 + 定向三角找</source>
+            <translation>AlignSim's Halcon-style dot board (dot array + frame + orientation triangle at top-left): first searched with HALCON using a description generated by gen_caltab(columns, rows, dot spacing, diameter ratio); if not found (different frame, inverted, etc.) by dot grid + orientation triangle</translation>
+        </message>
+        <message>
+            <source>HALCON 官方标定板（实物板 + .descr / .cpd）</source>
+            <translation>HALCON official calibration plate (physical plate + .descr / .cpd)</translation>
+        </message>
+        <message>
+            <source>买来的 MVTec 实物标定板（黑外框 + 定向三角 + 圆点，或六边形点阵），配它的板描述文件（.descr / .cpd）找。AlignSim 里没有这一种：AlignSim 画的「Halcon 风格圆点板」选上面那一项</source>
+            <translation>A purchased MVTec calibration plate (black frame + orientation triangle + dots, or a hexagonal dot pattern), found with its description file (.descr / .cpd). AlignSim has no such board: for AlignSim's "Halcon-style dot board" pick the item above</translation>
+        </message>
+        <message>
+            <source>照手上的板选。AlignSim「内参标定板」页「图案」选的是什么，这里就选同名的那一项：棋盘格 → 棋盘格；对称圆点 → 对称圆点；非对称圆点 → 非对称圆点；Halcon 风格圆点板 → Halcon 风格圆点板；DM 码棋盘格 → DM 码棋盘格。最后一项「HALCON 官方标定板」是买来的 MVTec 实物板，AlignSim 里没有。选错了也不要紧：采一张没找到板时会认一下是哪种板，前面还没有找到板的图就直接改好</source>
+            <translation>Pick the board in your hand. Whatever "Pattern" is chosen on AlignSim's "Intrinsic calibration board" page, pick the item with the same name here: Chessboard → Chessboard; Symmetric dots → Symmetric dots; Asymmetric dots → Asymmetric dots; Halcon-style dot board → Halcon-style dot board; DM-code chessboard → DM-code chessboard. The last item, "HALCON official calibration plate", is a purchased MVTec plate; AlignSim has no such board. A wrong pick is not fatal: when a grabbed image shows no board, the wizard recognises the board type and, if no image has been found yet, fixes it right away</translation>
+        </message>
+        <message>
+            <source>从哪台相机采（对位工位列出位置表里用到的相机）</source>
+            <translation>Camera to grab from (an alignment station lists the cameras its positions use)</translation>
+        </message>
+        <message>
+            <source>从相机采一张</source>
+            <translation>Grab one from camera</translation>
+        </message>
+        <message>
+            <source>从相机采</source>
+            <translation>From camera</translation>
         </message>
         <message>
             <source>选板描述文件</source>
@@ -17868,10 +19051,6 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
         <message>
             <source>相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）</source>
             <translation>Distance between neighboring corners, as printed on the plate (1 mm for BH-CF240)</translation>
-        </message>
-        <message>
-            <source>格距（编码棋盘格）</source>
-            <translation>Cell pitch (coded checkerboard)</translation>
         </message>
         <message>
             <source>镜头型号</source>
@@ -17952,6 +19131,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Save and Apply</translation>
         </message>
         <message>
+            <source>板每换一个姿态采一张（或「选目录…」），找到板的至少要 3 张</source>
+            <translation>Grab one image per board pose (or "Choose Folder…"); at least 3 must show the board</translation>
+        </message>
+        <message>
             <source>这个工位现在没有画面，像素点只能手填（先让工位出一帧再开向导可在图上点）</source>
             <translation>This station has no image right now, so pixel points can only be typed in (let the station produce a frame before opening the wizard to click on the image)</translation>
         </message>
@@ -17970,6 +19153,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>「哪一张当工件平面」超出了图的张数</source>
             <translation>"Which image is the work plane" is beyond the number of images</translation>
+        </message>
+        <message>
+            <source>第 %1 张没找到板，当不了工件平面：「哪一张当工件平面」换一张</source>
+            <translation>No board found in image #%1, it cannot be the work plane: pick another one in "Which image is the work plane"</translation>
         </message>
         <message>
             <source>第 %1 行像素已填 (%2, %3)；选下一行再点</source>
@@ -17994,6 +19181,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>编码棋盘格暂不支持留出法：请用下面的实物校验</source>
             <translation>Hold-out validation is not supported for coded checkerboards yet: use the physical check below</translation>
+        </message>
+        <message>
+            <source>棋盘格 / 圆点阵列暂不支持留出法：请用下面的实物校验</source>
+            <translation>Chessboards / dot grids do not support hold-out validation yet: use the physical check below</translation>
         </message>
         <message>
             <source>留出法只对标定板模式有意义</source>
@@ -18034,6 +19225,114 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>写文件失败：%1</source>
             <translation>Failed to write file: %1</translation>
+        </message>
+        <message>
+            <source>圆心距</source>
+            <translation>Dot spacing</translation>
+        </message>
+        <message>
+            <source>方格边长（AlignSim 的「格距」换成 mm）</source>
+            <translation>Square size (AlignSim "Pitch" converted to mm)</translation>
+        </message>
+        <message>
+            <source>原点：左上角黑格（反色时白格）右下角那个内角点，行沿板的 x 方向；行数与列数之和为偶数时板转 180° 认不出，按「图上最靠左上的点为原点、行沿图像 x 增大」定</source>
+            <translation>Origin: the inner corner at the bottom-right of the top-left black square (white when inverted), rows along the board's x; when rows + columns is even a 180° turn cannot be told apart, so the rule "top-left-most point in the image is the origin, rows run along increasing image x" applies</translation>
+        </message>
+        <message>
+            <source>相邻圆心距（AlignSim 的「格距」换成 mm）</source>
+            <translation>Spacing between neighboring dot centers (AlignSim "Pitch" converted to mm)</translation>
+        </message>
+        <message>
+            <source>原点：图上最靠左上的那个圆，行沿图像 x 增大（对称板转 180° 与自己重合，只能这样定；只改板坐标朝向，不影响内参）</source>
+            <translation>Origin: the top-left-most dot in the image, rows along increasing image x (a symmetric board looks the same turned 180°, so this is the only rule; it only changes the board axes, not the intrinsics)</translation>
+        </message>
+        <message>
+            <source>AlignSim 的「格距」换成 mm：同行相邻圆心距是它的 2 倍、上下两行错开它 1 倍</source>
+            <translation>AlignSim "Pitch" converted to mm: neighboring dots in a row are 2× apart, adjacent rows are offset by 1×</translation>
+        </message>
+        <message>
+            <source>原点：第 0 行第 0 个圆，交错排布自带方向（行数为偶数时转 180° 认不出，按图上最靠左上的点定）</source>
+            <translation>Origin: dot 0 of row 0; the staggered layout carries its own direction (with an even number of rows a 180° turn cannot be told apart, so the top-left-most dot in the image is used)</translation>
+        </message>
+        <message>
+            <source>相邻圆心距（AlignSim 的「格距」换成 mm；gen_caltab 的 MarkDist 是它的米数）</source>
+            <translation>Spacing between neighboring dot centers (AlignSim's "pitch" in mm; gen_caltab's MarkDist is this in meters)</translation>
+        </message>
+        <message>
+            <source>原点：定向三角旁边那个圆，行沿板的 x 方向；三角定方向，板转 180° 也认得出（三角被挡住时不猜，说找不到）</source>
+            <translation>Origin: the dot next to the orientation triangle, rows along the board's x direction; the triangle fixes the direction, so a board turned 180° is still recognized (if the triangle is hidden there is no guessing, it reports not found)</translation>
+        </message>
+        <message>
+            <source>相邻两个角点的间距，看板上印的标称（BH-CF240 是 1 mm）。码里的坐标是格坐标（AlignSim）还是毫米（现场真板）按图上量的自动判</source>
+            <translation>Spacing between neighboring corners, the nominal value printed on the board (BH-CF240 is 1 mm). Whether the codes hold grid coordinates (AlignSim) or millimeters (real boards) is decided automatically from the image</translation>
+        </message>
+        <message>
+            <source>%1 张（找到板 %2 张）</source>
+            <translation>%1 images (board found in %2)</translation>
+        </message>
+        <message>
+            <source>读图失败：%1（%2）</source>
+            <translation>Failed to read the image: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>第 %1 张：%2</source>
+            <translation>Image %1: %2</translation>
+        </message>
+        <message>
+            <source>从目录并进 %1 张（已在列表里的不重复加）；点缩略图当场找板</source>
+            <translation>Added %1 images from the folder (images already listed are not added again); click a thumbnail to look for the board</translation>
+        </message>
+        <message>
+            <source>相机「%1」拍不了</source>
+            <translation>Camera "%1" cannot grab</translation>
+        </message>
+        <message>
+            <source>正在从相机「%1」采一张…</source>
+            <translation>Grabbing one from camera "%1"…</translation>
+        </message>
+        <message>
+            <source>相机「%1」没出图</source>
+            <translation>Camera "%1" gave no image</translation>
+        </message>
+        <message>
+            <source>产线在跑：「%1」最近一帧还是上一张（同一帧不收两次）——板换个姿态、等产线拍到下一帧再采</source>
+            <translation>The line is running: the latest frame of "%1" is still the previous one (the same frame is not taken twice) - move the board and grab again after the line takes the next frame</translation>
+        </message>
+        <message>
+            <source>板图拷不下来：%1</source>
+            <translation>Could not copy the board image: %1</translation>
+        </message>
+        <message>
+            <source>建不了标定图文件夹：%1</source>
+            <translation>Cannot create the calibration image folder: %1</translation>
+        </message>
+        <message>
+            <source>板图没存下来：%1</source>
+            <translation>The board image was not saved: %1</translation>
+        </message>
+        <message>
+            <source>产线在跑：采的是「%1」最近一帧（不是现拍）。</source>
+            <translation>The line is running: this is the latest frame of "%1" (not a fresh shot). </translation>
+        </message>
+        <message>
+            <source>已采第 %1 张，存在 recipes/%2：%3</source>
+            <translation>Grabbed image #%1, saved in recipes/%2: %3</translation>
+        </message>
+        <message>
+            <source>先在缩略图里选要删的图</source>
+            <translation>Select the images to delete in the thumbnails first</translation>
+        </message>
+        <message>
+            <source>删了 %1 张（采来的连文件一起删；选目录来的只从列表去掉）</source>
+            <translation>Deleted %1 images (grabbed ones with their files; images from a chosen folder only left the list)</translation>
+        </message>
+        <message>
+            <source>这几张的文件删不掉（被占用？），留在列表里：%1</source>
+            <translation>These files cannot be deleted (in use?) and stay in the list: %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
     </context>
     <context>
@@ -18141,6 +19440,62 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>编码棋盘格求解失败</source>
             <translation>Coded checkerboard solving failed</translation>
+        </message>
+        <message>
+            <source>比例 / 九点标定不用标定板</source>
+            <translation>Scale and N-point calibration do not use a board</translation>
+        </message>
+        <message>
+            <source>没找到板：%1</source>
+            <translation>No board found: %1</translation>
+        </message>
+        <message>
+            <source>；%1</source>
+            <translation>; %1</translation>
+        </message>
+        <message>
+            <source>找到 %1 个角点</source>
+            <translation>Found %1 corners</translation>
+        </message>
+        <message>
+            <source>找到 %1 个角点（行列已排好）</source>
+            <translation>Found %1 corners (rows and columns sorted)</translation>
+        </message>
+        <message>
+            <source>找到 %1 个圆点（行列已排好）</source>
+            <translation>Found %1 dots (rows and columns sorted)</translation>
+        </message>
+        <message>
+            <source>找到 %1 个标志点（放宽平滑才找到：偏噪或偏暗，建议重拍）</source>
+            <translation>Found %1 marks (only with stronger smoothing: noisy or dark, better grab again)</translation>
+        </message>
+        <message>
+            <source>找到 %1 个标志点</source>
+            <translation>Found %1 marks</translation>
+        </message>
+        <message>
+            <source>%1 %2×%3%4</source>
+            <translation>%1 %2×%3%4</translation>
+        </message>
+        <message>
+            <source>（反色）</source>
+            <translation> (inverted)</translation>
+        </message>
+        <message>
+            <source>按『%1』没找到；这张像是『%2』，跟前面几张不是同一块板？</source>
+            <translation>Not found as "%1"; this image looks like "%2" — a different board from the earlier ones?</translation>
+        </message>
+        <message>
+            <source>按『%1』没找到；这张认出是『%2』，已改好板型，格距按码里写的填成 %3 mm</source>
+            <translation>Not found as "%1"; recognised as "%2" — board type fixed, pitch set to %3 mm as written in the codes</translation>
+        </message>
+        <message>
+            <source>按『%1』没找到；这张认出是『%2』，已改好板型——格距请照板上标称填</source>
+            <translation>Not found as "%1"; recognised as "%2" — board type fixed; enter the pitch from the board's nominal value</translation>
+        </message>
+        <message>
+            <source>按『%1』没找到；这张认出是『%2』，已改好板型与列数行数——格距请照板上标称填</source>
+            <translation>Not found as "%1"; recognised as "%2" — board type, columns and rows fixed; enter the pitch from the board's nominal value</translation>
         </message>
         <message>
             <source>读图失败：%1（%2）</source>
@@ -19169,6 +20524,575 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>删除通讯实例「%1」</source>
             <translation>Remove communication instance "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkExport</name>
+        <message>
+            <source>汇总与明细的文件路径不对</source>
+            <translation>The summary and detail file paths are not valid</translation>
+        </message>
+        <message>
+            <source>写不了 %1：%2</source>
+            <translation>Cannot write %1: %2</translation>
+        </message>
+        <message>
+            <source>导出被中断（程序在退出）：没有写任何文件</source>
+            <translation>Export interrupted (the program is closing): no file was written</translation>
+        </message>
+        <message>
+            <source>写 %1 失败：%2（两份都没写）</source>
+            <translation>Writing %1 failed: %2 (neither file was written)</translation>
+        </message>
+        <message>
+            <source>明细已写成（%1），汇总没写成：%2</source>
+            <translation>The detail file was written (%1) but the summary was not: %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkHistogramView</name>
+        <message>
+            <source>暂无数据</source>
+            <translation>No data yet</translation>
+        </message>
+        <message>
+            <source>选中的统计项这段时间里有了值之后画在这里</source>
+            <translation>Plotted here once the selected item has values in this period</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkPanel</name>
+        <message>
+            <source>不限</source>
+            <translation>Unlimited</translation>
+        </message>
+        <message>
+            <source>最近 N 件</source>
+            <translation>Last N parts</translation>
+        </message>
+        <message>
+            <source>今天</source>
+            <translation>Today</translation>
+        </message>
+        <message>
+            <source> 件</source>
+            <translation> parts</translation>
+        </message>
+        <message>
+            <source>最近多少件</source>
+            <translation>How many recent parts</translation>
+        </message>
+        <message>
+            <source>设置…</source>
+            <translation>Settings…</translation>
+        </message>
+        <message>
+            <source>从 %1 起有数据</source>
+            <translation>Data from %1</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>本班</source>
+            <translation>This shift</translation>
+        </message>
+        <message>
+            <source>统计哪一段：最近 N 件、今天零点以来，或本班（班次在系统设置「常规」里设）</source>
+            <translation>Which segment: the last N parts, since midnight today, or this shift (shifts are set in System settings &gt; General)</translation>
+        </message>
+        <message>
+            <source>统计哪几项、本配方的规格与门槛：开统计页改（不用进调机态）；调机态检测工位「判定」页、对位工位「④ 闭环试对」页下面也能改</source>
+            <translation>Which items, and this recipe's limits and target: change them on the statistics page (no setup mode needed); also under the Judge page of an inspection station or the (4) Loop trial page of an alignment station in setup</translation>
+        </message>
+        <message>
+            <source>统计项</source>
+            <translation>Item</translation>
+        </message>
+        <message>
+            <source>均值</source>
+            <translation>Mean</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>组内 σ = MR̄/d₂（Cpk 用它）；整体 σ 在每行的悬停里</source>
+            <translation>Within σ = MR̄/d₂ (used by Cpk); the overall σ is in each row's tooltip</translation>
+        </message>
+        <message>
+            <source>Ppk 用整体 σ（样本标准差，n−1）；两者的中心都是这段的均值</source>
+            <translation>Ppk uses the overall σ (sample standard deviation, n−1); both are centred on this span's mean</translation>
+        </message>
+        <message>
+            <source>还没有统计项</source>
+            <translation>No CPK items yet</translation>
+        </message>
+        <message>
+            <source>点右上「设置…」在统计页里添加（调机态检测工位「判定」页、对位工位「④ 闭环试对」页下面也能加）</source>
+            <translation>Click Settings... at the top right to add them on the statistics page (also under the Judge page of an inspection station or the (4) Loop trial page of an alignment station in setup)</translation>
+        </message>
+        <message>
+            <source>Cp %1 · Pp %2 · 整体 σ %3
+最小 %4 · 最大 %5 · 超规格 %6
+规格 [%7, %8] · 门槛 %9</source>
+            <translation>Cp %1 · Pp %2 · overall σ %3
+min %4 · max %5 · out of spec %6
+spec [%7, %8] · target %9</translation>
+        </message>
+        <message>
+            <source>工具输出：从 %1 起有数据</source>
+            <translation>Tool output: data from %1</translation>
+        </message>
+        <message>
+            <source>本班：%1</source>
+            <translation>This shift: %1</translation>
+        </message>
+        <message>
+            <source>此刻不在任何一班（班次在系统设置「常规」里设）</source>
+            <translation>Not inside any shift right now (shifts are set in System settings &gt; General)</translation>
+        </message>
+        <message>
+            <source>正在读记录库…</source>
+            <translation>Reading the record database…</translation>
+        </message>
+        <message>
+            <source>记录库读不了：%1（只统计开着这一页以后来的件）</source>
+            <translation>Cannot read the record database: %1 (only parts arriving from now on are counted)</translation>
+        </message>
+        <message>
+            <source>超过 %1 件：只统计了最近的 %1 件</source>
+            <translation>More than %1 parts: only the latest %1 are counted</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkSettingsPanel</name>
+        <message>
+            <source>展开 / 收起 CPK 统计项</source>
+            <translation>Expand / collapse the CPK items</translation>
+        </message>
+        <message>
+            <source>添加</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>可加的取值：这个工位见过的检查项（记录库里的、来过的件、最近一次）、工具的数值输出、对位工位的对位结果</source>
+            <translation>Values you can add: check items seen at this station (in the record database, from incoming parts, the latest run), numeric tool outputs, and alignment results of an alignment station</translation>
+        </message>
+        <message>
+            <source>把下拉里选的取值加成统计项（规格在表里填）</source>
+            <translation>Add the selected value as a CPK item (fill in the spec in the table)</translation>
+        </message>
+        <message>
+            <source>统计项</source>
+            <translation>Item</translation>
+        </message>
+        <message>
+            <source>单位</source>
+            <translation>Unit</translation>
+        </message>
+        <message>
+            <source>门槛</source>
+            <translation>Target</translation>
+        </message>
+        <message>
+            <source>规格下限：空着 = 不限（与判 OK / NG 的公差分开填）</source>
+            <translation>Lower spec limit: empty = none (separate from the OK / NG tolerance)</translation>
+        </message>
+        <message>
+            <source>规格上限：空着 = 不限</source>
+            <translation>Upper spec limit: empty = none</translation>
+        </message>
+        <message>
+            <source>Cpk 低于它标红；空着 = 1.33</source>
+            <translation>Cpk below it turns red; empty = 1.33</translation>
+        </message>
+        <message>
+            <source>CPK 统计项（%1）</source>
+            <translation>CPK items (%1)</translation>
+        </message>
+        <message>
+            <source>工具输出 %1：从 %2 起有数据（工具字段只存选进统计项之后的件）</source>
+            <translation>Tool output %1: data from %2 (tool fields are stored only for parts after they were selected)</translation>
+        </message>
+        <message>
+            <source>对位结果 %1：对位工位每件都存</source>
+            <translation>Alignment result %1: stored for every part of the alignment station</translation>
+        </message>
+        <message>
+            <source>删除这一条统计项（连同本配方里它的规格）</source>
+            <translation>Delete this CPK item (together with its limits in this recipe)</translation>
+        </message>
+        <message>
+            <source>删除统计项</source>
+            <translation>Delete CPK item</translation>
+        </message>
+        <message>
+            <source>没有可加的取值（检查项要先跑一件）</source>
+            <translation>Nothing to add (check items appear after one part has run)</translation>
+        </message>
+        <message>
+            <source>「%1」从 %2 起有数据：工具字段只存选进统计项之后的件</source>
+            <translation>"%1" has data from %2: tool fields are stored only for parts after they were selected</translation>
+        </message>
+        <message>
+            <source>「%1」不是数：填数字，空着 = 不限</source>
+            <translation>"%1" is not a number: enter a number, empty = none</translation>
+        </message>
+        <message>
+            <source>门槛要大于 0（常用 1.33 / 1.67）</source>
+            <translation>The target must be greater than 0 (1.33 / 1.67 are common)</translation>
+        </message>
+        <message>
+            <source>规格的绝对值要小于 1e9（不限就空着）</source>
+            <translation>Spec limits must be smaller than 1e9 in magnitude (leave empty for none)</translation>
+        </message>
+        <message>
+            <source>改 CPK「%1」的 %2</source>
+            <translation>Change %2 of CPK "%1"</translation>
+        </message>
+        <message>
+            <source>没改成</source>
+            <translation>Not changed</translation>
+        </message>
+        <message>
+            <source>删除 CPK 统计项「%1」</source>
+            <translation>Delete CPK item "%1"</translation>
+        </message>
+        <message>
+            <source>添加 CPK 统计项「%1」</source>
+            <translation>Add CPK item "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkShifts</name>
+        <message>
+            <source>白班</source>
+            <translation>Day</translation>
+        </message>
+        <message>
+            <source>夜班</source>
+            <translation>Night</translation>
+        </message>
+        <message>
+            <source>至少要有一班</source>
+            <translation>At least one shift is needed</translation>
+        </message>
+        <message>
+            <source>最多 %1 班</source>
+            <translation>At most %1 shifts</translation>
+        </message>
+        <message>
+            <source>第 %1 班没有名字</source>
+            <translation>Shift %1 has no name</translation>
+        </message>
+        <message>
+            <source>有两班都叫「%1」</source>
+            <translation>Two shifts are both called "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」的起止不在 00:00–23:59 之内</source>
+            <translation>"%1" starts or ends outside 00:00-23:59</translation>
+        </message>
+        <message>
+            <source>「%1」的起止相同</source>
+            <translation>"%1" starts and ends at the same time</translation>
+        </message>
+        <message>
+            <source>「%1」与「%2」时间重叠</source>
+            <translation>"%1" and "%2" overlap</translation>
+        </message>
+        <message>
+            <source>先在左边选一个工位</source>
+            <translation>Pick a station on the left first</translation>
+        </message>
+        <message>
+            <source>没有这一班：班次在系统设置「常规」里改过了，重选一下</source>
+            <translation>That shift no longer exists: shifts were changed in System settings &gt; General, pick again</translation>
+        </message>
+        <message>
+            <source>此刻不在任何一班（班次在系统设置「常规」里设）：换一个时间段</source>
+            <translation>Not inside any shift right now (shifts are set in System settings &gt; General): pick another period</translation>
+        </message>
+        <message>
+            <source>自定义的起要早于止</source>
+            <translation>The custom start must be earlier than the end</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkStats</name>
+        <message>
+            <source>没有数据</source>
+            <translation>No data</translation>
+        </message>
+        <message>
+            <source>未填规格</source>
+            <translation>No spec</translation>
+        </message>
+        <message>
+            <source>规格无效</source>
+            <translation>Invalid spec</translation>
+        </message>
+        <message>
+            <source>样本少</source>
+            <translation>Few samples</translation>
+        </message>
+        <message>
+            <source>低于门槛</source>
+            <translation>Below target</translation>
+        </message>
+        <message>
+            <source>达标</source>
+            <translation>OK</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CpkStatsPage</name>
+        <message>
+            <source>返回</source>
+            <translation>Back</translation>
+        </message>
+        <message>
+            <source>统计</source>
+            <translation>Statistics</translation>
+        </message>
+        <message>
+            <source>查记录库里的历史件：按时间段、班次、配方、工位筛，算 Cp / Cpk / Pp / Ppk，画直方图与单值 / 移动极差图。统计项与本配方的规格在下面「CPK 统计项」里改：改了就生效、每一步都能撤销（生产态用本页右上的撤销 / 重做）</source>
+            <translation>Historical parts from the record database: filter by period, shift, recipe and station, compute Cp / Cpk / Pp / Ppk, plot a histogram and individual / moving range charts. The items and this recipe's limits are changed under CPK items below: changes apply at once and every step can be undone (in production use the undo / redo at the top right of this page)</translation>
+        </message>
+        <message>
+            <source>导出 CSV…</source>
+            <translation>Export CSV…</translation>
+        </message>
+        <message>
+            <source>撤销</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>重做</source>
+            <translation>Redo</translation>
+        </message>
+        <message>
+            <source>今天</source>
+            <translation>Today</translation>
+        </message>
+        <message>
+            <source>本班</source>
+            <translation>This shift</translation>
+        </message>
+        <message>
+            <source>昨天</source>
+            <translation>Yesterday</translation>
+        </message>
+        <message>
+            <source>近 7 天</source>
+            <translation>Last 7 days</translation>
+        </message>
+        <message>
+            <source>自定义</source>
+            <translation>Custom</translation>
+        </message>
+        <message>
+            <source>时间段</source>
+            <translation>Period</translation>
+        </message>
+        <message>
+            <source>起</source>
+            <translation>From</translation>
+        </message>
+        <message>
+            <source>止</source>
+            <translation>To</translation>
+        </message>
+        <message>
+            <source>班次</source>
+            <translation>Shift</translation>
+        </message>
+        <message>
+            <source>库里每一件记着当时的配方名：列的是读到过的与当前配方</source>
+            <translation>Each part in the database keeps its recipe name: listed are the ones read so far and the current recipe</translation>
+        </message>
+        <message>
+            <source>配方</source>
+            <translation>Recipe</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>统计项</source>
+            <translation>Item</translation>
+        </message>
+        <message>
+            <source>均值</source>
+            <translation>Mean</translation>
+        </message>
+        <message>
+            <source>σ组内</source>
+            <translation>σ within</translation>
+        </message>
+        <message>
+            <source>σ整体</source>
+            <translation>σ overall</translation>
+        </message>
+        <message>
+            <source>最小</source>
+            <translation>Min</translation>
+        </message>
+        <message>
+            <source>最大</source>
+            <translation>Max</translation>
+        </message>
+        <message>
+            <source>超规格</source>
+            <translation>Out of spec</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>组内 σ = MR̄/d₂（Cp / Cpk 用它）</source>
+            <translation>Within σ = MR̄/d₂ (used by Cp / Cpk)</translation>
+        </message>
+        <message>
+            <source>整体 σ：样本标准差 n−1（Pp / Ppk、直方图的正态曲线用它）；两者的中心都是这段的均值</source>
+            <translation>Overall σ: sample standard deviation, n−1 (used by Pp / Ppk and the histogram's normal curve); both are centred on this period's mean</translation>
+        </message>
+        <message>
+            <source>超出规格的值的个数（等于限值不算超）</source>
+            <translation>Number of values outside the limits (a value equal to a limit is in spec)</translation>
+        </message>
+        <message>
+            <source>这个工位还没有统计项</source>
+            <translation>This station has no CPK items yet</translation>
+        </message>
+        <message>
+            <source>在下面「CPK 统计项」里添加</source>
+            <translation>Add them under CPK items below</translation>
+        </message>
+        <message>
+            <source>单值图：限线按这段数据算（中心 = 均值，控制限 = 均值 ± 2.66·MR̄）；虚线是规格</source>
+            <translation>Individuals chart: limits from this period's data (centre = mean, control limits = mean ± 2.66·MR̄); dashed lines are the spec limits</translation>
+        </message>
+        <message>
+            <source>移动极差图：相邻两件差的绝对值；上限 = 3.267·MR̄</source>
+            <translation>Moving range chart: absolute difference of consecutive parts; upper limit = 3.267·MR̄</translation>
+        </message>
+        <message>
+            <source>撤销：%1</source>
+            <translation>Undo: %1</translation>
+        </message>
+        <message>
+            <source>没有可撤销的</source>
+            <translation>Nothing to undo</translation>
+        </message>
+        <message>
+            <source>重做：%1</source>
+            <translation>Redo: %1</translation>
+        </message>
+        <message>
+            <source>没有可重做的</source>
+            <translation>Nothing to redo</translation>
+        </message>
+        <message>
+            <source>「%1」从 %2 起才有数据（工具字段只存选进统计项之后的件）</source>
+            <translation>"%1" has data only from %2 on (tool fields are stored only for parts after they were added as items)</translation>
+        </message>
+        <message>
+            <source>从 %1 起有数据</source>
+            <translation>Data from %1</translation>
+        </message>
+        <message>
+            <source>全部配方</source>
+            <translation>All recipes</translation>
+        </message>
+        <message>
+            <source>全部班次</source>
+            <translation>All shifts</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · %3 – %4 · %5 · %6 件</source>
+            <translation>%1 · %2 · %3 – %4 · %5 · %6 parts</translation>
+        </message>
+        <message>
+            <source>记录库没开（落盘出口没起来）：统计页查的是记录库里的历史件</source>
+            <translation>Record database not open (the storage outlet did not start): the statistics page reads historical parts from it</translation>
+        </message>
+        <message>
+            <source>正在读记录库…</source>
+            <translation>Reading the record database…</translation>
+        </message>
+        <message>
+            <source>记录库读不了：%1</source>
+            <translation>Cannot read the record database: %1</translation>
+        </message>
+        <message>
+            <source>超过 %1 件：只统计了最近的 %1 件（从 %2 起）</source>
+            <translation>More than %1 parts: only the latest %1 are counted (from %2)</translation>
+        </message>
+        <message>
+            <source>这段时间里没有符合条件的件（换一个时间段、班次或配方看看）</source>
+            <translation>No parts match in this period (try another period, shift or recipe)</translation>
+        </message>
+        <message>
+            <source>未填规格：%1——只出 n / 均值 / σ，在下面「CPK 统计项」里填 USL / LSL</source>
+            <translation>No spec limits: %1 - only n / mean / σ are shown; fill USL / LSL under CPK items below</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>全部统计项</source>
+            <translation>All items</translation>
+        </message>
+        <message>
+            <source>%1（当前）</source>
+            <translation>%1 (current)</translation>
+        </message>
+        <message>
+            <source>正在导出上一份：写完再导</source>
+            <translation>Exporting the previous one: wait until it is written</translation>
+        </message>
+        <message>
+            <source>正在读记录库：读完再导出</source>
+            <translation>Reading the record database: export once it has finished</translation>
+        </message>
+        <message>
+            <source>这个工位还没有统计项：没有可导出的</source>
+            <translation>This station has no statistic items yet: nothing to export</translation>
+        </message>
+        <message>
+            <source>这段时间里没有件：没有可导出的（换一个时间段、班次或配方）</source>
+            <translation>No parts in this period: nothing to export (try another period, shift or recipe)</translation>
+        </message>
+        <message>
+            <source>按此刻的筛选导出两份 CSV：汇总（每项一行，与表上同一份数）与明细（每件一行）；明细写在汇总旁边</source>
+            <translation>Export two CSV files for the current filter: a summary (one line per item, the same numbers as the table) and a detail file (one line per part), written next to the summary</translation>
+        </message>
+        <message>
+            <source>导出 CPK 统计（选汇总文件，明细自动写在同一目录）</source>
+            <translation>Export CPK statistics (choose the summary file; the detail file is written to the same folder)</translation>
+        </message>
+        <message>
+            <source>正在导出 2 份 CSV（%1 件）…</source>
+            <translation>Exporting 2 CSV files (%1 parts)...</translation>
+        </message>
+        <message>
+            <source>已导出 2 份（%1 件）：
+%2
+%3</source>
+            <translation>Exported 2 files (%1 parts):
+%2
+%3</translation>
+        </message>
+        <message>
+            <source>导出没成：%1</source>
+            <translation>Export failed: %1</translation>
         </message>
     </context>
     <context>
@@ -22017,6 +23941,46 @@ Rename anyway?</translation>
             <translation>“%1” now reads a single image</translation>
         </message>
         <message>
+            <source>Mark 工具链加不了「%1」这种工具</source>
+            <translation>The Mark tool chain cannot add a "%1" tool</translation>
+        </message>
+        <message>
+            <source>「%1」Mark 工具链加了 %2</source>
+            <translation>"%1" Mark tool chain: added %2</translation>
+        </message>
+        <message>
+            <source>「%1」Mark 工具链删了 %2</source>
+            <translation>"%1" Mark tool chain: removed %2</translation>
+        </message>
+        <message>
+            <source>「%1」改 Mark 取数</source>
+            <translation>"%1": change Mark pick</translation>
+        </message>
+        <message>
+            <source>「%1」改 %2</source>
+            <translation>"%1": change %2</translation>
+        </message>
+        <message>
+            <source>「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：Mark 工具链改不了</source>
+            <translation>"%1" is not a position station of the alignment station "%2" open in the editor: its Mark tool chain cannot be changed</translation>
+        </message>
+        <message>
+            <source>当前身份不能改流程</source>
+            <translation>The current user cannot change flows</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」的流程在这一步之后又被别处改过：Mark 工具链这一步撤不回 / 重做不了</source>
+            <translation>The flow of "%1" was changed elsewhere after this step: this Mark tool chain step cannot be undone / redone</translation>
+        </message>
+        <message>
+            <source>Mark 工具链没写进方案：%1</source>
+            <translation>The Mark tool chain was not written to the solution: %1</translation>
+        </message>
+        <message>
             <source>图像来源没写进方案：%1</source>
             <translation>The image source was not written into the solution: %1</translation>
         </message>
@@ -22049,8 +24013,76 @@ Rename anyway?</translation>
             <translation>“%1” moved to %2 in the folder (%3 / %4)</translation>
         </message>
         <message>
+            <source>读的是单张图片 %1</source>
+            <translation>reads the single image %1</translation>
+        </message>
+        <message>
+            <source>换到文件夹里的 %1（第 %2 / %3 张）</source>
+            <translation>moved to %1 in the folder (%2 / %3)</translation>
+        </message>
+        <message>
+            <source>同一拍的 %1 换调机图：%2</source>
+            <translation>Setup image of the shot %1 changed: %2</translation>
+        </message>
+        <message>
+            <source>「%1」等 %2 个位置同一拍：%3</source>
+            <translation>"%1" and the other positions (%2 in one shot): %3</translation>
+        </message>
+        <message>
+            <source>同一拍的工位与要钉的图对不上</source>
+            <translation>The stations of the shot do not match the images to pin</translation>
+        </message>
+        <message>
+            <source>「%1」的调机图没写进方案：%2（同一拍的都没换）</source>
+            <translation>The setup image of "%1" was not written to the solution: %2 (none in the shot changed)</translation>
+        </message>
+        <message>
             <source>「%1」没有图像源：没有调机图可换</source>
             <translation>“%1” has no image source: no setup image to change</translation>
+        </message>
+        <message>
+            <source>同一拍的 %1 换成刚拍的一帧</source>
+            <translation>Shot %1 changed to the frame just taken</translation>
+        </message>
+        <message>
+            <source>拍照要在调机态、有「改参数」权限</source>
+            <translation>Shooting needs setup mode and the "Edit parameters" permission</translation>
+        </message>
+        <message>
+            <source>没有要拍的位置</source>
+            <translation>No positions to capture</translation>
+        </message>
+        <message>
+            <source>方案里没有位置工位「%1」</source>
+            <translation>The solution has no position station "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」与「%2」不是同一拍（相机或图像来源不一样）：分开拍</source>
+            <translation>"%1" and "%2" are not one shot (different camera or image source): shoot them separately</translation>
+        </message>
+        <message>
+            <source>「%1」没配相机：先在 ① 位置表里选一台</source>
+            <translation>"%1" has no camera: pick one in the ① position table first</translation>
+        </message>
+        <message>
+            <source>没接上：从相机取一帧</source>
+            <translation>Not connected: grabbing a frame from the camera</translation>
+        </message>
+        <message>
+            <source>产线在跑：「%1」用的是产线最近一帧，已钉成它的调机图</source>
+            <translation>The line is running: "%1" used the latest line frame, pinned as its setup image</translation>
+        </message>
+        <message>
+            <source>产线在跑：用的是产线最近一帧（「%1」的），钉给了同一拍的 %2</source>
+            <translation>The line is running: used the latest line frame (of "%1"), pinned to the shot %2</translation>
+        </message>
+        <message>
+            <source>「%1」拍了一张（%2），已钉成它的调机图</source>
+            <translation>"%1" took one image (%2), pinned as its setup image</translation>
+        </message>
+        <message>
+            <source>同一拍的 %1 拍了一张（%2），各自钉成了调机图</source>
+            <translation>The shot %1 took one image (%2), each pinned as its setup image</translation>
         </message>
         <message>
             <source>调机图换成刚拍的一帧</source>
@@ -23478,6 +25510,26 @@ Connection status appears here after starting</translation>
             <translation>Language of the user interface. Takes effect after restarting Quartz; the current run is unchanged. Logs, audit records and exports do not change with the language.</translation>
         </message>
         <message>
+            <source>班次</source>
+            <translation>Shifts</translation>
+        </message>
+        <message>
+            <source>统计页与右栏 CPK 页签的「本班」、统计页按班筛都按这里分。一到三班；止早于起 = 跨零点到次日（如夜班 20:00–08:00）；班与班不能重叠，可以留空档。这是这台机器的设置，不随方案 / 配方走；改了就生效、记审计，要回去就改回去。</source>
+            <translation>Used by "this shift" on the statistics page and the CPK side tab, and by the shift filter on the statistics page. One to three shifts; an end earlier than the start runs past midnight into the next day (e.g. night 20:00-08:00); shifts must not overlap but may leave gaps. This is a setting of this machine, not of the solution or recipe; it applies at once and is audited - to go back, change it back.</translation>
+        </message>
+        <message>
+            <source> 班</source>
+            <translation> shifts</translation>
+        </message>
+        <message>
+            <source>班次名</source>
+            <translation>Shift name</translation>
+        </message>
+        <message>
+            <source>到</source>
+            <translation>To</translation>
+        </message>
+        <message>
             <source>已保存：下次启动生效</source>
             <translation>Saved: takes effect at next start</translation>
         </message>
@@ -23488,6 +25540,14 @@ Connection status appears here after starting</translation>
         <message>
             <source>已保存：重启 Quartz 后界面换成「%1」</source>
             <translation>Saved: the interface switches to "%1" after restarting Quartz</translation>
+        </message>
+        <message>
+            <source>第 %1 班</source>
+            <translation>Shift %1</translation>
+        </message>
+        <message>
+            <source>班次没存：%1</source>
+            <translation>Shifts not saved: %1</translation>
         </message>
     </context>
     <context>
@@ -25270,10 +27330,6 @@ This is not a fault and usually needs no action</translation>
             <translation>Name</translation>
         </message>
         <message>
-            <source>相机 / 拍照位置</source>
-            <translation>Camera / shot positions</translation>
-        </message>
-        <message>
             <source>工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。建好后检测在图像源里、对位在「① 拍照位置」的卡上随时改</source>
             <translation>Where the stations get their images first: a camera, or an image folder / single image to set up with (no camera needed). Afterwards change it in the image source (inspection) or on the “① Shot positions” cards (align)</translation>
         </message>
@@ -25322,6 +27378,10 @@ This is not a fault and usually needs no action</translation>
             <translation>Recipe = all parameters and templates for one product size; for a new size click “New recipe…” in the recipe drop-down on the top bar</translation>
         </message>
         <message>
+            <source>相机 / 对位方式</source>
+            <translation>Cameras / align mode</translation>
+        </message>
+        <message>
             <source>图片文件夹</source>
             <translation>Image folder</translation>
         </message>
@@ -25362,12 +27422,20 @@ This is not a fault and usually needs no action</translation>
             <translation>Empty (connect later)</translation>
         </message>
         <message>
-            <source> 个拍照位置</source>
-            <translation> shot positions</translation>
+            <source> 个 Mark</source>
+            <translation> Marks</translation>
         </message>
         <message>
-            <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
-            <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
+            <source>产品上有几个 Mark：一个 Mark 一个点（对基准一行「目标+对象」，另两种一行目标 + 一行对象）</source>
+            <translation>How many Marks the product has: one point per Mark (one target+object row for a reference, a target row and an object row for the other two)</translation>
+        </message>
+        <message>
+            <source> 台相机</source>
+            <translation> cameras</translation>
+        </message>
+        <message>
+            <source>这个工位用几台相机：Mark 按相机轮流分（1 台 = 几个 Mark 一次拍完）；先挑目录里空着的，不够起新名字（先记成模拟相机）</source>
+            <translation>How many cameras this station uses: Marks are spread over the cameras in turn (1 camera = several Marks in one shot); free catalog cameras go first, then new names (simulated cameras for now)</translation>
         </message>
         <message>
             <source>去掉这个工位</source>
@@ -25378,12 +27446,12 @@ This is not a fault and usually needs no action</translation>
             <translation>Stations (%1; decided on site, can be added or removed later)</translation>
         </message>
         <message>
-            <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
-            <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
-        </message>
-        <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>相机：%1（Mark 按相机轮流分；建好后在「① 拍照位置」表里逐行改）</source>
+            <translation>Cameras: %1 (Marks spread over the cameras in turn; change row by row in the "① Capture positions" table once built)</translation>
         </message>
         <message>
             <source>%1（空着）</source>
@@ -28942,6 +31010,10 @@ Take over?</translation>
             <translation>The current user cannot change parameters: log in as a user with the "Change Parameters" permission</translation>
         </message>
         <message>
+            <source>生产态只能撤销 / 重做统计页上改的 CPK 统计项与规格；别的改动进调机态再撤</source>
+            <translation>In production only the CPK items and limits changed on the statistics page can be undone / redone; undo other changes in setup mode</translation>
+        </message>
+        <message>
             <source>「%1」的模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再拍</source>
             <translation>A mask polygon on the template of "%1" is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then grab</translation>
         </message>
@@ -29190,6 +31262,26 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>已切到「%1」</source>
             <translation>Switched to "%1"</translation>
+        </message>
+        <message>
+            <source>没有「改参数」权限：CPK 统计项与规格只能看</source>
+            <translation>No "edit parameters" permission: CPK items and limits are read-only</translation>
+        </message>
+        <message>
+            <source>没接上：编辑器（「新建 PLC 通道」的框在它里面）</source>
+            <translation>Not connected: the editor (the “New PLC channel” dialog lives there)</translation>
+        </message>
+        <message>
+            <source>没有新建通道：%1</source>
+            <translation>No channel created: %1</translation>
+        </message>
+        <message>
+            <source>切不过去</source>
+            <translation>could not switch to it</translation>
+        </message>
+        <message>
+            <source>新建 PLC 通道「%1」</source>
+            <translation>New PLC channel “%1”</translation>
         </message>
         <message>
             <source>撤掉了多边形的上一个顶点 / 退出了粘贴（涂好的每一笔照常 Ctrl+Z 撤）</source>
@@ -29622,6 +31714,10 @@ Starting now will judge every part NG. Start anyway?</translation>
         <message>
             <source>右栏页签</source>
             <translation>Side tabs</translation>
+        </message>
+        <message>
+            <source>CPK</source>
+            <translation>CPK</translation>
         </message>
         <message>
             <source>数值</source>
@@ -31227,8 +33323,8 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Candidate file already exists (not overwritten): %1</translation>
         </message>
         <message>
-            <source>原点算不出来：模型框减掉掩模之后什么都不剩</source>
-            <translation>Cannot compute the origin: nothing is left of the model box after removing the mask</translation>
+            <source>定位点算不出来：模型框减掉掩模之后什么都不剩</source>
+            <translation>Cannot compute the locating point: nothing is left of the model box after the mask</translation>
         </message>
     </context>
     <context>
@@ -31272,6 +33368,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source> · 比调之前差：%1</source>
             <translation> · worse than before: %1</translation>
+        </message>
+        <message>
+            <source> · 图上还有 %1 处也能匹配（%2）：用「搜索框」把它排除，不然会抓错</source>
+            <translation> - %1 more place(s) in the image also match (%2): exclude them with "Search box", or the wrong one may be picked</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
         <message>
             <source>没跑成：%1</source>
@@ -31422,10 +33526,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>mask</translation>
         </message>
         <message>
-            <source>原点</source>
-            <translation>Origin</translation>
-        </message>
-        <message>
             <source>负区域</source>
             <translation>clutter region</translation>
         </message>
@@ -31478,16 +33578,8 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Train</translation>
         </message>
         <message>
-            <source>模型框、原点画了先进草稿，点「训练」才生效（回测、留版本）；掩模（三种颜色）、擦边在调机时马上重训</source>
-            <translation>The model box and origin go into the draft and take effect on "Train" (back-test, keeps a version); the mask (three colours) and edge erasing retrain right away during setup</translation>
-        </message>
-        <message>
             <source>涂掩模：不关注（红，不参与建模）、不关注但计分（黄，这里有边缘会压低分数）、关注（擦掉）；按住拖就涂，每一笔都能撤销，调机时马上重训</source>
             <translation>Paint the mask: Don't Care (red, left out of the model), Don't Care But Score (yellow, edges here lower the score), Care (erase); drag to paint, every stroke can be undone, retrains right away during setup</translation>
-        </message>
-        <message>
-            <source>单击设原点：改了要训练</source>
-            <translation>Click to set the origin: retrain after changing it</translation>
         </message>
         <message>
             <source>放弃改动</source>
@@ -31614,6 +33706,62 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Search box</translation>
         </message>
         <message>
+            <source>这里也能匹配 %1</source>
+            <translation>Also matches here %1</translation>
+        </message>
+        <message>
+            <source>模型框、定位点画了先进草稿，点「训练」才生效（回测、留版本）；掩模（三种颜色）、擦边在调机时马上重训</source>
+            <translation>Model box and locating point go into the draft and take effect after "Train" (backtest, keeps a version); the mask (three colors) and edge erasing retrain at once during setup</translation>
+        </message>
+        <message>
+            <source>定位点</source>
+            <translation>Locating point</translation>
+        </message>
+        <message>
+            <source>定位点：找到 Mark 时报的就是这个点。在图上点一下把它摆过去，或点「放到图形中心」；改了要训练</source>
+            <translation>Locating point: the point reported when the Mark is found. Click on the image to move it, or click "Center on shape"; train after changing it</translation>
+        </message>
+        <message>
+            <source>放到图形中心</source>
+            <translation>Center on shape</translation>
+        </message>
+        <message>
+            <source>把定位点放到框里那个形状的中心（与框画得正不正无关）；改了要训练</source>
+            <translation>Put the locating point at the center of the shape inside the box (regardless of how well the box is drawn); train after changing it</translation>
+        </message>
+        <message>
+            <source>搜索框：只在框里找。拖一个框马上生效（不用训练），拖手柄再调；图上有好几个一样的东西时用它只认框里那一个</source>
+            <translation>Search box: only search inside the box. Dragging a box takes effect at once (no training); drag the handles to adjust; use it to pick the one inside the box when several identical things are in the image</translation>
+        </message>
+        <message>
+            <source>整幅图</source>
+            <translation>Whole image</translation>
+        </message>
+        <message>
+            <source>清掉搜索框，回到整幅图里找（马上生效）</source>
+            <translation>Clear the search box and search the whole image again (takes effect at once)</translation>
+        </message>
+        <message>
+            <source>测试</source>
+            <translation>Test</translation>
+        </message>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>模板页对着「%1」，工作台上选的是「%2」：没训练。在工作台上点一下要做的那个工具再训</source>
+            <translation>The template page is on "%1" but the bench has "%2" selected: not trained. Click the tool you want on the bench, then train</translation>
+        </message>
+        <message>
+            <source>卡槽</source>
+            <translation>Slots</translation>
+        </message>
+        <message>
+            <source>%1 · 没训练</source>
+            <translation>%1 - not trained</translation>
+        </message>
+        <message>
             <source>拖手柄改搜索框：改了就生效，找到的画在图上</source>
             <translation>Drag the handles to change the search box: takes effect at once, what is found is drawn on the image</translation>
         </message>
@@ -31628,6 +33776,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>拖搜索框、改右边参数，改了就生效</source>
             <translation>Drag the search box and change the parameters on the right: takes effect at once</translation>
+        </message>
+        <message>
+            <source>测试中…</source>
+            <translation>Testing...</translation>
+        </message>
+        <message>
+            <source>现拍一张（产线在跑用最近一帧；不钉成调机图、不动平台），拿线上那份模板找一次：图上画结果，提示行说分数与位置</source>
+            <translation>Shoot one image now (the latest frame while the line runs; not pinned as the setup image, the stage does not move) and search once with the live template: the result is drawn on the image and the hint line gives the score and position</translation>
         </message>
         <message>
             <source>自动（%1）</source>
@@ -32117,10 +34273,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Template "%1": %2</translation>
         </message>
         <message>
-            <source>设模板「%1」的原点</source>
-            <translation>Set the origin of template "%1"</translation>
-        </message>
-        <message>
             <source>改模板「%1」草稿里的%2</source>
             <translation>Change %2 in the draft of template "%1"</translation>
         </message>
@@ -32249,10 +34401,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Painting: each stroke is previewed first (%1 stays online); stop for %2 s or leave the mask tool and it trains for real, one version for this stretch.</translation>
         </message>
         <message>
-            <source>模型框、掩模、负区域或原点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。</source>
-            <translation>The model box, mask, clutter region or origin changed and is not trained yet; %1 is still online. After "%2" it is backtested automatically and goes live only if it passes.</translation>
-        </message>
-        <message>
             <source>这个模板还没训练：在图上拖出模型框，再点「%1」。</source>
             <translation>This template is not trained yet: drag a model box on the image, then click "%1".</translation>
         </message>
@@ -32293,8 +34441,84 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Cannot read this image: %1</translation>
         </message>
         <message>
+            <source>先在左边选一条模板</source>
+            <translation>Select a template on the left first</translation>
+        </message>
+        <message>
+            <source>这种工具没有「测试」（只有匹配与几何定位）</source>
+            <translation>This kind of tool has no "Test" (only matching and geometric locators)</translation>
+        </message>
+        <message>
+            <source>这一条还没训练：先训练再测试</source>
+            <translation>This entry is not trained yet: train it before testing</translation>
+        </message>
+        <message>
+            <source>没接上评估</source>
+            <translation>Evaluation is not connected</translation>
+        </message>
+        <message>
+            <source>正在训练 / 回测 / 测试：完了再点</source>
+            <translation>Training / backtesting / testing is running: click again when it is done</translation>
+        </message>
+        <message>
+            <source>测试：拍不了（%1），用眼前这张图找</source>
+            <translation>Test: cannot shoot (%1), searching the image at hand</translation>
+        </message>
+        <message>
+            <source>眼前没有图：先拍一张或「从文件打开…」</source>
+            <translation>No image at hand: shoot one first or use "Open from file..."</translation>
+        </message>
+        <message>
+            <source>测试拍的一张（没钉成调机图）</source>
+            <translation>Image shot for the test (not pinned as the setup image)</translation>
+        </message>
+        <message>
+            <source>测试拍的一张（%1；没钉成调机图）</source>
+            <translation>Image shot for the test (%1; not pinned as the setup image)</translation>
+        </message>
+        <message>
+            <source>测试：没拍到（%1），用眼前这张图找</source>
+            <translation>Test: nothing shot (%1), searching the image at hand</translation>
+        </message>
+        <message>
+            <source>测试：没跑成（%1）</source>
+            <translation>Test: did not run (%1)</translation>
+        </message>
+        <message>
+            <source>测试：没找到（最高分 %1，门限 %2）</source>
+            <translation>Test: not found (best score %1, threshold %2)</translation>
+        </message>
+        <message>
+            <source>，位置 (行 %1, 列 %2)</source>
+            <translation>, position (row %1, col %2)</translation>
+        </message>
+        <message>
+            <source>，角度 %1°</source>
+            <translation>, angle %1 deg</translation>
+        </message>
+        <message>
+            <source>测试：找到了，分数 %1%2%3</source>
+            <translation>Test: found, score %1%2%3</translation>
+        </message>
+        <message>
+            <source>「%1」跟着 Mark 的定位走，这张图上 Mark 没找到，框不了：先让 Mark 找到（换一张图或调 Mark）</source>
+            <translation>"%1" follows the Mark's location and the Mark was not found on this image, so its box cannot be placed: get the Mark found first (use another image or adjust the Mark)</translation>
+        </message>
+        <message>
             <source>改动进了草稿：换回「训练图」或工位的调机图才会马上重训（或点「训练」用眼前这张图训）</source>
             <translation>The change went into the draft: switch back to the "Training image" or the station's setup image to retrain right away (or click "Train" to train on this image)</translation>
+        </message>
+        <message>
+            <source>设模板「%1」的定位点</source>
+            <translation>Set the locating point of template "%1"</translation>
+        </message>
+        <message>
+            <source>第一次训练：定位点自动放到了图形中心（列 %1、行 %2）</source>
+            <translation>First training: the locating point was put at the shape center (col %1, row %2)</translation>
+        </message>
+        <message>
+            <source>模型框换了：定位点跟着放回图形中心（列 %1、行 %2）；要放别处，在图上点一下再训练</source>
+            <translation>The model box changed: the locating point was put back at the shape center (col %1, row %2); to put it elsewhere, click on the image and train again</translation>
         </message>
         <message>
             <source>没有生效：%1</source>
@@ -32319,6 +34543,26 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>已撤回到 v%1，下一件起使用</source>
             <translation>Reverted to v%1; used from the next part</translation>
+        </message>
+        <message>
+            <source>没有图：先换一张训练图 / 当前帧</source>
+            <translation>No image: switch to a training image / current frame first</translation>
+        </message>
+        <message>
+            <source>模型框里没找到形状的边：定位点没动（框要把 Mark 框住）</source>
+            <translation>No shape edges found in the model box: the locating point did not move (the box must enclose the Mark)</translation>
+        </message>
+        <message>
+            <source>定位点放到图形中心了（列 %1、行 %2）：点「训练」生效</source>
+            <translation>Locating point moved to the shape center (col %1, row %2): click "Train" to apply</translation>
+        </message>
+        <message>
+            <source>清掉「%1」的搜索框</source>
+            <translation>Clear the search box of "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的搜索框</source>
+            <translation>Change the search box of "%1"</translation>
         </message>
         <message>
             <source>只有形状匹配能挂多份模板</source>
@@ -32371,6 +34615,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>（未训练）</source>
             <translation>(not trained)</translation>
+        </message>
+        <message>
+            <source>模型框、掩模、负区域或定位点已改，还没训练；线上仍用 %1。点「%2」后自动回测，通过才生效。</source>
+            <translation>Model box, mask, clutter region or locating point changed but not trained; %1 is still live. Click "%2" to backtest automatically; it goes live only if it passes.</translation>
         </message>
         <message>
             <source>上次重训没有生效：%1。线上仍用 %2。</source>
@@ -33853,6 +36101,30 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>SPC</translation>
         </message>
         <message>
+            <source>Mark 取数</source>
+            <translation>Mark pick</translation>
+        </message>
+        <message>
+            <source>从前面的工具里选出 Mark 的点和角度交给对位：点按点或按坐标取，角度取某个工具的角度或两点连线</source>
+            <translation>Picks the Mark point and angle for alignment from the tools before it: point by tool or by coordinates, angle from a tool's angle or a two-point line</translation>
+        </message>
+        <message>
+            <source>取数</source>
+            <translation>pick</translation>
+        </message>
+        <message>
+            <source>选数据</source>
+            <translation>select data</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>Mark</source>
+            <translation>Mark</translation>
+        </message>
+        <message>
             <source>颜色识别</source>
             <translation>Color recognition</translation>
         </message>
@@ -34890,6 +37162,14 @@ Recipe result "%2"</translation>
             <translation>System settings: auto-run, storage and image saving (record database / save conditions / disk cleanup / export), users, logs and diagnostic package</translation>
         </message>
         <message>
+            <source>统计</source>
+            <translation>Statistics</translation>
+        </message>
+        <message>
+            <source>统计：按时间段 / 班次 / 配方看 CPK（直方图、单值 / 移动极差图），填统计项的规格限</source>
+            <translation>Statistics: CPK by period / shift / recipe (histogram, individual / moving range charts), fill the items' spec limits</translation>
+        </message>
+        <message>
             <source>切换深色 / 浅色主题</source>
             <translation>Switch dark / light theme</translation>
         </message>
@@ -35232,6 +37512,10 @@ Click → back to Live</translation>
         <message>
             <source>右栏页签</source>
             <translation>Side tabs</translation>
+        </message>
+        <message>
+            <source>CPK</source>
+            <translation>CPK</translation>
         </message>
         <message>
             <source>数值</source>
@@ -35812,6 +38096,30 @@ Click → back to Live</translation>
             <translation>Align bottom</translation>
         </message>
         <message>
+            <source>等宽</source>
+            <translation>Same width</translation>
+        </message>
+        <message>
+            <source>等高</source>
+            <translation>Same height</translation>
+        </message>
+        <message>
+            <source>横向等距</source>
+            <translation>Space evenly (horizontal)</translation>
+        </message>
+        <message>
+            <source>纵向等距</source>
+            <translation>Space evenly (vertical)</translation>
+        </message>
+        <message>
+            <source>两端的不动，中间的挪到间隔相等（至少选三个）</source>
+            <translation>The two ends stay; the ones in between move so every gap is equal (select at least three)</translation>
+        </message>
+        <message>
+            <source>以最后选中的控件为准（至少选两个）</source>
+            <translation>Follows the last selected widget (select at least two)</translation>
+        </message>
+        <message>
             <source>层次</source>
             <translation>Order</translation>
         </message>
@@ -35834,6 +38142,14 @@ Click → back to Live</translation>
         <message>
             <source>置于底层</source>
             <translation>Send to back</translation>
+        </message>
+        <message>
+            <source>整理</source>
+            <translation>Tidy</translation>
+        </message>
+        <message>
+            <source>一键整理当前视图：差几像素的边拉齐成一条线，相邻的小缝 / 小重叠收成 4 px，靠近工作区边的贴上去（可撤销）</source>
+            <translation>Tidy this view in one click: edges a few pixels apart are pulled onto one line, small gaps / overlaps between neighbours become 4 px, edges near the workspace border stick to it (undoable)</translation>
         </message>
         <message>
             <source>恢复出厂</source>
@@ -35940,12 +38256,20 @@ Click → back to Live</translation>
             <translation>The current view now has the factory layout (can be undone)</translation>
         </message>
         <message>
+            <source>已整理 %1 个控件的边（不满意按 Ctrl+Z 撤销）</source>
+            <translation>Tidied the edges of %1 widget(s) (press Ctrl+Z to undo)</translation>
+        </message>
+        <message>
             <source>%1（%2的运行视图）</source>
             <translation>%1 (run view of %2)</translation>
         </message>
         <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>当前角色（%1）在生产画面看到的是「%2」，不是这一个</source>
+            <translation>The current role (%1) sees "%2" on the production screen, not this view</translation>
         </message>
         <message>
             <source>拖进工作区，或双击插到左上角</source>
@@ -35964,16 +38288,16 @@ Click → back to Live</translation>
             <translation>Note: %1</translation>
         </message>
         <message>
+            <source>从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，靠近别的控件的边会自动贴齐（按住 Alt 不贴）；右键改层次；改了就生效</source>
+            <translation>Drag a widget from the left into the workspace, or double-click to insert it at the top left; drag to move, drag a handle to resize, edges snap to nearby widgets (hold Alt to turn that off); right-click to change the order; edits apply at once</translation>
+        </message>
+        <message>
             <source>；</source>
             <translation>; </translation>
         </message>
         <message>
             <source>按设计像素 1:1 显示（放不下出滚动条）；再点回到适应窗口（工作区里按 Ctrl+0 也行）</source>
             <translation>Show design pixels 1:1 (scroll bars when it does not fit); click again to fit the window (or press Ctrl+0 in the workspace)</translation>
-        </message>
-        <message>
-            <source>从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，右键改层次；改了就生效</source>
-            <translation>Drag widgets from the left into the workspace, or double-click to insert at the top left; drag to move, drag a handle to resize, right-click to change the order; changes apply at once</translation>
         </message>
     </context>
     <context>
@@ -36044,6 +38368,10 @@ Click → back to Live</translation>
         <message>
             <source>没有选中的控件</source>
             <translation>No widget selected</translation>
+        </message>
+        <message>
+            <source>已经是齐的：没有差几像素的边、没有要收的小缝</source>
+            <translation>Already tidy: no edges a few pixels apart and no small gaps to close</translation>
         </message>
         <message>
             <source>还没有复制过控件</source>
@@ -36683,6 +39011,57 @@ Click → back to Live</translation>
         <message>
             <source>写文件失败：%1</source>
             <translation>Failed to write file: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::vision::CpkConfig</name>
+        <message>
+            <source>对位 · 产品偏差 ΔX</source>
+            <translation>Alignment · product offset ΔX</translation>
+        </message>
+        <message>
+            <source>对位 · 产品偏差 ΔY</source>
+            <translation>Alignment · product offset ΔY</translation>
+        </message>
+        <message>
+            <source>对位 · 产品偏差 Δθ</source>
+            <translation>Alignment · product offset Δθ</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 X</source>
+            <translation>Alignment · recheck deviation X</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 Y</source>
+            <translation>Alignment · recheck deviation Y</translation>
+        </message>
+        <message>
+            <source>对位 · 复检偏差 D</source>
+            <translation>Alignment · recheck deviation D</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 X（只计 OK 件）</source>
+            <translation>Alignment · fit residual X (OK parts only)</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 Y（只计 OK 件）</source>
+            <translation>Alignment · fit residual Y (OK parts only)</translation>
+        </message>
+        <message>
+            <source>对位 · 贴合残差 θ（只计 OK 件）</source>
+            <translation>Alignment · fit residual θ (OK parts only)</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>统计项「%1」没有 id</source>
+            <translation>CPK item "%1" has no id</translation>
+        </message>
+        <message>
+            <source>统计项 id「%1」重复</source>
+            <translation>CPK item id "%1" is duplicated</translation>
         </message>
     </context>
     <context>

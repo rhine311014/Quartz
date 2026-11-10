@@ -15,8 +15,6 @@
 #include <string>
 
 using namespace quartz::assembly;
-using quartz::ui::AsmTrialRun;
-using quartz::ui::AsmTrialSummary;
 using quartz::ui::AsmWizardCalibKey;
 using quartz::ui::AsmWizardCalibRow;
 using quartz::ui::AsmWizardModel;
@@ -59,6 +57,16 @@ AsmWizardModel freshModel() {
     AsmWizardModel m;
     m.reset({QStringLiteral("检测A"), QStringLiteral("装配1")}, {QStringLiteral("相机1"), QStringLiteral("相机2")}, {});
     return m;
+}
+
+// 20261106 ZJH 现场简化 P5：表里只用一台相机时新行挂它——要「相机1 管点 1、相机2 管点 2」的用例加完行后用它把第 2 对（第 3、4 行）挂到相机2
+//（原来靠按点号轮换上去）
+void pairTwoOnCamera2(AsmWizardModel& m) {
+    for (int i = 2; i < 4 && i < m.positionCount(); ++i) {
+        AsmPosition p = m.def().vecPositions.at(i);
+        p.strCamera = QStringLiteral("相机2");
+        m.setPosition(i, p);
+    }
 }
 
 }   // namespace
@@ -139,22 +147,47 @@ TEST_CASE("Q2e-T5 位置数夹在 1–16；加行按点号起名（目标2 / 对
     CHECK(m.def().vecPositions.at(2).strName != QStringLiteral("目标2"));
 }
 
-// 20261103 ZJH P5：原「步骤」用例——六步的走法与做没做完挪到 AsmSteps（TestAsmSteps.cpp）；模型这边只剩「对着哪个工位」与试跑记录
-TEST_CASE("Q2e-T5 对着工位与试跑记录：markCreated 之后对着它、名字锁住；试跑记录加了读得到、清了就空") {
+// 20261103 ZJH P5：原「步骤」用例——六步的走法与做没做完挪到 AsmSteps（TestAsmSteps.cpp）；模型这边只剩「对着哪个工位」（20261106 ZJH 试跑记录随试跑撤了）
+TEST_CASE("Q2e-T5 对着工位：markCreated 之后对着它、名字锁住") {
     AsmWizardModel m = freshModel();
     CHECK_FALSE(m.created());
     CHECK(m.createdName().isEmpty());
     m.markCreated(m.name());
     CHECK(m.created());
     CHECK(m.createdName() == QStringLiteral("装配2"));
-    CHECK(m.trialRuns().isEmpty());
-    AsmTrialRun r;
-    r.bOk = true;
-    m.addTrialRun(r);
-    REQUIRE(m.trialRuns().size() == 1);
-    CHECK(m.trialRuns().first().bOk);
-    m.clearTrial();
-    CHECK(m.trialRuns().isEmpty());
+}
+
+// 20261106 ZJH 现场简化 P5（AlignSim 实测：单相机做双目标，新加的位置挂到了方案里另一台相机上）：表里只用了一台相机，新行就挂它；
+// 用了两台照旧按点号轮换
+TEST_CASE("FieldSimplify P5 wizard model: new rows go on the only camera the table uses; with two cameras they rotate by point") {
+    AsmWizardModel m;
+    // 20261106 ZJH 方案里三台：按点号轮换时点 2 会落到「相机2」，与「挂唯一那台」分得开（变异 P5-9：两台时轮换碰巧也落在 Cam1）
+    m.reset(QStringList(), {QStringLiteral("相机1"), QStringLiteral("相机2"), QStringLiteral("Cam1")}, QStringList());
+    AssemblyDef d = m.def();
+    for (AsmPosition& p : d.vecPositions) p.strCamera = QStringLiteral("Cam1");   // 20261106 ZJH 表里全在 Cam1
+    m.setDef(d);
+    m.setPositionCount(m.positionCount() + 2);   // 20261106 ZJH 加一对（点 2）
+    const auto& vec = m.def().vecPositions;
+    CHECK(vec.at(vec.size() - 1).strCamera == QStringLiteral("Cam1"));
+    CHECK(vec.at(vec.size() - 2).strCamera == QStringLiteral("Cam1"));
+    // 20261106 ZJH 两台都用着：照旧按点号轮换（点 3 → 方案里第三台），不挂表里第一台
+    d = m.def();
+    d.vecPositions[0].strCamera = QStringLiteral("相机1");
+    m.setDef(d);
+    m.setPositionCount(m.positionCount() + 1);
+    CHECK(m.def().vecPositions.last().strCamera == QStringLiteral("Cam1"));
+}
+
+// 20261106 ZJH 现场简化 P4：PLC 整数倍率写进草稿的 plc.intExp，钳到 1–4
+TEST_CASE("FieldSimplify P4 wizard model: the PLC integer exponent goes into the draft clamped to 1-4") {
+    AsmWizardModel m = freshModel();
+    CHECK(m.def().plc.nIntExp == 3);
+    m.setPlcIntExp(2);
+    CHECK(m.def().plc.nIntExp == 2);
+    m.setPlcIntExp(0);
+    CHECK(m.def().plc.nIntExp == 1);
+    m.setPlcIntExp(9);
+    CHECK(m.def().plc.nIntExp == 4);
 }
 
 TEST_CASE("Q2e-T5 工步预览：关闭环少两项、复检随第 1 步勾选；可选工段开关（闭环可点、复检只显示）") {
@@ -186,6 +219,10 @@ TEST_CASE("Q2e-T5 标定行：管对象的相机按标定库出已标定（残�
     AsmWizardModel m = freshModel();
     m.setPositionCount(4);   // 20261011 ZJH 相机1：目标1、对象1；相机2：目标2、对象2
     REQUIRE(m.positionCount() == 4);
+    // 20261106 ZJH 现场简化 P5：表里只用一台相机时新行挂它——目标2 自己挂到相机2（原来靠按点号轮换上去）
+    AsmPosition p2 = m.def().vecPositions.at(2);
+    p2.strCamera = QStringLiteral("相机2");
+    m.setPosition(2, p2);
     AsmPosition p3 = m.def().vecPositions.at(3);
     p3.strCamera = QStringLiteral("相机1");   // 20261011 ZJH 对象2 也挂到相机1：相机2 只拍目标
     m.setPosition(3, p3);
@@ -218,45 +255,6 @@ TEST_CASE("Q2e-T5 标定行：管对象的相机按标定库出已标定（残�
     const QVector<AsmWizardCalibRow> none = m.calibRows({});
     CHECK_FALSE(calibRowOf(none, QStringLiteral("相机1 · 对象")).bDone);
     CHECK_FALSE(calibRowOf(none, QStringLiteral("旋转中心")).bDone);
-}
-
-TEST_CASE("Q2e-T5 试跑汇总：次数、通过、平均用时、最大偏差取绝对值、不过的原因带第几次") {
-    QVector<AsmTrialRun> vec;
-    AsmTrialRun a;
-    a.bOk = true;
-    a.dMs = 100.0;
-    a.bHasDev = true;
-    a.dev.dX = 0.010;
-    a.dev.dY = -0.030;
-    a.dev.dDeg = 0.02;
-    AsmTrialRun b;
-    b.bOk = false;
-    b.dMs = 300.0;
-    b.strErr = QStringLiteral("对象1 没找到 Mark");
-    AsmTrialRun c;
-    c.bOk = true;
-    c.dMs = 200.0;
-    c.bHasDev = true;
-    c.dev.dX = -0.020;
-    c.dev.dY = 0.010;
-    c.dev.dDeg = -0.05;
-    vec << a << b << c;
-    const AsmTrialSummary s = quartz::ui::asmTrialSummary(vec);
-    CHECK(s.nRuns == 3);
-    CHECK(s.nPassed == 2);
-    CHECK(s.dAvgMs == doctest::Approx(200.0));
-    CHECK(s.dMaxAbsX == doctest::Approx(0.020));
-    CHECK(s.dMaxAbsY == doctest::Approx(0.030));
-    CHECK(s.dMaxAbsDeg == doctest::Approx(0.05));
-    REQUIRE(s.lstFailures.size() == 1);
-    CHECK(s.lstFailures.first().contains(QStringLiteral("2")));
-    CHECK(s.lstFailures.first().contains(QStringLiteral("对象1 没找到 Mark")));
-    const QString strText = quartz::ui::asmTrialSummaryText(s);
-    CHECK(strText.contains(QStringLiteral("3")));
-    CHECK(strText.contains(QStringLiteral("2")));
-    const AsmTrialSummary empty = quartz::ui::asmTrialSummary({});
-    CHECK(empty.nRuns == 0);
-    CHECK(empty.dAvgMs == doctest::Approx(0.0));
 }
 
 TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动 / 眼在手上可用（Q4、Q9a、Q10b 起；一键调优 Q5 起可用，见 Q5-T7）；PLC 触发与运动没通道时不可用、有通道可选并写进草稿；选不可用的拒") {
@@ -712,6 +710,7 @@ TEST_CASE("Q9b-T3 标定行：只拍目标的相机有标定点就能标（基�
     AsmWizardModel m = freshModel();
     m.setPositionCount(4);   // 20261012 ZJH 相机1：目标1、对象1；相机2：目标2、对象2
     REQUIRE(m.positionCount() == 4);
+    pairTwoOnCamera2(m);     // 20261106 ZJH 现场简化 P5：第 2 对自己挂到相机2
     AsmPosition p3 = m.def().vecPositions.at(3);
     p3.strCamera = QStringLiteral("相机1");   // 20261012 ZJH 对象2 也挂到相机1：相机2 只拍目标
     m.setPosition(3, p3);
@@ -829,6 +828,7 @@ TEST_CASE("Q9b 评审 B-I4 换用途时缺省名字跟着换：目标3 → 标�
 TEST_CASE("Q9b 评审 B-I3 同一台相机既有对象位置又有标定点：对象行写明用标定点标，基准位挂在标定点上") {
     AsmWizardModel m = freshModel();
     m.setPositionCount(5);
+    pairTwoOnCamera2(m);     // 20261106 ZJH 现场简化 P5：第 2 对自己挂到相机2
     AsmPosition c = m.def().vecPositions.at(4);   // 20261013 ZJH 第 5 行改成相机1 的标定点
     c.strName = QStringLiteral("标定1");
     c.strCamera = QStringLiteral("相机1");
@@ -1147,6 +1147,7 @@ TEST_CASE("Q10b-T6 wizard model: mount follows the camera; a row moved to anothe
     AsmWizardModel m = freshModel();
     m.setPositionCount(4);   // 20261014 ZJH 目标1 对象1（相机1）、目标2 对象2（相机2）
     REQUIRE(m.positionCount() == 4);
+    pairTwoOnCamera2(m);     // 20261106 ZJH 现场简化 P5：第 2 对自己挂到相机2
     REQUIRE(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机2"));
     CHECK(m.setCameraMount(0, AsmMount::FollowRot) == 2);   // 20261014 ZJH 相机1 两行都换
     CHECK(m.def().vecPositions.at(1).eMount == AsmMount::FollowRot);
@@ -1718,6 +1719,7 @@ TEST_CASE("P2-g4 wizard model: the feed preset stays valid with pick on, with se
     {
         AsmWizardModel m = freshModel();
         m.setPositionCount(4);   // 20261027 ZJH 目标2 / 对象2 在相机2
+        pairTwoOnCamera2(m);     // 20261106 ZJH 现场简化 P5：第 2 对自己挂到相机2
         for (const QString& strCam : {QStringLiteral("相机1"), QStringLiteral("相机2")}) {
             m.setPositionCount(m.positionCount() + 1);
             AsmPosition c = m.def().vecPositions.last();
@@ -1754,4 +1756,46 @@ TEST_CASE("P2-g4 wizard model: the feed preset stays valid with pick on, with se
         m.setFeed(false);
         CHECK(m.def().positionNamed(QStringLiteral("对象X")) != nullptr);   // 20261027 ZJH 记忆里的那一对回来（不是缺省一对）
     }
+}
+
+// 20261107 ZJH S1 ① 页「对位方式 + Mark 数」的模型：认出的方式；改成对基准 = 上料定位那一套（引导对位、闭环 / 复检关、贴装换回引导对位）；
+// 从上料定位换出来闭环 / 复检开回来；单相机新点挂它；只拾取 / 越界拒、草稿一个字段不动
+TEST_CASE("S1 wizard model: the align layout reads the draft; reference is the feed preset; leaving it turns loop and recheck back on; pick-only and bad Marks are refused untouched") {
+    AsmWizardModel m = freshModel();   // 20261107 ZJH 缺省「目标1 + 对象1」（相机1）
+    CHECK(m.alignLayout().eMode == AsmAlignMode::Fixture);
+    CHECK(m.alignLayout().nMarks == 1);
+    QString strWhy;
+    REQUIRE_MESSAGE(m.setAlignLayout(AsmAlignMode::Fixture, 2, &strWhy), strWhy.toStdString());
+    REQUIRE(m.positionCount() == 4);
+    for (const AsmPosition& p : m.def().vecPositions) CHECK(p.strCamera == QStringLiteral("相机1"));   // 20261107 ZJH 表里只用一台：新点挂它（方案里的相机2 不碰）
+    CHECK(m.def().sections.bLoop);
+    REQUIRE_MESSAGE(m.setTemplate(QStringLiteral("place"), &strWhy), strWhy.toStdString());   // 20261107 ZJH 贴装
+    REQUIRE_MESSAGE(m.setAlignLayout(AsmAlignMode::Reference, 2, &strWhy), strWhy.toStdString());
+    CHECK(m.isFeed());                                   // 20261107 ZJH 对基准 = 上料定位（引导对位 + 只有目标+对象）
+    CHECK(m.def().strTemplate == kAsmTemplateGuide);     // 20261107 ZJH 贴装换回引导对位（同上料定位芯片）
+    CHECK_FALSE(m.def().sections.bLoop);
+    CHECK_FALSE(m.def().sections.bRecheck);
+    CHECK(m.alignLayout().eMode == AsmAlignMode::Reference);
+    CHECK(m.alignLayout().nMarks == 2);
+    CHECK_MESSAGE(m.draftValid(&strWhy), strWhy.toStdString());
+    REQUIRE_MESSAGE(m.setAlignLayout(AsmAlignMode::Other, 2, &strWhy), strWhy.toStdString());   // 20261107 ZJH 从上料定位换出来
+    CHECK(m.def().sections.bLoop);                       // 20261107 ZJH 闭环 / 复检开回来（同上料定位芯片弹起）
+    CHECK(m.def().sections.bRecheck);
+    CHECK(m.alignLayout().eMode == AsmAlignMode::Other);
+    CHECK_MESSAGE(m.draftValid(&strWhy), strWhy.toStdString());
+    m.setLoop(false);                                    // 20261107 ZJH 用户关了闭环
+    REQUIRE(m.setAlignLayout(AsmAlignMode::Fixture, 3, &strWhy));   // 20261107 ZJH 不是从上料定位换出来：工段不动
+    CHECK_FALSE(m.def().sections.bLoop);
+    // 20261107 ZJH 拒：越界、自定义、只拾取——草稿一个字段不动
+    const AssemblyDef dBefore = m.def();
+    strWhy.clear();
+    CHECK_FALSE(m.setAlignLayout(AsmAlignMode::Fixture, asmAlignMaxMarks(AsmAlignMode::Fixture) + 1, &strWhy));
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK_FALSE(m.setAlignLayout(AsmAlignMode::Custom, 2, &strWhy));
+    CHECK(sameAssemblySettings(m.def(), dBefore));
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), &strWhy));   // 20261107 ZJH 只拾取
+    strWhy.clear();
+    CHECK_FALSE(m.setAlignLayout(AsmAlignMode::Fixture, 1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("拾取")));
+    CHECK(m.alignLayout().eMode == AsmAlignMode::Custom);   // 20261107 ZJH 只拾取没有对位的点：认不出
 }

@@ -5,6 +5,7 @@
 #include <QCoreApplication>   // QCoreApplication::translate
 #include "Clock.h"            // 20261014 ZJH Q11a-T2 foundation::nowUs：单调时钟（截止时刻；墙钟被同步时间一改会提前超时或多等）
 #include <QThread>            // 轮询间隔
+#include "Watchdog.h"         // 20261106 ZJH 现场简化 P4：等到位时喂本线程的看门狗
 #include <algorithm>          // 20261014 ZJH std::min（分片睡）
 
 namespace quartz::assembly {
@@ -72,6 +73,8 @@ bool AsmPlcMotion::waitInPos(quint16 nWant, qint64 nDeadlineMs, const std::atomi
             const qint64 nLeft = nUntil - nowMs();   // 20261014 ZJH 还剩多久
             if (nLeft <= 0) break;                   // 20261014 ZJH 睡够了
             QThread::msleep(static_cast<unsigned long>(std::min<qint64>(nLeft, 50)));   // 20261014 ZJH 睡一片
+            // 20261106 ZJH 现场简化 P4：等到位可能一等好几秒（标定走位十几步都在一轮流程里）——每片喂一下本线程的看门狗，别误报卡死
+            foundation::Watchdog::instance().beatCurrentThread();
         }
     }
 }
@@ -130,11 +133,11 @@ bool AsmPlcMotion::moveAxes(const align::AxisVec& target, int nTimeoutMs, const 
     // 20261010 ZJH ① 写目标（六个字一帧）。20261011 ZJH Q4-T3 前三根实轴占 X / Y / D 的字；四轴时第 4 根另写 B+52..53，都在抬请求之前
     QVector<quint16> vecTarget;   // 20261010 ZJH 编码后的目标
     // 20261031 ZJH 前三根编成六个字，写不进 PLC 就失败（原因已写）
-    if (!encodeAxis(align::Axis3{target.arrV[0], target.arrV[1], target.arrV[2]}, &vecTarget, pErr)) return false;
+    if (!encodeAxis(align::Axis3{target.arrV[0], target.arrV[1], target.arrV[2]}, &vecTarget, pErr, m_nIntExp)) return false;
     QVector<quint16> vecTarget4;  // 20261011 ZJH Q4-T3 第 4 根（两个字）
     if (m_nAxes == 4) {  // 20261031 ZJH 四轴：第 4 根另编两个字
         qint32 n4 = 0;   // 20261011 ZJH × 1000 的整数
-        if (!scaleToInt(target.arrV[3], &n4)) {  // 20261031 ZJH 第 4 根整数化失败
+        if (!scaleToInt(target.arrV[3], &n4, m_nIntExp)) {  // 20261031 ZJH 第 4 根整数化失败
             // 20261031 ZJH 原因：带上第 4 根的目标值
             if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "第 4 根实轴的目标 %1 写不进 PLC（超出 32 位或不是有限数）").arg(target.arrV[3]);
             return false;                        // 20261031 ZJH 不写任何字
@@ -248,14 +251,14 @@ bool AsmPlcMotion::readAxes(align::AxisVec* pOut, QString* pErr) {
         return false;  // 20261031 ZJH 读不了
     }
     align::Axis3 a;   // 20261010 ZJH 前三根
-    if (!decodeAxis(vec, 0, &a)) {  // 20261031 ZJH 解前三根，字不够就失败
+    if (!decodeAxis(vec, 0, &a, m_nIntExp)) {  // 20261031 ZJH 解前三根，字不够就失败
         if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "当前轴位解不出来");  // 20261031 ZJH 原因：解不出来
         return false;     // 20261031 ZJH 读不了
     }
     align::AxisVec out;   // 20261011 ZJH Q4-T3 实轴
     out.nCount = m_nAxes;  // 20261031 ZJH 实轴根数照本驱动
     out.arrV = {a.dX, a.dY, a.dD, 0.0};  // 20261031 ZJH 前三根填入，第 4 根先置 0
-    if (m_nAxes == 4) out.arrV[3] = intToScale(getI32(vec, plcmap::kAxisCur4 - plcmap::kAxisCur));   // 20261011 ZJH 第 4 根：B+48..49（同一次读出来的）
+    if (m_nAxes == 4) out.arrV[3] = intToScale(getI32(vec, plcmap::kAxisCur4 - plcmap::kAxisCur), m_nIntExp);   // 20261011 ZJH 第 4 根：B+48..49（同一次读出来的）
     if (pOut) *pOut = out;               // 20261031 ZJH 写出
     return true;  // 20261031 ZJH 读成
 }

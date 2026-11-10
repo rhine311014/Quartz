@@ -211,4 +211,60 @@ RecordView recordViewForTile(const RecordView& v, const GridTile& tile, const QS
     return r;   // 20261026 ZJH 交回
 }
 
+// 20261106 ZJH 现场简化 P3：位置工位名里的位置名（见头文件）
+QString positionNameOf(const QString& strStation) {
+    const qsizetype n = strStation.lastIndexOf(QChar(0x00B7));   // 20261106 ZJH 「·」（装配库起位置工位名用的分隔）
+    return n >= 0 ? strStation.mid(n + 1) : strStation;
+}
+
+namespace {
+// 20261106 ZJH 一组图元的外接框左上角（列、行）；没有带坐标的图元交回假
+bool overlayTopLeft(const QVector<abi::OverlayItem>& vec, double* pCol, double* pRow) {
+    bool bAny = false;   // 20261106 ZJH 见过带坐标的图元没有
+    double dC = 0.0, dR = 0.0;
+    const auto fnTake = [&](double c, double r) {
+        if (!bAny || c < dC) dC = c;
+        if (!bAny || r < dR) dR = r;
+        bAny = true;
+    };
+    for (const abi::OverlayItem& it : vec) {
+        if (it.kind == abi::OverlayKind::Circle) {   // 20261106 ZJH 圆：圆心减半径
+            fnTake(it.dCol - it.dRadius, it.dRow - it.dRadius);
+        } else {
+            for (const QPointF& pt : it.pts) fnTake(pt.x(), pt.y());   // 20261106 ZJH 折线 / 矩形 / 文字：各点（x = 列、y = 行）
+        }
+    }
+    *pCol = dC;
+    *pRow = dR;
+    return bAny;
+}
+// 20261106 ZJH 一个位置的图元连同它前面那行位置名追加进 pOut
+void appendShot(QVector<abi::OverlayItem>* pOut, const QString& strStation, const QVector<abi::OverlayItem>& vec) {
+    double dC = 0.0, dR = 0.0;   // 20261106 ZJH 位置名摆在哪
+    if (overlayTopLeft(vec, &dC, &dR)) {
+        abi::OverlayItem txt;    // 20261106 ZJH 位置名
+        txt.kind = abi::OverlayKind::Text;
+        txt.color = abi::OverlayColor::Info;
+        txt.pts = {QPointF(dC, dR)};
+        txt.strText = positionNameOf(strStation);
+        pOut->push_back(txt);
+    }
+    *pOut += vec;   // 20261106 ZJH 图元本身
+}
+}   // namespace
+
+// 20261106 ZJH 现场简化 P3：合成合格格这一帧要画的显示包（见头文件）
+std::shared_ptr<const vision::DisplayPack> mergeTileShots(const QString& strStation, const std::shared_ptr<const vision::DisplayPack>& pOwn,
+                                                          const QVector<QPair<QString, TileShot>>& vecOthers, qint64 nNowMs, qint64 nWindowMs) {
+    if (!pOwn) return pOwn;   // 20261106 ZJH 这一条没带显示包（只更新计数）：照旧
+    auto pPack = std::make_shared<vision::DisplayPack>(*pOwn);   // 20261106 ZJH 检查项、简报、判定照这一帧自己的
+    pPack->overlays.clear();
+    for (const auto& [strOther, shot] : vecOthers) {   // 20261106 ZJH 先画别的位置（新鲜的才画：太旧的件已经挪了）
+        if (strOther == strStation || !shot.pDisplay || nNowMs - shot.nMs > nWindowMs) continue;
+        appendShot(&pPack->overlays, strOther, shot.pDisplay->overlays);
+    }
+    appendShot(&pPack->overlays, strStation, pOwn->overlays);   // 20261106 ZJH 这一帧自己的压在最上
+    return pPack;
+}
+
 }   // namespace quartz::ui

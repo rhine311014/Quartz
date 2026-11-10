@@ -1,9 +1,17 @@
 // 20260915 ZJH M5-T2：标定向导的非界面部分（见 CalibWizardLogic.h 头注）
 #include "CalibWizardLogic.h"
 #include "PathExpand.h"
+#include "Solution.h"             // 20261107 ZJH calibGrabSources：读方案里的工位
+#include "StationFrameSource.h"   // 20261107 ZJH calibGrabSources：读盘来源的工位不开相机（frameSourceOf）
+#include "AssemblyDef.h"          // 20261107 ZJH calibGrabSources：对位工位的位置表（assemblyDefOf）
+#include "AsmTrunk.h"             // 20261107 ZJH calibGrabSources：位置的位置工位名（positionStationOf）
+#include "CalibPlateFiles.h"      // 20261108 ZJH T3：内置板描述文件（求解前查在不在、打开已有标定时还原写法）
 
 #include <HalconCpp.h>
+#include <QDir>                   // 20261107 ZJH nextCalibImageName：列标定图文件夹
 #include <QFileInfo>
+#include <QRegularExpression>     // 20261107 ZJH nextCalibImageName：认 calib_<序号>_ 开头的文件
+#include <algorithm>              // 20261107 ZJH std::max / std::any_of
 #include <cmath>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
@@ -16,8 +24,30 @@ QString calibWizardModeName(CalibWizardMode mode) {
     case CalibWizardMode::NPoint: return QStringLiteral("九点");     // 只进日志（i18n: skip）
     case CalibWizardMode::Plate:  return QStringLiteral("标定板");   // 只进日志（i18n: skip）
     case CalibWizardMode::CodedBoard: return QStringLiteral("编码棋盘格");  // 20260929 ZJH 新增模式；只进日志（i18n: skip）
+    case CalibWizardMode::GridBoard:  return QStringLiteral("无码规则板");  // 20261107 ZJH 棋盘格 / 圆点阵列；只进日志（i18n: skip）
     }
-    return QString();  // 20261031 ZJH 枚举值不在上面四种时交回空串
+    return QString();  // 20261031 ZJH 枚举值不在上面几种时交回空串
+}
+
+// 20261107 ZJH 板型 → 向导模式
+CalibWizardMode calibModeForBoard(CalibBoardChoice eChoice) {
+    switch (eChoice) {   // 20261107 ZJH 按板型分派
+    case CalibBoardChoice::HalconPlate:      return CalibWizardMode::Plate;        // 20261107 ZJH HALCON 标准板：板描述文件 + find_calib_object
+    case CalibBoardChoice::DmChessboard:     return CalibWizardMode::CodedBoard;   // 20261107 ZJH DM 码棋盘格：编码板检测器
+    case CalibBoardChoice::Chessboard:                                             // 20261107 ZJH 棋盘格
+    case CalibBoardChoice::CircleSymmetric:                                        // 20261107 ZJH 对称圆点
+    case CalibBoardChoice::CircleAsymmetric:                                       // 20261107 ZJH 非对称圆点
+    case CalibBoardChoice::HalconCircle:     return CalibWizardMode::GridBoard;    // 20261107 ZJH T2 Halcon 风格圆点板：同一条路（求解器里先 find_calib_object、再圆点网格 + 定向三角）
+    }
+    return CalibWizardMode::Plate;   // 20261107 ZJH 枚举值越界：按 HALCON 标准板
+}
+
+// 20261107 ZJH 板型 → 无码规则板的板型
+vision::CalibGridBoardType calibGridTypeForBoard(CalibBoardChoice eChoice) {
+    if (eChoice == CalibBoardChoice::Chessboard) return vision::CalibGridBoardType::Chessboard;               // 20261107 ZJH 棋盘格
+    if (eChoice == CalibBoardChoice::CircleAsymmetric) return vision::CalibGridBoardType::CircleAsymmetric;   // 20261107 ZJH 非对称圆点
+    if (eChoice == CalibBoardChoice::HalconCircle) return vision::CalibGridBoardType::HalconCircle;           // 20261107 ZJH T2 Halcon 风格圆点板
+    return vision::CalibGridBoardType::CircleSymmetric;   // 20261107 ZJH 对称圆点（其余板型用不到这个值）
 }
 
 namespace {
@@ -39,12 +69,19 @@ bool readCalibImages(const QStringList& lstPaths, QVector<HalconCpp::HImage>* pO
 }
 }   // namespace
 
-// 20261031 ZJH 标定文件名：工位名里的路径分隔符换成下划线，再加扩展名
-QString calibFileFor(const QString& strStation) {
+namespace {
+// 20261107 ZJH 工位名换写成文件名的主干：路径分隔符换成下划线（标定文件与标定图文件夹共用，两处同一套换写）
+QString stationFileStem(const QString& strStation) {
     QString strName = strStation;  // 20261031 ZJH 从工位名起
     // 20261031 ZJH 正反两种斜杠都换成下划线，免得被当成子目录
     strName.replace(QLatin1Char('/'), QLatin1Char('_')).replace(QLatin1Char('\\'), QLatin1Char('_'));
-    return strName + QStringLiteral(".calib.json");  // 20261031 ZJH 交回文件名（相对 recipes 目录）
+    return strName;   // 20261107 ZJH 交回换写后的工位名
+}
+}   // namespace
+
+// 20261031 ZJH 标定文件名：工位名里的路径分隔符换成下划线，再加扩展名
+QString calibFileFor(const QString& strStation) {
+    return stationFileStem(strStation) + QStringLiteral(".calib.json");  // 20261031 ZJH 交回文件名（相对 recipes 目录）
 }
 
 // 20261031 ZJH 两个像素点之间的欧氏距离
@@ -131,7 +168,7 @@ CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable
         if (input.lstImagePaths.size() < 3) { out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "标定板至少要 3 张不同姿态的图（现在 %1 张）").arg(input.lstImagePaths.size()); return out; }
         // 20261031 ZJH 没选板描述文件
         if (input.strPlateDescr.trimmed().isEmpty()) { out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "没选板描述文件（.descr / .cpd）"); return out; }
-        const QString strDescr = abi::expandEnv(input.strPlateDescr);  // 20261031 ZJH 展开环境变量后的板描述文件路径
+        const QString strDescr = vision::calibResolvePlateDescr(input.strPlateDescr);  // 20261031 ZJH 展开环境变量后的板描述文件路径（20261108 ZJH T3 含内置映射，同求解器）
         // 20261031 ZJH 板描述文件不存在
         if (!QFileInfo::exists(strDescr)) { out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "板描述文件不存在：%1").arg(strDescr); return out; }
         vision::CalibPlateInput in;  // 20261031 ZJH 交给求解器的标定板输入
@@ -169,9 +206,29 @@ CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable
         out.bOk = true;  // 20261031 ZJH 求解成功
         break;
     }
+    case CalibWizardMode::GridBoard: {  // 20261107 ZJH 无码规则板（棋盘格 / 对称圆点 / 非对称圆点，单独成块）
+        // 20261107 ZJH 图少于 3 张：不够求解
+        if (input.lstImagePaths.size() < 3) { out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "标定板至少要 3 张不同姿态的图（现在 %1 张）").arg(input.lstImagePaths.size()); return out; }
+        const QString strSpec = vision::calibGridBoardSpecProblem(input.gridBoard);   // 20261107 ZJH 板规格（行列数、格距、直径比）
+        if (!strSpec.isEmpty()) { out.strError = strSpec; return out; }               // 20261107 ZJH 不合法：说清
+        vision::CalibGridBoardInput in;                  // 20261107 ZJH 交给求解器的无码规则板输入
+        in.board = input.gridBoard;                      // 20261107 ZJH 板规格
+        in.setup = input.setup;                          // 20261107 ZJH 相机起始参数
+        in.nRefPoseIndex = input.nRefPose;               // 20261107 ZJH 参考姿态下标
+        in.dOriginDxMm = input.dOriginDxMm;              // 20261107 ZJH 世界原点 X 平移（相对左上第一个特征点）
+        in.dOriginDyMm = input.dOriginDyMm;              // 20261107 ZJH 世界原点 Y 平移
+        in.dPlateThicknessMm = input.dPlateThicknessMm;  // 20261107 ZJH 板厚（测量面补偿）
+        in.dPartHeightMm = input.dPartHeightMm;          // 20261107 ZJH 工件被测面高度
+        if (!readCalibImages(input.lstImagePaths, &in.vecImages, &out.strError)) return out;  // 20261107 ZJH 读全部图，有一张读不了就失败
+        out.report = vision::CalibSolver::solveGridBoard(in, pOut);   // 20261107 ZJH 求解，报告留着给摘要用
+        // 20261107 ZJH 求解失败：用报告里的原因，没有就给一句通用的
+        if (!out.report.bOk) { out.strError = out.report.strError.isEmpty() ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "标定板求解失败") : out.report.strError; return out; }
+        out.bOk = true;  // 20261107 ZJH 求解成功
+        break;
     }
-    // 20260929 ZJH 两种板都带求解报告；比例 / 九点没有
-    const bool bBoard = (input.mode == CalibWizardMode::Plate || input.mode == CalibWizardMode::CodedBoard);
+    }
+    // 20260929 ZJH 几种板都带求解报告；比例 / 九点没有
+    const bool bBoard = (input.mode == CalibWizardMode::Plate || input.mode == CalibWizardMode::CodedBoard || input.mode == CalibWizardMode::GridBoard);
     out.lstSummary = calibSummaryLines(*pOut, bBoard ? &out.report : nullptr);  // 20261031 ZJH 生成摘要：板模式带上求解报告
     // 20260929 ZJH 有损格式只有这里查得了（求解器只见像素、不见文件名）
     if (bBoard) {
@@ -180,6 +237,247 @@ CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable
         if (!strLossy.isEmpty()) out.lstSummary << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "  建议：%1").arg(strLossy);
     }
     return out;  // 20261031 ZJH 交回结果与摘要（各模式的失败分支已在上面提前交回）
+}
+
+// 20261107 ZJH 标定图文件夹：与标定文件同一套工位名换写，后缀 .calibimages（相对 recipes/）
+QString calibImageDirFor(const QString& strStation) {
+    return stationFileStem(strStation) + QStringLiteral(".calibimages");   // 20261107 ZJH 交回文件夹名（相对 recipes 目录）
+}
+
+// 20261107 ZJH 下一个采图文件名：序号接着文件夹里最大的号往下排，带时刻。
+// 序号取「最大号 + 1」，所以算出的名字不可能已在（在的话最大号就不止这个）——不覆盖靠的就是这一条，不另查文件在不在
+QString nextCalibImageName(const QString& strAbsDir, const QDateTime& dtNow) {
+    // 20261107 ZJH 认 calib_<数字>_ 开头的文件（不分大小写）：只有它们占序号，别的文件不算
+    static const QRegularExpression s_reSeq(QStringLiteral("^calib_(\\d+)_"), QRegularExpression::CaseInsensitiveOption);
+    const QDir dir(strAbsDir);   // 20261107 ZJH 标定图文件夹（还没建时 entryList 交回空）
+    int nMax = 0;                // 20261107 ZJH 已用的最大序号
+    // 20261107 ZJH 逐个文件看序号
+    for (const QString& strName : dir.entryList(QDir::Files)) {
+        const QRegularExpressionMatch m = s_reSeq.match(strName);       // 20261107 ZJH 是不是采图文件
+        if (m.hasMatch()) nMax = std::max(nMax, m.captured(1).toInt());  // 20261107 ZJH 记下更大的号（数字过长转不了算 0）
+    }
+    const QString strStamp = dtNow.toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));   // 20261107 ZJH 时刻到毫秒
+    // 20261107 ZJH 最大号 + 1（删过的号不复用）、三位序号不够补 0；号过了 999 照样往上（只是不再等宽）
+    return QStringLiteral("calib_%1_%2.png").arg(nMax + 1, 3, 10, QLatin1Char('0')).arg(strStamp);
+}
+
+// 20261107 ZJH 单张找板：按模式分派到求解器的两个单张入口
+vision::CalibBoardFindResult calibFindBoardOne(const CalibWizardInput& input, const HalconCpp::HImage& hoImage) {
+    // 20261107 ZJH 按模式分派
+    switch (input.mode) {
+    case CalibWizardMode::Plate:   // 20261107 ZJH 标定板：板描述文件 + 镜头起始参数（同 solveWizard 交给 solvePlate 的那两项）
+        return vision::CalibSolver::findPlateOne(input.strPlateDescr, input.setup, hoImage);
+    case CalibWizardMode::CodedBoard: {   // 20261107 ZJH 编码棋盘格：格距（同 solveWizard 交给 solveCodedBoard 的规格）
+        vision::CalibCodedBoardSpec spec;          // 20261107 ZJH 板规格，其余用缺省
+        spec.dCellPitchMm = input.dCellPitchMm;    // 20261107 ZJH 格距（mm）
+        return vision::CalibSolver::findCodedBoardOne(spec, hoImage);   // 20261107 ZJH 交回检测结果
+    }
+    case CalibWizardMode::GridBoard:   // 20261107 ZJH 无码规则板：板规格 + 镜头起始参数（同 solveWizard 交给 solveGridBoard 的那两项；T2 Halcon 风格圆点板 find_calib_object 要用）
+        return vision::CalibSolver::findGridBoardOne(input.gridBoard, hoImage, input.setup);
+    case CalibWizardMode::Scale:    // 20261107 ZJH 比例：不用板
+    case CalibWizardMode::NPoint:   // 20261107 ZJH 九点：不用板
+        break;
+    }
+    vision::CalibBoardFindResult out;   // 20261107 ZJH 比例 / 九点：没找（bOk 假）
+    out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "比例 / 九点标定不用标定板");   // 20261107 ZJH 说明为什么没找
+    return out;   // 20261107 ZJH 交回
+}
+
+// 20261107 ZJH 找板结果的一句话
+QString calibFindNote(const vision::CalibBoardFindResult& r, CalibWizardMode mode, vision::CalibGridBoardType eGridType) {
+    // 20261107 ZJH 没找到：带上原因（与求解报告同一句）
+    if (!r.bOk) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "没找到板：%1").arg(r.strError);
+    // 20261107 ZJH T2：找到时求解器补的那一句（DM 码坐标口径 / Halcon 风格圆点板走了哪条路），接在点数后面
+    const QString strTail = r.strNote.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::CalibWizardLogic", "；%1").arg(r.strNote);
+    // 20261107 ZJH 编码板找的是角点
+    if (mode == CalibWizardMode::CodedBoard) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个角点").arg(r.vecPoints.size()) + strTail;
+    // 20261107 ZJH 无码规则板：整块认出来、行列排好了（棋盘格是内角点、圆点板是圆）
+    if (mode == CalibWizardMode::GridBoard) {
+        if (eGridType == vision::CalibGridBoardType::Chessboard) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个角点（行列已排好）").arg(r.vecPoints.size()) + strTail;   // 20261107 ZJH 棋盘格
+        return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个圆点（行列已排好）").arg(r.vecPoints.size()) + strTail;   // 20261107 ZJH 圆点板（含 Halcon 风格）
+    }
+    // 20261107 ZJH 圆点板：放宽平滑才找到的提示重拍（同求解摘要里的「勉强检出」）
+    if (r.bRetried) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个标志点（放宽平滑才找到：偏噪或偏暗，建议重拍）").arg(r.vecPoints.size());
+    return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "找到 %1 个标志点").arg(r.vecPoints.size());   // 20261107 ZJH 正常找到
+}
+
+// 20261107 ZJH 找板结果画在图上的图元
+QVector<abi::OverlayItem> calibFindOverlays(const vision::CalibBoardFindResult& r, CalibWizardMode mode, int nImageWidth, vision::CalibGridBoardType eGridType) {
+    QVector<abi::OverlayItem> vec;   // 20261107 ZJH 交回的图元
+    abi::OverlayItem text;           // 20261107 ZJH 左上角那行字
+    text.kind = abi::OverlayKind::Text;                                  // 20261107 ZJH 文字
+    text.color = r.bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;  // 20261107 ZJH 找到绿、没找到红
+    text.pts << QPointF(12.0, 12.0);                                     // 20261107 ZJH 锚点：左上角往里一点（x = 列、y = 行）
+    text.strText = calibFindNote(r, mode, eGridType);                    // 20261107 ZJH 写点数或原因
+    const double dRadius = std::max(2.0, nImageWidth / 300.0);           // 20261107 ZJH 点的小圆半径随图幅放大（5 千万像素的图上 2 px 根本看不见）
+    if (!r.bOk) {        // 20261107 ZJH 没找到：一行红字（20261109 ZJH T4 前面再用警示色画出找到的那片格，一眼看出缺在哪一角）
+        vec.reserve(r.vecCluster.size() + 1);                // 20261109 ZJH 那片格的点、加一行字
+        for (const QPointF& p : r.vecCluster) {              // 20261109 ZJH 逐点
+            abi::OverlayItem dot;                            // 20261109 ZJH 一个小圆
+            dot.kind = abi::OverlayKind::Circle;             // 20261109 ZJH 圆
+            dot.color = abi::OverlayColor::Ng;               // 20261109 ZJH 警示色（语义色只有绿 / 红 / 青三种，红 = 不通过）
+            dot.dRow = p.y();                                // 20261109 ZJH 圆心行
+            dot.dCol = p.x();                                // 20261109 ZJH 圆心列
+            dot.dRadius = dRadius;                           // 20261109 ZJH 半径
+            vec << dot;                                      // 20261109 ZJH 收下
+        }
+        vec << text;     // 20261107 ZJH 字最后画（压在点上面）
+        return vec;      // 20261107 ZJH 交回
+    }
+    vec.reserve(r.vecContours.size() + r.vecPoints.size() + 2 * r.vecMissing.size() + 1);   // 20261107 ZJH 轮廓或点、缺位红叉（两笔）、加一行字
+    if (!r.vecContours.isEmpty()) {   // 20261107 ZJH 圆点板有标志点轮廓：画轮廓（看得出每个点是不是贴着标志点）
+        for (const QVector<QPointF>& c : r.vecContours) {   // 20261107 ZJH 逐条轮廓
+            abi::OverlayItem poly;                          // 20261107 ZJH 一条折线
+            poly.kind = abi::OverlayKind::Polyline;         // 20261107 ZJH 折线
+            poly.color = abi::OverlayColor::Ok;             // 20261107 ZJH 绿
+            poly.pts = c;                                   // 20261107 ZJH 轮廓点（x = 列、y = 行）
+            vec << poly;                                    // 20261107 ZJH 收下
+        }
+    } else {   // 20261107 ZJH 没有轮廓（编码板，或圆点板轮廓没取到）：每个点一个小圆（半径见上 dRadius）
+        for (const QPointF& p : r.vecPoints) {              // 20261107 ZJH 逐点
+            abi::OverlayItem dot;                           // 20261107 ZJH 一个小圆
+            dot.kind = abi::OverlayKind::Circle;            // 20261107 ZJH 圆
+            dot.color = abi::OverlayColor::Ok;              // 20261107 ZJH 绿
+            dot.dRow = p.y();                               // 20261107 ZJH 圆心行
+            dot.dCol = p.x();                               // 20261107 ZJH 圆心列
+            dot.dRadius = dRadius;                          // 20261107 ZJH 半径
+            vec << dot;                                     // 20261107 ZJH 收下
+        }
+    }
+    // 20261109 ZJH T4 部分找到（Halcon 风格圆点板一角出了画面 / 被挡住）：缺的格位落在图内的画红叉（两笔斜线，交点在推算的圆心上）
+    const double dArm = 1.5 * dRadius;                      // 20261109 ZJH 叉的半臂长（比点的小圆大一点，看得出是叉）
+    for (const QPointF& p : r.vecMissing) {                 // 20261109 ZJH 逐个缺位
+        for (int s = -1; s <= 1; s += 2) {                  // 20261109 ZJH 两笔：左上 → 右下、左下 → 右上
+            abi::OverlayItem stroke;                        // 20261109 ZJH 一笔
+            stroke.kind = abi::OverlayKind::Polyline;       // 20261109 ZJH 折线（两点）
+            stroke.color = abi::OverlayColor::Ng;           // 20261109 ZJH 红
+            stroke.pts << QPointF(p.x() - dArm, p.y() - s * dArm) << QPointF(p.x() + dArm, p.y() + s * dArm);   // 20261109 ZJH 关于缺位中心对称
+            vec << stroke;                                  // 20261109 ZJH 收下
+        }
+    }
+    vec << text;   // 20261107 ZJH 字最后画（压在轮廓上面）
+    return vec;    // 20261107 ZJH 交回
+}
+
+// 20261108 ZJH T3 认板型：表单里的格距 / 直径比 / 镜头参数沿用（格距图上量不出；Halcon 风格圆点板先 find_calib_object 要镜头起始参数）
+vision::CalibBoardRecognition calibRecognizeBoard(const CalibWizardInput& input, CalibBoardChoice eCurrent, const HalconCpp::HImage& hoImage) {
+    return vision::CalibSolver::recognizeBoard(hoImage, eCurrent, input.gridBoard, input.dCellPitchMm, input.setup);   // 20261108 ZJH 交回求解器的结果
+}
+
+// 20261108 ZJH T3 认出的板一句话
+QString calibRecognizedBoardText(const vision::CalibBoardRecognition& rec) {
+    const QString strName = vision::calibBoardTypeName(rec.eType);   // 20261108 ZJH 板型名（AlignSim 界面字）
+    bool bGrid = false;                                              // 20261108 ZJH 是不是无码规则板四种之一（才有列 × 行）
+    vision::calibGridTypeOf(rec.eType, &bGrid);                      // 20261108 ZJH 只问是不是
+    if (!bGrid) return strName;                                      // 20261108 ZJH DM 码棋盘格 / 官方板：只有名字
+    // 20261108 ZJH 「对称圆点 10×7」；反色的带一句（认板型连反色一起改）
+    return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "%1 %2×%3%4").arg(strName).arg(rec.grid.nCols).arg(rec.grid.nRows)
+        .arg(rec.grid.bInvert ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "（反色）") : QString());
+}
+
+// 20261108 ZJH T3 认板型之后提示行那句
+QString calibRecognizeHint(CalibBoardChoice eOld, const vision::CalibBoardRecognition& rec, bool bApplied) {
+    const QString strOld = vision::calibBoardTypeName(eOld);    // 20261108 ZJH 原板型名
+    const QString strNew = calibRecognizedBoardText(rec);       // 20261108 ZJH 认出的板
+    // 20261108 ZJH 前面已有按原板型找到的图：不改，问一句是不是换了板
+    if (!bApplied) return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "按『%1』没找到；这张像是『%2』，跟前面几张不是同一块板？").arg(strOld, strNew);
+    if (rec.eType == CalibBoardChoice::DmChessboard) {   // 20261108 ZJH DM 码棋盘格：没有列行数；码里有格距就填上了
+        if (rec.dCodedPitchMm > 0.0) {                   // 20261108 ZJH 填了格距：说填成多少
+            return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "按『%1』没找到；这张认出是『%2』，已改好板型，格距按码里写的填成 %3 mm")
+                .arg(strOld, strNew, QString::number(rec.dCodedPitchMm, 'g', 6));
+        }
+        return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "按『%1』没找到；这张认出是『%2』，已改好板型——格距请照板上标称填").arg(strOld, strNew);   // 20261108 ZJH 没填格距
+    }
+    // 20261108 ZJH 无码规则板：板型、列数、行数（反色）都改了，格距图上量不出
+    return QCoreApplication::translate("quartz::ui::CalibWizardLogic", "按『%1』没找到；这张认出是『%2』，已改好板型与列数行数——格距请照板上标称填").arg(strOld, strNew);
+}
+
+// 20261108 ZJH T3 打开已有标定：按标定文件还原模式与板型
+CalibRecordedSetup calibRecordedSetup(const QJsonObject& o) {
+    CalibRecordedSetup out;   // 20261108 ZJH 交回值，缺省没读出
+    bool bOk = false;         // 20261108 ZJH 模式认不认得
+    const vision::CalibMode eMode = vision::calibModeFromString(o.value(QStringLiteral("mode")).toString(), &bOk);   // 20261108 ZJH 文件里的模式
+    if (!bOk || eMode == vision::CalibMode::None) return out;   // 20261108 ZJH 认不出 / 没有标定：不还原
+    out.bValid = true;                                          // 20261108 ZJH 读出了模式
+    if (eMode == vision::CalibMode::Scale) { out.mode = CalibWizardMode::Scale; return out; }     // 20261108 ZJH 比例
+    if (eMode == vision::CalibMode::NPoint) { out.mode = CalibWizardMode::NPoint; return out; }   // 20261108 ZJH 九点
+    out.mode = CalibWizardMode::Plate;   // 20261108 ZJH 板模式（板型认出来再细分）
+    const QString strDescr = o.value(QStringLiteral("plate")).toObject().value(QStringLiteral("plateDescr")).toString().trimmed();   // 20261108 ZJH 记的那句
+    // 20261108 ZJH 官方板：记的是板描述文件名（.descr / .cpd）
+    if (strDescr.endsWith(QStringLiteral(".descr"), Qt::CaseInsensitive) || strDescr.endsWith(QStringLiteral(".cpd"), Qt::CaseInsensitive)) {
+        out.bBoardKnown = true;                                     // 20261108 ZJH 认出
+        out.eBoard = CalibBoardChoice::HalconPlate;                 // 20261108 ZJH 官方板
+        out.strPlateRef = vision::calibNormalizePlateRef(strDescr); // 20261108 ZJH 内置的规整成 ${APPDIR}/calib/<名>
+        return out;                                                 // 20261108 ZJH 交回
+    }
+    static const QRegularExpression s_rePitch(QStringLiteral("([0-9]+(?:\\.[0-9]+)?)\\s*mm"));   // 20261108 ZJH 句末「1 mm」「2.5 mm」
+    const QRegularExpressionMatch mPitch = s_rePitch.match(strDescr);                             // 20261108 ZJH 格距
+    // 20261108 ZJH DM 码棋盘格：求解器记的「DataMatrix 编码棋盘格，格距 x mm」（这一句不翻译，开头的英文字固定）
+    if (strDescr.startsWith(QStringLiteral("DataMatrix"))) {
+        out.bBoardKnown = true;                                     // 20261108 ZJH 认出
+        out.eBoard = CalibBoardChoice::DmChessboard;                // 20261108 ZJH DM 码棋盘格
+        out.mode = CalibWizardMode::CodedBoard;                     // 20261108 ZJH 模式跟着细分
+        if (mPitch.hasMatch()) out.dPitchMm = mPitch.captured(1).toDouble();   // 20261108 ZJH 格距
+        return out;                                                 // 20261108 ZJH 交回
+    }
+    // 20261108 ZJH 无码规则板：calibGridBoardDescription 那句以板型名开头（「对称圆点 10×7，圆心距 1 mm」）。
+    // 板型名按中文原文与当前界面语言各认一次（记的时候是哪种语言就是哪种）；「名字 + 空格」比前缀，「对称圆点」不会误认「非对称圆点」
+    for (vision::CalibGridBoardType e : {vision::CalibGridBoardType::Chessboard, vision::CalibGridBoardType::CircleSymmetric,
+                                         vision::CalibGridBoardType::CircleAsymmetric, vision::CalibGridBoardType::HalconCircle}) {
+        static const QStringList s_lstZh = {QStringLiteral("棋盘格"), QStringLiteral("对称圆点"), QStringLiteral("非对称圆点"), QStringLiteral("Halcon 风格圆点板")};   // 20261108 ZJH 与枚举同序的中文原文（与数据比对）  // i18n: skip
+        const QString strZh = s_lstZh.value(static_cast<int>(e));            // 20261108 ZJH 中文原文
+        const QString strCur = vision::calibGridBoardTypeName(e);            // 20261108 ZJH 当前界面语言的名字
+        if (!strDescr.startsWith(strZh + QLatin1Char(' ')) && !strDescr.startsWith(strCur + QLatin1Char(' '))) continue;   // 20261108 ZJH 不是这种
+        out.bBoardKnown = true;                                     // 20261108 ZJH 认出
+        out.eBoard = vision::calibBoardTypeOf(e);                   // 20261108 ZJH 板型
+        out.mode = CalibWizardMode::GridBoard;                      // 20261108 ZJH 模式跟着细分
+        static const QRegularExpression s_reSize(QStringLiteral("(\\d+)×(\\d+)"));   // 20261108 ZJH 「10×7」
+        const QRegularExpressionMatch mSize = s_reSize.match(strDescr);              // 20261108 ZJH 列 × 行
+        if (mSize.hasMatch()) { out.nCols = mSize.captured(1).toInt(); out.nRows = mSize.captured(2).toInt(); }   // 20261108 ZJH 记下
+        if (mPitch.hasMatch()) out.dPitchMm = mPitch.captured(1).toDouble();      // 20261108 ZJH 格距 / 圆心距
+        // 20261108 ZJH 反色：句末「（反色）」（中文原文或当前界面语言）
+        out.bInvert = strDescr.contains(QStringLiteral("（反色）")) || strDescr.contains(QCoreApplication::translate("CalibGridBoard", "（反色）"));   // i18n: skip
+        return out;                                                 // 20261108 ZJH 交回
+    }
+    return out;   // 20261108 ZJH 板模式、板型认不出：板型照缺省
+}
+
+// 20261107 ZJH 一个工位的标定向导能从哪几台相机采图
+QVector<CalibGrabSource> calibGrabSources(const vision::Solution& sol, const QString& strStation) {
+    QVector<CalibGrabSource> vec;                              // 20261107 ZJH 交回的候选
+    const vision::StationDef* pDef = sol.station(strStation);  // 20261107 ZJH 方案里的这个工位
+    if (!pDef) return vec;                                     // 20261107 ZJH 工位不在：空
+    // 20261107 ZJH 读盘来源（图片文件 / 文件夹）：工位不开相机，宿主取不到相机帧
+    auto fnDisk = [](const vision::StationDef& def) {
+        const vision::FrameSourceKind e = vision::frameSourceOf(def).kind;   // 20261107 ZJH 图从哪来（唯一的判定处）
+        return e == vision::FrameSourceKind::File || e == vision::FrameSourceKind::Folder;   // 20261107 ZJH 文件 / 文件夹 = 读盘
+    };
+    // 20261107 ZJH 这台相机收过没有（同一台只列一次）
+    auto fnHas = [&vec](const QString& strCam) {
+        return std::any_of(vec.cbegin(), vec.cend(), [&strCam](const CalibGrabSource& s) { return s.strCamera == strCam; });   // 20261107 ZJH 按相机名比
+    };
+    // 20261107 ZJH 普通工位：它自己的相机（去空、去重、保序）
+    if (!vision::isAssemblyStation(*pDef)) {
+        if (fnDisk(*pDef)) return vec;   // 20261107 ZJH 读盘来源：空
+        // 20261107 ZJH 逐台看相机表
+        for (const QString& strCam : pDef->lstCameras) {
+            if (!strCam.isEmpty() && !fnHas(strCam)) vec.push_back(CalibGrabSource{strCam, strStation});   // 20261107 ZJH 收下（替它取图的就是自己）
+        }
+        return vec;   // 20261107 ZJH 交回
+    }
+    // 20261107 ZJH 对位（装配）工位：自己不取图，相机在它的位置工位上——读位置表
+    assembly::AssemblyDef def;                                     // 20261107 ZJH 装配定义
+    if (!assembly::assemblyDefOf(*pDef, &def, nullptr)) return vec;   // 20261107 ZJH 读不出：空
+    // 20261107 ZJH 按表序逐个位置
+    for (const assembly::AsmPosition& pos : def.vecPositions) {
+        const QString strPosSt = assembly::positionStationOf(strStation, pos);   // 20261107 ZJH 它的位置工位名
+        const vision::StationDef* pPos = sol.station(strPosSt);                  // 20261107 ZJH 位置工位
+        if (!pPos || fnDisk(*pPos)) continue;   // 20261107 ZJH 位置工位不在 / 读盘来源：这个位置不算
+        const QString strCam = !pos.strCamera.isEmpty() ? pos.strCamera : pPos->lstCameras.value(0);   // 20261107 ZJH 表里写的相机，没写取位置工位的
+        if (strCam.isEmpty() || fnHas(strCam)) continue;   // 20261107 ZJH 没相机 / 这台已收：跳过
+        vec.push_back(CalibGrabSource{strCam, strPosSt});  // 20261107 ZJH 收下（第一个用这台相机的位置工位替它取图）
+    }
+    return vec;   // 20261107 ZJH 交回
 }
 
 }

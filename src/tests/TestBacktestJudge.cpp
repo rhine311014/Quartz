@@ -74,6 +74,7 @@ TEST_CASE("Q2c-T7 回测判据：退步——旧版本找得到、新版本找�
 
 TEST_CASE("Q2c-T7 回测判据：训练图上找不到——原因按序；训练出错原样带上；停止另有话") {
     // 20261011 ZJH clip_region（缺省开）按进程迄今最大图幅裁区域：先建一张够大的图，掩模才不被裁空（生产里掩模总画在参考图内）
+    // 20261106 ZJH 订正：裁剪范围按线程算（本线程第一次碰 HALCON 时抄全局值、之后只随本线程建的图长），不是全进程见过的最大图——这里先建图管用，是因为用例与算子在同一条线程上（见 TestRegionClipThread.cpp）
     HalconCpp::HImage big;
     big.GenImageConst("byte", 1024, 1024);
     BacktestInputs in = baseInputs();

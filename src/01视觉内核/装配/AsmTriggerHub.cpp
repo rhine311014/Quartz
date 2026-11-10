@@ -2,10 +2,12 @@
 #include "AsmTriggerHub.h"
 #include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：回复里点名平台构型
 #include "AsmPipeline.h"      // 20261013 ZJH Q9c 评审 A-I2 asmStageOut：远程记抓取位回复带实轴
+#include "AsmCalibCore.h"     // 20261106 ZJH 现场简化 P4 asmCalibUntrainedSources：标定来源 Mark 没训的门
 #include "AsmStepCore.h"      // 20261026 ZJH P2-g1 asmMissingReference：没设基准的门
 #include "AsmTrunk.h"         // 主干节点名
 #include "Logger.h"           // 20261011 ZJH Q2a-T6 QZ_LOGW：丢掉对不上号的回复记一笔
 #include <QCoreApplication>   // QCoreApplication::translate
+#include <QDateTime>          // 20261106 ZJH 现场简化 P4：完成 / 被拒的时刻
 #include <QMutexLocker>
 
 namespace quartz::assembly {
@@ -60,12 +62,30 @@ QStringList resultNodesOf(const AssemblyDef& def) {
 
 AsmTriggerHub::AsmTriggerHub(std::shared_ptr<AsmRuntime> pRuntime, IAsmRunPort* pPort) : m_pRuntime(std::move(pRuntime)), m_pPort(pPort) {}  // 20261031 ZJH pPort 借用，由组合根保证寿命
 
+// 20261106 ZJH 现场简化 P4 标定前核 Mark 的判法（见头文件）
+void AsmTriggerHub::setMarkTrainedFn(MarkTrainedFn fn) {
+    QMutexLocker lock(&m_mutex);        // 20261106 ZJH fire 在轮询线程上拷它
+    m_fnMarkTrained = std::move(fn);    // 20261106 ZJH 换上（空 = 不核）
+}
+
 // 20261031 ZJH 发一个动作：校验、抢忙、按需换品种、核基准、组请求交给工位，途中来中止时不交或补中止
 bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, QString* pMsg) {
     // 20261010 ZJH 统一的失败出口
-    auto fail = [pErr, pMsg](AsmErr e, const QString& strMsg) {
+    auto fail = [this, &req, pErr, pMsg](AsmErr e, const QString& strMsg) {
         if (pErr) *pErr = e;  // 20261031 ZJH 写出错误码
         if (pMsg) *pMsg = strMsg;  // 20261031 ZJH 写出原因
+        // 20261106 ZJH 现场简化 P4：拒掉的是标定——记成「最近一次标定」（请求号 0、没跑），调机页 ② 的状态行据此说 PLC 发的 6 为什么没走。
+        // 走到这里时都不持 m_mutex
+        if (req.eAction == AsmAction::Calibrate) {
+            AsmCompletion c;                                       // 20261106 ZJH 被拒的这一次
+            c.req = req;                                           // 20261106 ZJH 原请求（来源：PLC / 手动）
+            c.outcome = vision::RunOutcome::Rejected;              // 20261106 ZJH 没交给工位
+            c.eErr = e;                                            // 20261106 ZJH 错误码
+            c.strErr = strMsg;                                     // 20261106 ZJH 原因
+            c.nTsMs = QDateTime::currentMSecsSinceEpoch();         // 20261106 ZJH 时刻
+            QMutexLocker lock(&m_mutex);                           // 20261106 ZJH 与 lastCalib 互斥
+            m_lastCalib = c;
+        }
         return false;              // 20261031 ZJH 统一返回失败
     };
     // 20261010 ZJH ① 动作只认 1–5（0 / 越界：PLC 写错了或界面传错了，不下发——动作参数是枚举，越界值在工位那边也上不了膛）
@@ -132,6 +152,30 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
         if (!strNoRef.isEmpty()) {  // 20261031 ZJH 有位置没设基准
             release();   // 20261029 ZJH 审核 A3-4：撤「正在交出」、放开忙
             return fail(AsmErr::NoReference, QCoreApplication::translate("AsmTriggerHub", "位置「%1」还没设基准：调机态点阶段板「拍照定位·对象」卡片，在检查器「基准」里设").arg(strNoRef));  // 20261031 ZJH 回没设基准并点名位置
+        }
+    }
+    // 20261106 ZJH 现场简化 P4：标定前核标定来源的 Mark——没训就拍不到、走位白走，当场拒、回 20 并点名（与没设基准同一个位置：抢到忙之后判，忙时先回忙）
+    if (eAction == AsmAction::Calibrate) {
+        MarkTrainedFn fnTrained;   // 20261106 ZJH 拷一份出锁用（判的时候不持锁）
+        {
+            QMutexLocker lock(&m_mutex);   // 20261106 ZJH 与 setMarkTrainedFn 互斥
+            fnTrained = m_fnMarkTrained;
+        }
+        if (fnTrained) {   // 20261106 ZJH 接上了才核（无头 / 用例不接 = 不核，同原来）
+            const QString strAsm = m_pRuntime->station();   // 20261106 ZJH 装配工位名（位置工位名缺省按它拼）
+            QStringList lstUntrained;                        // 20261106 ZJH 没训的位置名（相机按表里第一次出现的顺序）
+            // 20261106 ZJH 按标定同一套来源规则逐台问：位置表里写了位置工位用它，没写按装配工位名拼（同调机页 positionStationOf）
+            const QVector<AsmPosition> vecSrc = asmCalibUntrainedSources(m_pRuntime->def(), [&fnTrained, &strAsm](const AsmPosition& p) {
+                return fnTrained(p.strStation.isEmpty() ? positionStationName(strAsm, p.strName) : p.strStation, p.strMarkNode);
+            });
+            for (const AsmPosition& p : vecSrc) lstUntrained << p.strName;   // 20261106 ZJH 收位置名
+            if (!lstUntrained.isEmpty()) {   // 20261106 ZJH 有没训的
+                release();   // 20261106 ZJH 撤「正在交出」、放开忙
+                // 20261106 ZJH 点名位置、说出路（模板制作里训；全是 Mark 节点，训完不用重启）
+                return fail(AsmErr::TemplateNotTrained,
+                            QCoreApplication::translate("AsmTriggerHub", "标定模板没训：%1 的 Mark 还没训练，平台没动——在「模板制作」里训好再让 PLC 发标定")
+                                .arg(QCoreApplication::translate("AsmTriggerHub", "「%1」").arg(lstUntrained.join(QCoreApplication::translate("AsmTriggerHub", "」「")))));
+            }
         }
     }
     // 20261010 ZJH ④ 组请求：动作与来源走临时参数（跑完运行器按镜像恢复），回传主干各工步的标量
@@ -339,6 +383,12 @@ AsmCompletion AsmTriggerHub::last() const {
     return m_last;                 // 20261010 ZJH 拷贝
 }
 
+// 20261106 ZJH 现场简化 P4 最近一次标定的结局（见头文件）
+AsmCompletion AsmTriggerHub::lastCalib() const {
+    QMutexLocker lock(&m_mutex);   // 20261106 ZJH 锁
+    return m_lastCalib;            // 20261106 ZJH 拷贝
+}
+
 // 20261031 ZJH 工位回复的回调（一般在工位线程上，中止时可能就在调中止的线程上）：整理完成、放开忙、通知监听者
 void AsmTriggerHub::onReply(const vision::RunReply& reply) {
     AsmCompletion c;   // 20261010 ZJH 这一次的完成
@@ -480,7 +530,9 @@ void AsmTriggerHub::onReply(const vision::RunReply& reply) {
     QList<CompletionFn> lstFns;   // 20261010 ZJH 监听者（锁外调）
     {
         QMutexLocker lock(&m_mutex);  // 20261031 ZJH 锁住更新共享状态
+        c.nTsMs = QDateTime::currentMSecsSinceEpoch();   // 20261106 ZJH 现场简化 P4：记下完成时刻
         m_last = c;              // 20261010 ZJH 最近一次完成
+        if (c.req.eAction == AsmAction::Calibrate) m_lastCalib = c;   // 20261106 ZJH 现场简化 P4：标定的另记一份（后面还有别的动作也看得到）
         // 20261011 ZJH Q3-T1：判定成功、带残差的复检 / 全流程进残差环（A 面看板的贴合残差散点）。判 NG 的残差不可信、计算的偏差是产品偏差，都不进
         if (c.bOk && c.bHasDev && (c.req.eAction == AsmAction::Recheck || c.req.eAction == AsmAction::Full)) {
             m_vecResiduals.push_back(c.poseDev);  // 20261031 ZJH 进残差环

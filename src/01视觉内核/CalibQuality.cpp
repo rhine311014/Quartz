@@ -206,7 +206,8 @@ CalibBoardKind calibBoardKindFromDescr(const QString& strPlateDescr) {
 // 20261031 ZJH 按板型给官方建议的张数
 int calibRecommendedPoseCount(CalibBoardKind eBoard) {
     // 20260929 ZJH 只有矩形点阵要 15 张（标志点只有几十个，每张贡献的观测少）；其余按 6 张
-    return eBoard == CalibBoardKind::RectDots ? kRecPosesRect : kRecPosesHex;
+    // 20261107 ZJH 无码规则板同理（整块板要在图内、点数几十个）：也按 15 张
+    return (eBoard == CalibBoardKind::RectDots || eBoard == CalibBoardKind::GridBoard) ? kRecPosesRect : kRecPosesHex;
 }
 
 // 20261031 ZJH 位姿的前后倾（Slant）与左右倾（Pan）角度，单位度、取绝对值，位姿非法返回假
@@ -418,6 +419,8 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
                 case CalibBoardKind::HexDots:      strBoard = QStringLiteral("六边形点阵板（.cpd）官方建议至少 6 张、其中至少 4 张倾斜"); break;
                 // 20261031 ZJH 编码棋盘格
                 case CalibBoardKind::CodedChecker: strBoard = QStringLiteral("编码棋盘格参照六边形板：至少 6 张、其中至少 4 张倾斜"); break;
+                // 20261107 ZJH 无码规则板（棋盘格 / 圆点阵列）
+                case CalibBoardKind::GridBoard:    strBoard = QStringLiteral("棋盘格 / 圆点阵列参照矩形点阵板：至少 15 张，整块板都要在图内"); break;
                 // 20261031 ZJH 没说板型
                 case CalibBoardKind::Unknown:      strBoard = QStringLiteral("官方建议六边形点阵板至少 6 张、矩形点阵板至少 15 张"); break;
             }

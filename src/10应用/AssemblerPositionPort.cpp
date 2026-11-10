@@ -1,6 +1,7 @@
 // 20261006 ZJH 位置端口的生产实现（接口说明见 AssemblerPositionPort.h 文件头）。
 #include "AssemblerPositionPort.h"
 #include "AsmTrunk.h"       // 20261105 ZJH P6-1 assembly::asmLocatorOutputs：七种定位节点的读法
+#include "AsmMarkChain.h"   // 20261109 ZJH 对位 Mark 工具链：读哪个节点、链上游顺序
 #include "AcqSequence.h"           // 20261014 ZJH Q10c-T3 序列的通道与动作
 #include "CheckItem.h"             // 20261011 ZJH Q2a-T9 abi::kFieldOk：核卡槽的判定
 #include "Clock.h"                 // foundation::nowUs：单调时钟
@@ -410,6 +411,16 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, QV
         // 20261006 ZJH 回传节点取并集
         if (!grp.req.lstCaptureNodes.contains(rq.strMarkNode)) {
             grp.req.lstCaptureNodes << rq.strMarkNode;  // 20261031 ZJH 回传它的定位节点
+        }
+        // 20261109 ZJH 对位 Mark 工具链：位置工位里有「Mark 取数」就读它——它与它的全部上游（链上的工具）都回传，
+        // 取数没跑到时按执行顺序找第一个失败的工具点名
+        const QString strRead = assembly::asmMarkReadNode(pRunner->def().flow, rq.strMarkNode);
+        if (strRead != rq.strMarkNode) {
+            QStringList lstChain = assembly::asmMarkUpstream(pRunner->def().flow, strRead);   // 20261109 ZJH 链上的工具（含 Mark）
+            lstChain << strRead;                                                               // 20261109 ZJH 加上取数节点自己
+            for (const QString& strC : lstChain) {
+                if (!grp.req.lstCaptureNodes.contains(strC)) grp.req.lstCaptureNodes << strC;  // 20261109 ZJH 没有才加进回传
+            }
         }
         // 20261011 ZJH Q2a-T9 要核判定的节点也回传（它们的状态与 ok）
         for (const QString& strV : rq.lstVerdictNodes) {
@@ -1089,7 +1100,9 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, QV
                 QMutexLocker lock(&m_mutexSize);  // 20261031 ZJH 改缓存要加锁
                 m_mapSize.insert(grp.strStation, QSize(rep.nWidth, rep.nHeight));  // 20261031 ZJH 记下这个工位的图幅
             }
-            const QString& strNode = rq.strMarkNode;   // 20261006 ZJH 定位节点
+            // 20261006 ZJH 定位节点。20261109 ZJH 对位 Mark 工具链：位置工位里有「Mark 取数」读它（点与角度由它从链上选好、已是对位口径）
+            const QString strNode = assembly::asmMarkReadNode(grp.pRunner->def().flow, rq.strMarkNode);
+            const bool bPick = strNode != rq.strMarkNode;   // 20261109 ZJH 读的是取数节点
             // 20261006 ZJH 取一个数值输出：键名空 / 缺 / 不是有限数都算没有
             const auto fnNum = [&rep, &strNode](const QString& strField, double* pValue) {
                 if (strField.isEmpty()) {              // 20261031 ZJH 键名空
@@ -1144,9 +1157,11 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, QV
                 res.dY = dY;   // 20261006 ZJH 主点 y
                 double dValue = 0.0;   // 20261006 ZJH 临时
                 // 20261006 ZJH 角度（没给按 0；20261027 ZJH A2-a2b 请求给了键就用它——找顶点 dir；20261105 ZJH P6-1 否则按读法表，不出角度的按 0）
-                const QString strAngleKey = !rq.strAngleKey.isEmpty() ? rq.strAngleKey : lo.strAngle;
+                // 20261109 ZJH 请求给的角度键是给定位节点的（找顶点 dir）：读取数节点时不用它（取数已换好口径）
+                const QString strReqAngle = bPick ? QString() : rq.strAngleKey;
+                const QString strAngleKey = !strReqAngle.isEmpty() ? strReqAngle : lo.strAngle;
                 res.dAngleDeg = fnNum(strAngleKey, &dValue) ? dValue : 0.0;
-                if (lo.bNegateAngle && rq.strAngleKey.isEmpty()) res.dAngleDeg = -res.dAngleDeg;   // 20261102 ZJH 匹配类 / 找矩形（HALCON 逆时针为正）取反成对位库正向
+                if (lo.bNegateAngle && strReqAngle.isEmpty()) res.dAngleDeg = -res.dAngleDeg;   // 20261102 ZJH 匹配类 / 找矩形（HALCON 逆时针为正）取反成对位库正向
                 res.dScore = fnNum(lo.strScore, &dValue) ? dValue : 0.0;      // 20261006 ZJH 分数（没给按 0）
                 // 20261011 ZJH Q2a-T9 定位成了：再核要核判定的节点（装配的影响回复卡槽）。跑了且判 NG（状态不是 Ok，或自己的 ok 为假）→
                 // 这个位置按失败报、点名第一个；跳过的（阶段门关着）与没跑到的（不在报告里）不算。主点照留（定位本身是成的）
@@ -1167,10 +1182,43 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, QV
                 }
             } else if (bHasErr && dErrNo != 0.0) {  // 20261031 ZJH 没找到而节点报了错误号
                 res.strErr = QStringLiteral("Err:%1").arg(static_cast<int>(std::lround(dErrNo)));   // 20261006 ZJH 错误号原样成文「Err:%d」  // i18n: skip
+            } else if (!bRan && bPick) {  // 20261109 ZJH 取数节点没跑到：链上前面有工具失败了——按执行顺序找第一个失败的点名
+                QString strCause;   // 20261109 ZJH 第一个失败的工具与原因
+                for (const QString& strC : assembly::asmMarkUpstream(grp.pRunner->def().flow, strNode)) {
+                    if (!rep.mapStatus.contains(strC)) continue;                     // 20261109 ZJH 没跑到（在失败的后面）
+                    const abi::ToolStatus eC = rep.mapStatus.value(strC);            // 20261109 ZJH 它的状态
+                    if (eC == abi::ToolStatus::Ok || eC == abi::ToolStatus::Skipped) continue;   // 20261109 ZJH 成了 / 跳过的不算
+                    const QString strCErr = rep.mapNodeErr.value(strC);              // 20261109 ZJH 它自己写的原因
+                    strCause = strCErr.isEmpty()
+                                   ? QCoreApplication::translate("quartz::app::AssemblerPositionPort", "Mark 工具链上的「%1」没成").arg(strC)
+                                   : QCoreApplication::translate("quartz::app::AssemblerPositionPort", "Mark 工具链上的「%1」没成：%2").arg(strC, strCErr);
+                    break;                                                           // 20261109 ZJH 第一个就够
+                }
+                res.strErr = !strCause.isEmpty()
+                                 ? strCause
+                                 : QCoreApplication::translate("quartz::app::AssemblerPositionPort", "「%1」这一轮没有运行（被中止或上游失败）").arg(strNode);   // 20261109 ZJH 找不到失败的：照旧说没跑
             } else if (!bRan) {  // 20261031 ZJH 节点这一轮没跑
                 res.strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "定位节点「%1」这一轮没有运行（被中止或上游失败）").arg(strNode);   // 20261006 ZJH 节点没跑到
             } else if (!rep.mapNodeErr.value(strNode).isEmpty()) {  // 20261031 ZJH 节点自己写了原因
                 res.strErr = rep.mapNodeErr.value(strNode);   // 20261006 ZJH 节点自己写的原因
+                // 20261109 ZJH 评审次要 10：取数点名的是它直接读的工具（交点），根因可能更早（找线没拟合出来）——按执行顺序找链上最早没成的
+                //（状态不是成 / 跳过，或自己的 ok / found 为假），不是它点名的那个就补一句
+                if (bPick) {
+                    for (const QString& strC : assembly::asmMarkUpstream(grp.pRunner->def().flow, strNode)) {
+                        if (!rep.mapStatus.contains(strC)) continue;                             // 20261109 ZJH 没跑到
+                        const abi::ToolStatus eC = rep.mapStatus.value(strC);
+                        const QVariantList lstOkC = rep.scalars.value(abi::ResultTable::keyOf(strC, QLatin1String(abi::kFieldOk)));
+                        const QVariantList lstFoundC = rep.scalars.value(abi::ResultTable::keyOf(strC, QStringLiteral("found")));
+                        const bool bBad = (eC != abi::ToolStatus::Ok && eC != abi::ToolStatus::Skipped) || (!lstOkC.isEmpty() && !lstOkC.first().toBool())
+                                          || (!lstFoundC.isEmpty() && !lstFoundC.first().toBool());
+                        if (!bBad) continue;
+                        if (!res.strErr.contains(QStringLiteral("「%1」").arg(strC))) {   // i18n: skip（拼名字比对）
+                            res.strErr += QCoreApplication::translate("quartz::app::AssemblerPositionPort", "（链上最早没成的是「%1」%2）")
+                                              .arg(strC, rep.mapNodeErr.value(strC).isEmpty() ? QString() : QStringLiteral("：") + rep.mapNodeErr.value(strC));   // i18n: skip（冒号拼接）
+                        }
+                        break;   // 20261109 ZJH 最早的一个就够
+                    }
+                }
             } else {  // 20261031 ZJH 别的情况
                 res.strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "定位节点「%1」没有找到 Mark").arg(strNode);   // 20261006 ZJH 兜底说明
             }

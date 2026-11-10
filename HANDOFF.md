@@ -1,8 +1,25 @@
 # HANDOFF - 会话遗留工作
 
 > 保存时间: 2026-11-10 17:40
-> 触发原因（最新，实机硬件会话，分支 claude/camera-plc-hardware-test-abe41d）: 里程碑——**三菱 CC-Link IE 板卡通信已提交 81913739**（传输 melsecBoard，经 MdFunc32 桥接 MC 3E；工作线程、共用句柄重开、M 非对齐、掉线站冷却期；工控机实测通过）。**OPT 与埃科相机插件写完、工控机真机通过、评审已修、尚未提交**（`src/03相机/插件/奥普特`、`src/03相机/插件/埃科`、TestOptCamera / TestItekCamera、根与测试 CMakeLists、.gitignore、DEVLOG）。工控机连法与硬件清单见记忆 ipc-remote-hardware-rig（`ssh ipc`，ZeroTier）。未做：完整软件在工控机上看实时画面（工控机没装 HALCON 26.05 运行时）；16K 线扫相机（没接硬件）；两台相机的 IP 是 GVCP 强制 IP 临时改的（OPT 169.254.129.10、埃科 197.168.5.10，断电恢复）；W 地址仍按十进制填。本机没有埃科运行时，埃科插件在笔记本上只能编译、加载用例软跳过
-> 以下为此前各会话的记录，保存时间 2026-11-05 16:20
+> 触发原因（最新，实机硬件会话，分支 claude/camera-plc-hardware-test-abe41d）: 里程碑——**三菱 CC-Link IE 板卡通信已提交 81913739**（传输 melsecBoard，经 MdFunc32 桥接 MC 3E；工作线程、共用句柄重开、M 非对齐、掉线站冷却期；工控机实测通过）。**OPT 与埃科相机插件已提交 09fdabe0**（工控机真机通过、评审已修、全量 4423 全绿）（`src/03相机/插件/奥普特`、`src/03相机/插件/埃科`、TestOptCamera / TestItekCamera、根与测试 CMakeLists、.gitignore、DEVLOG）。工控机连法与硬件清单见记忆 ipc-remote-hardware-rig（`ssh ipc`，ZeroTier）。未做：完整软件在工控机上看实时画面（工控机没装 HALCON 26.05 运行时）；16K 线扫相机（没接硬件）；两台相机的 IP 是 GVCP 强制 IP 临时改的（OPT 169.254.129.10、埃科 197.168.5.10，断电恢复）；W 地址仍按十进制填。本机没有埃科运行时，埃科插件在笔记本上只能编译、加载用例软跳过
+> 以下为此前各会话的记录，保存时间 2026-11-10 14:36
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——用户测过、14:30「合 main」；main 已是 18400a47（ui-mark-chain，含 CPK P4），还缺界面页两个提交 4f807770 / 3f190a84：正把 main 合进本分支、过闸门后给第二条合并命令。续做见正文最上面一节（68 个 0）
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——CPK P4（导出 CSV）本地提交 92d9e911，闸门 gate_cpk4 全绿（4583 ×2）；快照已刷新、01:24 起了 Quartz（PID 20560），叫用户一次测（T4、G1、CPK P1–P4、模型框旋转）。续做见正文最上面一节（68 个 0）
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——CPK P4（导出 CSV）本地提交 92d9e911；闸门 gate_cpk4 后台在跑。绿了刷快照、叫用户一次测（T4、G1、CPK P1–P4、模型框旋转）。续做见正文最上面一节（68 个 0）
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——CPK P3 本地提交 bda26ace、合入模型框旋转 ui-rotbox（952ac190，DEVLOG 6b424caf）；闸门 gate_cpk3 后台在跑，CPK P4（导出 CSV）子代理在跑（闸门 .done 前只读）。续做见正文最上面一节（68 个 0）
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 用户 11-09 17:30「全部暂停一下晚点继续」——两条后台线已停在安全点（都没在跑变异）：**CPK P2 未提交改动留在 p3-visual 工作树**（38 个文件，备份 `.tmp_test/fix/cpk_p2_wip.patch`），停时正在编译；**模型框旋转 R1 在另一个工作树 `.claude/worktrees/agent-a5c27fe0f7d25d40b`（分支 ui-rotbox，仍 = dd764458，改动未提交）**，停时在跑它自己的闸门。已提交：T4 1e0a6d62、G1 dd764458、CPK P1 f6e01043（闸门 4536 ×2 绿）。续做见正文最上面一节
+> 触发原因（最新，Mark 工具链会话 ui-mark-chain）: 里程碑——用户 11-10「提交」：真软件走查后的修复本地提交（提交号见 `git log ui-mark-chain`）——链上工具的框按 Mark 基准换算、链条滚进视口、找线直接拖框 + 曲线图 + 显示拟合点 / 直线线段、测试只画结果、形状匹配模型框跟着找到的位置。闸门全目标 0 警告、全量 4602 ×2 全绿。未推送。快照 `.tmp_test/run_mc` 是最新版本，等用户拿 20 MP 真图试；没做：灰度 / 形变匹配的框不跟、页面层摆法无自动用例。用户测完后删 `.tmp_test/`
+> 触发原因（最新，Mark 工具链会话 ui-mark-chain）: 里程碑——用户 11-10「提交并合并」：Mark 工具链本地提交 6e04bfd0，`--no-ff` 合入 ui-field-layout 92d9e911（旋转框 R1 + CPK 二到四段，只 DEVLOG 冲突）；合后闸门全目标 0 警告、全量 4599 ×2 全绿。未推送。下一步：问过用户再用屏幕，真软件走 ③ 页主线 → 交用户测 → 删 `.tmp_test/`
+> 触发原因（最新，Mark 工具链会话 ui-mark-chain，工作树 mystifying-stonebraker-8c8927）: 里程碑——用户 11-09「海康对位能组合不同算法工具再选数据，我们也要能」→ 拍板跟方案、③ 页摆法 A、首批工具全上、标定点也做（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md，讲解页 https://claude.ai/artifact/QCAFF919Kdig79MfaVgKJ3）。**P1–P3 做完、未提交**：新插件 MarkPick（52Mark取数）、装配层 AsmMarkChain、端口读「Mark 取数」、③ / ② 页 AsmMarkChainBar、编辑器 markChain* 四个操作（一步撤销）、模板页列链上工具、配方合成盖 solutionParams。评审 13 条已修（报告 .tmp_test/fix/review_markchain.md）；变异 51 处 47 红 4 处防御 / 等价；闸门全目标 0 警告、全量 4552 ×2 全绿（基点 f6e01043）。下一步：问用户能否本地提交 → 合 ui-field-layout@6b424caf（含 ui-rotbox 模型框旋转与 CPK P2/P3）→ 再跑闸门 → 真软件走查（用屏幕前先问）→ 交测；不推送
+> 触发原因（最新，对位会话 ui-align-steps）: 用户 11-07「快进并修通道刷新」——**ui-align-steps 已快进到 P1 会话的 7ee868a4**（⑤ 就地新建 PLC 通道），其上**本地提交「编辑器建 / 撤 PLC 通道后对位六步页当场跟上」**（FlowEditController::commChanged → RunWindow 接到 AsmWizardPage::contextChanged，contextChanged 改为连字读写 / 文本通道一起重取）。变异 6 处全红；闸门全目标 0 警告、全量 4449 ×2 全绿。main 仍停在 a7120735、未推送；.tmp_test/merge_main_msg.txt 已补上 7ee868a4 与这一条，合 main 命令不变（见 11-06 那一行）。协调：P1 会话（p3-visual 工作树、ui-field-layout）改 ⑤ 页期间约定互不碰同一处，它提交后本分支快进
+> 触发原因（最新，对位会话 ui-align-steps）: 里程碑——**P1–P6 已本地提交（2d20e2dd / 78535142 / 44b5e0ee）；AlignSim 照新人卡走查完、已不用屏幕**（11-06 20:2x–21:08，走查实例 build\Debug\quartz.exe --root .tmp_test\walk，已正常关掉；AlignSim 显示开关已恢复、它的进程 34020 照旧开着）。单相机单目标走通：PLC 标定 OK（残差 2.5 µm）→ 训目标 / 对象 → PLC 全流程 10 轮全 OK（精度 / 复检容差放到 0.05 mm / 0.5°；缺省 0.005 在拍屏台上 11 轮全 NG）→ ⑥ 全就绪；双目标（先建 2 个位置、① 改相机、拖到 4，新行挂 Cam1）与拾取（1 个位置建成拾取工位、基址自动 300）走到建好工位与 ⑤，没跑 PLC 全流程。**走查修复已本地提交（分支顶上那条 fix(对位) 现场简化走查修复）**：② 提示不再说「全部开始」；② 就绪按触发来源说（手动 = 去 ⑥ 阶段板点「标定」）+ 有外部触发运动却仿真时黄色提醒；停线 / 重装后不再误报「PLC 发的标定没接（错误码 0）」；标定拍照失败补「去模板页点测试、搜索框要罩住走位范围」；④ 最近一次计算 / 全流程没成时说错误码与原因；换工位清 ① 拍照结果行；⑤ 撞车提示单占一行（原来挤在运动输出行尾被截断）；位置工位 Mark 换了模型框重训时定位点回图形中心（原来按旧框偏移挂着，实测偏约 120 px）；新人卡按实际顺序重写（⑤ 与启动在 ② 之前）；译文补 13 条。变异 18 处全红；闸门全目标 0 警告、全量 4448 ×2 全绿；.tmp_test 已删。下一步：交用户在真软件上照 docs/现场新人操作卡-对位.md 走一遍、定要不要合 main（main 停在 a7120735，本分支 cd6ed7b4 起 5 个提交都没进 main、未推送）
+> 触发原因（最新，对位会话 ui-align-steps）: 里程碑——**P4 已本地提交 78535142**；**P5–P6 写完未提交**（④ 超限框、⑤ 基址框 + asmPlcMapClashes 撞车提示、新建工位 asmFreePlcBase 错开基址、新行挂唯一相机、拾取 1 个位置建成拾取工位、① 停线并拍、模板页换条目清提示；变异 19 条 18 红 1 等价〔P5-10：上料分支只关闭环 / 复检，拾取本来没有〕）。译文补齐（界面 8953、插件 1804，未译 0）。**P5–P6 闸门在后台跑**（.tmp_test/fs/gate_p56.txt；提交说明 .tmp_test/fs/commit_p56.txt，提交时连 docs/现场新人操作卡-对位.md 与 resources/i18n/*.ts 一起 add）。「拍完模板面板收起」台架上复现不出（加了断言没红），留真软件走查看。下一步：闸门过 → 本地提交 → 问用户能否用屏幕 → 照新人卡在 AlignSim 走单目标 / 双目标 / 拾取 → 终报 + 三件套 → 删 .tmp_test
+> 触发原因（最新，对位会话 ui-align-steps）: 里程碑——**现场简化 P4（标定由 PLC 触发）代码与用例写完、未提交**（HEAD 仍 2d20e2dd = P1–P3）。做了：错误码 20 + 中枢标定前核 Mark（界面线程算 trainedNodeMap 缓存、轮询线程只读）、PLC 整数倍率 plc.intExp（1–4，缺省 3，编解码 / PLC 运动 / 命令字回复都按它）、看门狗按线程记名喂狗、② 去「全部开始」换状态行 + 步长 / 倍率框、④ 去试跑（步骤条 ④ 看「这一回 PLC 算成过」）、模板页「测试」（现拍不钉图，main 里抽出 fnGrabCameraFrame 与 ① 卡「拍」共用）。相关用例单跑全绿；**变异 30 条在后台跑**（.tmp_test/fs/muts_p4.py → mut_p4_out.txt）。下一步：看变异 → 全目标构建 + 全量 ×2 → 本地提交 P4（git add 明列路径）→ P5（④ 超限框、⑤ 基址框 + 跨工位同通道重叠提示 + 新建工位自动错开基址〔AssemblyDef.cpp checkWordClaims 注明「跨工位同址是口子」〕、newRow 只用一台相机时挂它、newAlignDef 选「拾取」+1 个位置别建成上料定位）→ P6 → i18n（update/todo/fill + tools-update）→ 新人卡 + 台架走查（先问屏幕）。heredoc 里写中文会被写成 GBK：一律用 Write 写脚本（.tmp_test/fs/p4/apply.py 带重试）
+> 触发原因（最新，对位会话 ui-align-steps）: 用户 11-06「要现场新人也能独立完整走一遍所以操作一定要简单」——**现场简化 P1–P6 开工**（设计 docs/superpowers/specs/2026-11-06-quartz-field-simplify-design.md，§2 是用户全部裁定：标定 PLC 触发、去掉「全部开始」与④「试跑」、模板页留「测试」；PLC 整数倍率 ×10^n 填 1–4 缺省 3；基址界面可改撞了提示、新建自动避开；「原点」改名「定位点」可手动摆放 + 放到图形中心、位置工位 Mark 首训自动居中；多处匹配只提醒；同相机多位置叠一格标名）。段与段之间不停，最后新人操作卡台子走查（用屏幕前先问）。**P1–P3 已写完未提交**（用例名都以 FieldSimplify 开头，-tc="FieldSimplify*" 单跑；P1 变异 13/13 红、P2 9/9 红、P3 在跑 .tmp_test/fs/mut_p3_out.txt；变异脚本 .tmp_test/fs/mut_run.py + muts_p*.py）。P3 变异 9/9 红；检查点闸门第一轮红 3 条（六步页卡片打开时自动跳 / 位置条挤矮图 / Q3-T6 断言跟设计改），已修（setPositionNavEnabled），第二轮全绿（全目标 0 警告、全量 4427 ×2）→ 14:4x **P1–P3 本地提交**（feat(模板制作): 现场简化 P1–P3，未推送）。下一步 P4，实现要点见 .tmp_test/fs/p4_plan.md
+> 触发原因（最新，对位会话 ui-align-steps）: 用户 11-06「按方案 C 修」——**搜索区被裁 128 的修复已写完未提交**（HalconEngine::ensureRegionClipFits + FlowEngine::run 入口 + HalconView 三条换图路；新用例 TestRegionClipThread.cpp 两条 + TestAsmUi viewclip 场景，改前 10 断言红、改后绿；变异 7 处全红；DEVLOG 已记）。全目标构建 0 警告；第一轮全量 ×2 各红 1 条源码规则「依赖方向」（HalconView 直接包含 HalconEngine.h），已改成经 07 新增的 RegionClip.h 转交（变异补 1 处红），**第二轮闸门全绿**（全目标 0 警告、全量 4413 ×2）→ 10:5x 本地提交（fix(视觉内核): 搜索区 / ROI 被裁成 128×128，未推送）。双目标实测进行中：测试实例换成新构建（.tmp_test/run_sim，PID 31808），对位1 加了目标2 / 对象2（加位置时默认挂了新相机「相机1」，手改回 Cam1），四个 Mark 改 searchMode=roi 左 / 右半幅、目标2 / 对象2 原点偏移写进配方（备份 配方1.recipe.json.before_dual）；单拍探针四个位置都找到；分步 10 轮跑完（.tmp_test/align_dual_step.csv：没抓错，最终真值残差 X/Y 最大 0.014 mm、θ 0.017°；第一次走位有 1.2% 比例 + −0.29° 台子误差）。09:21 已不用屏幕（测试实例 PID 31808 与 AlignSim 都还开着）。下一步：分步结果 → 闸门结果 → 本地提交（明列路径）→ 汇报
+> 触发原因（最新，对位会话 ui-align-steps）: 用户 11-06「先测拾取+出方案」——**单相机单位置拾取测完**（拾取1：料1 + 标定点2，基址 300 / limits ±1000 改 JSON；标定步长 50/50/10 射影 H；料模板开各向同性缩放后 10/10 找到吸到，误差 X 均 0.92 最大 3.2 mm、Y 均 1.57 最大 2.9、θ 均 0.35 最大 0.97°；CSV .tmp_test/pick*.csv）。**搜索区失效根因已查清**（子代理报告 scratchpad roi/roi_root_cause.md + 3 个探针）：HALCON clip_region 按线程 tsp_width/height 裁，工位线程 setThreadNum 首次碰 HALCON 定格 128 → 推荐修法 C：HalconEngine::ensureRegionClipFits(img) 在 FlowEngine::run 入口 + EvalEngine:226 + 界面线程区域入口；修复方案已写给用户、**等批准**（plan-first），批准后 TDD（新线程强制 128 的红用例）→ 修 → 全量闸门 ×2 → 双目标实测。屏幕暂停使用（Quartz 测试实例 PID 28912、AlignSim PID 28596 都还开着，拾取视图在 Display 1）
+> 触发原因（对位会话 ui-align-steps）: AlignSim 实测进行中（还在用屏幕，测试实例 .tmp_test/run_sim，PID 会变）。**AlignSim 代码已改**（C:\Users\XL\Desktop\通信对位模拟，未提交：预设对象错开 视野短边/3、空心方框 / 圆环、目标 / 对象尺寸分开，ctest 7/7、变异 3/3 红，DEVLOG 已记）；场景 = 单相机 Mark1，目标空心方框 10mm、对象实心方块 3mm（初始错开 15mm）。Quartz 测试实例改过（非代码）：limits ±20mm、H 仿射、步长 1/1/3、两个 Mark 整幅图 + 从轮廓 + 原点偏移（目标 12.84/11.30，对象1 v5 在对准位训 -2.42/-0.70）。**发现待报**：①形状匹配「指定区域」搜索在重启后找不到（同图整幅图 0.98）——疑 HALCON clip_region，要改 Quartz 代码，双目标被它挡住；②模板参考点 = 训练框中心（从轮廓也是），框套块原点差 0.7mm 直接变对位偏差，界面没有「原点居中」；③limits / PLC 通道 / 基址 / 标定步长界面都改不了；④切位置工位进调机后模板页停在上一个条目（对象1 编辑器里显示目标1 模板，点训练会改错）；⑤PLC 触发标定后标定表不刷新；⑥模板页底部残留上一个模板的分数。台子本身：拍屏斜切 ~0.7°、3mm 小方块角度只能到 0.2–0.3°、仿射 H（±1mm 九宫格）外推 15mm 比例差 1.6%。CSV 在 .tmp_test/align*.csv。下一步：问用户双目标要不要先修搜索区（plan-first）、拾取实测
+> **对位会话要用屏幕**（11-05 16:50 起，用户「可以，你用」）：用 AlignSim（C:\Users\XL\Desktop\通信对位模拟，PLC + 平台模拟、真相机对着显示器拍屏）实测单相机单位置拾取、单相机单目标、单相机双目标对位；用完在这一行后面写「已不用屏幕」——**11-06 21:08 已不用屏幕**（照卡走查完，走查实例已关）
 > 触发原因（最新，对位会话 ui-align-steps）: 用户 11-05 16:17「测过了，合 main」——P6（0159977c + 变异补漏 8c4e0111，变异 30 处 27 红 3 处等价）交测通过；已给用户主检出那条 `git -C E:\DevelopmentTools\Quartz merge --no-ff ui-align-steps -F <合并说明>`（main 2c45e46d 是本分支祖先，无冲突）。用户跑完后：删 `.tmp_test/`（含快照 run_p6、合并说明），不推送
 > 触发原因（最新，对位会话 ui-align-steps）: 用户 11-05「模板 mark 只能用轮廓定位，不能自己选择其他定位工具」——**P6 三段 + 评审修复本地提交 0159977c**（七种定位方式、几何定位就地拖搜索框、换回还原 + 认主 locatorOf、标定卡三种匹配、#8515 负区域自动让开；评审 Sonnet 严重 3 / 重要 7 / 次要 1 已修，报告 scratchpad p56/review_p6.md）。闸门：全目标 0 警告，全量 4410 ×2 全绿。14:47 从快照 `.tmp_test/run_p6`（build/Debug 拷的、不含 pdb）起了程序交用户测；变异 30 条在原构建目录跑（`.tmp_test/fix/mut_p6_out.txt`）。合并说明 `.tmp_test/fix/merge_main_msg.txt` 已补 P5-6b + P6；main 仍 2c45e46d，等用户测完再给合 main 命令。用户测完后：删快照目录与 .tmp_test
 > 对位会话已不用屏幕（11-04 22:10 用户「可以，你用」，22:11–22:15 真软件走查（临时根目录 --root，不碰 build/Debug 现场），已关掉实例、删掉临时根目录、屏幕放回）。走查：画笔 / 矩形拖手柄再调 / 逐点多边形 / 单击落点 / 选区复制粘贴都按设计走，每笔自动重训 v2→v7；连按 Ctrl+Z 一路变回去。看到的两点留给用户定：每涂一笔就多一个版本（一分钟 6 版）；就地模板里涂抹条占三行，大图约 240 px 高（滚轮能放大）
@@ -206,6 +223,51 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000000000000000000000000000000000000000000000000000000000000000000. 11-09 CPK 统计 P1–P4 + 模型框旋转 R1（工作树 p3-visual，分支 ui-field-layout）
+
+**任务与授权**
+- 用户 11-09 14:08「还要增加 CPK 统计功能」，两轮问答全选最全档：
+  - 统计对象：对位结果 + 检测项 + 测量工具输出。
+  - 在哪看：右栏页签 + 独立统计页 + 导出。
+  - 存盘，按时间段算。
+  - 规格单独填，存配方。
+  - 班次两班可改。
+  - 导出 CSV。
+  - 「P1–P4 连续做完」，中间不发进度。
+- 设计文档：`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`（「P1 定」到「P4 定」都已写回）。memory：`cpk-feature-request-1109`。
+- 用户 15:45「这个矩形不能旋转」：轮廓 / 灰度 / 形变匹配的**模型框**能转，搜索框照旧轴向；另开工作树并行做（已合入）。
+- 用户 16:19「做完叫我测」：CPK 四段 + R1 全合好、闸门过了，才一次叫测。17:30 暂停、18:24「继续」。
+- 用户 18:31 另提「对位 Mark 支持多种定位工具组合并选数据」（海康现场看到的）：要求**新开会话**做，那个会话在分支 ui-mark-chain。它会在征得用户同意提交后把 ui-field-layout@6b424caf 合进去（带上 P3 + R1，带不上 P4）；最后合 main 时谁后合谁把对方带上。
+
+**已完成（本地提交，未推送；main 仍 a7120735）**
+- 1e0a6d62：T4，标定板一角出画面也能用（闸门 4517 ×2）。
+- dd764458：G1，「界面」页预览照生产网格分格（闸门 4519 ×2）。
+- f6e01043：CPK P1，统计项 + 配方规格 + 右栏页签「CPK」+ 判定页底设置（闸门 4536 ×2）。
+- 7659f881：CPK P2，库 schema 2 vals、对位结果 / 选中工具字段逐件落盘、④ 页底设置。
+- bda26ace：CPK P3，顶栏「统计」页（筛选 / 汇总表 / 直方图 / I-MR / 第三份设置）、班次（AppSettings stats/shifts）、生产态撤销闸、对位行 origin 补登（变异 55 全红）。
+- 952ac190：`--no-ff` 合入 ui-rotbox（f5886fda，R1 模型框旋转；它工作树闸门 4533 ×2、变异 45/44 + 1 等价）。6b424caf：DEVLOG 记合入。闸门 gate_cpk3（P3 + R1）：全目标 0 警告、全量 4577 ×2 全绿。
+- 92d9e911：CPK P4，统计页「导出 CSV…」一次两份（汇总取表上那一次 computeCpk、明细宽表分穴展开、快照按值进第二条 BackgroundIo、QSaveFile 明细先提交）；csvField 下沉 00工程底座（变异 50/49 + 1 等价）。
+
+**进行中（11-10 01:2x）**
+- [x] 闸门 gate_cpk4（P4）：全目标 0 警告、全量 4583 ×2 全绿；i18n 界面 9345 / 插件 1804 未译 0、漏包 0。
+- [x] 试用快照已刷新（exe 00:23 含 P4），01:24 从 `.tmp_test/run` 起了 Quartz（PID 20560）。
+- [ ] **等用户一次测**：T4、G1、CPK P1–P4、模型框旋转；待拍：统计页导出不过权限闸（记录导出靠系统设置页的门），比记录导出门槛低，要不要加。
+
+**11-10 白天追加**
+- [x] 用户测过模型框、CPK，没问题。
+- [x] 4f807770：「界面」页打开落在当前角色的运行视图（用户「界面改了生产没变」：admin 上屏的是 view2，设计页固定开 view1）。
+- [x] 3f190a84：界面页拖动贴边 + 参考线、等宽 / 等高 / 等距、一键整理（闸门 4595 ×2 绿）。
+- [x] 用户 14:30「合 main」——但 14:32 实际跑的是 Mark 工具链会话那条（main = 18400a47 = ui-mark-chain，含到 92d9e911），**缺 4f807770、3f190a84**。
+- [ ] 把 main 合进 ui-field-layout（只 DEVLOG 冲突）→ 闸门 → 给用户第二条合并命令（说明 `.tmp_test/fix/merge_main_ui.txt`）。
+
+**下次会话怎么续**
+0. 先看上面「11-10 白天追加」没打勾的那条。
+1. 用户测出问题 → 修 → 提交 → 闸门 → 刷快照（`& .tmp_test\noise\refresh_snapshot.ps1`，Quartz 开着会抛错：先请用户关）→ 再叫测。
+2. （已做完：闸门、i18n、刷快照、起程序。）
+3. 用户测过 → 写合并说明 → 给用户 `git -C E:\DevelopmentTools\Quartz merge --no-ff ui-field-layout -F <说明>`（桌面会话写不了主检出）。不推送。和 ui-mark-chain 会话对齐谁后合。
+4. 收尾（用户说完了才做）：删 `.tmp_test/`、开始菜单「Quartz 试用.lnk」、R1 子代理工作树 `.claude/worktrees/agent-a5c27fe0f7d25d40b`（有自己的 build/，先问用户）。
+5. **构建纪律**：p3-visual 同一时刻只许一个构建 / 闸门（共用 build/Debug）；子代理在闸门 `.done` 出现前一律只读（不只是不构建）；界面场景 / 用例里取下标前先验长度，否则 Qt Debug 断言弹框把测试进程挂住。
 
 ## 0000000000000000000000000000000000000000000000000000000000000000000. P3 视觉体系——用户选 A，P3-a 起连续做（工作树 p3-visual，分支 p3-visual-system，从 main 2c45e46d 开）
 

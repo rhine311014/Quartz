@@ -80,6 +80,10 @@
 #include "StationTile.h"   // 20260915 ZJH M8-T3 第二刀：弹窗里的格子
 #include "SpcPanel.h"   // 20260913 ZJH H2 P2：右栏第四个页签「SPC」
 #include "SpcStore.h"
+#include "CpkStore.h"           // 20261109 ZJH CPK 统计 P1：数据层
+#include "CpkPanel.h"           // 20261109 ZJH CPK 统计 P1：右栏页签「CPK」
+#include "CpkSettingsPanel.h"   // 20261109 ZJH CPK 统计 P1：调机态判定页下面的 CPK 设置
+#include "CpkStatsPage.h"       // 20261109 ZJH CPK 统计 P3：独立统计页
 #include "Clock.h"   // 20260925 ZJH A7：SPC 点的时间戳是 steady_clock，换算成墙钟要用同一个 nowUs
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
 #include "Theme.h"
@@ -246,6 +250,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260925 ZJH A2：换人之后先换画面、再按新身份核一次能待在哪一态。顺序无所谓对错，
     // 但 enforceModeForRole 触发的 modeChanged 会再 applyPanels 一次，放后面让最后一次摆放以它为准
     connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this](const QString&, Role) {
+        // 20261110 ZJH R1：设计页开着时换了人——「正在改的不是你的运行视图」那一句按新角色重算（没权限的下面会把页关掉，先说一声无妨）
+        if (m_pUiDesigner && m_pUiDesigner->isOpen()) m_pUiDesigner->setRole(PermGuard::instance().role());
         if (m_pSolutionGate) m_pSolutionGate->clear();   // 20261011 ZJH Q2c-T11：换人 → 方案口令要重输（下面 enforceModeForRole 据此退回生产态）
         closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：换人（可能降权）→ 现场改模板收起
         // 20261015 ZJH Q13a-T5：降回没有「接管产线」能力的身份（登出 / 闲置自动登出）→ 自动交还 PLC——接管「仅供临时使用」，
@@ -264,6 +270,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         // 20261027 ZJH P2-h2：换成了没有「系统设置」能力的人（闲置退回操作员、注销）——收起系统设置页；还有的话用户一节按新身份置灰 / 放开
         if (m_bSettingsOpen && !PermGuard::instance().can(Capability::SystemSettings)) closeSettingsPage();
         else if (m_pSettingsPage) m_pSettingsPage->refreshAccess();  // 20261031 ZJH 设置页没开着或新身份仍有权限：用户一节按新身份置灰或放开
+        // 20261109 ZJH CPK 统计 P3：统计页上的 CPK 设置按新身份只读 / 放开（看数谁都能看：页不收），撤销钮跟着
+        if (m_pCpkStatsPage) syncCpkSettingsStation(m_pCpkStatsPage->settingsPanel(), m_pCpkStatsPage->station());
+        refreshStatsUndo();
         // 20261027 ZJH P2-h1：换成了没有「增删改配方」能力的人——别停在配方管理页（原来闲置降权只 reject 活动模态）
         if (m_nSetupPage == 5 && !PermGuard::instance().can(Capability::ManageRecipe)) setSetupPage(0);
         // 20261027 ZJH P2-h3：换成了没有设备设置权限的人——离开那一页（原来是组合根关窗）
@@ -456,6 +465,22 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20261022 ZJH 界面 P1-b：右栏页签（模板 / 历史 / 报警里这个视图没单独摆的几块收成页签），同样认 m_pPanelHost 作父、先藏起
     m_pSideTabs = new SideTabsPanel(m_pPanelHost);
     m_pSideTabs->hide();      // 20261031 ZJH 先藏起
+    // 20261109 ZJH CPK 统计 P1：数据层（本窗口作父；读库函数与桥的 recordReady 由组合根接）、右栏页签「CPK」（认中央区作父、先藏起，进页签或单独摆由布局定）、
+    // CPK 设置（认中央区作父、先藏起；接了编辑器后换父进「判定」步骤页的底部）
+    m_pCpkStore = new CpkStore(m_solution, this);
+    m_pCpkPanel = new CpkPanel(m_pCpkStore, m_pPanelHost);
+    m_pCpkPanel->setObjectName(QStringLiteral("cpkPanel"));   // 20261109 ZJH 用例按名字找
+    m_pCpkPanel->hide();                                      // 20261109 ZJH 先藏起
+    // 20261109 ZJH 「设置…」排队接：进调机态会弹闸门框、重摆整个画面，不在按钮自己的 clicked 里做
+    connect(m_pCpkPanel, &CpkPanel::settingsRequested, this, &RunWindow::openCpkSettings, Qt::QueuedConnection);
+    m_pCpkSettings = new CpkSettingsPanel(m_solution, m_pPanelHost);
+    m_pCpkSettings->hide();                                   // 20261109 ZJH 先藏起（没接编辑器时一直藏着）
+    wireCpkSettings(m_pCpkSettings);                          // 20261109 ZJH 改一步经本窗口提交（权限、撤销登记、通知页签）、候选（P2 起三类）
+    // 20261109 ZJH CPK 统计 P2：对位工位那一块（同一个类的另一个实例）——接了六步页后换父进「④ 闭环试对」页底；之前藏在中央区
+    m_pCpkSettingsAsm = new CpkSettingsPanel(m_solution, m_pPanelHost);
+    m_pCpkSettingsAsm->setObjectName(QStringLiteral("cpkSettingsPanelAsm"));   // 20261109 ZJH 用例按名字找（与检测那一块分开）
+    m_pCpkSettingsAsm->hide();                                // 20261109 ZJH 先藏起
+    wireCpkSettings(m_pCpkSettingsAsm);                       // 20261109 ZJH 同一套提交与候选
     // 20261022 ZJH 界面 P1-b：报警 / 日志 / 历史三块原来以窗口为父、从没换到中央区——Q14a 改成自由摆放之后（只 setGeometry、不换父），
     // 把它们摆上屏会按窗口坐标落位、整体偏上偏左（被顶栏的高度错开）；出厂都不上屏所以一直没人看见。与其余面板同一条纪律：换父到中央区、先藏起
     for (QWidget* w : {static_cast<QWidget*>(m_pAlarmPanel), static_cast<QWidget*>(m_pLogPanel),
@@ -505,6 +530,18 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pMainLayout->addWidget(m_pSettingsPage, 1);  // 20261031 ZJH 与面板区并排，开着时吃伸缩空间
     connect(m_pSettingsPage, &SystemSettingsPage::backRequested, this, &RunWindow::closeSettingsPage);  // 20261031 ZJH 设置页「返回」：收起
     connect(m_pSettingsPage->storage(), &StorageSettingsPanel::committed, this, [this](const QString& strMsg) { m_pFooter->showHint(strMsg, 8000); });   // 20260927 ZJH 同原来确定后的底栏一句
+    // 20261109 ZJH CPK 统计 P3（设计「P3 定」）：统计页——同系统设置页与面板区并排、缺省藏着（两态都能开、盖住面板区；面板区只藏不换父）
+    m_pCpkStatsPage = new CpkStatsPage(m_solution, pCentral);
+    m_pCpkStatsPage->hide();                                   // 20261109 ZJH 先藏起
+    pMainLayout->addWidget(m_pCpkStatsPage, 1);                // 20261109 ZJH 与面板区并排，开着时吃伸缩空间
+    connect(m_pCpkStatsPage, &CpkStatsPage::backRequested, this, &RunWindow::closeCpkStatsPage);   // 20261109 ZJH 「返回」：收起
+    connect(m_pCpkStatsPage, &CpkStatsPage::undoRequested, this, [this](bool bUndo) { undoRedo(bUndo); });   // 20261109 ZJH 页上的撤销 / 重做走顶栏同一条路
+    // 20261109 ZJH 页上换了工位：设置块按「改参数」权限设只读（同判定页、④ 页那两块）
+    connect(m_pCpkStatsPage, &CpkStatsPage::stationChanged, this, [this](const QString& strStation) { syncCpkSettingsStation(m_pCpkStatsPage->settingsPanel(), strStation); });
+    wireCpkSettings(m_pCpkStatsPage->settingsPanel(), true);  // 20261109 ZJH 第三块：同一套提交与候选；生产态也登记撤销
+    // 20261109 ZJH 系统页「常规」里改了班次：页签「本班」与统计页按新表算（改了就生效）
+    connect(m_pSettingsPage->general(), &GeneralSettingsPanel::shiftsChanged, this, &RunWindow::applyCpkShifts);
+    applyCpkShifts();                                          // 20261109 ZJH 开机按设置给一次
     // 20261027 ZJH P2-h6：生产画面「对话框按钮」打开的视图——同系统设置页并排、缺省藏着；有层时面板区藏起、栈顶那层露出（面板区只藏不换父）
     m_pViewStack = new QStackedWidget(pCentral);
     m_pViewStack->setObjectName(QStringLiteral("viewStack"));  // 20261031 ZJH 对象名，用例按名字找
@@ -672,6 +709,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260915 ZJH M8-T1：系统设置要「系统设置」能力；登录/注销纯转发给组合根
     // 20261027 ZJH P2-h2：不再发给组合根开对话框——切到系统设置页（openSystemSettings 过权限门）
     connect(m_pTopBar, &TopBar::settingsClicked, this, [this] { openSystemSettings(static_cast<int>(SystemSettingsPage::Section::General)); });
+    // 20261109 ZJH CPK 统计 P3：顶栏「统计」→ 统计页（工位留着页上原来选的；头一回选第一个有统计项的）
+    connect(m_pTopBar, &TopBar::statsClicked, this, [this] { openCpkStatsPage(); });
     // 20260915 ZJH M8-T4（U-08）：版本 chip 与关于框。信息只读、不碰方案，不过权限门；本窗口自己开，不用绕组合根
     m_pTopBar->setVersionText(versionChipText(collectAboutInfo()));
     // 20261031 ZJH 顶栏「关于」：本窗口自己开关于框
@@ -777,6 +816,11 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     m_mapImageSetStats.clear();
     m_mapLineSnapshot.clear();  // 20261031 ZJH 产线实测快照清空
     if (m_pLimitSheet) m_pLimitSheet->resetUndo();  // 20261031 ZJH 上下限总表的撤回记录清空
+    // 20261109 ZJH CPK 统计 P1：换了方案 / 配方（统计项、规格都可能换了）——页签按新方案从记录库异步回填，设置页按新方案重读
+    if (m_pCpkStore) m_pCpkStore->reload();
+    if (m_pCpkSettings) m_pCpkSettings->refresh();
+    if (m_pCpkSettingsAsm) m_pCpkSettingsAsm->refresh();   // 20261109 ZJH P2：对位那一块同样按新方案重读
+    if (m_pCpkStatsPage) m_pCpkStatsPage->reloadSolution();   // 20261109 ZJH P3：统计页（工位表、当前配方、设置块；开着就重查）
 
     // 20260904 ZJH 窄栏只装本地执行的工位（strExecutor=="local"）；从机工位（strExecutor=="slave:xxx"）不在本机
     // 界面上跑，S3/S4 才有从机自己的画面。空方案时 lstStations 为空，setStations 内部处理为窄栏留空、不发信号
@@ -1551,6 +1595,7 @@ QVector<ViewLayer*> RunWindow::viewLayers() const {
 // 20261031 ZJH 按栈顶视图层与系统设置页摆中央区：有层露层，没层露生产画面
 void RunWindow::showCentral() {
     if (m_bSettingsOpen) return;   // 20261027 ZJH 系统设置页盖着：收起时再按这里摆
+    if (m_bStatsOpen) return;      // 20261109 ZJH CPK 统计 P3：统计页盖着：同上
     ViewLayer* pTop = nullptr;     // 20261027 ZJH 栈顶那层
     for (int i = static_cast<int>(m_vecLayers.size()) - 1; i >= 0 && !pTop; --i) pTop = m_vecLayers[i].data();  // 20261031 ZJH 从栈顶往下找第一个还在的层
     if (pTop) {                    // 20261031 ZJH 有层
@@ -1587,8 +1632,14 @@ void RunWindow::openSystemSettings(int nSection) {
     const int nSec = std::clamp(nSection, 0, static_cast<int>(SystemSettingsPage::Section::Logs));
     m_pSettingsPage->activate(static_cast<SystemSettingsPage::Section>(nSec));  // 20261031 ZJH 各节重读并停在这一节
     if (m_bSettingsOpen) return;  // 20261031 ZJH 已经开着：只换节
+    // 20261109 ZJH CPK 统计 P3：统计页开着——同一块地方换成系统设置页（不先露回面板区；设备页在开统计页时已离开过）
+    const bool bWasStats = m_bStatsOpen;   // 20261109 ZJH 是不是从统计页换过来
+    if (bWasStats) {                       // 20261109 ZJH 是：藏起统计页
+        m_bStatsOpen = false;              // 20261109 ZJH 标记收起
+        m_pCpkStatsPage->hide();           // 20261109 ZJH 藏起
+    }
     // 20261027 ZJH P2-h3 评审 4：设备页被系统设置页盖住期间看不见——当离开（防抖中的写掉、退预览、停回读），收起时再进来按方案重读
-    if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnLeave) m_devicePage.fnLeave();
+    if (!bWasStats && m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnLeave) m_devicePage.fnLeave();
     m_bSettingsOpen = true;    // 20261031 ZJH 标记系统设置页开着
     m_pPanelHost->hide();      // 20261027 ZJH 只藏不换父（原生 HALCON 视图跟着藏、回来跟着露）
     m_pViewStack->hide();      // 20261027 ZJH P2-h6：生产画面里打开的视图层也藏（收起时 showCentral 按原样露回）
@@ -1610,13 +1661,69 @@ void RunWindow::closeSettingsPage() {
     syncPageShortcuts();  // 20261031 ZJH 快捷键按此刻的情形重开
 }
 
+// 20261109 ZJH CPK 统计 P3：开统计页（见头文件）——同系统设置页的盖法：面板区与视图层只藏不换父，「返回」露回原样
+void RunWindow::openCpkStatsPage(const QString& strStation, bool bExpandSettings) {
+    if (!m_pCpkStatsPage) return;   // 20261109 ZJH 没建（不会发生）
+    // 20261109 ZJH 系统设置页开着：同一块地方换成统计页（排着的改动作废，同收起系统设置页；设备页在开系统设置页时已离开过）
+    const bool bWasSettings = m_bSettingsOpen;   // 20261109 ZJH 是不是从系统设置页换过来
+    if (bWasSettings) {                          // 20261109 ZJH 是：收掉它（不先露回面板区）
+        if (m_pSettingsPage) m_pSettingsPage->discardPending();   // 20261109 ZJH 没交的改动作废
+        m_bSettingsOpen = false;                 // 20261109 ZJH 标记收起
+        if (m_pSettingsPage) m_pSettingsPage->hide();   // 20261109 ZJH 藏起
+    }
+    m_pCpkStatsPage->setFetchFn(m_pCpkStore ? m_pCpkStore->fetchFn() : CpkFetchFn());   // 20261109 ZJH 读库函数同页签那一个（库路径注入时已按值抓好）
+    applyCpkShifts();                            // 20261109 ZJH 班次按此刻的设置（系统页刚改过也对）
+    m_pCpkStatsPage->activate(strStation);       // 20261109 ZJH 工位表、配方表重列，选这个工位，查一遍
+    syncCpkSettingsStation(m_pCpkStatsPage->settingsPanel(), m_pCpkStatsPage->station());   // 20261109 ZJH 设置块跟工位、按权限只读
+    if (bExpandSettings) m_pCpkStatsPage->settingsPanel()->setExpanded(true);   // 20261109 ZJH 页签「设置…」进来：展开 CPK 统计项
+    if (!m_bStatsOpen) {                         // 20261109 ZJH 还没开着：盖上
+        // 20261109 ZJH 设备页被盖住期间看不见：当离开（同系统设置页）；从系统设置页换过来的已经离开过
+        if (!bWasSettings && m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnLeave) m_devicePage.fnLeave();
+        m_bStatsOpen = true;                     // 20261109 ZJH 标记开着
+        m_pPanelHost->hide();                    // 20261109 ZJH 只藏不换父（原生 HALCON 视图跟着藏、回来跟着露）
+        m_pViewStack->hide();                    // 20261109 ZJH 生产画面里打开的视图层也藏（收起时 showCentral 按原样露回）
+        m_pCpkStatsPage->show();                 // 20261109 ZJH 露出统计页
+        m_pCpkStatsPage->backButton()->setFocus();   // 20261109 ZJH 焦点别留在藏起来的面板里
+    }
+    syncPageShortcuts();   // 20261109 ZJH 撤销快捷键按此刻的情形开（生产态统计页开着也开）、单帧的 N / → 停掉
+    refreshStatsUndo();    // 20261109 ZJH 页上的撤销 / 重做按会话与态摆
+}
+
+// 20261109 ZJH CPK 统计 P3：收起统计页，露回原来的画面
+void RunWindow::closeCpkStatsPage() {
+    if (!m_bStatsOpen) return;   // 20261109 ZJH 没开着
+    m_bStatsOpen = false;        // 20261109 ZJH 标记收起
+    if (m_pCpkStatsPage) m_pCpkStatsPage->hide();   // 20261109 ZJH 藏起
+    showCentral();               // 20261109 ZJH 原来的画面露回来（子页、生产视图、视图层都没动过）
+    // 20261109 ZJH 盖着期间设备页没跟换型、撤销刷新：回来时按方案重读、起回读（同系统设置页）
+    if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnEnter) m_devicePage.fnEnter();
+    syncPageShortcuts();         // 20261109 ZJH 快捷键按此刻的情形重开
+}
+
+// 20261109 ZJH CPK 统计 P3：按系统页的班次设置给页签数据层与统计页（没设过 / 读坏了 = 缺省两班）
+void RunWindow::applyCpkShifts() {
+    const CpkShiftTable shifts = cpkShiftsFromJson(AppSettings::shiftsJson());   // 20261109 ZJH 现读（改了就生效）
+    if (m_pCpkStore) m_pCpkStore->setShifts(shifts);           // 20261109 ZJH 页签「本班」
+    if (m_pCpkStatsPage) m_pCpkStatsPage->setShifts(shifts);   // 20261109 ZJH 统计页「本班」与按班筛
+}
+
+// 20261109 ZJH CPK 统计 P3：统计页的撤销 / 重做两颗钮——有会话且生产态才露（调机态用顶栏那一对）
+void RunWindow::refreshStatsUndo() {
+    if (!m_pCpkStatsPage) return;   // 20261109 ZJH 没建
+    const bool bVisible = m_pUndoSession && AppMode::instance().mode() != AppMode::Mode::Setup;   // 20261109 ZJH 露不露
+    m_pCpkStatsPage->setUndoState(bVisible, m_pUndoSession && m_pUndoSession->canUndo(), m_pUndoSession ? m_pUndoSession->undoText() : QString(),
+                                  m_pUndoSession && m_pUndoSession->canRedo(), m_pUndoSession ? m_pUndoSession->redoText() : QString());   // 20261109 ZJH 能不能按、悬停写哪一步
+}
+
 // 20261031 ZJH 按此刻的情形统一开关撤销快捷键与单帧的 N、右方向键
 void RunWindow::syncPageShortcuts() {
     // 20261027 ZJH 评审 4：撤销键调机态有会话才开（同 applyAppMode）、单帧的 N / → 单帧态才开（同 applyViewMode）；系统设置页开着一律停——
     // 页上焦点在勾选框 / 列表上时 Ctrl+Z 会撤掉页后面看不见的配方改动，方向键被抢去翻帧
-    const bool bUndo = !m_bSettingsOpen && m_pUndoSession && AppMode::instance().mode() == AppMode::Mode::Setup;
+    // 20261109 ZJH CPK 统计 P3：统计页开着时生产态也开（页上改的 CPK 一步步撤；别的步撤销闸会拦并说原因）
+    const bool bUndo = !m_bSettingsOpen && m_pUndoSession && (AppMode::instance().mode() == AppMode::Mode::Setup || m_bStatsOpen);
     for (QShortcut* pSc : m_vecUndoShortcuts) pSc->setEnabled(bUndo);  // 20261031 ZJH 撤销与重做快捷键一起开关
-    const bool bStep = !m_bSettingsOpen && m_vecLayers.isEmpty() && m_stepGate.mode() == StepGate::Mode::Step;   // 20261028 ZJH P2-h6 评审 5：开着视图层也停
+    // 20261028 ZJH P2-h6 评审 5：开着视图层也停；20261109 ZJH P3：统计页盖着也停（方向键留给页上的表与下拉）
+    const bool bStep = !m_bSettingsOpen && !m_bStatsOpen && m_vecLayers.isEmpty() && m_stepGate.mode() == StepGate::Mode::Step;
     if (m_pScNextFrameN) m_pScNextFrameN->setEnabled(bStep);           // 20261031 ZJH N 键
     if (m_pScNextFrameRight) m_pScNextFrameRight->setEnabled(bStep);   // 20261031 ZJH 右方向键
 }
@@ -1987,6 +2094,7 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kAsmBoard))  return m_pAsmDashboard;   // 20261011 ZJH Q3-T5
     if (strId == QLatin1String(PanelId::kTplStatus)) return m_pTplStatus;      // 20261011 ZJH Q3-T5
     if (strId == QLatin1String(PanelId::kSideTabs))  return m_pSideTabs;       // 20261022 ZJH 界面 P1-b
+    if (strId == QLatin1String(PanelId::kCpk))       return m_pCpkPanel;       // 20261109 ZJH CPK 统计 P1
     return nullptr;  // 20261031 ZJH 认不出的面板编号
 }
 
@@ -2212,6 +2320,15 @@ void RunWindow::setUndoSession(UndoSession* pSession) {
                 pSelf->pollCalibUndo();   // 20261026 ZJH 评审 3c：刚完成、还没轮到 200 ms 那一拍的标定先登记上（不然撤的是上一步、之后它入栈截掉重做）
             });
         }
+        // 20261109 ZJH CPK 统计 P1：快照还原之后（撤 / 重做了统计项或规格）——数据层与设置页按方案重读。同一个会话只挂一次
+        if (m_pCpkHookedFor != pSession) {
+            m_pCpkHookedFor = pSession;                // 20261109 ZJH 记下挂在哪个会话
+            const QPointer<RunWindow> pSelf(this);     // 20261109 ZJH 窗口先没了：不做
+            pSession->addRestoreListener([pSelf, pSession] {
+                if (!pSelf || pSelf->m_pUndoSession != pSession) return;   // 20261109 ZJH 窗口没了 / 摘了会话：不做
+                pSelf->syncCpk();                      // 20261109 ZJH 按方案重读
+            });
+        }
     }
     refreshUndoButtons();  // 20261031 ZJH 按会话此刻状态刷顶栏按钮
 }
@@ -2228,6 +2345,92 @@ void RunWindow::requestCalibration(const QString& strStation) {
         return;                        // 20261031 ZJH 不开
     }
     emit calibRequested(strStation);   // 20260915 ZJH 组合根开标定向导
+}
+
+// 20261109 ZJH CPK 统计 P1：方案里的统计项 / 规格变了——数据层（统计项变了的工位重查、规格变了当场重算）与设置页按方案重读
+void RunWindow::syncCpk() {
+    if (m_pCpkStore) m_pCpkStore->syncFromSolution();   // 20261109 ZJH 页签跟上
+    if (m_pCpkSettings) m_pCpkSettings->syncFromSolution();   // 20261109 ZJH 设置页跟上（真变了才重填：改参数也走这里，别冲掉添加下拉里正选着的）
+    if (m_pCpkSettingsAsm) m_pCpkSettingsAsm->syncFromSolution();   // 20261109 ZJH P2：对位那一块同样跟上
+    if (m_pCpkStatsPage) m_pCpkStatsPage->syncFromSolution();       // 20261109 ZJH P3：统计页（设置块 + 取值变了重查、只差规格当场重算）
+}
+
+// 20261109 ZJH CPK 统计 P2：一块 CPK 设置接上本窗口的提交与候选（见头文件）
+void RunWindow::wireCpkSettings(CpkSettingsPanel* pPanel, bool bStatsPage) {
+    if (!pPanel) return;   // 20261109 ZJH 没有：不接
+    // 20261109 ZJH 改一步经本窗口提交（权限、撤销登记、通知页签）；P3：统计页那一块带上标记（生产态也登记）
+    pPanel->setCommitFn([this, bStatsPage](const QString& strText, const QString& strMergeKey, const CpkSettingsPanel::WriteFn& fnWrite, QString* pWhy) {
+        return commitCpkStep(strText, strMergeKey, fnWrite, pWhy, bStatsPage);   // 20261109 ZJH 交回写成没有
+    });
+    pPanel->setCandidatesFn([this](const QString& strStation) { return cpkCandidates(strStation); });   // 20261109 ZJH 添加的候选（三类）
+}
+
+// 20261109 ZJH CPK 统计 P2：一块 CPK 设置跟着这个工位、按权限设只读（同上下限总表的口径）
+void RunWindow::syncCpkSettingsStation(CpkSettingsPanel* pPanel, const QString& strStation) {
+    if (!pPanel) return;   // 20261109 ZJH 没有：不做
+    pPanel->setStation(strStation);                                          // 20261109 ZJH 换工位（同一个不重填）
+    const bool bCanEdit = PermGuard::instance().can(Capability::EditParams);  // 20261109 ZJH 有没有改参数权限
+    pPanel->setReadOnly(!bCanEdit, bCanEdit ? QString() : tr("没有「改参数」权限：CPK 统计项与规格只能看"));   // 20261109 ZJH 只读与原因
+}
+
+// 20261109 ZJH CPK 统计 P2：这个工位可加的取值（见头文件）
+QVector<CpkSeenItem> RunWindow::cpkCandidates(const QString& strStation) const {
+    // 20261109 ZJH ① 检查项：数据层见过的（记录库里 + 来过的件）并上最近一次的（试跑 / 产线）
+    QVector<CpkSeenItem> vec = m_pCpkStore ? m_pCpkStore->seenItems(strStation) : QVector<CpkSeenItem>();   // 20261109 ZJH 数据层见过的
+    QVector<CpkSeenItem> vecLatest;                        // 20261109 ZJH 最近一次的
+    for (const abi::CheckItem& c : latestCheckItems(strStation)) vecLatest.push_back(CpkSeenItem{c.strNode, c.strName, c.strUnit});   // 20261109 ZJH 逐项
+    cpkMergeSeen(&vec, vecLatest);                         // 20261109 ZJH 并起来（去重）
+    const vision::StationDef* pDef = m_solution.station(strStation);   // 20261109 ZJH 方案里的这个工位
+    if (!pDef) return vec;                                 // 20261109 ZJH 工位不在：只有检查项
+    // 20261109 ZJH ② 对位结果键：对位工位每件都存（产品偏差 / 复检偏差 / 贴合残差）
+    if (vision::isAssemblyStation(*pDef)) {
+        for (const QString& strKey : vision::cpkAsmKeys()) {   // 20261109 ZJH 九个固定键
+            vec.push_back(CpkSeenItem{QString(), strKey, vision::cpkAsmKeyUnit(strKey), vision::CpkKind::Assembly, vision::cpkAsmKeyName(strKey)});   // 20261109 ZJH 显示键的显示名
+        }
+    }
+    // 20261109 ZJH ③ 工具字段：流程里各节点的数值输出（注册表的输出规格；结果表的键 = 节点.字段）——单值的整数 / 浮点，不含 ok / err（判定与错误码不是测量值）
+    for (const vision::FlowNode& node : pDef->flow.nodes) {   // 20261109 ZJH 按节点先后
+        for (const abi::FieldDesc& f : m_registry.outputFields(node.strType)) {   // 20261109 ZJH 这个节点的输出
+            const bool bNumber = f.nType == QMetaType::Double || f.nType == QMetaType::Float || f.nType == QMetaType::Int || f.nType == QMetaType::UInt
+                                 || f.nType == QMetaType::LongLong || f.nType == QMetaType::ULongLong || f.nType == QMetaType::Short || f.nType == QMetaType::UShort;   // 20261109 ZJH 是数
+            if (!bNumber || f.bMultiRow || f.nElemType != 0) continue;   // 20261109 ZJH 不是单值的数：随件落盘只认单值
+            if (f.strName == QLatin1String(abi::kFieldOk) || f.strName == QLatin1String("err")) continue;   // 20261109 ZJH 判定 / 错误码不是测量值
+            const QString strDisp = node.strName + QStringLiteral(" · ") + trToolField(f.strDisplay.isEmpty() ? f.strName : f.strDisplay);   // 20261109 ZJH 「节点 · 字段显示名」（按界面语言）
+            vec.push_back(CpkSeenItem{node.strName, f.strName, f.strUnit, vision::CpkKind::ToolField, strDisp});   // 20261109 ZJH 收一个
+        }
+    }
+    return vec;   // 20261109 ZJH 交回
+}
+
+// 20261109 ZJH CPK 统计 P1：设置页的一步（见头文件）
+bool RunWindow::commitCpkStep(const QString& strText, const QString& strMergeKey, const std::function<bool(QString*)>& fnWrite, QString* pWhy, bool bStatsPage) {
+    if (!PermGuard::instance().can(Capability::EditParams)) {   // 20261109 ZJH 统计项与规格同判定上下限：要「改参数」能力
+        if (pWhy) *pWhy = tr("没有「改参数」权限：CPK 统计项与规格只能看");   // 20261109 ZJH 说原因
+        return false;                                            // 20261109 ZJH 不写
+    }
+    // 20261109 ZJH 调机态、接了会话、不在撤 / 重做途中才登记（生产态 / 撤销途中写的是栈外写入，同 recordUndoStep 的口径）。
+    // 20261109 ZJH P3（设计「P3 定」撤销）：统计页那一块生产态也登记——下面先核栈外写入（PLC / 远程写过就清栈，同进调机态那一次，只是提前），
+    // 于是改前 = 写之前那一刻认得的方案、这一步只含这一格的 CPK 改动，不吞生产时别人写进来的；生产态撤它走统计页上的撤销（只放行只差 CPK 的步）
+    const bool bSetup = AppMode::instance().mode() == AppMode::Mode::Setup;   // 20261109 ZJH 此刻在调机态
+    const bool bRecord = m_pUndoSession && (bSetup || bStatsPage) && !m_pUndoSession->stepping();
+    if (bRecord) m_pUndoSession->checkUntouched();   // 20261109 ZJH 之前的栈外写入：清栈（不并进这一步）
+    QString strErr;                                  // 20261109 ZJH 写不成的原因
+    if (!fnWrite || !fnWrite(&strErr)) {             // 20261109 ZJH 写方案（统计项进工位 extra、规格进当前配方）
+        if (pWhy) *pWhy = strErr;                    // 20261109 ZJH 交出原因
+        return false;                                // 20261109 ZJH 没写成
+    }
+    // 20261109 ZJH 事后登记成一步（改前 = 上一次认得的方案）；同一格连着改 1 s 内合成一步（合并键）。
+    // 20261109 ZJH P3：统计页那一块不认编辑器的工位（撤它不切编辑区的工位：生产态编辑区根本没露）
+    if (bRecord && m_pUndoSession->recordApplied(strText, strMergeKey, !bStatsPage)) hintUndoable(tr("%1：已生效").arg(strText), 6000, true);   // 20261109 ZJH 底栏带「撤销这一步」
+    syncCpk();    // 20261109 ZJH 页签当场重算、设置页重读
+    return true;  // 20261109 ZJH 写成
+}
+
+// 20261109 ZJH CPK 统计 P1：页签「设置…」（见头文件）
+// 20261109 ZJH P3（设计「P3 定」）：原来进调机态（闸门框、接管）→ 判定页 / ④ 页底；现在开统计页、选这个工位、展开页上的 CPK 统计项——
+// 生产态看着数就能填规格、不切态不接管；候选三类、提交与撤销同那两块（同一套 wireCpkSettings），判定页底、④ 页底照旧留着给调机流程里顺手改
+void RunWindow::openCpkSettings(const QString& strStation) {
+    openCpkStatsPage(strStation, true);   // 20261109 ZJH 统计页 + 展开设置
 }
 
 // 20261031 ZJH 设定整线判定参与的工位与这一段的代号，两个及以上才露整线判定条
@@ -2274,6 +2477,7 @@ bool RunWindow::lineVerdictBarShown() const { return m_pLineVerdictHost->isVisib
 
 // 20261031 ZJH 按撤销会话此刻的状态刷新顶栏撤销与重做按钮
 void RunWindow::refreshUndoButtons() {
+    refreshStatsUndo();      // 20261109 ZJH CPK 统计 P3：统计页上那一对跟着（生产态才露）
     if (!m_pUndoSession) {   // 20261025 ZJH 没有会话：灰着（也不露面）
         m_pTopBar->setUndoState(false, QString(), false, QString());  // 20261031 ZJH 两颗都灰
         return;              // 20261031 ZJH 没会话到此为止
@@ -2282,12 +2486,35 @@ void RunWindow::refreshUndoButtons() {
 }
 
 // 20261031 ZJH 撤销与重做的门：只在调机态放行，不放行时原因写进 pWhy
-bool RunWindow::undoGate(QString* pWhy) const {
-    if (AppMode::instance().mode() != AppMode::Mode::Setup) {   // 20261025 ZJH P2b-5：生产态不撤（栈留着）
-        if (pWhy) *pWhy = tr("撤销 / 重做只在调机态");                   // 20261031 ZJH 说明只在调机态
-        return false;  // 20261031 ZJH 不放行
+bool RunWindow::undoGate(QString* pWhy, bool* pCpkOnly) const {
+    if (pCpkOnly) *pCpkOnly = false;   // 20261109 ZJH 先按「不是只差 CPK 的那一种放行」
+    if (AppMode::instance().mode() == AppMode::Mode::Setup) return true;   // 20261031 ZJH 调机态：放行
+    // 20261109 ZJH CPK 统计 P3（设计「P3 定」撤销）：生产态统计页开着、正在撤 / 重做——只放行只差 CPK 两键的那一步（统计页上改的规格 / 统计项）：
+    // 它的撤销走热换（applyCpkStep），不重装、不碰产线；别的步照旧要进调机态（P2b-5：生产态不撤结构与参数）
+    if (m_bStatsOpen && m_nUndoDir != 0 && m_pUndoSession) {
+        if (!PermGuard::instance().can(Capability::EditParams)) {   // 20261109 ZJH 改规格要「改参数」，撤它也要
+            if (pWhy) *pWhy = tr("没有「改参数」权限：CPK 统计项与规格只能看");   // 20261109 ZJH 说原因
+            return false;   // 20261109 ZJH 不放行
+        }
+        if (cpkOnlyNextStep(m_nUndoDir > 0)) {   // 20261109 ZJH 要撤的那一步只差 CPK
+            if (pCpkOnly) *pCpkOnly = true;      // 20261109 ZJH 告诉组合根：产线闸不用核
+            return true;                         // 20261109 ZJH 放行
+        }
+        if (pWhy) *pWhy = tr("生产态只能撤销 / 重做统计页上改的 CPK 统计项与规格；别的改动进调机态再撤");   // 20261109 ZJH 说原因
+        return false;   // 20261109 ZJH 不放行
     }
-    return true;       // 20261031 ZJH 放行
+    if (pWhy) *pWhy = tr("撤销 / 重做只在调机态");   // 20261031 ZJH 说明只在调机态（P2b-5：生产态不撤，栈留着）
+    return false;   // 20261031 ZJH 不放行
+}
+
+// 20261109 ZJH CPK 统计 P3：要撤（真）/ 重做（假）的那一步是不是只差 CPK 两键的快照步（反向命令、编辑器的命令都不是）
+bool RunWindow::cpkOnlyNextStep(bool bUndo) const {
+    if (!m_pUndoSession) return false;                                     // 20261109 ZJH 没有会话
+    const QUndoStack* pStack = m_pUndoSession->stack();                    // 20261109 ZJH 栈
+    const int nIdx = bUndo ? pStack->index() - 1 : pStack->index();        // 20261109 ZJH 要撤的是下标前一条、要重做的是下标那一条
+    if (nIdx < 0 || nIdx >= pStack->count()) return false;                 // 20261109 ZJH 没有那一步
+    const auto* pSnap = dynamic_cast<const SnapshotCommand*>(pStack->command(nIdx));   // 20261109 ZJH 只认快照步（事后登记的那一种）
+    return pSnap && vision::cpkOnlyStep(pSnap->before(), pSnap->after());  // 20261109 ZJH 改前改后只差 CPK 两键
 }
 
 // 20261031 ZJH 改引擎变量时用来登记撤销的会话，生产态或撤重做途中为空
@@ -2371,6 +2598,36 @@ void RunWindow::undoStepEnd(const QString& strText, const QByteArray& baBefore, 
     if (bRecorded && bHint) hintUndoable(tr("%1：已生效").arg(strText), 6000, true);  // 20261025 ZJH 底栏带「撤销这一步」
 }
 
+// 20261107 ZJH 对位 ⑤「新建 PLC 通道…」：开框核过 → 取改前 → 写 comm 段 → 六步页用上 → 合成一个快照步（见头文件）
+bool RunWindow::createPlcChannelThen(const std::function<bool(const QString& strName, QString* pWhy)>& fnUse, QString* pName, QString* pSummary, QString* pWhy) {
+    if (pWhy) pWhy->clear();   // 20261107 ZJH 取消时 *pWhy 是空的
+    if (!m_pFlowEditor) {      // 20261107 ZJH 框与校验在编辑器里：没接上就做不了
+        if (pWhy) *pWhy = tr("没接上：编辑器（「新建 PLC 通道」的框在它里面）");   // 20261107 ZJH 说原因
+        return false;          // 20261107 ZJH 不成
+    }
+    PlcChannelForm form;       // 20261107 ZJH 框里填好、核过的表单
+    // 20261107 ZJH 同检测输出页一个框、同一套校验（权限、通信校验、撞名）；取消 / 不过都不写方案（*pWhy 空 = 取消）
+    if (!m_pFlowEditor->askPlcChannel(&form, pWhy)) return false;
+    const QString strName = form.strName.trimmed();   // 20261107 ZJH 新通道名
+    // 20261107 ZJH 改前在框关了之后取（框开着期间别处的改动不并进这一步）；生产态 / 撤销途中为空 = 不登记
+    const QByteArray baBefore = undoStepBegin();
+    const QJsonObject commBefore = m_solution.comm;   // 20261107 ZJH 加之前的 comm 段（用不上时放回）
+    // 20261107 ZJH 通道加进 comm 段（置脏、审计、编辑器候选跟上）；不欠重装：下面六步页整份重装，带上新的 comm 段
+    m_pFlowEditor->writeCommSection(commWithChannel(commBefore, plcChannelJson(form)), false);
+    QString strWhy;   // 20261107 ZJH 用不上的原因
+    // 20261107 ZJH 六步页把点的那个下拉切到 PLC、通道选新的、写进方案（它不登记撤销：这里合成一步）
+    if (!fnUse || !fnUse(strName, &strWhy)) {
+        if (m_pFlowEditor) m_pFlowEditor->writeCommSection(commBefore, false);   // 20261107 ZJH 用不上：comm 段放回（通道不留）
+        if (pWhy) *pWhy = tr("没有新建通道：%1").arg(strWhy.isEmpty() ? tr("切不过去") : strWhy);   // 20261107 ZJH 说原因
+        return false;  // 20261107 ZJH 不成、不登记
+    }
+    // 20261107 ZJH 一个快照步：comm 段 + 工位定义一起（撤销 = 两件一起换回去、重装；重做 = 一起回来）。底栏不挂提示：六步页自己说
+    undoStepEnd(tr("新建 PLC 通道「%1」").arg(strName), baBefore, false);
+    if (pName) *pName = strName;                           // 20261107 ZJH 交回新通道名
+    if (pSummary) *pSummary = plcChannelSummary(form);     // 20261107 ZJH 一句话说这条通道
+    return true;   // 20261107 ZJH 建成并用上了
+}
+
 // 20261031 ZJH 撤销或重做一步：模板页图上编辑先归页面，其余走撤销栈，返回给人看的结果
 QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
     if (pOk) *pOk = false;                   // 20261031 ZJH 先按没做成
@@ -2415,6 +2672,9 @@ QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
     const auto reopen = qScopeGuard([this, bReopenTool] {
         if (bReopenTool && m_pTemplatePage) m_pTemplatePage->reapplyToolAfterUndo();  // 20261031 ZJH 收过空会话才重开
     });
+    // 20261109 ZJH CPK 统计 P3：撤销闸要知道这一下是撤还是重做（生产态统计页开着时只放行只差 CPK 的那一步）；出了这一段清掉
+    m_nUndoDir = bUndo ? 1 : -1;                                       // 20261109 ZJH 撤 = +1、重做 = −1
+    const auto resetDir = qScopeGuard([this] { m_nUndoDir = 0; });    // 20261109 ZJH 无论成没成都清
     if (m_pFlowEditor && m_pFlowEditor->undoSession() == m_pUndoSession) {            // 20261031 ZJH 编辑区与本窗口共用一个撤销会话
         bOk = m_pFlowEditor->undoRedoStep(bUndo, &strMsg);   // 20261025 ZJH 有编辑区：经它（作废「仍然写入」那一条）
     } else {  // 20261031 ZJH 没有编辑区：直接用撤销会话
@@ -2480,6 +2740,15 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
             }
         }
         if (m_pAsmWizard) m_pAsmWizard->refreshCardImages();   // 20261104 ZJH 三排卡换图
+    });
+    // 20261109 ZJH 对位 Mark 工具链：名下位置工位的链改了（加 / 删工具、取数、交点，含撤销 / 重做）——模板页重列清单（链上的工具与取数是条目）、
+    // 六步页两条链条与卡上的一句话跟上
+    disconnect(pEditor, &FlowEditController::markChainChangedFor, this, nullptr);   // 20261109 ZJH 再接一次不叠：先断开
+    connect(pEditor, &FlowEditController::markChainChangedFor, this, [this](const QString&) {
+        if (m_pTemplatePage) {
+            if (TemplatePageController* pCtl = m_pTemplatePage->controller()) pCtl->refresh();   // 20261109 ZJH 重列（选中按键保留）
+        }
+        if (m_pAsmWizard) m_pAsmWizard->refreshMarkChain();
     });
 
     m_pFlowToolBox = pEditor->toolBoxWidget();         // 20261031 ZJH 工具目录
@@ -2570,6 +2839,7 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
         m_pJudgePage->setObjectName(QStringLiteral("judgeStepPage"));   // 20261103 ZJH 用例按名字找
         m_pJudgePage->hide();                                           // 20261103 ZJH 先藏起，点「判定」才摆
         m_pJudgePage->setBody(m_pLimitSheet);                           // 20261103 ZJH 上下限总表换父进来
+        m_pJudgePage->setFootBlock(m_pCpkSettings);                     // 20261109 ZJH CPK 统计 P1：CPK 设置换父进页底（缺省收起，只占一行）
         // 20261104 ZJH P3d：判定页标题条「工具页」（选中判定工具开的才露）——中间那一格换成这个判定工具的工作区（输入、卡片、读数、更多设置…一个不少），
         // 左上「‹ 判定」回来（backRequested 那一路）
         connect(m_pJudgePage, &JudgeStepPage::toolPageRequested, this, [this] {
@@ -2696,6 +2966,17 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
     // 20261011 ZJH Q2c 评审 F18：页面的提示也进底栏——页面藏着时（回测在后台跑完）人也看得见「已生效 / 没生效」
     connect(pPage, &TemplatePage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });
     connect(pPage, &TemplatePage::collapseRequested, this, &RunWindow::closeInPlaceTemplate);   // 20261011 ZJH Q3-T6 精简态「收起」
+    // 20261106 ZJH 现场简化 P3：位置条点了别的位置 / 训好了跳下一个——现场改模板（生产态）在页内换；调机态走打开模板页那条路（就地做时编辑区跟着换）
+    connect(pPage, &TemplatePage::positionPicked, this, [this](const QString& strStation, const QString& strNode) {
+        if (!m_pTemplatePage) return;
+        if (!m_strTplInPlace.isEmpty()) {   // 20261106 ZJH 生产态现场改模板：清单已按装配工位列全，页内选中
+            m_pTemplatePage->focusEntry(strStation, strNode, TplTool::Box);
+            return;
+        }
+        showTemplatePage(strStation, strNode, static_cast<int>(TplTool::Box));
+    });
+    // 20261106 ZJH 现场简化 P1a：就地做时「训练」前问一句工作台上此刻选的是哪个工位（编辑区自己的），对不上就拒训；不就地 = 不限
+    pPage->setContextStationFn([this] { return (m_bTplEmbedded && m_pFlowEditor) ? m_pFlowEditor->currentStation() : QString(); });
     // 20261103 ZJH U4：就地做时点「工具面板」——那一格换回这个工具的工作区（输入图、连线、结果），左上「‹ 模板」回来
     connect(pPage, &TemplatePage::workspaceRequested, this, [this] {
         if (!m_bTplEmbedded) return;   // 20261103 ZJH 不在就地做：不理
@@ -2733,6 +3014,9 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
     pPage->setUndoStepFns([this] { return undoStepBegin(); }, [this](const QString& strText, const QByteArray& baBefore) { undoStepEnd(strText, baBefore, false); });
     pPage->setParent(m_pPanelHost);  // 20261031 ZJH 认中央区作父
     pPage->hide();                   // 20261031 ZJH 先藏起
+    // 20261107 ZJH P1 子代理报：编辑器写了 comm 段（检测工位 PLC 工具新建通道、撤销 / 重做）——六步页的通道候选与 ⑤ 说明行当场跟上
+    //（原来要等方案变了 / 重开工位）。编辑器先挂（组合根与用例夹具都是 setFlowEditor 在前）
+    if (m_pFlowEditor) connect(m_pFlowEditor, &FlowEditController::commChanged, pPage, &AsmWizardPage::contextChanged, Qt::UniqueConnection);
     // 20261104 ZJH P5-4 评审 M4：就地模板正画着掩模 / 负区域的那一条不拍（拍了配方里的调机图换了、模板还停在旧图上，Mark 会在旧图上训）
     pPage->setGrabGate([this](const QString& strSt) {
         if (!alignTplHasStrokes() || m_strAlignTplStation != strSt) return QString();   // 20261104 ZJH 不是它：放行
@@ -2743,6 +3027,8 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
         m_pAsmRail->hide();                            // 20261103 ZJH 先藏起（调机态装配排法才摆）
     }
     pPage->setTrunkRail(m_pAsmRail);   // 20261103 ZJH 交给六步页驱动
+    // 20261109 ZJH CPK 统计 P2：对位工位的 CPK 设置换父进「④ 闭环试对」页底（缺省收起，只占一行；同检测工位挂在「判定」页底）
+    if (m_pCpkSettingsAsm) pPage->setLoopFootBlock(m_pCpkSettingsAsm);
     connect(m_pAsmRail, &AsmTrunkRail::viewModeRequested, this, &RunWindow::setAsmCanvas, Qt::UniqueConnection);   // 20261104 ZJH P5-3「主干 | 画布」
     // 20261104 ZJH P5-3 点了主干卡：正看着某个节点的工作区就退回来——同一步时六步页不发「换了一步」（从 ④ 关键参数卡 / 画布进的节点，点 ④ 的卡要能回来）。
     // 排队：六步页先按卡去那一步（换了步时它那一声先到、已退回来，这里就不再动）
@@ -2810,6 +3096,8 @@ void RunWindow::openAlignTemplate(const QString& strStationIn, const QString& st
     const QString strOwner = m_pRail ? m_pRail->currentStation() : QString();   // 20261104 ZJH 此刻选中的对位工位
     const bool bInPlace = AppMode::instance().mode() == AppMode::Mode::Setup && m_nSetupPage == 0 && !setupCoverPage() && !m_bInspectionLayout
                           && m_pTemplatePage && m_pAsmWizard && m_pAsmRail && !strOwner.isEmpty() && m_pAsmWizard->station() == strOwner;
+    // 20261106 ZJH 现场简化 P3：六步页从卡片打开——卡片就是位置导航，模板页不另摆位置条、训好也不自己跳（跳了卡还框着原来那张）
+    if (m_pTemplatePage) m_pTemplatePage->setPositionNavEnabled(false);
     if (!bInPlace) {                            // 20261104 ZJH 整页做（原来那一路）
         m_bTplOpenFromAlign = true;             // 20261103 ZJH 这一次是六步页叫的
         showTemplatePage(strStation, strNode, 0);   // 20261103 ZJH 模型框工具
@@ -2854,6 +3142,7 @@ void RunWindow::closeAlignTemplate() {
     m_strAlignTplNode.clear();
     if (m_pTemplatePage && !m_bTplEmbedded) m_pTemplatePage->setEmbedded(false);   // 20261104 ZJH 模板页回整页的样子（检测工位那一路就地着时不动它）
     if (m_pAsmWizard) m_pAsmWizard->setTemplateOpen(QString(), QString());       // 20261104 ZJH 卡片不框了
+    if (m_pTemplatePage) m_pTemplatePage->setPositionNavEnabled(true);            // 20261106 ZJH 现场简化 P3：卡片不管了，按位置切换回来
 }
 
 // 20261031 ZJH 把编辑器顶栏的「新建装配工位」接到本窗口
@@ -2915,7 +3204,14 @@ void RunWindow::openUiDesigner(const UiDesignContext& ctx) {
         connect(m_pUiDesigner, &UiDesignerPage::finishRequested, this, [this] { setSetupPage(0); }, Qt::QueuedConnection);   // 20261019 ZJH 「完成」= 回工作台（离开第 4 页时交文档、关会话）；排队：不在按钮自己的信号里重摆它
         connect(m_pUiDesigner, &UiDesignerPage::pageMessage, this, [this](const QString& strText) { m_pFooter->showHint(strText, 6000); });   // 20261019 ZJH 页面提示也进底栏
     }
-    if (!m_pUiDesigner->isOpen()) m_pUiDesigner->open(ctx);   // 20261019 ZJH 已开着：只切过去（撤销历史还在）
+    if (!m_pUiDesigner->isOpen()) {   // 20261019 ZJH 已开着：只切过去（撤销历史还在）
+        // 20261110 ZJH R1（用户 11-10「界面页改了布局，生产画面没照着变」）：带上此刻登录的角色——设计页打开落在它的运行视图
+        // （applyPanels 里 runViewFor(PermGuard 角色) 同一个来源），不是它的运行视图时状态行明说
+        UiDesignContext ctxRole = ctx;                      // 20261110 ZJH 拷一份再填（形参是只读的）
+        ctxRole.bRoleKnown = true;                          // 20261110 ZJH 给了角色
+        ctxRole.eRole = PermGuard::instance().role();       // 20261110 ZJH 此刻登录的角色（换人时设计页先关，这一次打开期间不变）
+        m_pUiDesigner->open(ctxRole);                       // 20261110 ZJH 开新会话
+    }
     setSetupPage(4);   // 20261019 ZJH 切到第 4 页（调机态里 applyPanels 按盖页摆）
 }
 
@@ -3139,6 +3435,8 @@ void RunWindow::setSetupPage(int nPage) {
 // 20261031 ZJH 打开模板制作页并对准某工位某节点与工具，接不住就回工作台说一句
 void RunWindow::showTemplatePage(const QString& strStation, const QString& strNode, int nTool) {
     if (!m_pTemplatePage) return;  // 20261031 ZJH 没有模板制作页
+    // 20261106 ZJH 现场简化 P3：不是六步页卡片叫的（工作台、整页、位置条换过来的）——按位置切换开着
+    if (!m_bTplOpenFromAlign && m_strAlignTplOwner.isEmpty()) m_pTemplatePage->setPositionNavEnabled(true);
     // 20261011 ZJH 工具编号越界按模型框（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     const TplTool eTool = (nTool >= 0 && nTool <= static_cast<int>(TplTool::Clutter)) ? static_cast<TplTool>(nTool) : TplTool::Box;
     // 20261103 ZJH U4：调机态、不是从向导来的——先试工作台上就地做：回工作台、编辑区选中它（选中会把工作区那一格换成模板页）
@@ -3752,11 +4050,15 @@ void RunWindow::syncFlowEditorStation(bool bForce, const QString& strDropHint) {
         if (m_pFlowEditor->reloadStationForNewSolution(strStation)) {  // 20261031 ZJH 真丢了草稿才说
             m_pFooter->showHint(strHint, 8000);                        // 20261031 ZJH 底栏说明草稿作废
         }
+        syncTemplateEmbed();   // 20261106 ZJH 现场简化 P1a：编辑区换了工位，就地的模板页跟上（同下面）
         return;  // 20261031 ZJH 强制重读完
     }
     // 20260922 ZJH 不传节点名：本窗口的左栏也有节点选择，但"打开编辑器时顺便选中某个节点"
     // 是「编辑流程」那个入口的语义，换工位时不该顺手改用户在画布上的选中
     m_pFlowEditor->openStation(strStation);
+    // 20261106 ZJH 现场简化 P1a（AlignSim 实测 11-05）：编辑区换工位时会静默选回同名工具（几个位置工位的定位节点都叫「Mark」），
+    // 选中名没变就不发 selectedNodeChanged——就地的模板页还对着上一个工位的 Mark，点「训练」改错模板。换完工位这里对齐一次
+    syncTemplateEmbed();
 }
 
 // 20260922 ZJH 见头文件。钳掉超过屏幕的那部分——代价是内容被挤或要滚动，
@@ -3807,7 +4109,8 @@ void RunWindow::applyPanels() {
                                       m_devicePage.p,                               // 20261027 ZJH P2-h3：设备页（生产态摆放时也摘下）
                                       m_pAsmDashboard, m_pTplStatus,                // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
                                       m_pSideTabs,                                  // 20261022 ZJH 界面 P1-b：右栏页签（生产态按布局摆）
-                                      m_pSideColumn,                                // 20261103 ZJH S1a：调机态整页右栏（只在检测工位调机态摆）
+                                      m_pCpkPanel,                                  // 20261109 ZJH CPK 统计 P1：右栏页签「CPK」（进页签或单独摆）
+                                      m_pSideColumn,                               // 20261103 ZJH S1a：调机态整页右栏（只在检测工位调机态摆）
                                       m_bStepPagesInTabs ? static_cast<QWidget*>(m_pImageSet) : nullptr,   // 20261103 ZJH S1a：图集带（挪进网格之后才归这里摘）
                                       m_pJudgePage, m_pOutputPage, m_pRunPage};      // 20261103 ZJH S1b：三个步骤页（调机态回来时按 m_pStepPageOn 再摆）
     // 20261022 ZJH 界面 P1-b：先把右栏页签里收着的面板交还中央区——下面的视图可能要单独摆它们（同一块面板同一时刻只在一处）；
@@ -4889,6 +5192,8 @@ void RunWindow::fillRecipeCombo() {   // 20261015 ZJH 见头文件
 void RunWindow::applyAppMode(AppMode::Mode mode) {
     const bool bSetup = (mode == AppMode::Mode::Setup);  // 20261031 ZJH 新模式是不是调机态
     closeSettingsPage();   // 20261027 ZJH P2-h2：切了态——系统设置页收起，露出新态的画面
+    closeCpkStatsPage();   // 20261109 ZJH CPK 统计 P3：统计页同样收起
+    refreshStatsUndo();    // 20261109 ZJH 页上的撤销 / 重做按新态露 / 藏（生产态才露）
     // 20261019 ZJH Q14a：设计页开着回生产态 → 先把改动交给运行画面（存一次；页面与撤销历史留着，切回调机接着改——回生产态看效果就是 MERLIC「启动 Frontend」）
     if (!bSetup && m_nSetupPage == 4) applyDesignerDoc(false);
     // 20261027 ZJH P2-h1 评审 3：回生产态时配方管理页收起（回调机态从工作台开始，不留旧对比）
@@ -5184,6 +5489,8 @@ void RunWindow::placeSetupCenter(bool bForce) {
         QScopedValueRollback<bool> openGuard(m_bOpeningAsm, true);   // 20261104 ZJH 评审 1：换工位会先生效上一个工位的改动，那一跳的重铺不在这里面摆
         m_pAsmWizard->openStation(strStation);
     }
+    // 20261109 ZJH CPK 统计 P2：④ 页底的 CPK 设置跟着这个对位工位（同一个不重填）、按「改参数」权限设只读
+    syncCpkSettingsStation(m_pCpkSettingsAsm, strStation);
     if (m_bCenterRedo) {            // 20261104 ZJH 上面那一跳重铺过：部件可能被摘下、左栏可能换过——按此刻强制重摆一次（这一次同工位不再生效什么）
         m_bCenterRedo = false;
         m_bHeldForce = true;
@@ -5638,6 +5945,8 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
     m_tLimitRefresh.start();                                    // 20261102 ZJH P3-4：记下这一回刷新的时刻（节流从这里算）
     if (m_pLimitRefreshTimer) m_pLimitRefreshTimer->stop();     // 20261102 ZJH 排着的那一次不用了：这一回已按此刻的数据建
     const QString strStation = currentStation();  // 20261031 ZJH 按当前选中的工位建表
+    // 20261109 ZJH CPK 统计 P1：判定页底的 CPK 设置跟着这个工位（同一个不重填）；没有改参数权限只读（同上下限总表的口径）
+    syncCpkSettingsStation(m_pCpkSettings, strStation);   // 20261109 ZJH P2：抽成一处（对位那一块同一套）
     const vision::StationDef* pDef = m_solution.station(strStation);  // 20261031 ZJH 方案里的这个工位
     if (!pDef) {  // 20261031 ZJH 工位不在方案里
         m_pLimitSheet->setRows(strStation, {}, tr("方案里没有这个工位"));      // 20261031 ZJH 空表并说明原因
@@ -6307,6 +6616,8 @@ void RunWindow::refreshParams() {
     m_pProps->refresh();
     // 20261019 ZJH Q14c 评审 A-6：参数被别处改了（节点设置窗、编辑器、改判定限、开放参数控件自己）——连了开放参数的控件当场跟上（不等 1 秒心跳）
     refreshExposeWidgets();
+    // 20261109 ZJH CPK 统计 P1：撤销 / 重做只差参数（含 CPK 统计项与规格）时组合根走到这里——数据层与设置页按方案重读
+    syncCpk();
     // 20260925 ZJH P3 复查 R8：参数被别处改了（节点设置窗口判定页、编辑器属性表、运行画面直改上下限、本表自己），
     // 停在第 ④ 步时总表按方案现值重建——否则表上显示旧值，「没改」的判断会吞掉用户的输入，上下限校验对着旧值做。
     // **延后一拍**：本函数可能正处在总表自己 writeLimit 发出的信号里，当场重建会抽走它手里那一行
@@ -7063,6 +7374,7 @@ void RunWindow::onPreviewFrame() {
 // 20261031 ZJH 「下一帧」按钮或 N、右方向键：单帧态下放行下一条记录并开始等超时
 void RunWindow::onNextFrame() {
     if (m_bSettingsOpen) return;   // 20261027 ZJH P2-h2 评审 4：系统设置页盖着时不翻帧（快捷键已停，这里挡顶栏按钮）
+    if (m_bStatsOpen) return;      // 20261109 ZJH CPK 统计 P3：统计页盖着同样不翻帧
     // 20260907 ZJH U1-c Task 3：顶栏「下一帧」按钮与 N / → 两个快捷键共用这一个入口。实时模式下直接返回——
     // 按钮此刻是隐藏的（TopBar::setViewMode）、快捷键此刻是 disable 的，正常操作路径走不到这里；但"信号连线
     // 还在、状态却已经变了"这类窄缝值得挡一道（同 StepGate::arm 内部对 Live 的忽略，两层各挡各的）
@@ -7432,6 +7744,14 @@ QStringList RunWindow::gridStations() const {
     return m_pGrid->stations();   // 20261011 ZJH 网格摆的工位（全部页）
 }
 
+// 20261109 ZJH G1：生产网格此刻每一格的标题（见头文件）
+QStringList RunWindow::gridTileTitles() const {
+    QStringList lstTitles;   // 20261109 ZJH 交出去的标题（网格顺序）
+    // 20261109 ZJH 逐个格子键（全部页、网格顺序）：读那一格标题条上此刻的全文
+    for (const QString& strKey : m_pGrid->stations()) lstTitles << m_pGrid->tileTitle(strKey);
+    return lstTitles;   // 20261109 ZJH 与 gridStations 一一对应
+}
+
 // 20261031 ZJH 接上模板状态的读取来源：第一次建后台服务，之后只换来源
 void RunWindow::setTemplateStatusSnapshotFn(std::function<TemplateStatusSnapshot()> fn) {
     if (m_pTplService) {   // 20261015 ZJH 已有服务：换来源（等于换了方案，在读的那次作废、马上补读）
@@ -7565,6 +7885,7 @@ void RunWindow::openInPlaceTemplate(QString strStation, QString strNode) {
     if (!requireSolutionUnlock(tr("生产态改模板"))) return;       // 20261031 ZJH 方案口令没过就不打开
     foundation::Audit::record(QStringLiteral("生产态改模板/%1").arg(strStation), QString(), strNode);   // 20261011 ZJH 留痕（i18n: skip）
     m_strTplInPlace = strStation;  // 20261031 ZJH 记下现场改模板盖的是哪个工位
+    m_pTemplatePage->setPositionNavEnabled(true);          // 20261106 ZJH 现场简化 P3：现场改模板也能按位置换（清单列同一装配工位的全部位置）
     m_pTemplatePage->setProductionMode(true, strStation);   // 20261011 ZJH 精简态：清单只此工位、只留模型框、固定当前帧
     if (!strNode.isEmpty()) m_pTemplatePage->focusEntry(strStation, strNode, TplTool::Box);   // 20261011 ZJH 双击某一行进来的：选中这一条
     applyPanels();   // 20261011 ZJH 盖住第 0–8 列

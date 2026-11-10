@@ -65,6 +65,7 @@ void discardCandidate(const CandidateBuild& build, const QString& strRecipesDir)
 // 20261104 ZJH P5-6b：删 recipes 下涂抹预览的临时文件（文件名带「.p<序号>-<yyyyMMddTHHmmsszzz>.」）里最后修改早于 nOlderThanMs 的；交回删了几个。任意线程可调
 int sweepStalePreviewFiles(const QString& strRecipesDir, qint64 nOlderThanMs);
 // 20261011 ZJH 单模板形状匹配的原点：点 (dRow, dCol) 相对训练域（模型框减掩模）重心的偏移。训练域为空返回假
+// 20261109 ZJH R1：转了的模型框（rect2 五键、转角不为 0）相对**框中心**——同算子 ShapeMatchTool::train 钉在框中心的原点基准
 bool originOffset(const QVariantMap& roi, const HalconCpp::HRegion* pMask, double dRow, double dCol, double* pRowOff, double* pColOff);
 
 }   // namespace quartz::ui

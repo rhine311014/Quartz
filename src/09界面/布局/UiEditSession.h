@@ -59,7 +59,8 @@ public:
     bool canInsert(const QString& strKind, QString* pWhy = nullptr) const;
     // 20261019 ZJH 从控件库拖进来：左上角落在 ptDesign（吸网格开着就吸），取种类缺省尺寸与缺省属性，夹进工作区，放在最上层并单独选中。
     // 返回新编号；不能插返回空串（pWhy 说明）
-    QString insertWidget(const QString& strKind, const QPoint& ptDesign, QString* pWhy = nullptr);
+    // 20261110 ZJH S1：bSnapGrid 假 = 落点已经由画布算好（贴边优先于网格，见 UiDesignCanvas::dropRectFor），这里不再吸网格、只夹进工作区
+    QString insertWidget(const QString& strKind, const QPoint& ptDesign, QString* pWhy = nullptr, bool bSnapGrid = true);
     // 20261019 ZJH 双击控件库：插到工作区左上角（MERLIC 同）
     QString insertAtTopLeft(const QString& strKind, QString* pWhy = nullptr) { return insertWidget(strKind, QPoint(0, 0), pWhy); }
     bool removeSelected(QString* pWhy = nullptr);   // 20261019 ZJH Del：删全部选中；没选中返回假
@@ -75,6 +76,11 @@ public:
     bool setWidgetZ(const QString& strId, int nIndex);
     bool zOrderSelected(UiZOrder eOp);      // 20261019 ZJH 右键四种，作用于全部选中（相对先后不变）
     bool alignSelected(UiAlign eAlign);     // 20261019 ZJH 群组对齐：至少两个选中，以主控件为准；对齐后夹进工作区
+    // 20261110 ZJH S2：等宽 / 等高（至少两个选中，以主控件为准）、横向 / 纵向等距（至少三个，两端不动）。改过的那一边不小于种类最小尺寸、夹进工作区；一步撤销
+    bool arrangeSelected(UiArrange eArrange);
+    // 20261110 ZJH S3：一键整理当前视图的全部控件（uiTidyRects：差几像素的边拉齐、相邻的小缝 / 小重叠收成标准缝、靠近工作区边的贴上去）；一步撤销。
+    // 没有可整理的返回假、pWhy 写「已经是齐的」；*pnChanged = 挪了几个控件
+    bool tidyView(QString* pWhy = nullptr, int* pnChanged = nullptr);
 
     // ---- 剪贴（剪贴板只在本会话里，不碰系统剪贴板）----
     bool copySelected();                         // 20261019 ZJH 按 Z 顺序拷下选中的；没选中返回假

@@ -26,6 +26,7 @@ constexpr int kW = 200;   // 20261104 ZJH 图宽
 constexpr int kH = 100;   // 20261104 ZJH 图高
 
 // 20261104 ZJH HALCON 的 clip_region 把区域裁到进程见过的最大图幅（单跑时还没见过 200 宽的图，会被裁到 128 列）：先造一张这么大的图（真软件里图本来就在）
+// 20261106 ZJH 订正：裁剪范围按线程算（本线程第一次碰 HALCON 时抄全局值、之后只随本线程建的图长），不是全进程见过的最大图——这里先建图管用，是因为用例与算子在同一条线程上（见 TestRegionClipThread.cpp）
 void seeImageSize() {
     HalconCpp::HImage img;
     img.GenImageConst("byte", kW, kH);

@@ -458,6 +458,19 @@ bool validateObjects(TouchTool eTool, const QVariantMap& roi, const QVariantMap&
     }
     // 20261021 ZJH 三个匹配：模型框是有面积的 rect1
     const QVariantMap r = roi.isEmpty() ? merged.value(QStringLiteral("modelRoi")).toMap() : roi;
+    // 20261109 ZJH R1：模型框也可能是转过的 rect2 五键（模板页拖过手柄）——五个数都是有限数、两个半长为正才算有面积；老四键照旧 rect1Valid
+    if (r.contains(QStringLiteral("len1"))) {
+        bool b1 = false, b2 = false, b3 = false, b4 = false, b5 = false;              // 20261109 ZJH 五个值都读得出数
+        const double dRow = r.value(QStringLiteral("row")).toDouble(&b1);           // 20261109 ZJH 中心行
+        const double dCol = r.value(QStringLiteral("col")).toDouble(&b2);           // 20261109 ZJH 中心列
+        const double dPhi = r.value(QStringLiteral("phi")).toDouble(&b3);           // 20261109 ZJH 转角
+        const double dLen1 = r.value(QStringLiteral("len1")).toDouble(&b4);         // 20261109 ZJH 半长
+        const double dLen2 = r.value(QStringLiteral("len2")).toDouble(&b5);         // 20261109 ZJH 半宽
+        const bool bOk = b1 && b2 && b3 && b4 && b5 && std::isfinite(dRow) && std::isfinite(dCol) && std::isfinite(dPhi)
+                         && std::isfinite(dLen1) && std::isfinite(dLen2) && dLen1 > 0.0 && dLen2 > 0.0;   // 20261109 ZJH 有面积
+        if (!bOk) return bad(QCoreApplication::translate("TouchSample", "模型框要有面积"));   // 20261109 ZJH 同下面那句
+        return true;                                                                 // 20261109 ZJH 匹配各项都过
+    }
     if (!rect1Valid(r)) return bad(QCoreApplication::translate("TouchSample", "模型框要有面积"));  // 20261031 ZJH 模型框无效
     return true;  // 20261031 ZJH 匹配各项都过
 }
