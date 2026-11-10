@@ -58,6 +58,7 @@ QString errText(AsmErr eErr) {
     case AsmErr::PickNotTaught: return QCoreApplication::translate("AsmTypes", "拾取没示教");         // 20261013 ZJH Q9c-T1 17
     case AsmErr::GripNotRecorded: return QCoreApplication::translate("AsmTypes", "没记抓取位");       // 20261013 ZJH Q9c 评审 A-I2 18
     case AsmErr::NoReference: return QCoreApplication::translate("AsmTypes", "没设基准");             // 20261026 ZJH P2-g1 19
+    case AsmErr::TemplateNotTrained: return QCoreApplication::translate("AsmTypes", "标定模板没训");  // 20261106 ZJH 现场简化 P4 20
     }
     return QString::number(static_cast<int>(eErr));   // 20261010 ZJH 越界整数：原样给数字
 }

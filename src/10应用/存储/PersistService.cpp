@@ -304,9 +304,11 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
         si = m_mapStations.value(rec.strStation);    // 20261031 ZJH 本工位的登记信息，没登记就是缺省值
         strRecipe = m_strRecipe;                     // 20261031 ZJH 方案名
         nAssembledK = m_nAssembledK;                 // 20261031 ZJH 装配时的在途上限
-        if (rec.pFrame) {  // 20261031 ZJH 有帧：按帧所属相机定
+        // 20261109 ZJH CPK 统计 P3：有帧、且帧是这个工位登记的相机来的（或工位没登记相机）才按帧定；对位工位的节拍帧（相机名「装配节拍」，
+        // 不是任何一台登记过的相机）按下面工位登记的相机定——它登记的是拍照位置用的相机（SolutionAssembler），有一台真相机就是 camera
+        if (rec.pFrame && (si.lstCameras.isEmpty() || si.lstCameras.contains(rec.pFrame->strCamera))) {
             bCamSim = m_setSimCameras.contains(rec.pFrame->strCamera);  // 20261031 ZJH 相机登记为模拟就算模拟
-        } else {           // 20261031 ZJH 没有帧（超时记录）
+        } else {           // 20261031 ZJH 没有帧（超时记录）；20261109 ZJH P3：或帧不是工位登记的相机来的（对位工位的节拍帧）
             // 20260927 ZJH 超时记录没有帧：按工位消费的相机定——全是模拟才算模拟
             bCamSim = !si.lstCameras.isEmpty();
             for (const QString& strCam : si.lstCameras) {  // 20261031 ZJH 逐台看工位消费的相机
@@ -404,6 +406,9 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
             row.items = rec.pDisplay->items;   // 20260927 ZJH 隐式共享的 O(1) 拷贝；DisplayPack 建好后只读，跨线程只读安全
             row.nodes = rec.pDisplay->nodes;   // 20261031 ZJH 各节点简况
         }
+        // 20261109 ZJH CPK 统计 P2：这一件随件落盘的数（对位结果键 + 选中的工具字段；工位线程上已抄好，隐式共享的 O(1) 拷贝）——
+        // 同一件的记录带着自己的数一起入写库队列，与 items 同一行落库
+        row.mapVals = rec.mapVals;
         // 20261021 ZJH HC13-P3（设计 R3-2）：漏检记录（硬触发丢帧）没有显示包——在「没通过的节点」一栏写明原因，
         // 库里 / 导出的 CSV 里看得出这一行 NG 不是检出来的，而是没检（与软触发超时那种无帧行区分开）
         if (rec.bMissed) {

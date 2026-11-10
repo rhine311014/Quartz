@@ -1,5 +1,6 @@
 // 20260919 ZJH 模型区体检：见 ModelHealth.h 头注
 #include "ModelHealth.h"
+#include "ModelBox.h"   // 20261109 ZJH R1：模型框两种存法（转过的框按旋转矩形量）
 
 #include <QtGlobal>
 #include <cmath>
@@ -38,8 +39,9 @@ ModelHealth checkModelRoi(const HalconCpp::HImage& hoImage, const QVariantMap& r
         out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "还没有工作图，量不了");  // 20261031 ZJH 说明量不了的原因
         return out;                  // 20261031 ZJH 返回无效结果
     }
-    const QLatin1String kR1("r1"), kC1("c1"), kR2("r2"), kC2("c2");  // 20261031 ZJH 框的四个角键名
-    if (!roi.contains(kR1) || !roi.contains(kC1) || !roi.contains(kR2) || !roi.contains(kC2)) {  // 20261031 ZJH 四个角缺任何一个：还没框
+    bool bComplete = false;                                           // 20261109 ZJH R1：两种存法有一种键齐
+    const abi::ModelBox box = abi::modelBoxOf(roi, &bComplete);       // 20261109 ZJH R1：模型框（老四键 / rect2 五键）
+    if (!bComplete) {  // 20261031 ZJH 四个角缺任何一个：还没框（20261109 ZJH R1：rect2 五键齐也算框过）
         out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "还没框模型区");       // 20261031 ZJH 说明还没框模型区
         return out;  // 20261031 ZJH 返回无效结果
     }
@@ -62,23 +64,33 @@ ModelHealth checkModelRoi(const HalconCpp::HImage& hoImage, const QVariantMap& r
         const double dSW = static_cast<double>(imgSmall.Width().L());                        // 20261031 ZJH 缩图后的宽
         const double dSH = static_cast<double>(imgSmall.Height().L());                       // 20261031 ZJH 缩图后的高
 
-        double dR1 = roi.value(kR1).toDouble() * dScale;  // 20261031 ZJH 框的上沿按同一比例缩
-        double dC1 = roi.value(kC1).toDouble() * dScale;  // 20261031 ZJH 框的左沿按同一比例缩
-        double dR2 = roi.value(kR2).toDouble() * dScale;  // 20261031 ZJH 框的下沿按同一比例缩
-        double dC2 = roi.value(kC2).toDouble() * dScale;  // 20261031 ZJH 框的右沿按同一比例缩
-        if (dR1 > dR2) std::swap(dR1, dR2);               // 20261031 ZJH 上下沿写反了就对调
-        if (dC1 > dC2) std::swap(dC1, dC2);               // 20261031 ZJH 左右沿写反了就对调
-        dR1 = qBound(0.0, dR1, dSH - 1.0);                // 20261031 ZJH 上沿钳进图内
-        dR2 = qBound(0.0, dR2, dSH - 1.0);                // 20261031 ZJH 下沿钳进图内
-        dC1 = qBound(0.0, dC1, dSW - 1.0);                // 20261031 ZJH 左沿钳进图内
-        dC2 = qBound(0.0, dC2, dSW - 1.0);                // 20261031 ZJH 右沿钳进图内
-        if (dR2 - dR1 < 2.0 || dC2 - dC1 < 2.0) {         // 20261031 ZJH 钳完后框不到 2 像素宽或高
-            out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "框太小了，量不出东西");  // 20261031 ZJH 说明框太小
-            return out;  // 20261031 ZJH 返回无效结果
-        }
-
         HalconCpp::HRegion regIn;  // 20261031 ZJH 框内区域
-        regIn.GenRectangle1(dR1, dC1, dR2, dC2);  // 20261031 ZJH 按缩后的四个角生成矩形
+        if (box.rotated()) {       // 20261109 ZJH R1：转过的框——中心与半长按同一比例缩、转角不变，生成旋转矩形后裁进图内
+            if (2.0 * box.dLen1 * dScale < 2.0 || 2.0 * box.dLen2 * dScale < 2.0) {   // 20261109 ZJH 缩后不到 2 像素宽或高（同下面轴向框的判据）
+                out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "框太小了，量不出东西");  // 20261109 ZJH 同一句
+                return out;        // 20261109 ZJH 返回无效结果
+            }
+            regIn.GenRectangle2(box.dRow * dScale, box.dCol * dScale, box.dPhi, box.dLen1 * dScale, box.dLen2 * dScale);   // 20261109 ZJH 缩图上的旋转框
+            HalconCpp::HRegion regImg;                                   // 20261109 ZJH 缩图整幅
+            regImg.GenRectangle1(0.0, 0.0, dSH - 1.0, dSW - 1.0);        // 20261109 ZJH 生成
+            regIn = regIn.Intersection(regImg);                          // 20261109 ZJH 裁进图内（同轴向框的钳位）
+        } else {                   // 20261109 ZJH 没转的框：照改前（四个数取自 ModelBox——老四键原样，转角 0 的五键 = 中心 ∓ 半长）
+            double dR1 = box.dR1 * dScale;  // 20261031 ZJH 框的上沿按同一比例缩
+            double dC1 = box.dC1 * dScale;  // 20261031 ZJH 框的左沿按同一比例缩
+            double dR2 = box.dR2 * dScale;  // 20261031 ZJH 框的下沿按同一比例缩
+            double dC2 = box.dC2 * dScale;  // 20261031 ZJH 框的右沿按同一比例缩
+            if (dR1 > dR2) std::swap(dR1, dR2);               // 20261031 ZJH 上下沿写反了就对调
+            if (dC1 > dC2) std::swap(dC1, dC2);               // 20261031 ZJH 左右沿写反了就对调
+            dR1 = qBound(0.0, dR1, dSH - 1.0);                // 20261031 ZJH 上沿钳进图内
+            dR2 = qBound(0.0, dR2, dSH - 1.0);                // 20261031 ZJH 下沿钳进图内
+            dC1 = qBound(0.0, dC1, dSW - 1.0);                // 20261031 ZJH 左沿钳进图内
+            dC2 = qBound(0.0, dC2, dSW - 1.0);                // 20261031 ZJH 右沿钳进图内
+            if (dR2 - dR1 < 2.0 || dC2 - dC1 < 2.0) {         // 20261031 ZJH 钳完后框不到 2 像素宽或高
+                out.strVerdict = QCoreApplication::translate("quartz::ui::ModelHealth", "框太小了，量不出东西");  // 20261031 ZJH 说明框太小
+                return out;  // 20261031 ZJH 返回无效结果
+            }
+            regIn.GenRectangle1(dR1, dC1, dR2, dC2);  // 20261031 ZJH 按缩后的四个角生成矩形
+        }
         // 20260919 ZJH 「区域外」取整幅减去框（大恒那一手的口径）。不取"框周围一圈"：
         // 一圈多宽是个要调的参数，而现场真正在问的是"这块有没有从整个画面里凸出来"
         HalconCpp::HRegion regFull;

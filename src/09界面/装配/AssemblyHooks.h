@@ -38,6 +38,10 @@ struct AsmStatusView {
     // 配方的资产前缀（AsmVarsStore::owner），界面改补偿 / 基准 / 清零 / 清槽时原样带回去，运行时核对（换过配方就拒）
     QString strVarsOwner;
     assembly::AsmCompletion last;      // 最近一次完成（nReqId == 0 = 开机后还没有动作）
+    // 20261106 ZJH 现场简化 P4：最近一次标定（跑完或被 PLC 门当场拒；nTsMs == 0 = 开机后没发过）与标定走位进度（调机页 ② 状态行）
+    assembly::AsmCompletion lastCalib;
+    int nCalibStep = 0;                // 走到第几步（0 = 还没走）
+    int nCalibPlanned = 0;             // 主走位一共几步（0 = 还没算出来）
     quint64 nTraceRev = 0;             // 工步追踪的改动计数（变了才重取追踪）
     assembly::AsmVarsData vars;        // 引擎变量快照（目标 / 对象 Mark、最近输出、残差）
     QStringList lstWarnings;           // 20261011 ZJH Q2a-T8 装配告警（读坏的引擎变量 / 标定、旧标定迁移等；Q1 M2：显示在动作条下）

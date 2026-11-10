@@ -33,10 +33,9 @@ AsmStepState markState(const AsmStepFacts& f) {
     return (f.nMarksTrained > 0 || bTrained) ? AsmStepState::Warn : AsmStepState::Todo;
 }
 
-// 20261103 ZJH ④ 闭环试对：这一回试跑全过；没试跑过时这一回成功算过一次也算
+// 20261103 ZJH ④ 闭环试对：这一回成功算过一次（20261106 ZJH 现场简化 P4：试跑撤了——PLC 发的「计算」/「全流程」/「拾取」成了就算）
 AsmStepState loopState(const AsmStepFacts& f) {
-    if (f.nTrialRuns > 0) return f.nTrialPassed >= f.nTrialRuns ? AsmStepState::Done : AsmStepState::Warn;   // 20261103 ZJH 试跑过：全过绿、有不过的黄
-    return f.bAlignOkSeen ? AsmStepState::Done : AsmStepState::Todo;   // 20261104 ZJH 没试跑：看这一回有没有成功算过
+    return f.bAlignOkSeen ? AsmStepState::Done : AsmStepState::Todo;   // 20261104 ZJH 看这一回有没有成功算过
 }
 
 // 20261103 ZJH ⑤ PLC 指令：触发不是手动、运动输出不是仿真才算接上了产线
@@ -85,8 +84,8 @@ QString asmStepHint(AsmStep eStep, const AsmStepFacts& f) {
     case AsmStep::Calib:                                    // 20261103 ZJH ② 标定
         if (e == AsmStepState::Done) return QCoreApplication::translate("AsmSteps", "已标 %1 项").arg(f.nCalibDone);   // 20261103 ZJH 都标完了
         if (f.nCalibCan <= 0) return QCoreApplication::translate("AsmSteps", "还没有能标的相机：先给相机加标定点或对象位置");   // 20261103 ZJH 一台都标不了
-        // 20261103 ZJH 标了几项、还差几项
-        return QCoreApplication::translate("AsmSteps", "已标 %1 / %2：先训好标定模板，再「全部开始」").arg(f.nCalibDone).arg(f.nCalibCan);
+        // 20261103 ZJH 标了几项、还差几项（20261106 ZJH 现场走查：「全部开始」P4 撤了，改说让 PLC 发标定）
+        return QCoreApplication::translate("AsmSteps", "已标 %1 / %2：先训好标定模板，再让 PLC 发标定（命令字 6）").arg(f.nCalibDone).arg(f.nCalibCan);
     case AsmStep::Mark:                                     // 20261103 ZJH ③ 产品 Mark
         if (f.nMarksTrained < 0) return QCoreApplication::translate("AsmSteps", "训没训看不到（没接上）");   // 20261103 ZJH 钩子没接上
         if (f.nMarksTrained < f.nMarks) {                   // 20261103 ZJH 还有没训的
@@ -101,13 +100,14 @@ QString asmStepHint(AsmStep eStep, const AsmStepFacts& f) {
         // 20261103 ZJH 做完：一个都不用训时说清楚
         return f.nMarks > 0 ? QCoreApplication::translate("AsmSteps", "%1 个 Mark 都训好了").arg(f.nMarks) : QCoreApplication::translate("AsmSteps", "没有要训的 Mark");
     case AsmStep::Loop:                                     // 20261103 ZJH ④ 闭环试对
-        if (f.nTrialRuns > 0 && f.nTrialPassed < f.nTrialRuns) {   // 20261103 ZJH 有不过的
-            return QCoreApplication::translate("AsmSteps", "试跑 %1 次过了 %2 次：%3").arg(f.nTrialRuns).arg(f.nTrialPassed).arg(f.strTrialFail);
+        if (f.bAlignOkSeen) return QCoreApplication::translate("AsmSteps", "这一回成功算过");   // 20261104 ZJH 这一回算成过一次
+        // 20261106 ZJH 现场走查：PLC 发过、没算成——说最近那次的错误码与原因（原来照旧说「让 PLC 发一次」，像是 PLC 没发）
+        if (!f.strAlignNg.isEmpty()) {
+            return QCoreApplication::translate("AsmSteps", "PLC 发过了没成（%1）：看右栏「最近一次」哪一步红，改好再让 PLC 发").arg(f.strAlignNg);
         }
-        if (f.nTrialRuns > 0) return QCoreApplication::translate("AsmSteps", "试跑 %1 次都过了").arg(f.nTrialRuns);   // 20261103 ZJH 全过
-        if (f.bAlignOkSeen) return QCoreApplication::translate("AsmSteps", "这一回成功算过");   // 20261104 ZJH 没试跑，但这一回算成过一次
-        // 20261103 ZJH 没做：按有没有核心段说怎么试
-        return f.bHasCore ? QCoreApplication::translate("AsmSteps", "还没试对：点「试跑」（拍目标 → 拍对象 → 计算，不动平台）") : QCoreApplication::translate("AsmSteps", "还没试拾取：先示教，再点「试跑」");
+        // 20261103 ZJH 没做：按有没有核心段说怎么试（20261106 ZJH 现场简化 P4：试跑撤了，让 PLC 发）
+        return f.bHasCore ? QCoreApplication::translate("AsmSteps", "还没试对：让 PLC 发一次「计算」（命令字 3）或「全流程」（5），算成了就打勾")
+                          : QCoreApplication::translate("AsmSteps", "还没试拾取：先示教，再点「拾取」或让 PLC 发「拾取」（命令字 8）");
     case AsmStep::Plc:                                      // 20261103 ZJH ⑤ PLC 指令
         // 20261103 ZJH 两样都说出来，没接的指出来
         if (e == AsmStepState::Done) return QCoreApplication::translate("AsmSteps", "触发：%1 · 运动：%2").arg(f.strTriggerText, f.strMotionText);
@@ -125,6 +125,23 @@ QString asmStepHint(AsmStep eStep, const AsmStepFacts& f) {
     case AsmStep::Count: break;   // 20261103 ZJH 哨兵
     }
     return QString();   // 20261103 ZJH 不认识的步号
+}
+
+// 20261106 ZJH 现场走查：② 就绪时等谁发标定（见头文件）
+QString asmCalibWaitText(const assembly::AssemblyDef& def) {
+    if (def.plc.bEnabled) return QCoreApplication::translate("AsmSteps", "等 PLC 发标定（命令字 6）");        // 20261106 ZJH PLC 命令字
+    if (def.robotReq.bEnabled) return QCoreApplication::translate("AsmSteps", "等机器人请求发标定");          // 20261106 ZJH 机器人请求
+    if (def.io.bEnabled) return QCoreApplication::translate("AsmSteps", "等数字 I/O 发标定");                 // 20261106 ZJH 数字 I/O
+    // 20261106 ZJH 手动：命令字进不来——阶段板上点（接 PLC 后在 ⑤ 改触发来源）
+    return QCoreApplication::translate("AsmSteps", "触发来源是手动——到「⑥ 运行」在阶段板上点「标定」（接 PLC 后在「⑤ PLC 指令」选 PLC，由 PLC 发命令字 6）");
+}
+
+// 20261106 ZJH 现场走查：有外部触发、运动却是仿真时的提醒（见头文件）
+QString asmCalibSimMotionWarn(const assembly::AssemblyDef& def) {
+    const bool bExternal = def.plc.bEnabled || def.robotReq.bEnabled || def.io.bEnabled;   // 20261106 ZJH 有外部触发
+    const bool bSim = def.motion.eKind == assembly::AsmMotionKind::Sim || def.motion.eKind == assembly::AsmMotionKind::None;   // 20261106 ZJH 运动是仿真（「无」按仿真）
+    if (!bExternal || !bSim) return QString();   // 20261106 ZJH 手动触发（演示）或接了真运动：不用提醒
+    return QCoreApplication::translate("AsmSteps", "但运动输出是仿真：标定走位不会动真平台——真机先在「⑤ PLC 指令」选运动输出");
 }
 
 // 20261103 ZJH 步骤签上的字

@@ -15,6 +15,7 @@
 
 #include <QHash>
 #include <QPointer>
+#include <functional>   // 20261106 ZJH 现场简化 P1a：工作台工位的查询函数
 #include <QString>
 #include <QVector>   // 20261104 ZJH P3b：建模参数一行摆进去的部件（「高级」开合）
 #include <QWidget>
@@ -61,6 +62,12 @@ public:
     // 工作台上就地做——藏左栏清单（工具流程就在左边）；页顶一行：「模板 · 工具」、这个工具挂了几份时的下拉、增删模板、「工具面板」；
     // 选中时先看工位钉住的调机图。关掉回到整页的样子
     void setEmbedded(bool bOn);
+    // 20261106 ZJH 现场简化 P1a：宿主给一个「工作台上此刻选的是哪个工位」的查询（就地做时是编辑区的工位，其余交空）。
+    // 点「训练」时选中条目不在这个工位上就拒训并说原因——换了工位模板页没跟上时，不至于把上一个工位的模板改掉
+    void setContextStationFn(std::function<QString()> fn) { m_fnContextStation = std::move(fn); }
+    QString hintShown() const;   // 20261106 ZJH 用例读：提示行此刻的字
+    // 20261106 ZJH 现场简化 P3：按位置切换（位置条 + 训好跳下一个）开不开。六步页从卡片打开时关（卡片本身就是位置导航，跳了卡还框着原来那张）
+    void setPositionNavEnabled(bool bOn);
     bool embedded() const { return m_bEmbedded; }   // 20261103 ZJH 此刻是不是就地做
     // 20261103 ZJH 整页做（向导、工作台上就地不了的位置工位 Mark）时页顶的返回按钮：空 = 不露
     void setBackButton(const QString& strText);
@@ -141,6 +148,9 @@ signals:
     void workspaceRequested();  // 20261103 ZJH U4 就地做时点了「工具面板」（宿主把那一格换回这个工具的工作区）
     void backRequested();       // 20261103 ZJH 整页做时点了返回（宿主回到来的那一页）
     void sideRebuilt();         // 20261104 ZJH P3b 右栏整份重建过（换了条目 / 结构变了；宿主据此重给参数面板跳过的键）
+    // 20261106 ZJH 现场简化 P3：位置条上点了另一个位置 / 训练通过后跳到下一个没训好的——请宿主换过去（就地做时编辑区也要跟着换，
+    // 宿主统一走打开模板页那条路；没接宿主时页面自己选中）
+    void positionPicked(const QString& strStation, const QString& strNode);
 
 protected:
     void hideEvent(QHideEvent* pEvent) override;   // 20261021 ZJH Q16b 评审 A-9 / B-6：离页收取样
@@ -160,6 +170,8 @@ private:
     // 20261104 ZJH P3b：右栏网格第一列的参数名——定宽、不折行、放不下省略，悬停是全名（与整页右栏的参数行同一个宽：编辑器一列对齐）
     QLabel* nameLabel(const QString& strText, const QString& strKey, const QString& strTip);
     void applyDrawCardChrome();   // 20261104 ZJH P3b：「画模板」卡的标题与描边按就地做露 / 藏（整页照旧）
+    void syncPosStrip();          // 20261106 ZJH 现场简化 P3：位置条按选中条目的组摆（条目集合变了才重建按钮，否则只改选中与状态字）
+    void pickPosition(const QString& strKey);   // 20261106 ZJH 现场简化 P3：换到组里这一条（接了宿主发 positionPicked，没接自己选中）
     void syncSideWidth();         // 20261104 ZJH P5-6：右栏在本页时最窄 = 内容最窄 + 竖滚动条（参数行不折行，内容被裁 / 横着滚走）
     void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
     void syncEmbedRow();         // 20261103 ZJH U4：页顶那一行按选中条目刷新（标题、几份模板的下拉；签名不变不重灌）
@@ -186,7 +198,7 @@ private:
     QString roiShapeOf() const;  // 选中条目的模型框形状（rect1 / rect2）
     void onRoiEdited(const QVariantMap& roi);                 // 20261031 ZJH 视图交回一笔图形（20261104 ZJH P5-6：涂抹时 = 画笔一笔或最近一笔手柄的终值）
     // 20261021 ZJH Q16b-P3 取样（设计 §3、取舍 B-b）：匹配条目、模型框工具下，鼠标停在件上看模型框建议，单击 = 手拖了一个草稿框（训练仍由用户点）
-    bool touchable() const;                                   // 此刻能不能取样（匹配条目、模型框工具、rect1 的 modelRoi、有图、不忙）
+    bool touchable() const;                                   // 此刻能不能取样（匹配条目、模型框工具、rect1 的 modelRoi、有图、不忙；20261109 ZJH R1：rect2 也可）
     void startTouch();                                        // 开取样（先收模型框手柄：视图的取样与 ROI 编辑互斥）
     void endTouch();                                          // 退取样（预览清掉、按钮弹起、Esc 还回去）
     vision::touch::TouchProposal touchProposeAt(double dRow, double dCol) const;   // 在这条条目的图上按光标算建议（拾取半径按缩放）
@@ -221,12 +233,22 @@ private:
     QPushButton*  m_pBtnMask = nullptr;    // 20261031 ZJH 「掩模」工具按钮
     QPushButton*  m_pBtnClutter = nullptr;  // 20261011 ZJH Q2c-T10 负区域（只有形状匹配有）
     QPushButton*  m_pBtnOrigin = nullptr;  // 20261031 ZJH 「原点」工具按钮
+    QPushButton*  m_pBtnSearch = nullptr;       // 20261106 ZJH 现场简化 P1c：「搜索框」工具按钮
+    QPushButton*  m_pBtnOriginCenter = nullptr; // 20261106 ZJH 现场简化 P2：「放到图形中心」（定位点工具下露）
+    QWidget*      m_pPosStrip = nullptr;        // 20261106 ZJH 现场简化 P3：位置条（同一装配工位的全部位置一排）
+    QStringList   m_lstPosKeys;                 // 20261106 ZJH 位置条此刻摆的条目键（变了才重建按钮）
+    QVector<QPushButton*> m_vecPosBtns;         // 20261106 ZJH 位置条的按钮（与 m_lstPosKeys 一一对应）
+    bool          m_bPosNav = true;             // 20261106 ZJH 按位置切换开着（六步页从卡片打开时关）
+    QPushButton*  m_pBtnSearchClear = nullptr;  // 20261106 ZJH 现场简化 P1c：「整幅图」（清掉搜索框）
     QPushButton*  m_pBtnErase = nullptr;   // 20261026 ZJH P2-t5：擦边（点模型轮廓去掉那一段）
     QPushButton*  m_pBtnRedraw = nullptr;  // 重新框（拖一个新框）
     QPushButton*  m_pBtnTouch = nullptr;   // 20261021 ZJH Q16b-P3「取样」开关（匹配条目才可点）
     QComboBox*    m_pLocRoi = nullptr;     // 20261105 ZJH P6-2 几何定位改哪个搜索框（找顶点两个框；单框不露）
     QLabel*       m_pDrawTitle = nullptr;  // 20261105 ZJH P6-2 画模板卡的标题（几何定位写「调定位」）
     QLabel*       m_pDrawHint = nullptr;   // 20261105 ZJH P6-2 画模板卡的一句说明
+    void          refreshCharts();         // 20261110 ZJH 大图下面的卡尺波形 / 幅值曲线按这一轮评估摆（没有数据收起）
+    bool          m_bTestViewShown = false;   // 20261110 ZJH 页面此刻是不是按测试显示摆的（控制器的 testView 变了就重摆）
+    quint64       m_nRoiHungBase = 0;      // 20261110 ZJH Mark 工具链走查：手柄挂上时几何定位基准的换代号（基准换了要按新基准重挂）
     QString       m_strRoiHung;            // 20261105 ZJH P6-2 手柄此刻挂在几何定位的哪个框上（换框要重挂；不是几何定位为空）
     QShortcut*    m_pTouchEsc = nullptr;   // 20261021 ZJH 取样时 Esc 退出（平时关着，不抢别处的 Esc）
     bool          m_bTouch = false;        // 20261021 ZJH 取样开着
@@ -239,6 +261,8 @@ private:
     QPushButton*  m_pBtnPrevImage = nullptr;   // 20261101 ZJH P1-2：「上一张」（图来自某个文件才可点）
     QPushButton*  m_pBtnNextImage = nullptr;   // 20261101 ZJH P1-2：「下一张」（同上）
     QPushButton*  m_pBtnTrain = nullptr;   // 20261031 ZJH 「训练」（精简态叫「用当前帧重训」）
+    QPushButton*  m_pBtnTest = nullptr;    // 20261106 ZJH 现场简化 P4「测试」：现拍一张、线上那份找一次
+    QString       m_strHintKey;            // 20261106 ZJH 现场简化 P6：提示行那句是哪一条的（换了条目就清）
     QPushButton*  m_pBtnDiscard = nullptr;     // 20261031 ZJH 「放弃改动」：丢掉这一条的草稿
     QPushButton*  m_pBtnStop = nullptr;        // 20261031 ZJH 「停止」：忙时才露，停掉这次训练
     ElidedChip*   m_pImageCaption = nullptr;   // 看的是哪张图（训练图 vN / 当前帧 / 最近一张 NG 图；会让路，不撑宽中栏）
@@ -247,6 +271,7 @@ private:
     bool          m_bRefContoursShown = false;   // 20261026 ZJH P2-t2：画着红色参考轮廓
     QLabel*       m_pStatus = nullptr;     // 状态行
     QLabel*       m_pHint = nullptr;       // 提示（控制器的 message）
+    std::function<QString()> m_fnContextStation;   // 20261106 ZJH 现场简化 P1a：工作台此刻的工位（空 = 不限），训练前比对
     QProgressBar* m_pProgress = nullptr;   // 回测进度
     // 右栏
     QScrollArea*  m_pSideScroll = nullptr;

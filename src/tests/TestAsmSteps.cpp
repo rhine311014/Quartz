@@ -25,8 +25,7 @@ AsmStepFacts full() {
     f.nCalibDone = 2;
     f.nMarks = 4;
     f.nMarksTrained = 4;
-    f.nTrialRuns = 3;
-    f.nTrialPassed = 3;
+    f.bAlignOkSeen = true;   // 20261106 ZJH 现场简化 P4：试跑撤了，④ 看这一回成功算过
     f.strTriggerId = QStringLiteral("plc");
     f.strMotionId = QStringLiteral("plc");
     f.strTriggerText = QStringLiteral("PLC 命令字");
@@ -93,6 +92,9 @@ TEST_CASE("AsmSteps: calibration is done only when every calibratable row is") {
     f.nCalibDone = 1;
     CHECK(asmStepState(AsmStep::Calib, f) == AsmStepState::Warn);
     CHECK(asmStepHint(AsmStep::Calib, f).contains(QStringLiteral("1 / 2")));
+    // 20261106 ZJH 现场走查：「全部开始」P4 撤了——提示改说让 PLC 发标定
+    CHECK(asmStepHint(AsmStep::Calib, f).contains(QStringLiteral("命令字 6")));
+    CHECK_FALSE(asmStepHint(AsmStep::Calib, f).contains(QStringLiteral("全部开始")));
     f.nCalibDone = 0;
     CHECK(asmStepState(AsmStep::Calib, f) == AsmStepState::Todo);
     CHECK(asmNextStep(f) == AsmStep::Calib);
@@ -126,22 +128,52 @@ TEST_CASE("AsmSteps: marks need training and references, unknown never ticks") {
     CHECK(asmStepHint(AsmStep::Mark, f).contains(QStringLiteral("没有要训的")));
 }
 
-TEST_CASE("AsmSteps: loop follows the trial, or an alignment seen this run when not tried") {
+// 20261106 ZJH 现场简化 P4（用户 11-06「试跑也撤掉」）：④ 只看这一回成功算过没有；没算过时说让 PLC 发「计算」（只拾取：示教后「拾取」）
+TEST_CASE("AsmSteps: loop is done once an alignment was computed this run; otherwise it says to let the PLC send compute") {
     AsmStepFacts f = full();
-    f.nTrialPassed = 2;
-    f.strTrialFail = QStringLiteral("「计算」：超限");
-    CHECK(asmStepState(AsmStep::Loop, f) == AsmStepState::Warn);
-    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("超限")));
-    f.nTrialRuns = 0;
-    f.nTrialPassed = 0;
+    f.bAlignOkSeen = false;
     CHECK(asmStepState(AsmStep::Loop, f) == AsmStepState::Todo);
-    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("试跑")));
+    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("命令字 3")));
+    CHECK_FALSE(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("试跑")));
+    // 20261106 ZJH 现场走查：PLC 发过、没算成——说最近那次的错误码与原因，不再说「让 PLC 发一次」；不打勾
+    f.strAlignNg = QStringLiteral("错误码 11 复检超差：残差超出容差");
+    CHECK(asmStepState(AsmStep::Loop, f) == AsmStepState::Todo);
+    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("错误码 11")));
+    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("最近一次")));
+    CHECK_FALSE(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("命令字 3")));
     f.bAlignOkSeen = true;
     CHECK(asmStepState(AsmStep::Loop, f) == AsmStepState::Done);
-    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("成功算过")));
+    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("成功算过")));   // 20261106 ZJH 成功算过之后不看没成的那次（strAlignNg 还留着）
+    f.strAlignNg.clear();
     f.bAlignOkSeen = false;
     f.bHasCore = false;
     CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("示教")));
+    CHECK(asmStepHint(AsmStep::Loop, f).contains(QStringLiteral("拾取")));
+}
+
+// 20261106 ZJH 现场走查（加工位缺省触发是手动，② 却说「等 PLC 发标定」；对位2 触发改了 PLC、运动还是仿真）：
+// ② 就绪时等谁发按触发来源说；有外部触发、运动却是仿真才提醒（手动 + 仿真是演示方案，不提醒）
+TEST_CASE("AsmSteps: the calibration wait text follows the trigger source; simulated motion is warned only with an external trigger") {
+    qa::AssemblyDef d;   // 缺省：手动触发、运动「无」（按仿真）
+    CHECK(asmCalibWaitText(d).contains(QStringLiteral("阶段板")));
+    CHECK(asmCalibWaitText(d).contains(QStringLiteral("「标定」")));
+    CHECK(asmCalibSimMotionWarn(d).isEmpty());
+    d.plc.bEnabled = true;
+    CHECK(asmCalibWaitText(d) == QStringLiteral("等 PLC 发标定（命令字 6）"));
+    CHECK(asmCalibSimMotionWarn(d).contains(QStringLiteral("仿真")));
+    d.motion.eKind = qa::AsmMotionKind::Sim;
+    CHECK_FALSE(asmCalibSimMotionWarn(d).isEmpty());
+    d.motion.eKind = qa::AsmMotionKind::Plc;   // 接了真运动：不提醒
+    CHECK(asmCalibSimMotionWarn(d).isEmpty());
+    d.motion.eKind = qa::AsmMotionKind::None;
+    d.plc.bEnabled = false;
+    d.robotReq.bEnabled = true;
+    CHECK(asmCalibWaitText(d).contains(QStringLiteral("机器人请求")));
+    CHECK_FALSE(asmCalibSimMotionWarn(d).isEmpty());
+    d.robotReq.bEnabled = false;
+    d.io.bEnabled = true;
+    CHECK(asmCalibWaitText(d).contains(QStringLiteral("数字 I/O")));
+    CHECK_FALSE(asmCalibSimMotionWarn(d).isEmpty());
 }
 
 TEST_CASE("AsmSteps: plc is done only with a real trigger and a real motion output") {

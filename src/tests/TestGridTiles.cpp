@@ -369,3 +369,39 @@ TEST_CASE("P2-g3 production grid: a position's look-at names the mark in its fra
     REQUIRE(vec.size() == 1);
     CHECK(vec.at(0).mapFrameTitle.value(p.strStation) == QStringLiteral("装配A · 相机1 · 上料1（目标+对象 1 · 看 左上角） · 软"));
 }
+
+// 20261106 ZJH 现场简化 P3（用户 11-06：双位置运行时只有一个位置在显示抓取结果）：合格格把同一台相机别的位置在窗口内到的结果一起画、各带位置名，
+// 这一帧自己的压在最上；过期的不画；这一条没带显示包照旧
+TEST_CASE("FieldSimplify P3 merged tile: the other positions' fresh overlays are drawn with the own ones under their position names; stale ones are dropped") {
+    const auto fnPack = [](double dCol, double dRow) {
+        auto p = std::make_shared<vision::DisplayPack>();
+        abi::OverlayItem it;
+        it.kind = abi::OverlayKind::Polyline;
+        it.pts = {QPointF(dCol, dRow), QPointF(dCol + 10.0, dRow + 10.0)};
+        p->overlays = {it};
+        p->bOk = true;
+        return std::shared_ptr<const vision::DisplayPack>(p);
+    };
+    const auto pT1 = fnPack(100.0, 200.0);
+    const auto pT2 = fnPack(500.0, 210.0);
+    const QString strT1 = QStringLiteral("装配1") + QChar(0x00B7) + QStringLiteral("目标1");
+    const QString strT2 = QStringLiteral("装配1") + QChar(0x00B7) + QStringLiteral("目标2");
+    const QVector<QPair<QString, TileShot>> vecOthers{{strT1, TileShot{pT1, 1000}}, {strT2, TileShot{pT2, 900}}};
+    const auto pOut = mergeTileShots(strT2, pT2, vecOthers, 1500, 3000);
+    REQUIRE(pOut);
+    REQUIRE(pOut->overlays.size() == 4);   // 20261106 ZJH 两行位置名 + 两条图元（自己那条旧的不重复画）
+    QStringList lstNames;
+    for (const abi::OverlayItem& it : pOut->overlays) {
+        if (it.kind == abi::OverlayKind::Text) lstNames << it.strText;
+    }
+    CHECK(lstNames == QStringList{QStringLiteral("目标1"), QStringLiteral("目标2")});
+    CHECK(pOut->overlays.last().pts.first().x() == doctest::Approx(500.0));   // 20261106 ZJH 自己的在最后（压在最上）
+    CHECK(pOut->bOk);
+    // 20261106 ZJH 目标1 那份过了 3 s：不画
+    const auto pStale = mergeTileShots(strT2, pT2, vecOthers, 5000, 3000);
+    REQUIRE(pStale);
+    CHECK(pStale->overlays.size() == 2);
+    CHECK(mergeTileShots(strT2, nullptr, vecOthers, 1500, 3000) == nullptr);
+    CHECK(positionNameOf(strT1) == QStringLiteral("目标1"));
+    CHECK(positionNameOf(QStringLiteral("检测1")) == QStringLiteral("检测1"));
+}

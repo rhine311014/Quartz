@@ -9,6 +9,8 @@
 #include "TowerLight.h"   // 20261018 ZJH Q13e 评审 B-I4：塔灯的线（IO 线占用核对）
 #include <QCoreApplication>
 #include <QHash>        // 20261012 ZJH Q9a 评审 A-I2：文本通道 → 占用方
+#include <QRegularExpression>   // 20261107 ZJH S1 认缺省位置名（重排时缺省名跟着用途换）
+#include <QSet>         // 20261107 ZJH S1 重排：已占的位置名 / 位置工位名、用到的相机
 
 namespace quartz::assembly {
 
@@ -36,8 +38,9 @@ QString laterText(const QString& strWhat, const QString& strStage) {
 }
 
 // 20261011 ZJH 没有通信通道时 PLC 类选项的原因（通道只能在方案的通信段里配，界面上没有入口——照实说）
+// 20261107 ZJH 用户 11-07「这里改不了」：⑤ 页两个下拉末尾有了「新建 PLC 通道…」——原因改成指那里（不再叫人去改方案文件）
 QString noChannelText() {
-    return QCoreApplication::translate("AsmCreate", "方案里还没有通信通道：先在方案的通信段（comm）里配一个 PLC 通道");  // 20261031 ZJH 返回原因文字
+    return QCoreApplication::translate("AsmCreate", "方案里还没有 PLC 通道：选下拉末尾的「新建 PLC 通道…」建一条");  // 20261107 ZJH 返回原因文字
 }
 
 // 20261012 ZJH Q9a-T3 没有文本通道时「机械手」运动输出的原因（同上：通道只能在方案的通信段里配）
@@ -239,6 +242,356 @@ bool sameStage(const align::StageParam& a, const align::StageParam& b) {
     return true;  // 20261031 ZJH 全部相同
 }
 
+// ============================================================================
+// 20261107 ZJH S1 对位方式（见头文件）
+// ============================================================================
+
+namespace {
+
+// 20261107 ZJH 这种方式每个 Mark 占几行：对基准 1 行（目标+对象），另两种 2 行（目标 + 对象）；自定义 0（不生成）
+int alignRowsPerMark(AsmAlignMode eMode) {
+    switch (eMode) {                   // 20261107 ZJH 按方式
+    case AsmAlignMode::Reference:      // 20261107 ZJH 对基准：一行目标+对象
+        return 1;
+    case AsmAlignMode::Fixture:        // 20261107 ZJH 对治具：目标 + 对象
+    case AsmAlignMode::Other:          // 20261107 ZJH 对另一件：目标 + 对象
+        return 2;
+    case AsmAlignMode::Custom:         // 20261107 ZJH 自定义：只认不生成
+        break;
+    }
+    return 0;   // 20261107 ZJH 不生成
+}
+
+// 20261107 ZJH 是不是对位的点上的行（目标 / 对象 / 目标+对象；标定点、料不算）
+bool isAlignRow(const AsmPosition& p) {
+    return p.eRole == AsmRole::Target || p.eRole == AsmRole::Object || p.eRole == AsmRole::TargetRef;   // 20261107 ZJH 三种用途之一
+}
+
+// 20261107 ZJH 位置名是不是缺省的样子（目标N / 对象N / 标定点k / 料k / 上料k / 位置k；同向导 defaultNameAfterRole：缺省的才跟着用途换，起过的名字不动）
+bool isDefaultPositionName(const QString& strName) {
+    static const QRegularExpression s_reDefault(QStringLiteral("^(目标|对象|标定点|料|上料|位置)\\d+$"));   // i18n: skip（位置名是数据）
+    return s_reDefault.match(strName).hasMatch();   // 20261107 ZJH 整个名字对得上才算
+}
+
+}   // namespace
+
+// 20261107 ZJH 对位方式的选项目录：三种都能选（自定义只认不选，不在目录里）
+QVector<AsmChoice> asmAlignModeChoices() {
+    return {
+        choice(QStringLiteral("ref"), asmAlignModeText(AsmAlignMode::Reference), true, QString()),       // 20261107 ZJH 对基准
+        choice(QStringLiteral("fixture"), asmAlignModeText(AsmAlignMode::Fixture), true, QString()),     // 20261107 ZJH 对治具上的固定 Mark
+        choice(QStringLiteral("other"), asmAlignModeText(AsmAlignMode::Other), true, QString()),         // 20261107 ZJH 对另一件
+    };
+}
+
+// 20261107 ZJH 对位方式的显示名
+QString asmAlignModeText(AsmAlignMode eMode) {
+    switch (eMode) {                   // 20261107 ZJH 按方式
+    case AsmAlignMode::Reference: return QCoreApplication::translate("AsmCreate", "对基准");                 // 20261107 ZJH 产品 Mark 对设好的位置
+    case AsmAlignMode::Fixture: return QCoreApplication::translate("AsmCreate", "对治具上的固定 Mark");     // 20261107 ZJH 产品对治具上的固定 Mark
+    case AsmAlignMode::Other: return QCoreApplication::translate("AsmCreate", "对另一件");                  // 20261107 ZJH 产品对到另一件上
+    case AsmAlignMode::Custom: break;  // 20261107 ZJH 自定义写在下面
+    }
+    return QCoreApplication::translate("AsmCreate", "自定义");   // 20261107 ZJH 认不出的表
+}
+
+// 20261107 ZJH 对位方式的悬停说明：各自生成什么；三种方式都补一句「一张图里几个 Mark 各框各的搜索区」（几个一模一样的 Mark 整图搜只会随机报一个）
+QString asmAlignModeTip(AsmAlignMode eMode) {
+    QString str;   // 20261107 ZJH 前半句：这种方式生成什么
+    switch (eMode) {   // 20261107 ZJH 按方式
+    case AsmAlignMode::Reference:   // 20261107 ZJH 对基准
+        str = QCoreApplication::translate("AsmCreate", "产品上的 Mark 对到事先设好的图像位置（没有实物目标 Mark，基准在「③ 产品 Mark」里设）：每个 Mark 一行「目标+对象」、一次拍完，相机只许固定安装；1 个 Mark 就是原来的上料定位");
+        break;
+    case AsmAlignMode::Fixture:     // 20261107 ZJH 对治具上的固定 Mark
+        str = QCoreApplication::translate("AsmCreate", "产品上的 Mark 对到治具 / 机台上的固定 Mark：每个 Mark 一行目标 + 一行对象，目标拍一次留着（换件不重拍），对象每件都拍");
+        break;
+    case AsmAlignMode::Other:       // 20261107 ZJH 对另一件
+        str = QCoreApplication::translate("AsmCreate", "产品对到另一件工件上（两件都会换）：每个 Mark 一行目标 + 一行对象，目标、对象每件都拍");
+        break;
+    case AsmAlignMode::Custom:      // 20261107 ZJH 自定义：说清怎么来的、选了会怎样
+        return QCoreApplication::translate("AsmCreate", "位置表是逐行手改的，不是三种对位方式之一：用途、点号照旧在表里改；选一种方式会按它重排位置表");
+    }
+    // 20261107 ZJH 后半句（主控 11-07：一张图里几个一模一样的 Mark 整图搜每次只报一个而且随机）
+    return str + QCoreApplication::translate("AsmCreate", "。一台相机看几个 Mark 时，每个 Mark 在模板里框自己的搜索区（几个一模一样的 Mark 整图搜只会随机报其中一个）");
+}
+
+// 20261107 ZJH 对位方式的选项键
+QString asmAlignModeKey(AsmAlignMode eMode) {
+    switch (eMode) {   // 20261107 ZJH 按方式
+    case AsmAlignMode::Reference: return QStringLiteral("ref");       // 20261107 ZJH 对基准
+    case AsmAlignMode::Fixture: return QStringLiteral("fixture");     // 20261107 ZJH 对治具
+    case AsmAlignMode::Other: return QStringLiteral("other");         // 20261107 ZJH 对另一件
+    case AsmAlignMode::Custom: break;                                 // 20261107 ZJH 自定义写在下面
+    }
+    return QStringLiteral("custom");   // 20261107 ZJH 自定义
+}
+
+// 20261107 ZJH 选项键 → 对位方式（认不得交回假、不写输出）
+bool asmAlignModeFromKey(const QString& strKey, AsmAlignMode* pOut) {
+    for (const AsmAlignMode e : {AsmAlignMode::Reference, AsmAlignMode::Fixture, AsmAlignMode::Other, AsmAlignMode::Custom}) {   // 20261107 ZJH 四种逐个比
+        if (asmAlignModeKey(e) != strKey) continue;   // 20261107 ZJH 不是这种
+        if (pOut) *pOut = e;                          // 20261107 ZJH 认出来了
+        return true;
+    }
+    return false;   // 20261107 ZJH 认不得
+}
+
+// 20261107 ZJH 这种方式最多几个 Mark：点数上限与「每个 Mark 的行数 × N ≤ 位置上限」取小
+int asmAlignMaxMarks(AsmAlignMode eMode) {
+    const int nRows = alignRowsPerMark(eMode);                     // 20261107 ZJH 每个 Mark 占几行
+    if (nRows <= 0) return 0;                                       // 20261107 ZJH 自定义：不生成
+    return std::min(kAsmMaxPoints, kAsmMaxPositions / nRows);       // 20261107 ZJH 两个上限取小
+}
+
+// 20261107 ZJH 方式与 Mark 数合不合规矩（空 = 合）
+QString asmAlignMarksProblem(AsmAlignMode eMode, int nMarks) {
+    const int nMax = asmAlignMaxMarks(eMode);   // 20261107 ZJH 这种方式的上限
+    if (nMax <= 0) return QCoreApplication::translate("AsmCreate", "对位方式要选一种：对基准 / 对治具上的固定 Mark / 对另一件");   // 20261107 ZJH 自定义不生成
+    if (nMarks < 1 || nMarks > nMax) {          // 20261107 ZJH 越界：说上限与现在的数（一次多参替换：方式名里不会被当成 %n 再换）
+        return QCoreApplication::translate("AsmCreate", "%1的 Mark 数要在 1–%2（现在 %3）").arg(asmAlignModeText(eMode), QString::number(nMax), QString::number(nMarks));
+    }
+    return QString();   // 20261107 ZJH 合规矩
+}
+
+// 20261107 ZJH 按方式 + Mark 数 + 相机表生成位置表（见头文件）
+bool asmAlignPositions(AsmAlignMode eMode, int nMarks, const QStringList& lstCameras, QVector<AsmPosition>* pOut, QString* pErr) {
+    if (const QString strWhy = asmAlignMarksProblem(eMode, nMarks); !strWhy.isEmpty()) return fail(pErr, strWhy);   // 20261107 ZJH 方式 / N 不合规矩
+    if (lstCameras.isEmpty()) return fail(pErr, QCoreApplication::translate("AsmCreate", "没有相机：先给这个对位工位选相机"));   // 20261107 ZJH 没相机没法分
+    QVector<AsmPosition> vec;                    // 20261107 ZJH 结果
+    for (int k = 1; k <= nMarks; ++k) {          // 20261107 ZJH 第 k 个 Mark = 点 k（1 起，边界为 Mark 数）
+        const QString strCam = lstCameras.at((k - 1) % lstCameras.size());   // 20261107 ZJH 点按相机表轮流分（单相机 = 全在它上面）
+        if (eMode == AsmAlignMode::Reference) {  // 20261107 ZJH 对基准：一行目标+对象（同原来的上料定位）
+            AsmPosition r;                       // 20261107 ZJH 这一行
+            r.strName = QStringLiteral("上料%1").arg(k);   // i18n: skip（位置名是数据：位置工位名由它派生，沿用全仓「上料k」的叫法）
+            r.strCamera = strCam;                // 20261107 ZJH 这个点的相机
+            r.eRole = AsmRole::TargetRef;        // 20261107 ZJH 目标是设好的基准
+            r.nPoint = k;                        // 20261107 ZJH 自己成一个点
+            r.eMount = AsmMount::Fixed;          // 20261107 ZJH 目标+对象只许固定安装
+            vec << r;                            // 20261107 ZJH 收下
+            continue;                            // 20261107 ZJH 下一个 Mark
+        }
+        AsmPosition t;                           // 20261107 ZJH 目标行
+        t.strName = QStringLiteral("目标%1").arg(k);   // i18n: skip（位置名是数据）
+        t.strCamera = strCam;                    // 20261107 ZJH 这个点的相机
+        t.eRole = AsmRole::Target;               // 20261107 ZJH 目标
+        t.nPoint = k;                            // 20261107 ZJH 点 k
+        t.bTargetEvery = eMode == AsmAlignMode::Other;   // 20261107 ZJH 对另一件：目标每次拍；对治具：拍一次留着
+        AsmPosition o = t;                       // 20261107 ZJH 对象行（同一台相机、同一个点）
+        o.strName = QStringLiteral("对象%1").arg(k);   // i18n: skip（位置名是数据）
+        o.eRole = AsmRole::Object;               // 20261107 ZJH 对象
+        o.bTargetEvery = false;                  // 20261107 ZJH 「目标从哪来」只给目标行
+        vec << t << o;                           // 20261107 ZJH 两行挨着（同原来按位置数生成的顺序）
+    }
+    if (pOut) *pOut = vec;   // 20261107 ZJH 交回
+    return true;             // 20261107 ZJH 生成了
+}
+
+// 20261107 ZJH 反查一张位置表像哪种方式、几个 Mark（见头文件）
+AsmAlignLayout asmAlignLayoutOf(const QVector<AsmPosition>& vecPositions) {
+    AsmAlignLayout lay;          // 20261107 ZJH 缺省 = 自定义、0
+    QMap<int, int> mapTarget;    // 20261107 ZJH 点号 → 目标行数
+    QMap<int, int> mapObject;    // 20261107 ZJH 点号 → 对象行数
+    QMap<int, int> mapRef;       // 20261107 ZJH 点号 → 目标+对象行数
+    int nEvery = 0;              // 20261107 ZJH 每次拍的目标行
+    int nOnce = 0;               // 20261107 ZJH 拍一次留着的目标行
+    for (const AsmPosition& p : vecPositions) {   // 20261107 ZJH 逐行数
+        if (p.eRole == AsmRole::Target) {         // 20261107 ZJH 目标
+            ++mapTarget[p.nPoint];                // 20261107 ZJH 这个点多一个目标
+            if (p.bTargetEvery) ++nEvery;         // 20261107 ZJH 每次拍
+            else ++nOnce;                         // 20261107 ZJH 拍一次留着
+        } else if (p.eRole == AsmRole::Object) {  // 20261107 ZJH 对象
+            ++mapObject[p.nPoint];
+        } else if (p.eRole == AsmRole::TargetRef) {   // 20261107 ZJH 目标+对象
+            ++mapRef[p.nPoint];
+        }                                         // 20261107 ZJH 标定点、料不算
+    }
+    if (!mapRef.isEmpty()) {                       // 20261107 ZJH 有目标+对象：只能是对基准
+        if (!mapTarget.isEmpty() || !mapObject.isEmpty()) return lay;   // 20261107 ZJH 混着目标 / 对象：自定义
+        const int n = static_cast<int>(mapRef.size());                  // 20261107 ZJH 用到几个点
+        for (int k = 1; k <= n; ++k) {                                  // 20261107 ZJH 点号要正好 1…N、各一行
+            if (mapRef.value(k) != 1) return lay;                       // 20261107 ZJH 跳号或重了：自定义
+        }
+        if (n > asmAlignMaxMarks(AsmAlignMode::Reference)) return lay;  // 20261107 ZJH 超上限（手改的老表）：自定义
+        lay.eMode = AsmAlignMode::Reference;       // 20261107 ZJH 认出来了
+        lay.nMarks = n;
+        return lay;
+    }
+    QSet<int> setPoints;                           // 20261107 ZJH 目标 / 对象用到的点
+    for (auto it = mapTarget.cbegin(); it != mapTarget.cend(); ++it) setPoints.insert(it.key());   // 20261107 ZJH 目标的点
+    for (auto it = mapObject.cbegin(); it != mapObject.cend(); ++it) setPoints.insert(it.key());   // 20261107 ZJH 对象的点
+    const int n = static_cast<int>(setPoints.size());   // 20261107 ZJH 用到几个点
+    if (n == 0) return lay;                        // 20261107 ZJH 一行都没有（只拾取 / 空表）：自定义
+    for (int k = 1; k <= n; ++k) {                 // 20261107 ZJH 点 1…N 各恰好一个目标一个对象（点数 = N 且都在 1…N 里 = 没有别的点）
+        if (mapTarget.value(k) != 1 || mapObject.value(k) != 1) return lay;   // 20261107 ZJH 缺伴、重了、跳号：自定义
+    }
+    if (nEvery > 0 && nOnce > 0) return lay;       // 20261107 ZJH 目标有的每次拍有的不：自定义
+    const AsmAlignMode e = nEvery > 0 ? AsmAlignMode::Other : AsmAlignMode::Fixture;   // 20261107 ZJH 全每次拍 = 对另一件
+    if (n > asmAlignMaxMarks(e)) return lay;       // 20261107 ZJH 超上限：自定义
+    lay.eMode = e;                                 // 20261107 ZJH 认出来了
+    lay.nMarks = n;
+    return lay;
+}
+
+// 20261107 ZJH ① 页改对位方式 / Mark 数：按新方式重排位置表（见头文件）
+bool asmRelayoutPositions(const AssemblyDef& def, const QString& strAsm, AsmAlignMode eMode, int nMarks, QVector<AsmPosition>* pOut, QString* pErr) {
+    // 20261107 ZJH 只拾取没有对位的点：方式不生效（拾取照旧）
+    if (!def.hasCore()) return fail(pErr, QCoreApplication::translate("AsmCreate", "只拾取的工位没有对位方式（拾取照旧）：要对位先在「工艺模板」里按下引导对位或贴装"));
+    if (const QString strWhy = asmAlignMarksProblem(eMode, nMarks); !strWhy.isEmpty()) return fail(pErr, strWhy);   // 20261107 ZJH 方式 / N 不合规矩
+    // 20261107 ZJH ① 分开：对位的点上的行（要重排）与其余（标定点、料：原样留着）
+    QVector<AsmPosition> vecCore;   // 20261107 ZJH 目标 / 对象 / 目标+对象
+    QVector<AsmPosition> vecRest;   // 20261107 ZJH 标定点、料（原顺序）
+    for (const AsmPosition& p : def.vecPositions) (isAlignRow(p) ? vecCore : vecRest) << p;   // 20261107 ZJH 逐行分开
+    // 20261107 ZJH ② 每个点原来的相机：对象那一侧（对象 / 目标+对象）优先，其次目标——换成对基准时上料k 挂对象那台
+    QMap<int, QString> mapPointCam;   // 20261107 ZJH 点号 → 相机
+    for (const AsmPosition& p : vecCore) {
+        if (asmObjectSide(p.eRole) && !p.strCamera.isEmpty() && !mapPointCam.contains(p.nPoint)) mapPointCam.insert(p.nPoint, p.strCamera);   // 20261107 ZJH 对象那一侧
+    }
+    for (const AsmPosition& p : vecCore) {
+        if (p.eRole == AsmRole::Target && !p.strCamera.isEmpty() && !mapPointCam.contains(p.nPoint)) mapPointCam.insert(p.nPoint, p.strCamera);   // 20261107 ZJH 没有对象的点用目标的
+    }
+    QStringList lstCams;   // 20261107 ZJH 表里用到的相机（按点号先后、去重）：新点按它轮流分（单相机 = 全在它上面；方案里别的相机不碰）
+    for (auto it = mapPointCam.cbegin(); it != mapPointCam.cend(); ++it) {
+        if (!lstCams.contains(it.value())) lstCams << it.value();   // 20261107 ZJH 没收过才收
+    }
+    // 20261107 ZJH 防御：对位的行都没选相机（草稿中间态）——用表里随便哪一行的相机
+    for (const AsmPosition& p : def.vecPositions) {
+        if (lstCams.isEmpty() && !p.strCamera.isEmpty()) lstCams << p.strCamera;
+    }
+    // 20261107 ZJH ③ 新方式的骨架（用途、点号、缺省名、目标从哪来；相机按表里的轮流）
+    QVector<AsmPosition> vecSkel;
+    if (!asmAlignPositions(eMode, nMarks, lstCams, &vecSkel, pErr)) return false;   // 20261107 ZJH 没有相机（原因已写）
+    // 20261107 ZJH ④ 骨架逐行认领旧行：同点同用途整行留着；对象 ↔ 目标+对象同点就地换用途
+    QVector<bool> vecUsed(vecCore.size(), false);   // 20261107 ZJH 旧行认领过没有
+    // 20261107 ZJH 找第一行没认领过、用途与点号对得上的旧行（没有 = -1）
+    const auto fnFindOld = [&vecCore, &vecUsed](AsmRole eRole, int nPoint) {
+        for (int i = 0; i < vecCore.size(); ++i) {   // 20261107 ZJH 逐行，边界为旧行数
+            if (!vecUsed.at(i) && vecCore.at(i).eRole == eRole && vecCore.at(i).nPoint == nPoint) return i;   // 20261107 ZJH 对得上
+        }
+        return -1;   // 20261107 ZJH 没有
+    };
+    QVector<AsmPosition> vecNew;      // 20261107 ZJH 新的生产行
+    QVector<int> vecKind;             // 20261107 ZJH 每行怎么来的：0 整行留着、1 就地换用途想换缺省名、2 新加
+    QVector<QString> vecWantName;     // 20261107 ZJH 想用的名字（1 / 2 才用）
+    for (const AsmPosition& s : vecSkel) {   // 20261107 ZJH 逐行骨架
+        int nOld = fnFindOld(s.eRole, s.nPoint);   // 20261107 ZJH 同点同用途
+        bool bSwapped = false;                     // 20261107 ZJH 就地换了用途
+        if (nOld < 0 && s.eRole == AsmRole::TargetRef) {   // 20261107 ZJH 要目标+对象、原来是对象：就地换（拍的本来就是对象，位置工位与产品 Mark 留着）
+            nOld = fnFindOld(AsmRole::Object, s.nPoint);
+            bSwapped = nOld >= 0;
+        } else if (nOld < 0 && s.eRole == AsmRole::Object) {   // 20261107 ZJH 要对象、原来是目标+对象：就地换回
+            nOld = fnFindOld(AsmRole::TargetRef, s.nPoint);
+            bSwapped = nOld >= 0;
+        }
+        if (nOld >= 0) {                           // 20261107 ZJH 认领到旧行：整行留着（位置工位、相机、安装、看哪个 Mark、定位方式、标定基准位）
+            vecUsed[nOld] = true;                  // 20261107 ZJH 认领
+            AsmPosition p = vecCore.at(nOld);      // 20261107 ZJH 旧行
+            p.eRole = s.eRole;                     // 20261107 ZJH 用途按新方式
+            p.bTargetEvery = s.bTargetEvery;       // 20261107 ZJH 目标从哪来按新方式（对另一件 = 每次拍；别的行恒假）
+            const bool bRename = bSwapped && isDefaultPositionName(p.strName);   // 20261107 ZJH 换了用途且名字是缺省的：跟着换（对象k ↔ 上料k）
+            vecNew << p;
+            vecKind << (bRename ? 1 : 0);
+            vecWantName << (bRename ? s.strName : p.strName);
+            continue;                              // 20261107 ZJH 下一行骨架
+        }
+        AsmPosition p = s;                         // 20261107 ZJH 新加的行
+        if (mapPointCam.contains(s.nPoint)) p.strCamera = mapPointCam.value(s.nPoint);   // 20261107 ZJH 这个点原来有相机：挂它（对基准换回来补的目标挂上料那台）
+        for (const AsmPosition& q : def.vecPositions) {   // 20261107 ZJH 安装方式跟表里同一台相机的（一台相机只能一种）
+            if (q.strCamera != p.strCamera) continue;
+            p.eMount = q.eMount;
+            break;
+        }
+        vecNew << p;
+        vecKind << 2;
+        vecWantName << s.strName;
+    }
+    // 20261107 ZJH ⑤ 名字与位置工位名不撞：留名字的先占；换用途的想换缺省名、占了就留原名；新加的缺省名占了 / 派生的位置工位名撞留下的行就用「位置k」
+    QSet<QString> setNames;      // 20261107 ZJH 已占的位置名
+    QSet<QString> setStations;   // 20261107 ZJH 已占的位置工位名
+    const auto fnStationOf = [&strAsm](const AsmPosition& p) { return p.strStation.trimmed().isEmpty() ? positionStationName(strAsm, p.strName) : p.strStation; };   // 20261107 ZJH 写了用它，没写按名字派生
+    for (int i = 0; i < vecNew.size(); ++i) {
+        if (vecKind.at(i) == 0) setNames.insert(vecNew.at(i).strName);   // 20261107 ZJH 整行留着的
+    }
+    for (const AsmPosition& p : vecRest) setNames.insert(p.strName);     // 20261107 ZJH 标定点、料
+    for (int i = 0; i < vecNew.size(); ++i) {                            // 20261107 ZJH 换用途的
+        if (vecKind.at(i) != 1) continue;
+        AsmPosition& p = vecNew[i];
+        if (!setNames.contains(vecWantName.at(i))) p.strName = vecWantName.at(i);   // 20261107 ZJH 缺省名空着：换上（占了留原名）
+        setNames.insert(p.strName);
+    }
+    for (int i = 0; i < vecNew.size(); ++i) {                            // 20261107 ZJH 留下的行占着的位置工位名
+        if (vecKind.at(i) != 2) setStations.insert(fnStationOf(vecNew.at(i)));
+    }
+    for (const AsmPosition& p : vecRest) setStations.insert(fnStationOf(p));
+    for (int i = 0; i < vecNew.size(); ++i) {                            // 20261107 ZJH 新加的
+        if (vecKind.at(i) != 2) continue;
+        AsmPosition& p = vecNew[i];
+        p.strName = vecWantName.at(i);                                    // 20261107 ZJH 先试缺省名
+        for (int k = 1; setNames.contains(p.strName) || setStations.contains(fnStationOf(p)); ++k) {
+            p.strName = QStringLiteral("位置%1").arg(k);                  // i18n: skip（位置名是数据；同向导 newRow 的退路）
+        }
+        setNames.insert(p.strName);                                       // 20261107 ZJH 占上
+        setStations.insert(fnStationOf(p));
+    }
+    // 20261107 ZJH ⑥ 合表：新的生产行在前，标定点、料原样接在后面
+    QVector<AsmPosition> vecOut = vecNew + vecRest;
+    // 20261107 ZJH ⑦ 用到目标+对象的相机整台改固定（目标+对象只许固定，一台相机只能一种安装方式）
+    QSet<QString> setRefCams;   // 20261107 ZJH 挂着目标+对象的相机
+    for (const AsmPosition& p : vecOut) {
+        if (p.eRole == AsmRole::TargetRef) setRefCams.insert(p.strCamera);
+    }
+    for (AsmPosition& p : vecOut) {
+        if (setRefCams.contains(p.strCamera)) p.eMount = AsmMount::Fixed;   // 20261107 ZJH 这台相机的每一行
+    }
+    // 20261107 ZJH ⑧ 生产行都没了的相机，它的标定点跟着去掉（只剩标定点的相机校验不过）
+    QSet<QString> setProdCams;  // 20261107 ZJH 有生产行的相机
+    for (const AsmPosition& p : vecOut) {
+        if (p.eRole != AsmRole::Calib) setProdCams.insert(p.strCamera);
+    }
+    vecOut.erase(std::remove_if(vecOut.begin(), vecOut.end(), [&setProdCams](const AsmPosition& p) { return p.eRole == AsmRole::Calib && !setProdCams.contains(p.strCamera); }),
+                 vecOut.end());
+    // 20261107 ZJH ⑨ 表放不下：说要几行、上限多少、怎么办
+    if (vecOut.size() > kAsmMaxPositions) {
+        return fail(pErr, QCoreApplication::translate("AsmCreate", "位置表放不下：%1 个 Mark 要 %2 行，加上标定点 / 料共 %3 行，超过 %4 行——少几个 Mark，或删掉用不着的标定点 / 料")
+                              .arg(QString::number(nMarks), QString::number(vecNew.size()), QString::number(vecOut.size()), QString::number(kAsmMaxPositions)));
+    }
+    if (pOut) *pOut = vecOut;   // 20261107 ZJH 交回
+    return true;                // 20261107 ZJH 重排了
+}
+
+// 20261107 ZJH S2 位置属于哪一侧（见头文件）：与生产拍照阶段同一个分法
+int asmShotSide(AsmRole eRole) {
+    if (eRole == AsmRole::Target) return 0;   // 20261107 ZJH 目标侧：拍目标那一拍
+    if (asmObjectSide(eRole)) return 1;       // 20261107 ZJH 对象侧：目标+对象在拍对象那一拍一起拍（captureRole 裁定 P2g-4）
+    if (eRole == AsmRole::Part) return 2;     // 20261107 ZJH 料：拾取那一拍
+    return 3;                                 // 20261107 ZJH 标定点：只在标定走位时拍
+}
+
+// 20261107 ZJH S2 一拍组（见头文件）
+QVector<QStringList> asmShotGroups(const QVector<AsmPosition>& vecPositions, const QHash<QString, QString>& mapSourceKey) {
+    QVector<QStringList> vecGroups;   // 20261107 ZJH 交回：每组的位置名
+    QHash<QString, int> mapGroupOf;   // 20261107 ZJH 组键 → 第几组
+    const QChar chSep(0x1F);          // 20261107 ZJH 组键各段的分隔（单元分隔符：相机名、路径里不会有）
+    // 20261107 ZJH 按表序逐行归组
+    for (const AsmPosition& p : vecPositions) {
+        if (p.strCamera.isEmpty()) {   // 20261107 ZJH 没配相机：不知道与谁同一拍，自己一组
+            vecGroups << QStringList{p.strName};
+            continue;
+        }
+        QString strSource = mapSourceKey.value(p.strName);                    // 20261107 ZJH 取图来源键（没给 = 相机）
+        if (strSource == QLatin1String("camera")) strSource.clear();          // 20261107 ZJH 写了 camera 与没给一样
+        // 20261107 ZJH 组键：相机 + 侧 + 安装 + 来源，四样都一样才同一拍
+        const QString strKey = p.strCamera + chSep + QString::number(asmShotSide(p.eRole)) + chSep + QString::number(static_cast<int>(p.eMount)) + chSep + strSource;
+        const auto it = mapGroupOf.constFind(strKey);                         // 20261107 ZJH 见过这一组没有
+        if (it != mapGroupOf.cend()) {                                        // 20261107 ZJH 见过：进那一组（组内按表序）
+            vecGroups[it.value()] << p.strName;
+            continue;
+        }
+        mapGroupOf.insert(strKey, static_cast<int>(vecGroups.size()));        // 20261107 ZJH 没见过：新开一组，记下它是第几组
+        vecGroups << QStringList{p.strName};
+    }
+    return vecGroups;   // 20261107 ZJH 交回
+}
+
 // 20261031 ZJH 方案里下一个可用的装配工位名
 QString nextAssemblyName(const vision::Solution& sol) {
     QStringList lst;   // 20261011 ZJH 方案里的工位名
@@ -435,6 +788,10 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     merged.motion.strDevice = def.motion.strDevice;            // 20261014 ZJH Q11b 运动设备（轴映射在方案 motion.axisMap 里改，不在这里）
     merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
     merged.plc.strChannel = def.plc.strChannel;                // 20261011 ZJH PLC 命令字触发通道
+    merged.plc.nIntExp = def.plc.nIntExp;                      // 20261106 ZJH 现场简化 P4：PLC 整数倍率（② 页改）
+    merged.plc.nBase = def.plc.nBase;                          // 20261106 ZJH 现场简化 P5：命令字基址（⑤ 页改）
+    merged.motion.nBase = def.motion.nBase;                    // 20261106 ZJH 现场简化 P5：运动输出基址（⑤ 页改）
+    merged.limits = def.limits;                                // 20261106 ZJH 现场简化 P5：超限上下限（④ 页改；原来只能改方案 JSON）
     // 20261012 ZJH Q9a 评审 B-M3：机器人请求——向导管开关与通道；关键字、回复模板方案现行开着时以方案为准，关着（JSON 里没有）时取向导记忆里那份
     if (cur.robotReq.bEnabled) {
         merged.robotReq.bEnabled = def.robotReq.bEnabled;      // 20261012 ZJH 开关
@@ -489,6 +846,11 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && (a.motion.eKind != AsmMotionKind::Cyclic || a.motion.cyclic == b.motion.cyclic)   // 20261014 ZJH Q11a-T5 周期交换的映射只在走周期交换时算
            && (a.motion.eKind != AsmMotionKind::Plugin || a.motion.strDevice == b.motion.strDevice)   // 20261014 ZJH Q11b 运动设备只在走运动插件时算
            && a.plc.bEnabled == b.plc.bEnabled && a.plc.strChannel == b.plc.strChannel
+           && a.plc.nIntExp == b.plc.nIntExp                                           // 20261106 ZJH 现场简化 P4：只改倍率的提交不能当成没改
+           && a.plc.nBase == b.plc.nBase && a.motion.nBase == b.motion.nBase           // 20261106 ZJH 现场简化 P5：只改基址也算改
+           && a.limits.dMinX == b.limits.dMinX && a.limits.dMaxX == b.limits.dMaxX     // 20261106 ZJH 现场简化 P5：超限上下限
+           && a.limits.dMinY == b.limits.dMinY && a.limits.dMaxY == b.limits.dMaxY
+           && a.limits.dMinD == b.limits.dMinD && a.limits.dMaxD == b.limits.dMaxD
            // 20261013 ZJH Q10a-T4 相机同步；20261014 ZJH Q10a 评审 B-I2：软触发时只比开关（向导草稿留着的同步线不算改动，不然来回切一下就整份重装）
            && a.sync.bIo == b.sync.bIo && (!a.sync.bIo || a.sync == b.sync)
            && a.robotReq.bEnabled == b.robotReq.bEnabled

@@ -219,6 +219,29 @@ public:
     // 20261104 ZJH P5-5 读盘来源的「拍」：图片文件夹换到下一张（按名字排、到头回第一张）钉成调机图；单张图片重读那一张。
     // 只认名下位置工位与编辑器此刻的工位；相机来源交回假（那条路在组合根：预览单抓一帧）。*pMsg 说换到了哪张 / 为什么没成
     bool grabDiskSourceFor(const QString& strStation, QString* pMsg);
+    // 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：一拍组——同一台相机、同一侧、同一种安装与取图来源的几个位置工位
+    // （分组见 assembly::asmShotGroups）调机「拍」只取一次图、分别钉、合成一步撤销。相机帧由组合根取（同 P5-4：产线在跑给最近一帧、bFromLine 真；停着预览单抓一帧）
+    using CameraFrameFn = std::function<bool(const QString& strStation, const QString& strCamera,
+                                             std::function<void(const abi::FramePtr& pFrame, const QString& strWhyNot, bool bFromLine)> fnDone, QString* pErr)>;
+    // 20261107 ZJH S2 六步页「拍」一组位置工位（组合根 fnGrabPosition 交进来）：先核调机态与改参数权限、组里都在方案里且是同一拍（来源 / 相机一样）；
+    // 读盘来源下一拍只让第一个换图 / 重读、换到的那张钉给全组；相机来源拿第一个的相机取一帧（只取一次；产线在跑 = 第一个的最近一帧），钉给全组。
+    // 异步：交回真 = 开始了，结果回 fnDone（界面线程；编辑器先没了就不回）；交回假 = 没开始，*pErr 说原因
+    bool grabPositionGroup(const QStringList& lstStations, const CameraFrameFn& fnGrabCamera, std::function<void(bool bOk, const QString& strMsg)> fnDone, QString* pErr);
+    // 20261109 ZJH 对位 Mark 工具链（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md；用户 11-09「海康对位能组合不同算法工具再选数据」）：
+    // 名下位置工位里 Mark 后面挂的那串工具与链尾「Mark 取数」——加 / 删工具、设取数、设链上的几何运算。只认名下位置工位、要改流程权限；
+    // 在副本上用 assembly 的纯函数改（AsmMarkChain.h），全成才整段换进方案（replaceFlow：结构校验、审计、置脏），运行欠一次重装；
+    // 一步撤销（整份流程换回 / 换上）。值没变不写。改了发 markChainChangedFor。strMark = 位置表里的定位节点名
+    bool markChainAdd(const QString& strStation, const QString& strMark, const QString& strKindKey, QString* pNew, QString* pWhy);
+    bool markChainRemove(const QString& strStation, const QString& strMark, const QString& strNode, QString* pWhy);
+    bool markChainSetPick(const QString& strStation, const QString& strMark, const abi::ParamSet& psRefs, QString* pWhy);
+    bool markChainSetGeo(const QString& strStation, const QString& strMark, const QString& strNode, const QString& strA, const QString& strB,
+                         const QString& strMeasure, QString* pWhy);
+    // 20261107 ZJH S2 同一帧钉进一组名下位置工位：深拷贝一次（各工位钉的是同一帧）、各存一份配方资产、各写各的 setupImage——整组一步撤销；
+    // 一个钉不上整组退回（已存的资产删掉）。只给一个 = pinSetupFrameFor
+    bool pinSetupFrameForGroup(const QStringList& lstStations, const abi::FramePtr& pFrame, QString* pWhy);
+    // 20261107 ZJH S2 读盘来源的组拍：只让第一个位置工位换下一张（文件夹）/ 重读（单张），换到的那张钉给组里其余的（值没变的只换钉着的那张）——整组一步撤销。
+    // 只给一个 = grabDiskSourceFor；*pMsg 说换到了哪张 / 为什么没成
+    bool grabDiskSourceForGroup(const QStringList& lstStations, QString* pMsg);
     bool stepSetupImage(int nDelta, QString* pWhy);   // 「‹ 上一张」（−1）/「下一张 ›」（+1）：同一文件夹里前后翻，到头循环
     bool openSetupImageFile(QString* pWhy);           // 「从文件打开…」：起始目录 = 调机图所在目录或图像源的目录；取消交回假、不报错
     bool pinLatestFrame(QString* pWhy);               // 「用最新一帧」：运行格子帧与编辑器收到的记录帧取新的，存成配方资产 assets/<工位>/…png
@@ -328,6 +351,13 @@ public:
     // 下拉最后一项「新建 PLC 通道…」：经钩子开一级小对话框（缺省名字 PLC1 起自增），过了校验就把这一条写进方案 comm.channels 并选进 strNode——
     // 两件事一个宏、一次 Ctrl+Z 一起撤；运行侧按新的 comm 段跟上（同改流程：产线在跑停手 1.5 s 重装，停着等「启动」）。取消 = 假、不报错
     bool createPlcChannel(const QString& strNode, QString* pWhy);
+    // 20261107 ZJH 对位 ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」）用的不带节点的两段——运行画面拿它们编排，把「加通道 + 切触发 / 运动」合成一步撤销：
+    // askPlcChannel：「编辑流程」权限、通信校验、缺省名（PLC1 起自增不撞名）、开同一个框（钩子注入时不真弹）、框里交回的再核一遍；不写方案。
+    //   点了「新建」且核过 = 真、*pForm 是表单；取消 = 假、*pWhy 空；不过 = 假、*pWhy 说原因（同时写顶栏）
+    bool askPlcChannel(PlcChannelForm* pForm, QString* pWhy);
+    // writeCommSection：方案 comm 段换成这一份——置脏、审计（改前改后的 PLC 通道）、工作区通道候选跟上；不进撤销栈（调用方自己登记）。
+    //   bRuntimeFollow 真 = 运行侧欠一次重装、挑时机跟上（同改流程）；假 = 调用方自己重装（向导整份重装）
+    void writeCommSection(const QJsonObject& comm, bool bRuntimeFollow);
     // 组合根注入 comm 段的校验（CommConfig::fromJson；09 不能包含 04 的头）。没接 = 不能新建通道（说一句）
     void setCommCheck(CommCheckFn fn) { m_fnCommCheck = std::move(fn); }
     // 开「新建 PLC 通道」对话框的钩子：comm = 方案此刻的 comm 段，strDefaultName = 缺省名字；填好交回真、取消交回假。
@@ -461,6 +491,11 @@ signals:
     void trialFinished(const QString& strStation);
     // 20261104 ZJH P5-4 编辑器当前工位名下的位置工位换了调机图（六步页「拍」、模板页从文件打开、撤销 / 重做那一步）——宿主刷卡上的图、开着的模板页
     void setupImageChangedFor(const QString& strStation);
+    // 20261109 ZJH 对位 Mark 工具链：名下位置工位的链改了（加 / 删工具、设取数 / 交点，含撤销 / 重做）——宿主刷工具链条、卡片与模板页清单
+    void markChainChangedFor(const QString& strStation);
+    // 20261107 ZJH P1 子代理报（检测工位 PLC 工具里建了通道，对位六步页要等方案变了 / 重开工位才知道）：方案 comm 段换了——writeCommSection 发
+    // （检测输出页新建 PLC 通道、它的撤销 / 重做、对位 ⑤ 新建通道都走那里）；宿主据此让六步页的通道候选与 ⑤ 说明行跟上
+    void commChanged();
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
     // 20260930 ZJH 原来这里还有 nodeSetupRequested(工位, 节点, 动作, 键)：属性面板的训练 / 编辑掩模 / 编辑负区域与
     // 双击画布卡片都喊它去开节点设置窗口。用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」之后
@@ -637,8 +672,19 @@ private:
     bool writeOwnedSetupParam(const QString& strStation, const QString& strSrcNode, const QString& strValue, QString* pWhy);   // 20261104 ZJH P5-4 撤销 / 重做：只写参数（钉着的按来源签名自动重定）
     // 20261104 ZJH P5-5 setPositionImageSource 与它的撤销 / 重做：整批写图像源的几个键、欠一次重装、发 setupImageChangedFor
     bool writePositionSource(const QString& strStation, const QString& strSrcNode, const QVariantMap& values, QString* pWhy);
+    // 20261109 ZJH Mark 工具链四个操作共用：核名下位置工位与权限、在副本上改、没变不写、整段换进方案、记一步撤销（strText = 撤销栈里的说法）
+    bool editMarkChain(const QString& strStation, const QString& strText, const std::function<bool(vision::Flow* pFlow, QString* pErr)>& fnEdit, QString* pWhy);
+    bool writePositionFlow(const QString& strStation, const vision::Flow& flow, QString* pWhy);   // 20261109 ZJH 整段换进方案、欠一次重装、发 markChainChangedFor
     // 20261104 ZJH P5-4 相机帧存成配方资产 <资产前缀>/<工位>/<图像源>.setup_<时刻>.png（「用最新一帧」与「拍」共用）：*pRel = 写进参数的相对路径
     bool writeSetupAsset(const QString& strStation, const QString& strSrcNode, const abi::FramePtr& pCopy, QString* pRel, QString* pAbs, QString* pWhy);
+    // 20261107 ZJH S2 一组名下位置工位各钉 vecPins[i]、各写 lstValues[i]：值没变的只换钉着的那张（不写方案）；写不进的整组退回（已写的放回原值）；
+    // 值真变了的合成一步撤销（strText = 撤销栈里的说法）
+    bool changeOwnedSetupImages(const QStringList& lstStations, const QVector<PinnedImage>& vecPins, const QStringList& lstValues, const QString& strText, QString* pWhy);
+    // 20261107 ZJH S2 图片文件夹来源此刻该换到的下一张（从调机图往后一张，不在这个目录里从第一张起——grabDiskSourceFor 与组拍共用）：
+    // strAbs = 展开后的路径；*pNext 绝对路径、*pIndex 第几张（1 起）、*pCount 共几张。目录里没图交回假、*pWhy 说原因
+    bool nextFolderImage(const QString& strStation, const QString& strAbs, QString* pNext, int* pIndex, int* pCount, QString* pWhy);
+    // 20261107 ZJH S2 盘上一张图写进 setupImage 的值：配方资产目录下存 assets/… 相对路径（*pbAsset 真：不翻），别处存绝对路径（pinFileAsSetupFor 与组拍共用）
+    QString setupValueForFile(const QString& strAbs, bool* pbAsset) const;
     void queuePinnedRun(const QString& strLabel);                 // 20261102 ZJH 排一次「换图后整条跑一遍」
     void runQueuedPinned();                                       // 20261102 ZJH 排着的那一遍到点：执行器忙就等这一轮回来
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源

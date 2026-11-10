@@ -1,5 +1,6 @@
 #include "Solution.h"
 #include "Audit.h"   // 20260915 ZJH M8-T1：setParam / replaceFlow 记审计（谁把什么从 A 改成 B）
+#include "CpkConfig.h"   // 20261109 ZJH CPK P1：撤销比结构时不算统计项与规格（cpkStripForStructure / applyCpkStep）
 #include "AtomicFile.h"   // 20261021 ZJH HC13-P1：方案原子写与备份
 #include "Logger.h"       // 20261021 ZJH HC13-P1：退回备份时记日志
 #include "FileFormat.h"   // 20260927 ZJH ②-V1：文件格式版本比本程序新就拒绝
@@ -947,6 +948,8 @@ QJsonObject structureJsonOf(const Solution& sol) {
         arrSt[i] = oSt;  // 20261031 ZJH 写回工位段
     }
     o.insert(QStringLiteral("stations"), arrSt);          // 20261031 ZJH 工位段放回
+    // 20261109 ZJH CPK P1：统计项（工位 extra）与规格（顶层）不是结构——改它们不重装，撤 / 重做走下面「只差参数」那一支（applyCpkStep 换回这两个键）
+    cpkStripForStructure(&o);
     return o;            // 20261031 ZJH 交回结构 JSON
 }
 }   // namespace
@@ -1044,6 +1047,7 @@ bool Solution::applySnapshotStep(const QJsonObject& from, const QJsonObject& to,
         }
         *this = target;   // 20261025 ZJH 换上（回调是 target 从自己拷来的那一份）
     } else {              // 20261031 ZJH 只差参数：逐节点只改这一步改过的键
+        applyCpkStep(*this, solFrom, solTo);   // 20261109 ZJH CPK P1：这一步改过的统计项 / 规格换回（不重装；20261109 ZJH P2：换过统计项的工位经回调热换运行器的选中组）
         for (const StationDef& stTo : solTo.stations) {   // 20261025 ZJH 逐节点：只改这一步改过的键
             // 20261031 ZJH 起点里的同名工位（结构相同时一定在）
             const StationDef* pFromSt = solFrom.station(stTo.strName);
@@ -1100,6 +1104,7 @@ void Solution::replaceContent(Solution other) {
     other.m_paramsChanged = std::move(m_paramsChanged);   // 20261031 ZJH 批量参数回调
     other.m_flowChanged = std::move(m_flowChanged);       // 20261031 ZJH 流程替换回调
     other.m_exposesChanged = std::move(m_exposesChanged);  // 20261031 ZJH 开放标记改动的回调
+    other.m_cpkItemsChanged = std::move(m_cpkItemsChanged);   // 20261109 ZJH CPK 统计 P2：统计项变了的回调
     *this = std::move(other);                             // 20261025 ZJH 内容（含脏标记）换成那一份
 }
 

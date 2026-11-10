@@ -98,6 +98,7 @@
 #include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
 #include "AsmTrunk.h"          // 20261010 ZJH Q1-14 装配：改拍照位置表（applyPositionTable / AsmTableChange）
+#include "AsmMarkChain.h"      // 20261109 ZJH 对位 Mark 工具链：标定门并上链上二次匹配训没训
 #include "AssemblyAssembler.h"  // 20261010 ZJH Q1 装配：装配工位的组合根接线
 #include "StationEdit.h"       // 20261024 ZJH P2-a3：调机态左栏增删工位的组合根那一跳
 #include "AsmCalibStore.h"     // 20261011 ZJH Q2e-T7 向导第 3 步：没装配上时读盘上的标定库
@@ -108,6 +109,9 @@
 #include <QGuiApplication>   // 20260920 ZJH 同上：取主屏
 #include <QScreen>   // 20260920 ZJH 兜底：窗口不许比屏幕大
 #include <QTimer>
+#include <QMutex>         // 20261106 ZJH 现场简化 P4：标定前核 Mark 的缓存（界面线程写、PLC 轮询线程读）
+#include <QMutexLocker>
+#include <QHash>
 #include "SolutionAssembler.h"
 #include "SourceCameraEdit.h"    // 20261104 ZJH P5-4 六步页 ① 曝光：与图像源页同一份读写（solutionCameraFeature / writeSourceCameraFeature）
 #include "StationFrameSource.h"  // 20261104 ZJH P5-4 位置工位图从哪来（读盘来源没有可拍的）
@@ -119,6 +123,8 @@
 #include "PersistService.h"          // 20260927 ZJH ① 结果落库与按条件存图：落盘出口（写图 / 写库 / 清盘）
 #include "RecordExport.h"            // 20260927 ZJH ① 记录库导出 CSV
 #include "RecentImages.h"            // 20261011 ZJH Q2c-T9：记录库里最近的生产图（模板制作页的回测样本）
+#include "CpkRecords.h"              // 20261109 ZJH CPK 统计 P1：从记录库读一个工位的逐件检查项值（页签数据层的读库函数）
+#include "CpkStore.h"                // 20261109 ZJH CPK 统计 P1：window.cpkStore() 的返回类型，connect 处要见到完整定义
 #include "TemplateAccess.h"          // 20261023 ZJH P2-f1：isNodeTrained（向导第 3 步问标定来源的 Mark 训没训）
 #include "TemplateEval.h"            // 20261011 ZJH Q2c-T9：模板制作页的离线评估器
 #include "TemplatePage.h"            // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
@@ -495,6 +501,18 @@ int main(int argc, char* argv[]) {
     // 20261010 ZJH Q1 装配：装配工位的组合根接线。同样声明在装配器之后：逆序析构时它先死（停轮询、中止动作、摘掉它挂的拆工位钩子）
     quartz::app::AssemblyAssembler asmAsm(pAsmDir);
     s_pAsmAsm = &asmAsm;  // 20261031 ZJH 挂到文件级指针，供各处现取装配工位
+    // 20261106 ZJH 现场简化 P4：PLC 发标定前核标定来源 Mark 训没训。中枢在 PLC 轮询线程上问，方案不能在那条线程上读——
+    // 界面线程按方案算一份「工位|节点 → 训过没有」放这里（模板页写了参数 / 撤销栈变了 / 换配方后重算，见模板页控制器那一段），轮询线程只读它。
+    // 只持缓存（共享指针），不引用方案：装配器比方案后析构也不悬空
+    struct MarkTrainedCache {
+        QMutex               mutex;   // 20261106 ZJH 护住 map（界面线程写、轮询线程读）
+        QHash<QString, bool> map;     // 20261106 ZJH trainedNodeMap 的结果
+    };
+    const auto pMarkCache = std::make_shared<MarkTrainedCache>();
+    asmAsm.setMarkTrainedFn([pMarkCache](const QString& strSt, const QString& strNode) {
+        QMutexLocker lock(&pMarkCache->mutex);   // 20261106 ZJH 与重算互斥
+        return pMarkCache->map.value(quartz::ui::trainedNodeKey(strSt, strNode), true);   // 20261106 ZJH 不在清单里 / 还没算过 = 不拦（同 isNodeTrained）
+    });
     // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 20260903 ZJH 方案：--solution → recipes/default.json → 内建缺省方案（GUI 要有东西可看，所以不是空方案）
     // 20261015 ZJH Q13b-T4：中间插进缺省配方与上次配方（本机 config/recipes.json）：--solution → 缺省配方 → 上次配方 → recipes/default.json → 内建缺省
@@ -780,6 +798,16 @@ int main(int argc, char* argv[]) {
     // 线速高于 10 件/秒会丢件，而 SPC 图漏件会少报违规（H2 设计 D-1）
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady,
                      window.spcStore(), &quartz::ui::SpcStore::onRecord);
+    // 20261109 ZJH CPK 统计 P1：页签「CPK」也接**桥**（来一件加一件；节流器每工位只留最新一条会漏件，同 SPC 的理由）
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, window.cpkStore(), &quartz::ui::CpkStore::onRecord);
+    {
+        // 20261109 ZJH 读库函数：库路径此刻定下（落盘出口在前面已起，数据根 start() 时定下、之后不变），按值抓进去——
+        // 函数在页签数据层的后台线程上跑，不碰 persist 对象本身；出口没起来 / 关了写库时路径为空，读库那头说原因
+        const QString strCpkDb = persist.dbPath();
+        window.cpkStore()->setFetchFn([strCpkDb](const quartz::ui::CpkFetchRequest& req, const std::atomic_bool& bCancel) {
+            return quartz::app::fetchCpkRecords(strCpkDb, req, bCancel);   // 20261109 ZJH 只读连接、建在调用线程上
+        });
+    }
     // 20261011 ZJH Q3-T5：模板节点的连续定位失败也接**桥**（每件都到；节流器每工位只留最新一条，漏一件计数就错）
     QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &window, &quartz::ui::RunWindow::noteTemplateRecord);
     // 20261019 ZJH Q14e（设计 R3 / R5）：函数图「最近 N 件」也接**桥**（每件都到；节流器每工位只留最新一条会漏件）
@@ -970,6 +998,86 @@ int main(int argc, char* argv[]) {
     // 与运行格子的帧取新的，都没有且图像源读盘时直接读图像源的图（不开线、不动相机）。原来只问运行格子，没开过线就是空的
     // 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：改问编辑器的**调机图**——
     // ① 本次调机里钉的 → ② 图像源记下的 → ③ setupImageOf（同上那条规则）。同一张图贯穿：编辑器试跑的、模板页建模的是同一张
+    // 20261106 ZJH 现场简化 P4：给一个工位的相机抓一帧（不钉、不动平台）——六步页卡上的「拍」（拍回来钉成调机图）与模板页「测试」（拍回来只看）共用。
+    // 产线在跑：不抢检测取流，给它最近一帧（bFromLine 真）；停着：开预览抓第一帧、退预览（兜底 3 s，曝光长时放宽）。
+    // fnDone 在界面线程上回（认编辑器：它先没了就不回）；空帧 + 原因 = 到时没出图。交回假 = 拍不了（*pErr 说原因）
+    auto fnGrabCameraFrame = [&solution, &assembler, &editor, &window](const QString& strSt, const QString& strCam,
+                                                                        std::function<void(const quartz::abi::FramePtr&, const QString&, bool)> fnDone,
+                                                                        QString* pErr) -> bool {
+        if (assembler.started()) {                                                      // 20261104 ZJH 产线在跑：不抢检测取流，给最近一帧
+            const quartz::abi::FramePtr pLatest = window.latestFrame(strSt);            // 20261104 ZJH 最近一帧
+            if (!pLatest || !pLatest->hoImage.IsInitialized()) {                        // 20261104 ZJH 还没拍过
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "产线在跑，「%1」还没拍过：等它拍一次（或先停线再拍）").arg(strSt);
+                return false;                                                           // 20261104 ZJH 不拍
+            }
+            // 20261104 ZJH 下一拍再回报（与停线那一路一样是异步：调用方先记下「在拍」）；评审 L3：认编辑器（它先没了就不回）
+            QTimer::singleShot(0, &editor, [pLatest, fnDone] {
+                if (fnDone) fnDone(pLatest, QString(), true);
+            });
+            return true;                                                                // 20261104 ZJH 开始了
+        }
+        // 20261104 ZJH 停着：相机预览单抓一帧。bGot 在相机取流线程上抢（只投第一帧），收尾只在界面线程上做一次
+        struct GrabState {
+            std::atomic<bool> bGot{false};   // 20261104 ZJH 第一帧投出去了
+            bool bDone = false;              // 20261104 ZJH 收过尾（界面线程）
+        };
+        auto pState = std::make_shared<GrabState>();                                    // 20261104 ZJH 回调与兜底定时器共用
+        // 20261104 ZJH 收尾：退预览、回报（空帧 = 兜底到点没出图）
+        auto pFinish = std::make_shared<std::function<void(const quartz::abi::FramePtr&)>>(
+            [pState, &assembler, strCam, fnDone](const quartz::abi::FramePtr& pFrame) {
+                if (pState->bDone) return;                                              // 20261104 ZJH 收过了（帧与兜底只认先到的）
+                pState->bDone = true;                                                   // 20261104 ZJH 记下
+                QString strEndErr;                                                      // 20261104 ZJH 退预览的原因（停线时退了相机就停着，不用管）
+                assembler.endPreview(strCam, &strEndErr);                               // 20261104 ZJH 退预览
+                if (!fnDone) return;
+                if (!pFrame) {                                                          // 20261104 ZJH 兜底到点
+                    fnDone(quartz::abi::FramePtr(), QCoreApplication::translate("quartz::app::main", "相机「%1」到时没出图：看相机连接、触发与光源").arg(strCam), false);
+                    return;                                                             // 20261104 ZJH 收完
+                }
+                fnDone(pFrame, QString(), false);                                       // 20261106 ZJH 交回这一帧
+            });
+        QString strErr;                                                                 // 20261104 ZJH 起不了预览的原因
+        // 20261104 ZJH 回调在相机取流线程上：只抢第一张有像素的帧，投回界面线程收尾
+        const bool bStarted = assembler.beginPreview(strCam, [pState, pFinish, &editor](const quartz::abi::FramePtr& pFrame) {
+            if (!pFrame || !pFrame->hoImage.IsInitialized()) return;                    // 20261104 ZJH 空帧不算
+            if (pState->bGot.exchange(true)) return;                                    // 20261104 ZJH 已经投过一张
+            QMetaObject::invokeMethod(&editor, [pFinish, pFrame] { (*pFinish)(pFrame); }, Qt::QueuedConnection);   // 20261104 ZJH 回界面线程（评审 L3：认编辑器）
+        }, &strErr);
+        if (!bStarted) {                                                                // 20261104 ZJH 相机不在 / 正在预览 / 打不开
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "相机「%1」拍不了：%2").arg(strCam, strErr);
+            return false;                                                               // 20261104 ZJH 不拍
+        }
+        // 20261104 ZJH 兜底时限：3 s，曝光长时按两倍曝光 + 1 s 放宽（评审 L4：曝光框上限 10 s）
+        bool bExpoOk = false;                                                           // 20261104 ZJH 方案里写没写曝光
+        const double dExpoUs = quartz::ui::solutionCameraFeature(solution, strCam, QStringLiteral("ExposureTime")).toDouble(&bExpoOk);   // 20261104 ZJH 方案里的曝光
+        const int nWaitMs = std::max(3000, bExpoOk ? static_cast<int>(dExpoUs / 1000.0 * 2.0) + 1000 : 0);   // 20261104 ZJH 等多久
+        QTimer::singleShot(nWaitMs, &editor, [pFinish] { (*pFinish)(quartz::abi::FramePtr()); });   // 20261104 ZJH 兜底（评审 L3：认编辑器）
+        return true;                                                                    // 20261104 ZJH 开始了
+    };
+    // 20261106 ZJH 现场简化 P4 模板页「测试」拍一张：相机来源才拍（读盘来源、没相机交回假：页上用眼前这张）；不钉调机图、不改方案，所以不要调机态 / 权限
+    tplHooks.fnGrabFrame = [&solution, fnGrabCameraFrame](const QString& strSt, std::function<void(const quartz::abi::FramePtr&, const QString&)> fnDone, QString* pErr) -> bool {
+        const quartz::vision::StationDef* pDef = solution.station(strSt);   // 20261106 ZJH 方案里的工位
+        if (!pDef) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "方案里没有工位「%1」").arg(strSt);
+            return false;
+        }
+        const quartz::vision::FrameSourceKind eKind = quartz::vision::frameSourceOf(*pDef).kind;   // 20261106 ZJH 图从哪来
+        if (eKind == quartz::vision::FrameSourceKind::File || eKind == quartz::vision::FrameSourceKind::Folder) {   // 20261106 ZJH 读盘来源：不拍
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "图像源读的是图片文件，不用拍");
+            return false;
+        }
+        const QString strCam = pDef->lstCameras.value(0);   // 20261106 ZJH 它的相机
+        if (strCam.isEmpty()) {
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "「%1」没配相机").arg(strSt);
+            return false;
+        }
+        return fnGrabCameraFrame(strSt, strCam, [fnDone, strCam](const quartz::abi::FramePtr& pFrame, const QString& strWhyNot, bool bFromLine) {
+            if (!fnDone) return;
+            if (!pFrame) fnDone(pFrame, strWhyNot);   // 20261106 ZJH 没拍到：说原因
+            else fnDone(pFrame, bFromLine ? QCoreApplication::translate("quartz::app::main", "产线在跑，用的是最近一帧")
+                                          : QCoreApplication::translate("quartz::app::main", "相机「%1」现拍").arg(strCam));
+        }, pErr);
+    };
     tplHooks.fnSetupImage = [&editor](const QString& strStation) {
         // 20261101 ZJH 编辑器是栈对象（先于本钩子的使用者构造、晚于它析构），按引用捕获
         return editor.setupImageFor(strStation);
@@ -1012,6 +1120,41 @@ int main(int argc, char* argv[]) {
                      [&editor](const QString& strStation, const QString& strNode) { editor.onExternalParamCommitted(strStation, strNode, QString()); });
     // 20261031 ZJH 模板页写了参数：节点设置窗口重读
     QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::paramsWritten, &setup, [&setup](const QString&, const QString&) { setup.refreshParams(); });
+    // 20261106 ZJH 现场简化 P4：重算「Mark 训没训」缓存（PLC 发标定前核的那份，见装配器那一段）。合并 300 ms：撤销栈拖滑块时一拍一变，不用每拍整份重列
+    QTimer markCacheTimer;
+    markCacheTimer.setSingleShot(true);   // 20261106 ZJH 一批变化算一次
+    markCacheTimer.setInterval(300);      // 20261106 ZJH 合并窗口
+    QObject::connect(&markCacheTimer, &QTimer::timeout, [&solution, &registry, pMarkCache] {
+        QHash<QString, bool> map = quartz::ui::trainedNodeMap(solution, registry, quartz::foundation::Paths::recipes());   // 20261106 ZJH 锁外算（会读盘上模型文件）
+        // 20261109 ZJH 对位 Mark 工具链（评审重要 6）：Mark 那一格并上链上工具（二次匹配要训过；几何工具不训、按训过算）——
+        // PLC 发标定前门里只问 Mark，链上二次匹配没训会让平台白走一趟
+        for (const quartz::vision::StationDef& st : std::as_const(solution).stations) {
+            quartz::assembly::AssemblyDef def;   // 20261109 ZJH 装配定义
+            if (!quartz::vision::isAssemblyStation(st) || !quartz::assembly::assemblyDefOf(st, &def, nullptr)) continue;
+            for (const quartz::assembly::AsmPosition& p : def.vecPositions) {
+                const QString strPosSt = quartz::assembly::positionStationOf(st.strName, p);   // 20261109 ZJH 位置工位
+                const quartz::vision::StationDef* pPos = std::as_const(solution).station(strPosSt);
+                if (!pPos) continue;
+                const QString strKey = quartz::ui::trainedNodeKey(strPosSt, p.strMarkNode);   // 20261109 ZJH Mark 那一格
+                bool bTrained = map.value(strKey, true);
+                for (const QString& strTool : quartz::assembly::asmMarkChainTools(pPos->flow, p.strMarkNode).mid(1)) {
+                    bTrained = bTrained && map.value(quartz::ui::trainedNodeKey(strPosSt, strTool), true);   // 20261109 ZJH 不在清单里 = 不拦
+                }
+                map.insert(strKey, bTrained);
+            }
+        }
+        QMutexLocker lock(&pMarkCache->mutex);   // 20261106 ZJH 换上
+        pMarkCache->map.swap(map);
+    });
+    // 20261106 ZJH 训练 / 撤回 / 写参数（模板页）、撤 / 重做换回方案、换配方（reset）之后都重算
+    QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::paramsWritten, &markCacheTimer, [&markCacheTimer](const QString&, const QString&) { markCacheTimer.start(); });
+    QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::trainFinished, &markCacheTimer, [&markCacheTimer](bool) { markCacheTimer.start(); });
+    // 20261109 ZJH 对位 Mark 工具链改了（加 / 删二次匹配）：也重算
+    QObject::connect(&editor, &quartz::ui::FlowEditController::markChainChangedFor, &markCacheTimer, [&markCacheTimer](const QString&) { markCacheTimer.start(); });
+    QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::restoredByUndo, &markCacheTimer, qOverload<>(&QTimer::start));
+    QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::solutionReset, &markCacheTimer, qOverload<>(&QTimer::start));
+    QObject::connect(&undoSession, &quartz::ui::UndoSession::changed, &markCacheTimer, qOverload<>(&QTimer::start));
+    markCacheTimer.start();   // 20261106 ZJH 开机算一次（事件循环起来后）
     // 20261011 ZJH Q2c-T11：方案保护的界面闸（ADR 0009）。认的是组合根这一份方案（换型时内容整体换掉，闸跟着看新的）；
     // 进调机态、生产态开模板设置、配方对比 / 推送前问口令（20261102 ZJH 删 BV：「改 BV 模板」那一处随之删除）。栈对象排在窗口之后：先于窗口析构，窗口持 QPointer
     quartz::ui::SolutionGate solutionGate(solution);
@@ -1906,6 +2049,15 @@ int main(int argc, char* argv[]) {
         // 20261101 ZJH P1-1：底图改取工位的调机当前图（与模板页同一口径：编辑器预览帧 / 运行格子帧取新的，都没有且图像源读盘时读它的图）——原来只取运行格子，没开线就没图
         const quartz::abi::FramePtr pCalibFrame = quartz::ui::setupImageOf(*pDef, editor.currentStation(), editor.previewFrame(), window.currentFrame(strStation)).pFrame;
         quartz::ui::CalibWizard dlg(strStation, pCalibFrame, pDef->strCalibration, &window);               // 20261031 ZJH 标定向导，底图取这个工位的调机当前图
+        // 20261107 ZJH 用户 11-07「这个内参标定不能直接相机采图做标定」：第 ② 步两种板「从相机采一张」——候选相机按方案算（普通工位 = 自己的相机，
+        // 对位工位 = 位置表用到的相机、各配替它取图的位置工位），取帧走六步页「拍」同一条路（产线在跑给该工位最近一帧，停着开预览单抓一帧）
+        quartz::ui::CalibGrabHooks grabHooks;                                                    // 20261107 ZJH 交给向导的钩子
+        grabHooks.vecSources = quartz::ui::calibGrabSources(solution, strStation);              // 20261107 ZJH 候选相机
+        grabHooks.fnGrab = [fnGrabCameraFrame](const quartz::ui::CalibGrabSource& src,
+                                               std::function<void(const quartz::abi::FramePtr&, const QString&, bool)> fnDone, QString* pErr) -> bool {
+            return fnGrabCameraFrame(src.strStation, src.strCamera, std::move(fnDone), pErr);   // 20261107 ZJH 交回开没开始（帧回 fnDone，界面线程）
+        };
+        dlg.setGrabHooks(grabHooks);                  // 20261107 ZJH 交给向导
         if (dlg.exec() != QDialog::Accepted) return;  // 20261031 ZJH 没保存：什么都不做
         // 20260929 ZJH ③ 修复（P4-2）：向导「保存」写完盘（固定文件名原子替换）才 Accepted——从这一刻起这个工位的标定就换了，
         // 不管下面方案路径写不写得进去。图集批跑在向导的嵌套事件循环里照样往前走：还在跑的这一批前半按旧标定、后半按新标定
@@ -2216,6 +2368,9 @@ int main(int argc, char* argv[]) {
             v.strBorrower = pHub->borrower();   // 20261012 ZJH Q6 评审 B-I3：借走中枢的是谁（看板写「精度体检占用」）
             v.strVarsOwner = pRt->vars().owner();   // 20261102 ZJH 第 2 刀 P2：这份引擎变量是谁的（配方的资产前缀；界面改动时带回去核对）
             v.last = pHub->last();              // 20261031 ZJH 最近一次完成的动作
+            v.lastCalib = pHub->lastCalib();    // 20261106 ZJH 现场简化 P4：最近一次标定（跑完或被拒）
+            v.nCalibStep = pRt->calibStep();    // 20261106 ZJH 标定走位走到第几步
+            v.nCalibPlanned = pRt->calibPlanned();   // 20261106 ZJH 主走位一共几步
             v.nTraceRev = pRt->trace().revision();          // 20261031 ZJH 追踪表的版本号，界面据此判要不要重取
             v.vars = pRt->vars().snapshot();                // 20261031 ZJH 引擎变量快照
             v.lstWarnings = s_pAsmAsm->warningsOf(strSt);   // 20261011 ZJH Q2a-T8 装配告警（Q1 M2：动作条下显示）
@@ -2523,6 +2678,38 @@ int main(int argc, char* argv[]) {
             }
             return ps;                                                                   // 20261104 ZJH 交回
         };
+        // 20261106 ZJH 现场简化 P6 ①「停线并拍」：同顶栏「停止」（产线运行时裁决权限与忙；停稳后回）
+        wizHooks.fnStopLine = [&lineRt](std::function<void(bool, const QString&)> fnDone, QString*) {
+            lineRt.submit(quartz::vision::LineCommand::Stop, quartz::vision::LineCaller{quartz::vision::LineSource::Ui, QString()}, quartz::vision::LineArgs{},
+                          [fnDone](const quartz::vision::LineResult& res) {
+                              if (fnDone) fnDone(res.bOk, res.strWhy);   // 20261106 ZJH 停稳 / 没停成
+                          });
+            return true;   // 20261106 ZJH 发出去了（成没成看回调）
+        };
+        // 20261106 ZJH 现场简化 P4 ② 走位步长：写方案里这个流程节点的一个参数——setParam 按声明校验 / 修正、记审计、热更新进工位与运行时镜像；
+        // 调机态登记成一步撤销（同一个键连着改合一步）；别的窗口（编辑器属性表、节点设置）跟着重读
+        wizHooks.fnSetFlowParam = [&solution, &registry, &undoSession, &window, &editor, &setup](const QString& strSt, const QString& strNode, const QString& strKey,
+                                                                                                  const QVariant& value, QVariant* pFixed, QString* pErr) {
+            if (!quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditFlow)) {   // 20261106 ZJH 同向导的权限
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "没有改流程的权限");
+                return false;
+            }
+            QStringList lstFixes;   // 20261106 ZJH 写入时被修正的说明（不用）
+            if (!solution.setParam(strSt, strNode, strKey, value, registry, pErr, &lstFixes)) return false;   // 20261106 ZJH 写不进：原因已在 pErr
+            if (pFixed) {           // 20261106 ZJH 交回实际写进的值（可能被钳）
+                const quartz::vision::StationDef* pSt = solution.station(strSt);
+                const quartz::vision::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;
+                *pFixed = pNode ? pNode->params.value(strKey) : QVariant();
+            }
+            if (quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup) {   // 20261106 ZJH 生产态不登记（同运行画面的口径）
+                undoSession.recordApplied(QCoreApplication::translate("quartz::app::main", "改标定走位：%1").arg(strKey),
+                                          strSt + QLatin1Char('/') + strNode + QLatin1Char('/') + strKey);
+            }
+            window.refreshParams();                                     // 20261106 ZJH 运行画面的只读参数页签
+            editor.onExternalParamCommitted(strSt, strNode, strKey);    // 20261106 ZJH 编辑器属性表
+            setup.refreshParams();                                      // 20261106 ZJH 节点设置窗口
+            return true;
+        };
         // 20261026 ZJH P2-g3 第 4 步设基准：此刻运行时的引擎变量（当前品种）、设基准（取运行画面包过撤销的那一份）、位置工位最近一帧的图幅
         wizHooks.fnVarsOf = [](const QString& strSt, quartz::assembly::AsmVarsData* pOut, QString* pOwner) {
             // 20261031 ZJH 现取运行时
@@ -2557,90 +2744,40 @@ int main(int argc, char* argv[]) {
         // 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：卡上「拍」——取这个位置工位一帧、钉成它的调机图。
         // 产线在跑：钉它最近一帧（不打断检测取流）；停着：走相机预览单抓一帧（同设备窗口预览那一路：停检测取流、连续出图，第一帧到了就退预览），3 s 没出图算失败。
         // 读盘来源（文件 / 文件夹）：20261104 ZJH P5-5 起由编辑器换图（文件夹下一张、单张重读），见下面那一支
-        wizHooks.fnGrabPosition = [&solution, &assembler, &editor, &window](const QString& strPosSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) -> bool {
-            const QString strSt = strPosSt;                                                 // 20261104 ZJH 拷一份（下面的回调晚于本次调用）
-            // 20261104 ZJH 评审 L5：先核调机态与改参数权限（拍了要写配方），再动相机
-            if (quartz::ui::AppMode::instance().mode() != quartz::ui::AppMode::Mode::Setup || !quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditParams)) {
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "拍照要在调机态、有「改参数」权限");
-                return false;                                                               // 20261104 ZJH 不拍
-            }
-            const quartz::vision::StationDef* pDef = solution.station(strSt);               // 20261104 ZJH 方案里的位置工位
-            if (!pDef) {                                                                    // 20261104 ZJH 没有
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "方案里没有位置工位「%1」").arg(strSt);
-                return false;                                                               // 20261104 ZJH 不拍
-            }
-            const quartz::vision::FrameSourceKind eKind = quartz::vision::frameSourceOf(*pDef).kind;   // 20261104 ZJH 图从哪来
-            // 20261104 ZJH P5-5（用户 11-04「没办法像检测一样选自己的文件」）：读盘来源不再拒——图片文件夹换下一张、单张图片重读，交编辑器钉成调机图
-            // （下一拍做、再回报：与相机那一路一样是异步，调用方先记下「在拍」；认编辑器，它先没了就不回）
-            if (eKind == quartz::vision::FrameSourceKind::File || eKind == quartz::vision::FrameSourceKind::Folder) {   // 20261104 ZJH 读盘来源
-                QTimer::singleShot(0, &editor, [&editor, strSt, fnDone] {
-                    QString strMsg;                                                         // 20261104 ZJH 换到了哪张 / 为什么没成
-                    const bool bOk = editor.grabDiskSourceFor(strSt, &strMsg);              // 20261104 ZJH 文件夹下一张 / 单张重读
-                    if (fnDone) fnDone(bOk, strMsg);
-                });
-                return true;                                                                // 20261104 ZJH 开始了
-            }
-            const QString strCam = pDef->lstCameras.value(0);                               // 20261104 ZJH 它的相机
-            if (strCam.isEmpty()) {                                                         // 20261104 ZJH 没配相机
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "「%1」没配相机：先在 ① 位置表里选一台").arg(strSt);
-                return false;                                                               // 20261104 ZJH 不拍
-            }
-            if (assembler.started()) {                                                      // 20261104 ZJH 产线在跑：不抢检测取流，钉最近一帧
-                const quartz::abi::FramePtr pLatest = window.latestFrame(strSt);            // 20261104 ZJH 最近一帧
-                if (!pLatest || !pLatest->hoImage.IsInitialized()) {                        // 20261104 ZJH 还没拍过
-                    if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "产线在跑，「%1」还没拍过：等它拍一次（或先停线再拍）").arg(strSt);
-                    return false;                                                           // 20261104 ZJH 不拍
-                }
-                // 20261104 ZJH 下一拍再钉、再回报（与停线那一路一样是异步：调用方先记下「在拍」）；评审 L3：认编辑器（它先没了就不回）
-                QTimer::singleShot(0, &editor, [&editor, strSt, pLatest, fnDone] {
-                    QString strWhy;                                                         // 20261104 ZJH 钉不上的原因
-                    const bool bOk = editor.pinSetupFrameFor(strSt, pLatest, &strWhy);      // 20261104 ZJH 钉成调机图
-                    if (fnDone) fnDone(bOk, bOk ? QCoreApplication::translate("quartz::app::main", "产线在跑：「%1」钉的是它最近一帧").arg(strSt) : strWhy);
-                });
-                return true;                                                                // 20261104 ZJH 开始了
-            }
-            // 20261104 ZJH 停着：相机预览单抓一帧。bGot 在相机取流线程上抢（只投第一帧），收尾只在界面线程上做一次
-            struct GrabState {
-                std::atomic<bool> bGot{false};   // 20261104 ZJH 第一帧投出去了
-                bool bDone = false;              // 20261104 ZJH 收过尾（界面线程）
-            };
-            auto pState = std::make_shared<GrabState>();                                    // 20261104 ZJH 回调与兜底定时器共用
-            // 20261104 ZJH 收尾：退预览、钉图、回报（空帧 = 兜底到点没出图）
-            auto pFinish = std::make_shared<std::function<void(const quartz::abi::FramePtr&)>>(
-                [pState, &assembler, &editor, strSt, strCam, fnDone](const quartz::abi::FramePtr& pFrame) {
-                    if (pState->bDone) return;                                              // 20261104 ZJH 收过了（帧与兜底只认先到的）
-                    pState->bDone = true;                                                   // 20261104 ZJH 记下
-                    QString strEndErr;                                                      // 20261104 ZJH 退预览的原因（停线时退了相机就停着，不用管）
-                    assembler.endPreview(strCam, &strEndErr);                               // 20261104 ZJH 退预览
-                    if (!pFrame) {                                                          // 20261104 ZJH 兜底到点
-                            if (fnDone) fnDone(false, QCoreApplication::translate("quartz::app::main", "相机「%1」到时没出图：看相机连接、触发与光源").arg(strCam));
-                        return;                                                             // 20261104 ZJH 收完
-                    }
-                    QString strWhy;                                                         // 20261104 ZJH 钉不上的原因
-                    const bool bOk = editor.pinSetupFrameFor(strSt, pFrame, &strWhy);       // 20261104 ZJH 钉成调机图（里面深拷贝，池块随帧释放）
-                    if (fnDone) fnDone(bOk, bOk ? QCoreApplication::translate("quartz::app::main", "「%1」拍了一张（%2），已钉成它的调机图").arg(strSt, strCam) : strWhy);
-                });
-            QString strErr;                                                                 // 20261104 ZJH 起不了预览的原因
-            // 20261104 ZJH 回调在相机取流线程上：只抢第一张有像素的帧，投回界面线程收尾
-            const bool bStarted = assembler.beginPreview(strCam, [pState, pFinish, &editor](const quartz::abi::FramePtr& pFrame) {
-                if (!pFrame || !pFrame->hoImage.IsInitialized()) return;                    // 20261104 ZJH 空帧不算
-                if (pState->bGot.exchange(true)) return;                                    // 20261104 ZJH 已经投过一张
-                QMetaObject::invokeMethod(&editor, [pFinish, pFrame] { (*pFinish)(pFrame); }, Qt::QueuedConnection);   // 20261104 ZJH 回界面线程（评审 L3：认编辑器）
-            }, &strErr);
-            if (!bStarted) {                                                                // 20261104 ZJH 相机不在 / 正在预览 / 打不开
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "相机「%1」拍不了：%2").arg(strCam, strErr);
-                return false;                                                               // 20261104 ZJH 不拍
-            }
-            // 20261104 ZJH 兜底时限：3 s，曝光长时按两倍曝光 + 1 s 放宽（评审 L4：曝光框上限 10 s）
-            bool bExpoOk = false;                                                           // 20261104 ZJH 方案里写没写曝光
-            const double dExpoUs = quartz::ui::solutionCameraFeature(solution, strCam, QStringLiteral("ExposureTime")).toDouble(&bExpoOk);   // 20261104 ZJH 方案里的曝光
-            const int nWaitMs = std::max(3000, bExpoOk ? static_cast<int>(dExpoUs / 1000.0 * 2.0) + 1000 : 0);   // 20261104 ZJH 等多久
-            QTimer::singleShot(nWaitMs, &editor, [pFinish] { (*pFinish)(quartz::abi::FramePtr()); });   // 20261104 ZJH 兜底（评审 L3：认编辑器）
-            return true;                                                                    // 20261104 ZJH 开始了
+        // 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：收一组位置工位（同一拍组，六步页排好）——编排挪进编辑器
+        // grabPositionGroup（核调机态与权限、读盘只让第一个换图、相机只取一次、钉给全组、一步撤销；用例接真编辑器测得到），这里只交取相机帧那一段
+        wizHooks.fnGrabPosition = [&editor, fnGrabCameraFrame](const QStringList& lstPosSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) -> bool {
+            return editor.grabPositionGroup(lstPosSt, fnGrabCameraFrame, std::move(fnDone), pErr);   // 20261107 ZJH 交回开没开始
         };
         // 20261104 ZJH P5-5 ① 卡上的图像来源：读走编辑器（同一口径：第一个图像源）；改先核调机态与改参数权限，再交编辑器（一步撤销、运行欠一次重装）
         wizHooks.fnPositionSourceOf = [&editor](const QString& strPosSt, QString* pSource, QString* pPath) {
             return editor.positionImageSource(strPosSt, pSource, pPath);                    // 20261104 ZJH 没有工位 / 图像源交回假
+        };
+        // 20261109 ZJH 对位 Mark 工具链（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md）：读位置工位流程（方案那份）；
+        // 改交编辑器（名下位置工位、改流程权限、一步撤销、运行欠一次重装），再核一次调机态（生产态不改流程）
+        wizHooks.fnFlowOf = [&solution](const QString& strPosSt, quartz::vision::Flow* pOut) {
+            const quartz::vision::StationDef* pSt = std::as_const(solution).station(strPosSt);   // 20261109 ZJH 方案里的位置工位
+            if (!pSt) return false;
+            if (pOut) *pOut = pSt->flow;
+            return true;
+        };
+        const auto fnSetupOnly = [](QString* pErr) {   // 20261109 ZJH 改链要在调机态
+            if (quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup) return true;
+            if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "改 Mark 工具链要在调机态");
+            return false;
+        };
+        wizHooks.fnChainAdd = [&editor, fnSetupOnly](const QString& strPosSt, const QString& strMark, const QString& strKey, QString* pNew, QString* pErr) {
+            return fnSetupOnly(pErr) && editor.markChainAdd(strPosSt, strMark, strKey, pNew, pErr);
+        };
+        wizHooks.fnChainRemove = [&editor, fnSetupOnly](const QString& strPosSt, const QString& strMark, const QString& strNode, QString* pErr) {
+            return fnSetupOnly(pErr) && editor.markChainRemove(strPosSt, strMark, strNode, pErr);
+        };
+        wizHooks.fnChainSetPick = [&editor, fnSetupOnly](const QString& strPosSt, const QString& strMark, const quartz::abi::ParamSet& ps, QString* pErr) {
+            return fnSetupOnly(pErr) && editor.markChainSetPick(strPosSt, strMark, ps, pErr);
+        };
+        wizHooks.fnChainSetGeo = [&editor, fnSetupOnly](const QString& strPosSt, const QString& strMark, const QString& strNode, const QString& strA,
+                                                        const QString& strB, const QString& strMeasure, QString* pErr) {
+            return fnSetupOnly(pErr) && editor.markChainSetGeo(strPosSt, strMark, strNode, strA, strB, strMeasure, pErr);
         };
         wizHooks.fnSetPositionSource = [&editor](const QString& strPosSt, const QString& strSource, const QString& strPath, QString* pMsg) {
             if (quartz::ui::AppMode::instance().mode() != quartz::ui::AppMode::Mode::Setup || !quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditParams)) {
@@ -2791,6 +2928,11 @@ int main(int argc, char* argv[]) {
             }, pErr);
         };
         wizHooks.fnPermit = [] { return quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditFlow); };  // 20261031 ZJH 能不能用向导：要有编辑流程的权限
+        // 20261107 ZJH ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」）：交运行画面编排——编辑器里检测输出页同一个框与校验 → 写 comm 段 →
+        // 六步页把点的那个下拉切过去（整份重装）→ 两件合成一步撤销
+        wizHooks.fnCreatePlcChannel = [&window](std::function<bool(const QString&, QString*)> fnUse, QString* pName, QString* pSummary, QString* pWhy) {
+            return window.createPlcChannelThen(fnUse, pName, pSummary, pWhy);   // 20261107 ZJH 运行画面接着编辑器与撤销栈
+        };
         auto* pWizard = new quartz::ui::AsmWizardPage();   // 20261011 ZJH 运行画面认它作父（与模板制作页同一种交法）
         // 20261025 ZJH P2-b5c：向导第 3 步发标定——发之前取一份，等这一次完成再登记（同阶段板「标定」）
         if (wizHooks.fnFire) {
@@ -3265,7 +3407,10 @@ int main(int argc, char* argv[]) {
     deviceWin.setUndoRedoFn([&window](bool bUndo, bool* pOk) { return window.undoRedo(bUndo, pOk); });
     // 20261025 ZJH 闸（P2b-5）：调机态 → 编辑器没在框选 / 掩模编辑 → 产线闸（还原可能要重装：受控没接管、产线忙都拒，同改工位）
     undoSession.setGateFn([&window, &editor, &lineRt](QString* pWhy) {
-        if (!window.undoGate(pWhy)) return false;       // 20261025 ZJH 生产态不撤
+        bool bCpkOnly = false;                          // 20261109 ZJH CPK 统计 P3：是不是「生产态统计页开着、只差 CPK」那一种放行
+        if (!window.undoGate(pWhy, &bCpkOnly)) return false;   // 20261025 ZJH 生产态不撤
+        // 20261109 ZJH 只差 CPK 的一步撤销走热换（applyCpkStep），不重装、不碰产线：编辑器框选 / 产线受控 / 产线忙这几道闸都不用核（见 RunWindow::undoGate）
+        if (bCpkOnly) return true;
         if (!editor.undoAllowed(pWhy)) return false;    // 20261025 ZJH 框选 / 掩模编辑中
         // 20261025 ZJH P2-b4b：模板页训练 / 回测 / 撤回在途的闸由模板页自己挂在会话上（setUndoSession）
         if (!lineRt.uiMayControl(pWhy)) return false;   // 20261025 ZJH 受 PLC 控制没接管
@@ -3321,6 +3466,9 @@ int main(int argc, char* argv[]) {
             ctx.lstStations << st.strName;   // 20261019 ZJH 本机工位
             ctx.mapSources.insert(st.strName, window.knownSources(st.strName));   // 20261019 ZJH 这个工位见过的结果键
         }
+        // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：工位画面骨架照生产网格此刻的格子画（格数、标题、行列同生产），
+        // 不再拿本机工位名一个一格——装配工位不占格、同一台相机的位置工位合成一格，这些只有生产网格自己知道
+        ctx.lstGridTitles = window.gridTileTitles();
         // 20261019 ZJH Q14c（设计 R8、取舍 T3-i）：开放项下拉——从机工位的不列（参数改了不下发、结果到不了本机；手填照样认、运行时悬停说原因）
         ctx.vecExposes = quartz::ui::uiExposeEntriesOf(solution, registry);
         ctx.strAssetPrefix = quartz::vision::assetPrefixOf(solution);   // 20261019 ZJH Q14e（R6）：选的图拷到这份方案的资产目录

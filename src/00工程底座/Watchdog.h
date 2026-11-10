@@ -31,6 +31,11 @@ public:
     QUARTZ_FOUNDATION_API void registerWorker(const QString& strName, int nPeriodMs);   // 20260902 ZJH 重复登记 = 覆盖周期并复位为 Ok
     QUARTZ_FOUNDATION_API void unregisterWorker(const QString& strName);               // 20261031 ZJH 注销，没登记过的忽略
     QUARTZ_FOUNDATION_API void beat(const QString& strName);                           // 20260902 ZJH 未登记的忽略
+    // 20261106 ZJH 现场简化 P4（AlignSim 实测：标定走位在一轮流程里走十几步，工位线程 6 s 没心跳，看门狗误报）：
+    // 工作线程起来时记下自己登记的名字（WorkerHost 做），本线程里的长等待（等平台到位）调 beatCurrentThread 喂到它；没记名字的线程什么都不做
+    QUARTZ_FOUNDATION_API static void setCurrentThreadWorker(const QString& strName);
+    QUARTZ_FOUNDATION_API static QString currentThreadWorker();
+    QUARTZ_FOUNDATION_API void beatCurrentThread();
     QUARTZ_FOUNDATION_API bool start(int nCheckIntervalMs = 500);                      // 20260902 ZJH 已运行返回 false
     QUARTZ_FOUNDATION_API void stop();  // 20261031 ZJH 停巡检线程，没在跑时什么都不做
     QUARTZ_FOUNDATION_API bool isRunning() const;  // 20261031 ZJH 巡检线程在不在跑

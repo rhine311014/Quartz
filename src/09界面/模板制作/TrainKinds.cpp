@@ -71,13 +71,16 @@ const QStringList& deformModelKeys() {
 // 20261105 ZJH P6-2 见头文件
 bool isGeoLocatorType(const QString& strType) {
     return strType == QLatin1String("FindCircle") || strType == QLatin1String("FindRect") || strType == QLatin1String("FindCorner")
-           || strType == QLatin1String("Blob");
+           || strType == QLatin1String("Blob")
+           // 20261109 ZJH 对位 Mark 工具链上的另外四种：找线、卡尺有框；几何运算、Mark 取数没框（就地只看结果、元素在链条上选）
+           || strType == QLatin1String("FitLine") || strType == QLatin1String("Caliper") || strType == QLatin1String("GeoCalc")
+           || strType == QLatin1String("MarkPick");
 }
 
 namespace {
 // 20261105 ZJH P6-2 几何定位的键集（见头文件 isGeoLocatorType）：搜索框（Roi 类型）+ 现场档能就地改的（数值 / 开关 / 枚举）+ 框依赖的键；
 // emitBase 不露（位置工位的找顶点必须发基准，关了卡槽跟不上）
-TrainKeys locatorKeysOf(const QVector<abi::ParamSpec>& specs) {
+TrainKeys locatorKeysOf(const QString& strType, const QVector<abi::ParamSpec>& specs) {
     TrainKeys k;   // 20261105 ZJH 交回的键集
     for (const abi::ParamSpec& s : specs) {
         if (s.type == abi::ParamType::Roi) k.lstRois << s.strKey;   // 20261105 ZJH 搜索框（规格顺序）
@@ -90,6 +93,8 @@ TrainKeys locatorKeysOf(const QVector<abi::ParamSpec>& specs) {
         const bool bEditable = s.type == abi::ParamType::Bool || s.type == abi::ParamType::Int || s.type == abi::ParamType::Double
                                || s.type == abi::ParamType::Enum;   // 20261105 ZJH 右栏能就地改的种类
         if (s.strKey == QLatin1String("emitBase")) continue;        // 20261105 ZJH 发基准不露
+        // 20261109 ZJH 对位 Mark 工具链（评审重要 5）：几何运算的算法与元素类型是链的结构（方案级），只在 ③ / ② 页链条那一行改
+        if (strType == QLatin1String("GeoCalc") && (s.strKey == QLatin1String("measure") || s.strKey == QLatin1String("kindA") || s.strKey == QLatin1String("kindB"))) continue;
         if (s.type == abi::ParamType::Roi || (bEditable && (s.tier == abi::ParamTier::Field || bRoiDepend))) k.lstLive << s.strKey;
     }
     k.strRoiKey = k.lstRois.value(0);   // 20261105 ZJH 第一个框（单框的就是它）
@@ -122,7 +127,7 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
     case TrainKind::None:     // 20261031 ZJH 不需要训练的节点
     case TrainKind::Locator:  // 20261105 ZJH P6-2（trainKindOf 不交它，这里只为列全）
         // 20261011 ZJH 不需要训练：空表；20261105 ZJH P6-2 四种几何定位工具交框与现场键（清单在位置工位列它们时用）
-        return isGeoLocatorType(strType) ? locatorKeysOf(specs) : k;
+        return isGeoLocatorType(strType) ? locatorKeysOf(strType, specs) : k;
     case TrainKind::Counter:  // 20261031 ZJH 训练集类
         // 20261011 ZJH 差分比对：加一帧、文件夹训练、完成、清空四个计数器 + 训练文件夹
         k.lstCounters = keep(specs, {QStringLiteral("trainRequest"), QStringLiteral("folderTrainRequest"), QStringLiteral("finishRequest"),
@@ -150,11 +155,13 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
         k.strMaskKey = keepOne(specs, QStringLiteral("maskFile"));         // 20261031 ZJH 掩模文件
         k.strClutterKey = keepOne(specs, QStringLiteral("clutterFile"));   // 20261011 ZJH Q2c-T10 负区域（进建模：改了要训练）
         k.bOrigin = true;          // 20261102 ZJH 单模板 = 节点级原点偏移，多模板 = 每份的原点十字（原点进摘要：改了要训练）
+        k.bSearchBox = keep(specs, {QStringLiteral("searchMode"), QStringLiteral("searchRoi")}).size() == 2;   // 20261106 ZJH 现场简化 P1c：两个键都在才有搜索框
         return k;                  // 20261031 ZJH 形状匹配到此为止
     }
     if (strType == QLatin1String("NccMatch")) {  // 20261031 ZJH 灰度匹配
         k.lstLive = keep(specs, {QStringLiteral("minScore"), QStringLiteral("scoreMin")});   // 20261011 ZJH 角度窗是建模输入，不在这里
         k.lstModel = keep(specs, nccModelKeys());  // 20261031 ZJH 建模键含角度窗
+        k.bSearchBox = keep(specs, {QStringLiteral("searchMode"), QStringLiteral("searchRoi")}).size() == 2;   // 20261106 ZJH 现场简化 P1c：同形状匹配
         return k;  // 20261031 ZJH 灰度匹配到此为止
     }
     if (strType == QLatin1String("DeformableMatch")) {  // 20261031 ZJH 形变匹配：角度窗是查找期

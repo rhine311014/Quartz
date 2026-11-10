@@ -38,6 +38,7 @@ struct AsmCompletion {
     align::Pose         poseDev;                                       // 计算 = 产品偏差；复检 / 全流程 = 残差；20261013 ZJH Q9c-T4 拾取 = 料相对示教的偏差
     int                 nLoops = 0;                                    // 闭环次数
     quint64             nRunSeq = 0;                                   // 轮次号（对得上工步追踪）
+    qint64              nTsMs = 0;                                     // 20261106 ZJH 现场简化 P4：中枢记下它的时刻（毫秒，自 1970；0 = 没有）——调机页「上次标定」与被拒的认先后
 };
 
 // 20261010 ZJH 运行口：中枢要的那一点运行器能力（生产里是 StationRunner，用例里是假的）
@@ -75,10 +76,19 @@ public:
     void abort();                           // 中止在跑的动作（协作退出，回复「被中止」）
     // 20261029 ZJH 审核 A3-4：fire 抢到忙、还没交完工位的那一单也中止——交之前看见就不交（fire 回「被中止」），交的途中来的交完补一次
 
+    // 20261106 ZJH 现场简化 P4（用户 11-06「全套流程执行应该是PLC触发控制」）：标定（动作 6）发下来时先核标定来源位置的 Mark 训没训——
+    // 没训的当场拒、回错误码 20 并点名位置，平台不动（原来走到第一拍才拍照失败、回 4，PLC 看不出是模板的事）。
+    // fn(位置工位, Mark 节点) 交回训过没有；**在 fire 的调用线程（PLC 轮询线程）上调**，实现只能读线程安全的缓存，不能碰方案。空 = 不核
+    using MarkTrainedFn = std::function<bool(const QString& strPosStation, const QString& strNode)>;
+    void setMarkTrainedFn(MarkTrainedFn fn);
+
     using CompletionFn = std::function<void(const AsmCompletion&)>;
     int addListener(CompletionFn fn);       // 返回登记号
     void removeListener(int nId);           // 20261031 ZJH 按登记号注销监听者
     AsmCompletion last() const;             // 最近一次完成
+    // 20261106 ZJH 现场简化 P4：最近一次标定（动作 6）的结局——跑完的（同 last 那份）或 fire 当场拒掉的（请求号 0、结局 Rejected、带错误码与原因）。
+    // 标定由 PLC 触发，调机页 ② 的状态行看它：PLC 发了 6 却没走位时说清为什么。nTsMs == 0 = 开机后还没发过标定
+    AsmCompletion lastCalib() const;
     // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，最多 kResidualHistory 个；A 面看板的贴合残差散点）
     static constexpr int kResidualHistory = 50;
     QVector<align::Pose> residualHistory() const;  // 20261031 ZJH 返回残差环的拷贝
@@ -99,9 +109,11 @@ private:
     quint64                       m_nFiring = 0;       // 20261029 ZJH 审核 A3-4：抢到了忙、还没交完工位的那一次（0 = 没有）
     bool                          m_bAbortPending = false;   // 20261029 ZJH 审核 A3-4：那一次交完之前来了中止（待中止）
     AsmCompletion                 m_last;              // 最近一次完成
+    AsmCompletion                 m_lastCalib;         // 20261106 ZJH 现场简化 P4：最近一次标定的结局（跑完或被拒）
     QVector<align::Pose>          m_vecResiduals;      // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，至多 kResidualHistory）
     QHash<int, CompletionFn>      m_mapListeners;      // 监听者
     int                           m_nNextListener = 0;  // 登记号计数
+    MarkTrainedFn                 m_fnMarkTrained;     // 20261106 ZJH 现场简化 P4：标定前核 Mark 训没训（空 = 不核）
 };
 
 // 20261010 ZJH 把一个 StationRunner 包成运行口

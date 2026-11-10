@@ -44,9 +44,12 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         using T = abi::ParamTier; using P = abi::ParamType;  // 20261031 ZJH 档位与类型的短别名
         QVector<abi::ParamSpec> v;  // 20261031 ZJH 规格表，按界面显示顺序追加
         // ---- 现场 / 模型 ----
+        // 20261109 ZJH R1：缺省值仍写老四键（等价转角 0）——新建节点与改前逐字相同、摘要指纹不变；界面按 rect2 编辑时由 ViewGeometry 换成同一个框
         abi::ParamSpec roi = spec("modelRoi", "模型区域", T::Field, "模型", P::Roi, QVariantMap{{"r1", 0.0}, {"c1", 0.0}, {"r2", 100.0}, {"c2", 100.0}});
-        roi.lstEnumText = {QStringLiteral("rect1")};  // 20261031 ZJH ROI 形状：轴对齐矩形
-        roi.strTip = QStringLiteral("参考图上的模型区域；在图上画或填四个数");  // 20261031 ZJH 悬停说明
+        // 20261109 ZJH R1（用户 11-09「这个矩形不能旋转」）：模型框改成旋转矩形——图上带旋转手柄，斜着的字符 / 件能框紧。
+        // 值有两种存法（ModelBox.h）：老四键 r1/c1/r2/c2（老配方，等价转角 0）与 rect2 五键 row/col/phi/len1/len2（转过的框）；搜索区域照旧轴向
+        roi.lstEnumText = {QStringLiteral("rect2")};  // 20261031 ZJH ROI 形状（20261109 ZJH R1：rect1 → rect2）
+        roi.strTip = QStringLiteral("参考图上的模型区域；在图上画，拖角上的手柄可以转——斜着的件框紧了，框外的东西不进模型");  // 20261031 ZJH 悬停说明（20261109 ZJH R1：说能转）
         v.push_back(roi);  // 20261031 ZJH 收进规格表
         // 20261031 ZJH 「训练」按钮：把当前工作图存成参考图并重新建模
         v.push_back(button("train", "训练", "把当前工作图存成参考图并重新建模。画模型区域时若参考图未设 / 文件不在 / 图幅与工作图不同，会自动先做这一步"));
@@ -316,8 +319,8 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // 20261031 ZJH 单帧查找上限：隐藏档，0 到 60000 毫秒，0 为自动 10 秒兜底
         v.push_back(integer("timeoutMs", "单帧查找上限", T::Hidden, "查找", 0, 0, 60000, "毫秒；0 = 自动（10 秒兜底）。超时按「未找到」处理，绝不无限期等待"));
         // 20261031 ZJH 原点行偏移：专家档，相对训练域重心
-        v.push_back(dbl("originRow", "原点行偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0, "相对训练域重心，参考图方向，像素"));
-        v.push_back(dbl("originCol", "原点列偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0));  // 20261031 ZJH 原点列偏移：专家档，相对训练域重心
+        v.push_back(dbl("originRow", "定位点行偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0, "相对训练域重心，参考图方向，像素"));
+        v.push_back(dbl("originCol", "定位点列偏移", T::Expert, "原点", 0.0, -10000.0, 10000.0));  // 20261031 ZJH 原点列偏移：专家档，相对训练域重心
         // 20261031 ZJH 杂波对比度：隐藏档，缺省 0 自动
         v.push_back(integer("clutterContrast", "杂波对比度", T::Hidden, "负区域", 0, 0, 255, "0 = auto；必须 ≥ 最小对比度"));
         // 20260908 ZJH 收尾波 C3：tip 补「仅在负区域文件非空时生效」——这个键在属性表里是**常显**的，
@@ -348,11 +351,8 @@ bool ShapeMatchParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     p.m_strMaskFile = c.value(QStringLiteral("maskFile")).toString();    // 20261031 ZJH 掩模文件
     p.m_strClutterFile = c.value(QStringLiteral("clutterFile")).toString();  // 20261031 ZJH 负区域文件
     p.m_nTrainRequest = c.value(QStringLiteral("trainRequest")).toInt();     // 20261031 ZJH 训练计数
-    const QVariantMap r = c.value(QStringLiteral("modelRoi")).toMap();       // 20261031 ZJH 模型区域的 JSON 对象
-    // 20261031 ZJH 模型区域左上角的行、列
-    p.m_roi.dR1 = r.value(QStringLiteral("r1")).toDouble(); p.m_roi.dC1 = r.value(QStringLiteral("c1")).toDouble();
-    // 20261031 ZJH 模型区域右下角的行、列
-    p.m_roi.dR2 = r.value(QStringLiteral("r2")).toDouble(); p.m_roi.dC2 = r.value(QStringLiteral("c2")).toDouble();
+    // 20261109 ZJH R1：模型区域两种存法都认（rect2 五键 = 旋转框；否则老四键原样、等价转角 0，缺键得 0 同改前）
+    p.m_roi = abi::modelBoxOf(c.value(QStringLiteral("modelRoi")).toMap());
     // 20260912 ZJH A3-T1：搜索范围与搜索区域。与 modelRoi 同样是 rect1，读法一致
     p.m_strSearchMode = c.value(QStringLiteral("searchMode")).toString();
     const QVariantMap sr = c.value(QStringLiteral("searchRoi")).toMap();  // 20261031 ZJH 搜索区域的 JSON 对象
@@ -518,11 +518,8 @@ QVector<TemplateEntry> ShapeMatchParams::templateList() const {
         e.strName = o.value(QStringLiteral("name")).toString().trimmed();  // 20261031 ZJH 模板名
         e.bOn = o.value(QStringLiteral("on")).toBool(true);   // 缺键按启用：手写 JSON 时少打一个键不该让模板静默消失
         e.strRefImage = o.value(QStringLiteral("refImage")).toString();    // 20261031 ZJH 参考图路径
-        const QJsonObject r = o.value(QStringLiteral("modelRoi")).toObject();  // 20261031 ZJH 模型区域
-        e.roi.dR1 = r.value(QStringLiteral("r1")).toDouble();                  // 20261031 ZJH 左上角行
-        e.roi.dC1 = r.value(QStringLiteral("c1")).toDouble();                  // 20261031 ZJH 左上角列
-        e.roi.dR2 = r.value(QStringLiteral("r2")).toDouble();                  // 20261031 ZJH 右下角行
-        e.roi.dC2 = r.value(QStringLiteral("c2")).toDouble();                  // 20261031 ZJH 右下角列
+        // 20261031 ZJH 模型区域（20261109 ZJH R1：每份模板的框同节点级那个一样能转，两种存法都认）
+        e.roi = abi::modelBoxOf(o.value(QStringLiteral("modelRoi")).toObject().toVariantMap());
         e.strMaskFile = o.value(QStringLiteral("maskFile")).toString();        // 20261031 ZJH 掩模文件
         e.strClutterFile = o.value(QStringLiteral("clutterFile")).toString();  // 20261031 ZJH 负区域文件
         // 20260920 ZJH 原点十字：**键在才算数**。缺键 = 没拖过 = 老行为（原点 = 质心 + 节点级偏移）。
@@ -547,6 +544,8 @@ bool ShapeMatchParams::modelSourceDiffers(const ShapeMatchParams& o) const {
 bool ShapeMatchParams::modelBuildInputsDiffer(const ShapeMatchParams& o) const {
     // 20261031 ZJH 逐项比全部建模期的键，任一不同即为真
     return m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
+        // 20261109 ZJH R1：转角与旋转框的中心 / 半长同样是建模输入（只转不挪，四角摆正后的范围可能一个都不变）
+        || m_roi.dPhi != o.m_roi.dPhi || m_roi.dRow != o.m_roi.dRow || m_roi.dCol != o.m_roi.dCol || m_roi.dLen1 != o.m_roi.dLen1 || m_roi.dLen2 != o.m_roi.dLen2
         || m_strMaskFile != o.m_strMaskFile || m_strClutterFile != o.m_strClutterFile
         || m_strScaleMode != o.m_strScaleMode
         || m_dIsoScaleMin != o.m_dIsoScaleMin || m_dIsoScaleMax != o.m_dIsoScaleMax
@@ -580,8 +579,8 @@ void ShapeMatchParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("maskFile"), m_strMaskFile);    // 20261031 ZJH 掩模文件
     o.insert(QStringLiteral("clutterFile"), m_strClutterFile);  // 20261031 ZJH 负区域文件
     o.insert(QStringLiteral("trainRequest"), m_nTrainRequest);  // 20261031 ZJH 训练计数
-    // 20261031 ZJH 模型区域写成 rect1 的四个坐标
-    o.insert(QStringLiteral("modelRoi"), QJsonObject{{"r1", m_roi.dR1}, {"c1", m_roi.dC1}, {"r2", m_roi.dR2}, {"c2", m_roi.dC2}});
+    // 20261031 ZJH 模型区域写成 rect1 的四个坐标（20261109 ZJH R1：按原样写——老四键还是四键、旋转框写 rect2 五键，存盘往返逐位不变）
+    o.insert(QStringLiteral("modelRoi"), QJsonObject::fromVariantMap(abi::modelBoxMap(m_roi)));
     // 20260912 ZJH A3-T1 照常落盘；老配方缺这两个键时 validate 填 specs() 缺省（full + 100×100 框，不起作用）
     o.insert(QStringLiteral("searchMode"), m_strSearchMode);
     // 20261031 ZJH 搜索区域写成 rect1 的四个坐标

@@ -36,10 +36,25 @@ struct EvalOutcome {
     bool       bWideFound = false;     // 20261102 ZJH 全角度那一次找到了（同一个门限）
     double     dWideAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 20261102 ZJH 全角度那一次找到的角度（度；没有为 NaN）
     QString    strError;         // 没跑成的原因
+    // 20261106 ZJH 现场简化 P1b（AlignSim 双目标：两个一模一样的方框，整图只报一个、报哪个随机）：一个实例的位置与分数
+    struct Instance {
+        double dRow = 0.0;     // 行（像素）
+        double dCol = 0.0;     // 列（像素）
+        double dScore = 0.0;   // 分数
+    };
+    QVector<Instance> vecInstances;   // 这一次找到的各实例，按分数从高到低（EvalTarget::nCollectInstances > 0 才收）
+    QVector<Instance> vecOthers;      // 除最高那个以外也过门限的实例（多找的那一次回来后写进线上那次的结果）
+    bool       bMultiPending = false; // 多找的那一次已发出、还没回来
     RecordView view;             // 那一轮的显示数据（叠加、检查项）
     // 20261105 ZJH P6-2 几何定位读到的位置（像素：x = 列、y = 行；没读到为 NaN）
     double     dX = std::numeric_limits<double>::quiet_NaN();
     double     dY = std::numeric_limits<double>::quiet_NaN();
+    // 20261110 ZJH Mark 工具链走查：目标节点这一跑看到的输入基准（位姿六元组；上游没定到 = 六个 NaN；没记 = 空）——
+    // 模板页据此把跟基准走的链上工具的框在参考系与这一帧之间换算
+    QVariantList lstInputBase;
+    // 20261110 ZJH 用户 11-10「没有卡尺曲线图，检测工位是有的」：目标节点这一跑的曲线数据（没有 = 空）——
+    // wave（卡尺波形，一张表）/ profile、profileLen、edgePos、edgeAmp（拟合直线等的幅值曲线，各一列数），键同结果表字段
+    QVariantMap mapChart;
 };
 
 // 20261011 ZJH 一张样本在线上 / 候选两个版本下的结果

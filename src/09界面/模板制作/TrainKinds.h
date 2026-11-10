@@ -44,6 +44,7 @@ struct TrainKeys {
     QString     strRefKey;      // 参考图参数键
     QString     strModelFileKey;   // 模型文件参数键（空 = 没有）
     bool        bOrigin = false;       // 有原点可设（模板页的「原点」可用；原点进建模，改了要训练）
+    bool        bSearchBox = false;    // 20261106 ZJH 现场简化 P1c：有 searchMode + searchRoi（模板页的「搜索框」可用；查找期，改了就生效，不进右栏那几行）
     QStringList lstCounters;    // 训练集类的计数器键（「加一帧」「文件夹训练」「完成」「清空」）
     QString     strFolderKey;   // 训练集类的训练文件夹键 / 交付包类的交付包目录键
     QStringList lstRois;        // 20261105 ZJH P6-2 几何定位的各个搜索框键（规格顺序；找顶点两个，Blob 三个按 shape 露一个）
@@ -52,12 +53,13 @@ struct TrainKeys {
 // 20261011 ZJH 模板制作页的图上工具（Q2c-T10 从页面控制器挪来：训练统一入口的路由判定也要用）。
 // 数值是页面按钮组的编号，前三个不动；负区域排最后
 // 20261026 ZJH P2-t5：擦边（点模型轮廓去掉那一段）排在负区域后面
-enum class TplTool { Box, Mask, Origin, Clutter, Erase };
+enum class TplTool { Box, Mask, Origin, Clutter, Erase, Search };   // 20261106 ZJH 现场简化 P1c：Search = 搜索框（只往后加：编号就是按钮组的 id）
 
 // 20261011 ZJH 工具类型 → 训练方式。已知类型查表；没登记的按规格推
 TrainKind trainKindOf(const QString& strType, const QVector<abi::ParamSpec>& specs);
 // 20261105 ZJH P6-2 能当几何定位的四种工具（FindCircle / FindRect / FindCorner / Blob）。它们的键集（trainKeysOf）：
 // lstRois = 搜索框，lstLive = 搜索框 + 现场档的数值 / 开关 / 枚举 + 框依赖的键（Blob 的 shape）；没有建模键、门限、分数
+// 20261109 ZJH 对位 Mark 工具链：链上的拟合直线 / 卡尺（有框）、几何运算 / Mark 取数（没有框：只看结果）也按几何定位列（只在位置工位里列）
 bool isGeoLocatorType(const QString& strType);
 // 20261011 ZJH 工具类型 → 键集（只含规格里真有的键；None 交回空）
 TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& specs);

@@ -1,4 +1,5 @@
 #include "ViewGeometry.h"
+#include "ModelBox.h"   // 20261109 ZJH R1：rect2 规格配老四键值（匹配模型框的老配方）时换成同一个框、转角 0
 #include "Theme.h"   // 20260907 ZJH U1-a Task 4：overlayColorName 改按令牌返回颜色串，见该函数注释
 #include <HalconCpp.h>   // 20260907 ZJH 修复轮 1 Important 3：ViewGeometry.h 只前置声明 HTuple，完整定义
                          // （Append/Length/operator[]/.D() 这些成员）只有本 .cpp 真正用到，包含范围收在这里
@@ -330,7 +331,10 @@ QString roiShapeOf(const abi::ParamSpec& spec) {
 }
 
 // 20261031 ZJH 按形状把 ROI 表换成 drawing object 的参数数组，缺键时报全部缺的键
-bool roiToDrawingParams(const QString& strShape, const QVariantMap& roi, QVector<double>* pOut, QString* pErr) {
+bool roiToDrawingParams(const QString& strShape, const QVariantMap& roiIn, QVector<double>* pOut, QString* pErr) {
+    // 20261109 ZJH R1：三种匹配的模型框规格改成 rect2，老配方的值还是 r1/c1/r2/c2——按 rect2 挂手柄时换成同一个框、转角 0
+    //（ModelBox.h 的口径；只读不写：用户不动手柄就不会写回，老配方原样留着）。本来就是五键 / 别的形状原样
+    const QVariantMap roi = (strShape == QStringLiteral("rect2")) ? abi::modelBoxAsRect2(roiIn) : roiIn;
     static const QVector<QPair<QString, QStringList>> s_vecShapes = {  // 20261031 ZJH 各形状的键名与顺序
         {QStringLiteral("rect1"),  {QStringLiteral("r1"), QStringLiteral("c1"), QStringLiteral("r2"), QStringLiteral("c2")}},  // 20261031 ZJH 轴平行矩形：左上行列、右下行列
         {QStringLiteral("rect2"),  {QStringLiteral("row"), QStringLiteral("col"), QStringLiteral("phi"), QStringLiteral("len1"), QStringLiteral("len2")}},
@@ -433,7 +437,9 @@ QVariantMap roiFromDrag(const QString& strShape, double dRow0, double dCol0, dou
 }
 
 // 20261031 ZJH 按形状把 ROI 拆成数值框的几个数（短名、值、小数位）
-QVector<RoiField> roiFields(const QString& strShape, const QVariantMap& roi) {
+QVector<RoiField> roiFields(const QString& strShape, const QVariantMap& roiIn) {
+    // 20261109 ZJH R1：同 roiToDrawingParams——rect2 规格配老四键值时按同一个框、转角 0 填数值框
+    const QVariantMap roi = (strShape == QStringLiteral("rect2")) ? abi::modelBoxAsRect2(roiIn) : roiIn;
     QVector<RoiField> vec;  // 20261031 ZJH 数值框各项
     const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };  // 20261031 ZJH 按键取值，没有的键按 0
     // X 是列、Y 是行：与像素读数「x 列 y 行」同一口径，给人看的顺序是 X 在前
@@ -498,7 +504,9 @@ QVariantMap roiFromFields(const QString& strShape, const QVector<double>& vecVal
 }
 
 // 20261031 ZJH ROI 的一行摘要文字，按形状列出各键的值
-QString roiSummaryText(const QString& strShape, const QVariantMap& roi) {
+QString roiSummaryText(const QString& strShape, const QVariantMap& roiIn) {
+    // 20261109 ZJH R1：同 roiToDrawingParams——rect2 规格配老四键值时按同一个框、转角 0 出摘要（原来五个数全空）
+    const QVariantMap roi = (strShape == QStringLiteral("rect2")) ? abi::modelBoxAsRect2(roiIn) : roiIn;
     auto field = [&roi](const QString& strFieldKey) { return roi.value(strFieldKey).toString(); };  // 20261031 ZJH 按键取值的文字
     if (strShape == QStringLiteral("rect1")) {  // 20261031 ZJH 轴平行矩形
         // 20261031 ZJH 列出左上与右下的行列

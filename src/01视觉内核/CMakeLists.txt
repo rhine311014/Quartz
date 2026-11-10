@@ -143,6 +143,9 @@ add_library(quartz_vision STATIC
     RecipeManager.cpp
     RecipeDoc.h
     RecipeDoc.cpp
+    # 20261109 ZJH CPK 统计 P1：统计项（工位 extra）与规格（配方 extra）的数据层，见 TestCpk.cpp
+    CpkConfig.h
+    CpkConfig.cpp
     # 20261105 ZJH P6 评审 3：对位 Mark 定位节点参数的认主（locatorOf）与按类型暂存（locatorStash）——改表换类型、合成配方后共用
     LocatorParams.h
     LocatorParams.cpp
@@ -200,6 +203,13 @@ add_library(quartz_vision STATIC
     # 鞍点给亚像素精度，两者合成「像素 ↔ 板坐标」点对喂 HALCON 的自定义标定物
     CalibCodedBoard.h
     CalibCodedBoard.cpp
+    # 20261107 ZJH 无码规则板检测：棋盘格 / 对称圆点 / 非对称圆点（AlignSim 的板，现场用）。纯 HALCON + 自己的网格认定，
+    # 检测结果与编码板同一结构，求解走同一条自定义标定物路
+    CalibGridBoard.h
+    CalibGridBoard.cpp
+    # 20261108 ZJH T3：内置板描述文件（HALCON 官方标定板的 22 个 .descr / .cpd 随软件发、拷到 exe 旁 calib/；老路径 ${HALCONROOT}/calib/<名> 映射到内置）
+    CalibPlateFiles.h
+    CalibPlateFiles.cpp
     ${QZ_ENGINE_DIR}/HalconEngine.h
     ${QZ_ENGINE_DIR}/HalconEngine.cpp
     ${QZ_CAMERA_DIR}/ICamera.h

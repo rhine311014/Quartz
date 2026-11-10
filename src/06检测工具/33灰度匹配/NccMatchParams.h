@@ -1,4 +1,5 @@
 #pragma once
+#include "ModelBox.h"   // 20261109 ZJH R1：模型框的两种存法（老四键 / rect2 五键），口径只此一份
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>
@@ -23,7 +24,7 @@ public:
     QString  refImage() const { return m_strRefImage; }        // 20261031 ZJH 参考图路径（训练用）
     QString  modelFile() const { return m_strModelFile; }      // 20261031 ZJH 模型文件路径，空 = 只在内存里
     int      trainRequest() const { return m_nTrainRequest; }  // 20261031 ZJH 训练计数（递增一次 = 重训一次）
-    NccRect1 modelRoi() const { return m_roi; }                // 20261031 ZJH 模型区域（参考图上的轴对齐矩形）
+    abi::ModelBox modelRoi() const { return m_roi; }           // 20261031 ZJH 模型区域（参考图上的轴对齐矩形；20261109 ZJH R1：能转，见 ModelBox.h）
     int      numLevels() const { return m_nNumLevels; }        // 20261031 ZJH 金字塔层数，0 = 自动
     double   angleStartDeg() const { return m_dAngleStart; }   // 20261031 ZJH 起始角（度）
     double   angleExtentDeg() const { return m_dAngleExtent; }  // 20261031 ZJH 角度范围（度）
@@ -49,6 +50,8 @@ public:
     bool modelBuildInputsDiffer(const NccMatchParams& o) const {
         // 20261031 ZJH 模型区域四个坐标、层数、三个角度参数、极性，任一不同就为真
         return m_roi.dR1 != o.m_roi.dR1 || m_roi.dC1 != o.m_roi.dC1 || m_roi.dR2 != o.m_roi.dR2 || m_roi.dC2 != o.m_roi.dC2
+            // 20261109 ZJH R1：转角与旋转框的中心 / 半长也是建模输入（只转不挪时摆正后的四角可能一个都不变）
+            || m_roi.dPhi != o.m_roi.dPhi || m_roi.dRow != o.m_roi.dRow || m_roi.dCol != o.m_roi.dCol || m_roi.dLen1 != o.m_roi.dLen1 || m_roi.dLen2 != o.m_roi.dLen2
             || m_nNumLevels != o.m_nNumLevels || m_dAngleStart != o.m_dAngleStart || m_dAngleExtent != o.m_dAngleExtent
             || m_dAngleStep != o.m_dAngleStep || m_strMetric != o.m_strMetric;
     }
@@ -56,7 +59,7 @@ private:
     QString  m_strImageFrom = QStringLiteral("图像源.image");  // 20261031 ZJH 输入图键，缺省接图像源
     QString  m_strRefImage, m_strModelFile;                 // 20261031 ZJH 参考图与模型文件路径，缺省空
     int      m_nTrainRequest = 0;              // 20261031 ZJH 训练计数缺省 0
-    NccRect1 m_roi;  // 20261031 ZJH 模型区域，缺省左上 (0, 0) 右下 (100, 100)
+    abi::ModelBox m_roi;  // 20261031 ZJH 模型区域，缺省左上 (0, 0) 右下 (100, 100)（20261109 ZJH R1：能转）
     int      m_nNumLevels = 0;                 // 0 = auto
     double   m_dAngleStart = -30.0, m_dAngleExtent = 60.0, m_dAngleStep = 0.0;   // 度；step 0 = auto
     QString  m_strMetric = QStringLiteral("use_polarity");                       // 20261031 ZJH 缺省用极性

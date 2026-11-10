@@ -33,6 +33,10 @@ add_library(quartz_foundation STATIC
     # 原在 10应用（审核 A6-2），09界面 也要用而依赖不到组合根，下沉到这里，只此一份
     TreeNoFollow.h
     TreeNoFollow.cpp
+    # 20261109 ZJH CPK 统计 P4：CSV 字段转义（无状态：同 TreeNoFollow 留在静态库里）。原在 10应用/存储/RecordExport，
+    # 09界面 的统计页导出也要用而依赖不到 10应用，下沉到这里，只此一份（RecordExport.h 里的 quartz::app::csvField 留成转发）
+    CsvField.h
+    CsvField.cpp
     # 20261021 ZJH HC13-P2：界面线程上的慢等待不冻界面（只被 exe 里的代码调用：留在静态库里）
     ResponsiveWait.h
     ResponsiveWait.cpp

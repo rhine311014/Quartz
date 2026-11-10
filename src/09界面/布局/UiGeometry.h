@@ -6,7 +6,10 @@
 // 两种口径混用会让相邻控件差一像素地叠上或者裂开。
 #include <QPoint>
 #include <QRect>
+#include <QRectF>        // 20261109 ZJH G1：工位画面骨架每一格的矩形（浮点：等分不丢像素）
 #include <QSize>
+#include <QString>       // 20261109 ZJH G1：每一格的标题
+#include <QStringList>   // 20261109 ZJH G1：标题表
 #include <QVector>
 
 namespace quartz::ui {
@@ -46,5 +49,15 @@ QVector<QRect> uiMoveGroup(const QVector<QRect>& vecStart, int nPrimary, const Q
 
 // 20261019 ZJH 遮挡比例（R2）：第 nIdx 个控件被排在它后面（即画在它上面）的那些控件合起来盖住的面积占它自己面积的比例（0..1）。越界或零面积返回 0
 double uiCoveredFraction(const QVector<QRect>& vecRects, int nIdx);
+
+// 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：设计页工位画面骨架里的一格——矩形（骨架部件坐标）+ 标题条上写的那句
+struct UiGridCell {
+    QRectF  rc;         // 20261109 ZJH 这一格在骨架里的矩形
+    QString strTitle;   // 20261109 ZJH 标题条上那句（空 = 没有，调用方写种类名）
+};
+// 20261109 ZJH G1：工位画面骨架怎么分格——lstTitles 是生产网格每一格的标题（网格顺序、跨页全部，见 RunWindow::gridTileTitles）。
+// 格数、行列都照生产 StationGrid 的第一页：一页最多 kStationsPerPage（9）格、只画第一页那几格，行列 = gridShape(格数)，按行先后铺满 rc 等分；
+// 标题表空 = 画一格空标题（没有工位时也认得出这块是工位画面）
+QVector<UiGridCell> uiStationGridCells(const QStringList& lstTitles, const QRectF& rc);
 
 }

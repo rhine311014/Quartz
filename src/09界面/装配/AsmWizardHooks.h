@@ -11,6 +11,7 @@
 #include "AsmTypes.h"        // assembly::AsmRole、AsmAction
 #include "AsmAutoTune.h"     // 20261012 ZJH Q5-T7：一键调优的汇总
 #include "AsmVars.h"         // 20261026 ZJH P2-g3 设基准：引擎变量快照（基准、最近一拍的对象）
+#include "Flow.h"            // 20261109 ZJH 对位 Mark 工具链：读位置工位的流程
 #include <QImage>            // 20261104 ZJH P5-2 Mark 卡的小图
 #include <QSize>             // 20261026 ZJH P2-g3「用图像中心」：图幅
 
@@ -94,7 +95,9 @@ struct AsmWizardHooks {
     std::function<QImage(const QString& strPositionStation)> fnThumbnail;
     // 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：卡上「拍」——取这个位置工位一帧、钉成它的调机图（不用开线）。
     // 异步：交回真 = 已开始，结果回 fnDone（界面线程，bOk + 一句说明）；交回假 = 没开始，*pErr 说原因
-    std::function<bool(const QString& strPositionStation, std::function<void(bool bOk, const QString& strMsg)> fnDone, QString* pErr)> fnGrabPosition;
+    // 20261107 ZJH S2（用户 11-07「产品上是两个 mark，不是直接拍一次就搞定了吗」）：改成收一组位置工位（同一拍组：同相机、同一侧、同安装、同取图来源，
+    // 六步页按 assembly::asmShotGroups 排好）——只取一次图（读盘来源只让第一个换图 / 重读；产线在跑用第一个的最近一帧），钉进组里每个位置工位，整组一步撤销
+    std::function<bool(const QStringList& lstPositionStations, std::function<void(bool bOk, const QString& strMsg)> fnDone, QString* pErr)> fnGrabPosition;
     // 20261104 ZJH P5-4 ① 曝光（同原型「对位工位的曝光是工位级」）：读这台相机此刻的曝光（µs；读不到 = 负）/ 改这几台（下发相机、写方案、
     // 几台合记一步撤销——评审 M2；*pMsg 说结果，没成的点名相机）。要「设备设置」权限、调机态（评审 M1：组合根再核一次）
     std::function<double(const QString& strCamera)> fnExposureOf;
@@ -105,6 +108,28 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strPositionStation, const QString& strSource, const QString& strPath, QString* pMsg)> fnSetPositionSource;
     // 20261104 ZJH P5-3 ④ 关键参数卡：方案里这个工位流程节点此刻的参数（读方案那份——产线没装配上也看得到；空 = 退回 fnNodeParams 的运行时镜像）
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnFlowParams;
+    // 20261106 ZJH 现场简化 P4（用户 11-06「软件上只需要做好模板选好单位幂，移动步长等」）：② 页直接改「标定走位」的步长——写方案里这个工位流程节点的一个参数
+    // （按参数声明校验 / 修正、审计、热更新进运行时；调机态进撤销栈）。写不进交回假、*pErr 说原因；*pFixed（可空）= 修正后实际写进的值
+    std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value, QVariant* pFixed, QString* pErr)> fnSetFlowParam;
+    // 20261106 ZJH 现场简化 P6（AlignSim 实测：产线在跑时点「拍」只能钉最近一帧）：停线——同顶栏「停止」（等在跑的动作做完再停）。
+    // 停稳（或没停成）后在界面线程上经 fnDone 回；交回假 = 发不出去（*pErr 说原因）
+    std::function<bool(std::function<void(bool bOk, const QString& strWhy)> fnDone, QString* pErr)> fnStopLine;
+    // 20261107 ZJH ⑤「新建 PLC 通道…」（用户 11-07「这里改不了」：方案里一条通道都没有，PLC / 周期交换选不了，界面上又没地方配）：
+    // 开检测输出页同一个框、同一套校验（「编辑流程」权限、撞名、通信校验）→ 通道加进方案 comm 段 → 叫 fnUse(新通道名) 把它用上
+    //（向导把点的那个下拉切到 PLC、整份重装）→ 两件合成一步撤销（组合根接运行画面 createPlcChannelThen）。
+    // 取消：交回假、*pWhy 空、什么都不动；不成（权限 / 校验 / fnUse 交回假）：交回假、*pWhy 说原因，comm 段放回原样；
+    // 成了：*pName = 新通道名、*pSummary = 一句话（「Modbus TCP 192.168.0.10:502」）。没接上 = 下拉末项与说明行的按钮灰着
+    std::function<bool(std::function<bool(const QString& strName, QString* pWhy)> fnUse, QString* pName, QString* pSummary, QString* pWhy)> fnCreatePlcChannel;
+    // 20261109 ZJH 对位 Mark 工具链（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md；用户 11-09「海康对位能组合不同算法工具再选数据」）：
+    // 读：位置工位此刻的流程（方案那份；没有这个工位交回假）——页面按它算工具链条与卡片上的一句话；
+    // 改：加 / 删工具、设取数、设链上的几何运算（组合根交编辑器：名下位置工位、改流程权限、一步撤销、运行欠一次重装；写不进交回假、*pErr 说原因）。
+    // 四个改的都接上才露「+ 加工具」与取数一行
+    std::function<bool(const QString& strPositionStation, vision::Flow* pOut)> fnFlowOf;
+    std::function<bool(const QString& strPositionStation, const QString& strMark, const QString& strKindKey, QString* pNew, QString* pErr)> fnChainAdd;
+    std::function<bool(const QString& strPositionStation, const QString& strMark, const QString& strNode, QString* pErr)> fnChainRemove;
+    std::function<bool(const QString& strPositionStation, const QString& strMark, const abi::ParamSet& psRefs, QString* pErr)> fnChainSetPick;
+    std::function<bool(const QString& strPositionStation, const QString& strMark, const QString& strNode, const QString& strA, const QString& strB,
+                       const QString& strMeasure, QString* pErr)> fnChainSetGeo;
 };
 
 }  // namespace quartz::ui

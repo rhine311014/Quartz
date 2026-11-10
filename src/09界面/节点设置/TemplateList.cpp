@@ -1,6 +1,7 @@
 // 20260920 ZJH 多模板清单的纯逻辑层实现。规则的**出处**见 TemplateList.h 的注释；
 // 这里只补「为什么这么写」而不重复「是什么」。
 #include "TemplateList.h"
+#include "ModelBox.h"   // 20261109 ZJH R1：每份模板的模型框两种存法（老四键 / rect2 五键）
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -85,10 +86,9 @@ QVector<TemplateItem> parseTemplates(const QString& strJson, QString* pErr) {
         // 数值一律变成 double 之外还带上**多余的键**（手敲的 JSON 里可能有注释性的字段），
         // 那些键随后会被 serialize 丢掉 —— 逐个取等于顺手做了一次规范化，round-trip 才稳
         // 20261031 ZJH 模型区四个角逐个转成数
-        it.roiModel = QVariantMap{{kR1, r.value(kR1).toDouble()},
-                                  {kC1, r.value(kC1).toDouble()},
-                                  {kR2, r.value(kR2).toDouble()},
-                                  {kC2, r.value(kC2).toDouble()}};
+        // 20261109 ZJH R1：模型框能转——rect2 五键原样留（逐个转成数，同样顺手规范化），老四键照旧四个数（缺键得 0，与改前逐字相同）。
+        // 口径与算子侧 ShapeMatchParams::templateList 同一份（abi::modelBoxOf）
+        it.roiModel = abi::modelBoxMap(abi::modelBoxOf(r.toVariantMap()));
         it.strMaskFile = o.value(kMaskFile).toString();  // 20261031 ZJH 掩模文件，缺键为空
         it.strClutterFile = o.value(kClutterFile).toString();    // 20261031 ZJH 负区域文件，缺键为空
         // 20261011 ZJH Q2c-T1：原点**键在才算设过**（与算子侧同口径）——(0,0) 是参考图左上角，是合法的十字位置
@@ -117,11 +117,8 @@ QString serializeTemplates(const QVector<TemplateItem>& vecItems) {
         o.insert(kName, it.strName);
         o.insert(kOn, it.bOn);  // 20261031 ZJH 是否启用
         o.insert(kRefImage, it.strRefImage);  // 20261031 ZJH 参考图路径
-        // 20261031 ZJH 模型区四个角，按数写
-        o.insert(kModelRoi, QJsonObject{{kR1, it.roiModel.value(kR1).toDouble()},
-                                        {kC1, it.roiModel.value(kC1).toDouble()},
-                                        {kR2, it.roiModel.value(kR2).toDouble()},
-                                        {kC2, it.roiModel.value(kC2).toDouble()}});
+        // 20261031 ZJH 模型区四个角，按数写（20261109 ZJH R1：按原样写——转过的框写 rect2 五键，老框照旧四角；原来一律写四角，转框会被写成 0）
+        o.insert(kModelRoi, QJsonObject::fromVariantMap(abi::modelBoxMap(abi::modelBoxOf(it.roiModel))));
         if (!it.strMaskFile.isEmpty()) o.insert(kMaskFile, it.strMaskFile);  // 20261031 ZJH 有掩模才写
         if (!it.strClutterFile.isEmpty()) o.insert(kClutterFile, it.strClutterFile);  // 20261031 ZJH 有负区域才写
         // 20261011 ZJH Q2c-T1：设过原点才写（没设不写键 = 老行为：原点 = 质心 + 节点级偏移；往返逐字稳定）

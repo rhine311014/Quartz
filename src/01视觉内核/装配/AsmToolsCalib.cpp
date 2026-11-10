@@ -18,6 +18,7 @@
 #include <QMetaType>
 #include <QSet>
 #include <QThread>            // QThread::msleep
+#include "Watchdog.h"        // 20261106 ZJH 现场简化 P4：长等待里喂本线程的看门狗
 #include <algorithm>          // std::min
 
 namespace quartz::assembly {
@@ -38,6 +39,7 @@ bool waitSettle(int nMs, const std::atomic_bool& bStop) {
     while (t.elapsed() < nMs) {           // 20261031 ZJH 没等够就继续等
         if (bStop.load()) return false;   // 20261011 ZJH 被停
         QThread::msleep(static_cast<unsigned long>(std::min<qint64>(10, nMs - t.elapsed())));  // 20261031 ZJH 每次最多睡 10 毫秒，不超过剩余时长
+        foundation::Watchdog::instance().beatCurrentThread();   // 20261106 ZJH 现场简化 P4：等稳定也喂一下看门狗
     }
     return !bStop.load();   // 20261011 ZJH 等完了再看一眼
 }
@@ -283,6 +285,10 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
     ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseX"), lstCamBaseX);                    // 20261031 ZJH 写各相机基准 X
     ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseY"), lstCamBaseY);                    // 20261031 ZJH 写各相机基准 Y
     ctx.table().setScalar(ctx.strNode, QStringLiteral("camBaseD"), lstCamBaseD);                    // 20261031 ZJH 写各相机基准 D
+    // 20261106 ZJH 现场简化 P4：主走位一共几步（各组之和）——每步之前把走到第几步写进运行时，调机页 ② 状态行看它
+    int nPlanned = 0;
+    for (const std::vector<align::Axis3>& vecPlan : vecGroupPlan) nPlanned += static_cast<int>(vecPlan.size());
+    pRt->setCalibProgress(0, nPlanned);   // 20261106 ZJH 还没走
     // 20261011 ZJH 一步：（停了就不走）下发并等到位 → 等平台稳定 → 一次并行拍；每步一个子步（同闭环对位）
     int nRound = 0;        // 20261011 ZJH 子步序号（从 1 起）
     int nGroupNo = 0;      // 20261012 ZJH Q9b-T4 正在走第几组（1 起）
@@ -335,6 +341,7 @@ abi::ToolStatus AsmCalibWalkTool::run(abi::ToolContext& ctx) {
         const qint64 nT0 = foundation::nowUs();   // 20261011 ZJH 子步开始
         const int nThis = ++nRound;               // 20261011 ZJH 本步序号
         ++nGroupStep;                             // 20261012 ZJH Q9b-T4 这一组里的步号
+        pRt->setCalibProgress(nThis, nPlanned);   // 20261106 ZJH 现场简化 P4：走到第几步（界面状态行）
         auto noteStep = [&](bool bOk, const QString& strNote) {  // 20261031 ZJH 记本步子步
             pRt->noteSub(nSeq, ctx.strNode, AsmTraceSub{nThis, strStep, nT0, foundation::nowUs() - nT0, bOk, strNote});  // 20261031 ZJH 子步挂到本轮本节点
         };

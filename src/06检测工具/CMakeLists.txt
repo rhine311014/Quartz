@@ -82,3 +82,5 @@ add_subdirectory(49点集拟合)
 add_subdirectory(50数据历史)
 # 20261021 ZJH 颜色识别（ColorRecognize）：scripts/new_tool.ps1 生成
 add_subdirectory(51颜色识别)
+# 20261109 ZJH 对位 Mark 取数（MarkPick）：位置工位 Mark 工具链的「选数据」节点（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md）
+add_subdirectory(52Mark取数)

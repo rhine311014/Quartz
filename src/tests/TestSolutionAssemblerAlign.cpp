@@ -1,6 +1,7 @@
 // 20261005 ZJH BV 对位 P1-4A：装配层给对位引擎的三样——setCameraFeatureTransient（控制锁内直写、不进重连回放副本）、
 // triggerCamera（控制锁内软触发：共用相机一帧多站、与重连串行）、拆工位钩子（stopAll / build 拆工位之前调；20261102 ZJH 引擎删后测 setExtraTeardownHook）。
 // 用例名以规格编号开头（10 章 S-RT）
+#include "AsmMarkChain.h"   // 20261109 ZJH 对位 Mark 工具链：取数节点的固定名与类型
 #include <doctest/doctest.h>
 #include "CameraPluginHost.h"   // 20261005 ZJH 假插件相机（Fake 品牌）
 #include "HalconEngine.h"
@@ -471,6 +472,45 @@ TEST_CASE("Q10a-T3 position port: one shot fires its cameras in parallel and eac
     fnShot(&nSpread);
     INFO("serial spread us = " << nSpread);
     CHECK(nSpread >= 59000);
+    port.close();
+    assembler.stopAll();
+}
+
+// 20261109 ZJH 对位 Mark 工具链（变异补漏 R2）：位置工位里有「Mark 取数」时端口读它——请求带着给定位节点用的角度键（找顶点的 dir）
+// 也不能拿去读取数节点（取数只出 angle，已是对位口径）。取数这里按坐标取「模板.width」（64）、角度取它（取反成 -64）：只为拿到非零的数
+TEST_CASE("Mark 工具链 position port: with a Mark 取数 node the port reads its x / y / angle, ignoring the request's locator angle key (dir)") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    Solution solution = multiFakeSolution(1, QStringLiteral("0"));
+    {
+        StationDef& st = solution.stations[0];
+        FlowNode pick;
+        pick.strName = quartz::assembly::kMarkPickNode;
+        pick.strType = quartz::assembly::kMarkPickType;
+        pick.params.set(QStringLiteral("xFrom"), QStringLiteral("模板.width"));
+        pick.params.set(QStringLiteral("yFrom"), QStringLiteral("模板.width"));
+        pick.params.set(QStringLiteral("angleFrom"), QStringLiteral("模板.width"));
+        st.flow.nodes << pick;
+        st.flow.edges << FlowEdge{QStringLiteral("模板"), quartz::assembly::kMarkPickNode};
+    }
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    quartz::app::AssemblerPositionPort port;
+    port.open(&assembler);
+    quartz::align::PosRequest req;
+    req.nPosition = 0;
+    req.strStation = QStringLiteral("位置1");
+    req.strMarkNode = QStringLiteral("模板");
+    req.strAngleKey = QStringLiteral("dir");   // 20261109 ZJH 定位方式是找顶点时 AsmStepCore 会带上
+    const std::atomic<bool> bStop{false};
+    QVector<quartz::align::PosResult> vecRes;
+    REQUIRE_MESSAGE(port.snapAndSearch(QVector<quartz::align::PosRequest>{req}, &vecRes, bStop, 3000, &strErr), strErr.toStdString());
+    REQUIRE(vecRes.size() == 1);
+    INFO(vecRes[0].strErr.toStdString());
+    CHECK(vecRes[0].bOk);
+    CHECK(vecRes[0].dX == doctest::Approx(64.0));
+    CHECK(vecRes[0].dAngleDeg == doctest::Approx(-64.0));   // 20261109 ZJH 读的是取数的 angle（不是 dir、不再取反）
     port.close();
     assembler.stopAll();
 }

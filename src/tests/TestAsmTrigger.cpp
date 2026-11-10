@@ -28,6 +28,7 @@
 #include <QMutex>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QSet>      // 20261106 ZJH 现场简化 P4：没训的 Mark 集合
 #include <functional>
 #include <memory>
 #include <string>
@@ -351,6 +352,29 @@ TEST_CASE("Q1-7 PLC 握手: 命令 3 → 忙 1、回显 3、件号 / 品种带�
     poller.pollOnce();
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusIdle);
     CHECK(rig.port.requests() == 1);   // 20261010 ZJH 同一个命令只接一次
+}
+
+// 20261106 ZJH 现场简化 P4：命令字回复的结果块（目标轴位 / 偏差）按整数倍率写（×10）
+TEST_CASE("FieldSimplify P4 PLC handshake: the result block is written with the integer multiplier") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.setIntExp(1);   // 20261106 ZJH ×10
+    poller.pollOnce();
+    io.poke(kB + plcmap::kCmd, {3});
+    poller.pollOnce();
+    REQUIRE(rig.port.requests() == 1);
+    rig.port.reply(RunOutcome::Done, {{QStringLiteral("像素转世界.ok"), v(true)}, {QStringLiteral("补偿.ok"), v(true)}, {QStringLiteral("对位求解.ok"), v(true)},
+                                      {QStringLiteral("超限与精度判定.ok"), v(true)}, {QStringLiteral("运动输出.ok"), v(true)},
+                                      {QStringLiteral("运动输出.axisX"), v(1.234)}, {QStringLiteral("运动输出.axisY"), v(0.0)}, {QStringLiteral("运动输出.axisD"), v(-0.5)},
+                                      {QStringLiteral("超限与精度判定.dX"), v(0.35)}, {QStringLiteral("超限与精度判定.dY"), v(0.0)},
+                                      {QStringLiteral("超限与精度判定.dD"), v(0.0)}});
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusOk);
+    const QVector<quint16> w = io.peek(kB + plcmap::kAxisOut, 12);   // 20261106 ZJH 目标轴位六个字 + 偏差六个字
+    CHECK(getI32(w, 0) == 12);    // 20261106 ZJH 1.234 × 10
+    CHECK(getI32(w, 4) == -5);    // 20261106 ZJH -0.5 × 10
+    CHECK(getI32(w, 6) == 4);     // 20261106 ZJH 偏差 0.35 × 10 = 3.5 → 4
 }
 
 TEST_CASE("Q1-7 PLC 握手: 未知命令回 4 / 2；NG 回 3 / 错误码；中枢忙时回 4 / 1") {
@@ -2098,4 +2122,109 @@ TEST_CASE("audit A3-4 robot request listener: a request fired inside the quiesce
     lis.pollOnce();
     REQUIRE(io.sent().size() == 1);
     CHECK(io.sent().at(0) == QByteArrayLiteral("NG 3 12"));   // 20261029 ZJH 回被中止
+}
+
+// ============================================================================
+// 20261106 ZJH 现场简化 P4（用户 11-06「全套流程执行应该是PLC触发控制，软件上只需要做好模板……」）：PLC 发标定（动作 6）先核标定来源的 Mark——
+// 没训的当场拒、回 20 并点名位置，不下发、不忙；训过照发。被拒的与跑完的都记进「最近一次标定」（调机页 ② 状态行看它）
+// ============================================================================
+
+namespace {
+
+// 20261106 ZJH 两台固定相机各一个对象位置：「对象1」没写位置工位（按装配工位名拼）、「对象2」写了
+AssemblyDef calibGateDef() {
+    AssemblyDef def;
+    AsmPosition a;
+    a.strName = QStringLiteral("对象1");
+    a.strCamera = QStringLiteral("相机1");
+    a.eRole = AsmRole::Object;
+    AsmPosition b;
+    b.strName = QStringLiteral("对象2");
+    b.strCamera = QStringLiteral("相机2");
+    b.eRole = AsmRole::Object;
+    b.strStation = QStringLiteral("装配1·右");
+    b.strMarkNode = QStringLiteral("右Mark");
+    def.vecPositions = {a, b};
+    return def;
+}
+
+}   // namespace
+
+TEST_CASE("FieldSimplify P4 hub: a calibration whose source Mark is untrained is refused with 20 naming the position; trained ones are dispatched") {
+    QTemporaryDir tmp;
+    auto pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), calibGateDef(), tmp.path() + QStringLiteral("/装配1"));
+    QStringList lstWarn;
+    pRt->open(&lstWarn);
+    FakeRunPort port;
+    AsmTriggerHub hub(pRt, &port);
+    CHECK(static_cast<int>(AsmErr::TemplateNotTrained) == 20);                // 20261106 ZJH 码只能在末尾追加
+    CHECK(errText(AsmErr::TemplateNotTrained) == QStringLiteral("标定模板没训"));
+    CHECK(hub.lastCalib().nTsMs == 0);                                        // 20261106 ZJH 开机还没发过标定
+    QStringList lstAsked;                                                     // 20261106 ZJH 中枢问过的「位置工位|节点」
+    QSet<QString> setUntrained{QStringLiteral("装配1·对象1|Mark")};           // 20261106 ZJH 对象1 没训
+    hub.setMarkTrainedFn([&lstAsked, &setUntrained](const QString& strSt, const QString& strNode) {
+        lstAsked << strSt + QLatin1Char('|') + strNode;
+        return !setUntrained.contains(strSt + QLatin1Char('|') + strNode);
+    });
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    CHECK_FALSE(hub.fire(AsmRequest{AsmAction::Calibrate, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::TemplateNotTrained);
+    CHECK(strMsg.contains(QStringLiteral("「对象1」")));    // 20261106 ZJH 点名没训的
+    CHECK_FALSE(strMsg.contains(QStringLiteral("对象2")));  // 20261106 ZJH 训过的不点
+    CHECK(strMsg.contains(QStringLiteral("模板制作")));     // 20261106 ZJH 说出路
+    CHECK(lstAsked.contains(QStringLiteral("装配1·对象1|Mark")));    // 20261106 ZJH 没写位置工位：按装配工位名拼
+    CHECK(lstAsked.contains(QStringLiteral("装配1·右|右Mark")));     // 20261106 ZJH 写了：用它，节点也用它的
+    CHECK_FALSE(hub.busy());                                 // 20261106 ZJH 不占忙
+    CHECK(port.requests() == 0);                             // 20261106 ZJH 没下发：平台不动
+    const AsmCompletion cRej = hub.lastCalib();              // 20261106 ZJH 记进最近一次标定
+    CHECK(cRej.nTsMs > 0);
+    CHECK(cRej.nReqId == 0);
+    CHECK_FALSE(cRej.bOk);
+    CHECK(cRej.eErr == AsmErr::TemplateNotTrained);
+    CHECK(cRej.req.eSource == AsmSource::Plc);
+    CHECK(cRej.strErr == strMsg);
+    CHECK(hub.last().nReqId == 0);                           // 20261106 ZJH 「最近一次完成」不受影响
+    // 20261106 ZJH 别的动作不核 Mark
+    lstAsked.clear();
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Object, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(lstAsked.isEmpty());
+    port.reply(RunOutcome::Done);
+    CHECK(hub.lastCalib().eErr == AsmErr::TemplateNotTrained);   // 20261106 ZJH 拍对象的完成不顶掉「最近一次标定」
+    // 20261106 ZJH 训好了：照发；跑完记成最近一次标定
+    setUntrained.clear();
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Calibrate, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(port.requests() == 2);
+    port.reply(RunOutcome::Done);
+    const AsmCompletion cDone = hub.lastCalib();
+    CHECK(cDone.nReqId == nReq);
+    CHECK(cDone.nTsMs >= cRej.nTsMs);
+    CHECK(cDone.req.eAction == AsmAction::Calibrate);
+    // 20261106 ZJH 没接判法 = 不核（无头运行器）
+    hub.setMarkTrainedFn(nullptr);
+    setUntrained.insert(QStringLiteral("装配1·对象1|Mark"));
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Calibrate, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    port.reply(RunOutcome::Done);
+}
+
+// 20261106 ZJH 现场简化 P4：忙的时候先回忙（标定门在抢到忙之后判，同没设基准），被拒的忙也记进最近一次标定
+TEST_CASE("FieldSimplify P4 hub: a calibration fired while busy answers busy before the Mark gate and is still recorded") {
+    QTemporaryDir tmp;
+    auto pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), calibGateDef(), tmp.path() + QStringLiteral("/装配1"));
+    QStringList lstWarn;
+    pRt->open(&lstWarn);
+    FakeRunPort port;
+    AsmTriggerHub hub(pRt, &port);
+    int nAsked = 0;   // 20261106 ZJH 问了几次
+    hub.setMarkTrainedFn([&nAsked](const QString&, const QString&) { ++nAsked; return false; });
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Object, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261106 ZJH 占住忙
+    CHECK_FALSE(hub.fire(AsmRequest{AsmAction::Calibrate, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::Busy);
+    CHECK(nAsked == 0);                                   // 20261106 ZJH 忙时不核
+    CHECK(hub.lastCalib().eErr == AsmErr::Busy);          // 20261106 ZJH 记下：PLC 发的 6 因为忙没接
+    port.reply(RunOutcome::Done);
 }

@@ -75,7 +75,9 @@ TEST_CASE("UIP1-factory-side-tabs: the inspection factory puts a side-tab panel 
         CHECK_FALSE(viewHas(v, PanelId::kTplStatus));   // 20261022 ZJH 模板状态不再单独摆（进页签第一页）
         CHECK(viewHas(v, PanelId::kVerdict));           // 20261022 ZJH 判定块照旧
         CHECK(viewHas(v, PanelId::kChecks));            // 20261022 ZJH 检查项照旧
-        CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kAlarm)});
+        // 20261109 ZJH CPK 统计 P1：过程能力表出厂不单独摆，进页签最后一页
+        CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kAlarm), QLatin1String(PanelId::kCpk)});
+        CHECK_FALSE(viewHas(v, PanelId::kCpk));   // 20261109 ZJH 出厂视图里没单独摆它
     }
     // 20261022 ZJH 页签占的就是原来模板状态那一格（右栏下，3 列 × 2 行）
     const ScreenLayout q3 = q3InspectionFactoryLayout();
@@ -94,7 +96,9 @@ TEST_CASE("UIP1-factory-side-tabs: the inspection factory puts a side-tab panel 
         CHECK(viewHas(v, PanelId::kSideTabs));
         CHECK(viewHas(v, PanelId::kAsmBoard));
         CHECK_FALSE(viewHas(v, PanelId::kChecks));
-        CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kAlarm), QLatin1String(PanelId::kChecks)});
+        // 20261109 ZJH CPK 统计 P1：过程能力表排在检查项后面（最后一页）
+        CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kAlarm),
+                                                QLatin1String(PanelId::kChecks), QLatin1String(PanelId::kCpk)});
     }
 }
 
@@ -104,11 +108,14 @@ TEST_CASE("UIP1-side-tab-pages: panels placed on their own stay out of the side 
     v.vecWidgets << UiWidget{QLatin1String(PanelId::kSideTabs), QLatin1String(PanelId::kSideTabs), QRect(900, 600, 300, 200), {}}
                  << UiWidget{QLatin1String(PanelId::kAlarm), QLatin1String(PanelId::kAlarm), QRect(0, 600, 300, 200), {}};
     // 20261102 ZJH 第 1 刀 A9：检查项也是候选（排最后）——这个视图没单独摆它，也收进来
-    CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kChecks)});
+    // 20261109 ZJH CPK 统计 P1：过程能力表也是候选（排最后）
+    CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kChecks), QLatin1String(PanelId::kCpk)});
     v.vecWidgets << UiWidget{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kTplStatus), QRect(300, 600, 300, 200), {}}
                  << UiWidget{QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kHistory), QRect(600, 600, 300, 200), {}}
                  << UiWidget{QLatin1String(PanelId::kChecks), QLatin1String(PanelId::kChecks), QRect(900, 0, 300, 400), {}};
-    CHECK(uiSideTabsPages(v).isEmpty());   // 20261022 ZJH 四块都单独摆了：页签一页都没有
+    CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kCpk)});   // 20261109 ZJH 四块单独摆了：页签只剩没单独摆的 CPK
+    v.vecWidgets << UiWidget{QLatin1String(PanelId::kCpk), QLatin1String(PanelId::kCpk), QRect(0, 0, 400, 300), {}};
+    CHECK(uiSideTabsPages(v).isEmpty());   // 20261022 ZJH 五块都单独摆了：页签一页都没有（20261109 ZJH 加 CPK）
 }
 
 // 20261022 ZJH 升级：P1 之前没动过「界面」的现场（存下来的是旧出厂：单独一块模板状态）自动换成带页签的出厂；人改过的原样

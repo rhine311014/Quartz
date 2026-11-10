@@ -270,7 +270,8 @@ void uiRepairView(UiView* pView, QStringList* pLstNotes) {
 QStringList uiSideTabsPages(const UiView& view) {
     QStringList lstPages;   // 20261022 ZJH 收下的页（面板编号 = 种类）
     // 20261102 ZJH 第 1 刀 A9：检查项也是候选（排最后）——装配出厂不单独摆它，混线时检测工位的检查项从页签里看
-    for (const char* szId : {PanelId::kTplStatus, PanelId::kHistory, PanelId::kAlarm, PanelId::kChecks}) {   // 20261022 ZJH 固定先后：模板、历史、报警（20261102 ZJH 加检查项）
+    // 20261109 ZJH CPK 统计 P1：过程能力表也是候选（排最后）——出厂不单独摆它，进页签
+    for (const char* szId : {PanelId::kTplStatus, PanelId::kHistory, PanelId::kAlarm, PanelId::kChecks, PanelId::kCpk}) {   // 20261022 ZJH 固定先后：模板、历史、报警（20261102 ZJH 加检查项）
         const QString strId = QLatin1String(szId);   // 20261022 ZJH 这一页的面板编号
         bool bPlaced = false;                         // 20261022 ZJH 视图里是不是单独摆了它
         for (const UiWidget& w : view.vecWidgets) bPlaced = bPlaced || w.strKind == strId;   // 20261022 ZJH 按种类认（内建面板编号 = 种类）

@@ -105,6 +105,13 @@ public:
     bool setNodeExposes(const QString& strStation, const QString& strNode, const QVector<ExposeItem>& vecItems,  // 20261015 ZJH 整组替换某节点的开放标记
                         const ToolRegistry* pRegistry, QString* pErr);  // 20261015 ZJH pRegistry 可空（空则不核引用与类型）；pErr 收被拒原因
     void setExposesChanged(ExposesChangedFn fn) { m_exposesChanged = std::move(fn); }  // 20261015 ZJH 装配器挂开放结果变化回调（热换运行器抄值清单）
+    // 20261109 ZJH CPK 统计 P2（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §4「P2 定」）：某工位的统计项变了（CpkConfig 的 setCpkItems /
+    // applyCpkStep 写完调 notifyCpkItemsChanged）——装配器据此按这份方案热换那个工位运行器的「选中组」（被选进统计项的工具字段；不重装，下一件生效）。
+    // 回调在调用线程（界面线程）同步执行，带上发通知的那个方案对象——方案拷贝时回调跟着拷，接收方按对象认（只认自己绑的那一份，副本上试改不动运行器）；
+    // replaceContent 保留它（同别的回调）
+    using CpkItemsChangedFn = std::function<void(const Solution& sol, const QString& strStation)>;
+    void setCpkItemsChanged(CpkItemsChangedFn fn) { m_cpkItemsChanged = std::move(fn); }   // 20261109 ZJH 装配器挂统计项变化回调
+    void notifyCpkItemsChanged(const QString& strStation) const { if (m_cpkItemsChanged) m_cpkItemsChanged(*this, strStation); }   // 20261109 ZJH 有回调才调
     // 20260915 ZJH M5-T2（标定向导）：写工位的标定文件路径（相对 recipes/ 的 <工位>.calib.json）并置脏。
     // 标定不是热更新对象（StationRunner 构造时一次性加载），调用方保存后要重装工位才生效。工位不存在返回 false
     bool setStationCalibration(const QString& strStation, const QString& strCalibPath, QString* pErr);
@@ -199,6 +206,7 @@ private:
     ParamsChangedFn m_paramsChanged;   // 20261007 ZJH P2-5a 评审 M1：批量写的回调（见 setParams）
     FlowChangedFn  m_flowChanged;        // 20261031 ZJH 流程替换后的回调
     ExposesChangedFn m_exposesChanged;   // 20261015 ZJH Q13c-T2：开放标记改了（见 setNodeExposes）
+    CpkItemsChangedFn m_cpkItemsChanged;   // 20261109 ZJH CPK 统计 P2：统计项变了（见 notifyCpkItemsChanged）
     bool           m_bDirty = false;     // 20261031 ZJH 有没有未存的改动
 };
 

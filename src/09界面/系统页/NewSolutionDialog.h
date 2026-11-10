@@ -62,8 +62,11 @@ public:
     QComboBox*   rowKind(int nRow) const;        // 20261024 ZJH 第 nRow 行（0 起）的类型下拉（0 检测 / 1 对位）
     QLineEdit*   rowName(int nRow) const;        // 20261024 ZJH 名字
     // 20261104 ZJH P4：原来的 rowCamera（可输入的相机格）与 rowCameraCount（台数框）随相机小签撤掉——台数由小签个数定，打新名字在「＋ 加相机 ▾」里
-    QSpinBox*    rowPositions(int nRow) const;   // 20261024 ZJH 对位行的拍照位置数
-    QLabel*      rowAlignCameras(int nRow) const;   // 20261024 ZJH 对位行「相机按点分：……」那一句
+    // 20261107 ZJH S1：对位行的「拍照位置数」换成对位方式 + Mark 数 + 相机台数（rowPositions 撤了）
+    QComboBox*   rowAlignMode(int nRow) const;   // 20261107 ZJH 对位行的对位方式（数据 = ref / fixture / other）
+    QSpinBox*    rowMarks(int nRow) const;       // 20261107 ZJH 对位行的 Mark 数（1–这种方式的上限）
+    QSpinBox*    rowAlignCameraCount(int nRow) const;   // 20261107 ZJH 对位行的相机台数（1–Mark 数；没改过时跟着 Mark 数）
+    QLabel*      rowAlignCameras(int nRow) const;   // 20261024 ZJH 对位行「相机：……」那一句（20261107 ZJH S1 Mark 按相机轮流分）
     QPushButton* rowRemove(int nRow) const;      // 20261024 ZJH 去掉这一行
     QComboBox*   rowAddCamera(int nRow) const;             // 20261104 ZJH P4：检测行的「＋ 加相机 ▾」（列相机目录与「空着（之后再接）」，可直接打新名字回车）
     int          rowChipCount(int nRow) const;             // 20261104 ZJH P4：这一行几个相机小签（= 检测工位几台相机）
@@ -97,7 +100,9 @@ private:
         QWidget*     pCams = nullptr;        // 20261104 ZJH P4 检测：相机区（换行排布：各小签 +「＋ 加相机 ▾」）；替代原来的相机格与台数框
         QComboBox*   pAddCam = nullptr;      // 20261104 ZJH P4 检测：「＋ 加相机 ▾」
         QVector<Chip> vecChips;              // 20261104 ZJH P4 检测：各小签（界面顺序；个数 = 台数）
-        QSpinBox*    pPositions = nullptr;   // 20261024 ZJH 对位：拍照位置数
+        QComboBox*   pAlignMode = nullptr;   // 20261107 ZJH S1 对位：对位方式（替代原来的拍照位置数）
+        QSpinBox*    pMarks = nullptr;       // 20261107 ZJH S1 对位：Mark 数
+        QSpinBox*    pAlignCamCount = nullptr;   // 20261107 ZJH S1 对位：相机台数（没改过跟着 Mark 数；改过的记在它的「camTouched」属性上）
         QLabel*      pAlignCams = nullptr;   // 20261024 ZJH 对位：按点分到的相机
         QPushButton* pRemove = nullptr;      // 20261024 ZJH 去掉
         QString      strAutoName;            // 20261024 ZJH 给的缺省名（用户没改过时，换类型跟着换成新类型的缺省名）
@@ -105,12 +110,12 @@ private:
 
     void addRow();                           // 20261024 ZJH 加一行（缺省检测、名字与相机取空着的）
     void removeRow(QWidget* pRowWidget);     // 20261024 ZJH 去掉 pRowWidget 那一行（至少留一行）
-    void onKindChanged(QWidget* pRowWidget);  // 20261024 ZJH 换类型：切相机 / 拍照位置格，缺省名跟着换
+    void onKindChanged(QWidget* pRowWidget);  // 20261024 ZJH 换类型：切相机 / 对位方式格，缺省名跟着换
     void syncRows();                         // 20261024 ZJH 各行按类型显隐、对位行重分相机、「去掉」只剩一行时禁用、Tab 顺序
     QStringList rowNames(const QWidget* pExcept) const;   // 20261024 ZJH 别的行的名字（缺省名避开）
     QStringList inspectionCameras() const;                // 20261024 ZJH 检测行占的相机（对位行避开）
     QStringList inspectionCamerasOfRow(int nRow) const;   // 20261103 ZJH 第 nRow 个检测行的全部相机（20261104 ZJH P4：= 各小签，空着的按界面顺序起新名字、避开各行明写的与前面行起好的）
-    QStringList alignCamerasOf(int nRow) const;           // 20261024 ZJH 第 nRow 个对位行按点分到的相机（避开检测行与前面的对位行）
+    QStringList alignCamerasOf(int nRow) const;           // 20261024 ZJH 第 nRow 个对位行分到的相机（20261107 ZJH S1 按相机台数；避开检测行与前面的对位行）
     void onCreate();                         // 20261024 ZJH 「新建」：搭 + 落盘，成了关框、不成写红字
     void syncSource();                       // 20261102 ZJH P4-2：按来源显隐路径与「选…」、路径写进标签
     void pickSourcePath();                   // 20261102 ZJH P4-2：弹选目录 / 选图片框（口子注入时交给口子），选了记下

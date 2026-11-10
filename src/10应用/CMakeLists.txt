@@ -94,6 +94,9 @@ add_executable(quartz
     # 20261011 ZJH Q2c-T6 记录库里最近的生产图（模板制作页回测样本、最近一张 NG 图；只读连接）
     存储/RecentImages.h
     存储/RecentImages.cpp
+    # 20261109 ZJH CPK 统计 P1：从记录库读一个工位的逐件检查项值（只读连接、后台线程上调；见 TestCpkRecords.cpp）
+    存储/CpkRecords.h
+    存储/CpkRecords.cpp
     # 20260908 ZJH SM Task 10：评测纯逻辑
     评测/EvalConfig.h
     评测/EvalConfig.cpp
@@ -184,6 +187,12 @@ if(TARGET Qt6::QJpegPlugin)
 else()
     message(WARNING "Qt6::QJpegPlugin not found: jpg images in picture boxes / view backgrounds will not load on machines without a Qt install")
 endif()
+
+# 20261108 ZJH T3：内置板描述文件（HALCON 官方标定板 22 个 .descr / .cpd，resources/calib/）拷到 exe 旁 calib/——标定向导「板描述文件」下拉列的就是它们，
+# 方案里记成 ${APPDIR}/calib/<名>。现场机器只装 HALCON 运行时、多半没有 %HALCONROOT%\calib\（用户 11-08「应该是软件内置」）。
+# 只读资源、不是现场存档，整目录覆盖拷（与 recipes/ 只补缺失不同）
+add_custom_command(TARGET quartz POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources/calib $<TARGET_FILE_DIR:quartz>/calib)
 
 # 20261010 ZJH Q1-12 装配引擎性能闸门（设计 §1 验收 3、裁定 Q1-k）：独立小程序，只链装配库（经 PUBLIC 带上 vision / 对位 / abi / QtCore）。
 # 主干里的五个条件门是插件（类型 Condition），程序从 exe 旁的 plugins/tools 加载它——加一条依赖，单编本目标也会先把它编出来。

@@ -30,7 +30,7 @@ namespace quartz::tools {
 struct TrainSpec {
     QString strRefImage;     // 这一个模板的参考图（相对 recipes）
     QString strModelFile;    // 显式模型文件；空 = 资产主干名按 refImage 推
-    Rect1   roi;             // 这一个模板在参考图上框的区域
+    abi::ModelBox roi;       // 这一个模板在参考图上框的区域（20261109 ZJH R1：能转，见 ModelBox.h）
     QString strMaskFile;     // 这一个模板的掩模
     QString strClutterFile;  // 这一个模板的负区域
     // 20260920 ZJH 模板名 = HALCON 的 'model_identifier'。单模板时为空串（不设这个参数，与今天完全一致）。
@@ -96,9 +96,9 @@ private:
     // 20260921 ZJH 沿轮廓累加梯度幅值，筛掉「又短又弱」的纹理碎段。自动档与长度正交，见 .cpp 注释
     HalconCpp::HXLDCont selectByMagnitude(const HalconCpp::HXLDCont& sel) const;
     // 20261026 ZJH P2-t1 评审 M1：roi 是这一份模板的模型框（多模板每份不同；原来按节点级的框算最短长度）
-    HalconCpp::HXLDCont selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain, const Rect1& roi) const;
+    HalconCpp::HXLDCont selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain, const abi::ModelBox& roi) const;
     // 20261026 ZJH P2-t1 评审 M1：两道筛的门槛（过滤与写进训练摘要共用，口径只有一份）
-    double minContourLenFor(const Rect1& roi) const;   // 最短轮廓长度：0 = 自动 = 模型框周长 / 20（至少 5）
+    double minContourLenFor(const abi::ModelBox& roi) const;   // 最短轮廓长度：0 = 自动 = 模型框周长 / 20（至少 5；20261109 ZJH R1：转框按框自己的边长）
     double perPointMagnitude() const;                  // 幅值和自动档的每点门槛 = 1.5 × 轮廓低阈
     bool loadModel(QString* pErr);                     // 20261031 ZJH 单模板：盘上模型配套就读回来，不重训
     void applyTrainParams(const HalconCpp::HShapeModel& model) const;   // 训练期参数（Global 13）→ 训练前的模型
@@ -152,6 +152,7 @@ private:
     bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const;
     // 20260920 ZJH 多模板：按**主干名**读摘要。无参版是它的单模板入口（主干名 = assetStem()）
     // 20261103 ZJH pDefRow / pDefCol（可空）：模型自己的缺省参考点（摘要里有 tplDefaultRow / Col = 从轮廓建模的；没有 = 训练域重心）
+    // 20261109 ZJH R1：转框训的也有 tplDefaultRow / Col（原点基准 domainCentroidRow/Col 钉在框中心，缺省参考点是训练域重心）
     static bool readModelJsonOf(const QString& strStem, double* pCentRow, double* pCentCol, QString* pDigest,
                                 QString* pRefImage, int* pSmoothApplied, QString* pErr,
                                 double* pDefRow = nullptr, double* pDefCol = nullptr);
@@ -187,6 +188,7 @@ private:
         QString strSourceApplied;
         double  dAutoShortShare = -1.0;
         // 20261103 ZJH 这份模型是从轮廓训的（Template 是 XLD）：它自己的缺省参考点（轮廓外接轴向矩形中心）写进摘要，读回时按它下发原点
+        // 20261109 ZJH R1：转框从图像训的同样置真（缺省参考点 = 训练域重心，原点基准钉在框中心，两者不同）——名字留着，含义是「摘要要写缺省参考点」
         bool    bXldTemplate = false;
         double  dTplDefRow = 0.0, dTplDefCol = 0.0;
         // 20261105 ZJH P6-3 负区域贴着 / 压着模型轮廓（#8515）时自动让开的宽度（px；0 = 没让）；整块都贴着轮廓、让掉后不带负区域训时 bClutterDropped

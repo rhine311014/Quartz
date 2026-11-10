@@ -79,6 +79,11 @@ public:
     // 注入之后：build() 开头等它把写图队列清空、逐个工位与新建的相机告诉它（来源判定）、每台相机多配它要的在途块数，
     // setPublisher 包一层先交它。GUI 与无头都注入；宿主 DLL 不注入 ⇒ 不落盘，也就不背 Qt6Sql。build() 之前调
     void setPersist(IRunPersist* pPersist) { m_pPersist = pPersist; }
+    // 20261109 ZJH CPK 统计 P3（设计「P3 定」origin）：组合根补登一个工位的落盘来源（覆盖 build() 里登的）——对位工位（装配节拍来源）build() 只能先登成文件来源，
+    // AssemblyAssembler 认得装配定义，按拍照位置用的相机补登（真相机 = camera 行）。没注入出口时什么都不做
+    void notePersistStation(const QString& strStation, bool bFileSource, const QStringList& lstCameras) {
+        if (m_pPersist) m_pPersist->noteStation(strStation, bFileSource, lstCameras);   // 20261109 ZJH 转给出口（它按工位名覆盖）
+    }
     // 20260929 ZJH M9 C6b（设计 §1「C6 细化」）：IO 与光源设备。IO 插件宿主由组合根注入（不拥有，可空；方案 io 段有设备时 build() 问它要函数表）。
     // build() 按方案 io 段建好设备（先于工位）：IO 触发的工位接到输入沿、结果信号的工位每条记录打 OK / NG 脉冲、配了塔灯就随起停与报警点灯
     void setIoHost(const vision::IoPluginHost* pHost) { m_pIoHost = pHost; }

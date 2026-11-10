@@ -20,6 +20,9 @@ public:
     int      numMeasures() const { return m_nNumMeasures; }    // 20261031 ZJH 沿线布置的量测区个数
     double   threshold() const { return m_dThreshold; }           // 20261031 ZJH 边幅值阈值，也是速度的主开关
     bool     outputProfile() const { return m_bOutputProfile; }   // 20260922 ZJH 见 FitLineParams.cpp 那段注释
+    // 20261110 ZJH 用户 11-10「找到的线要能选择显示拟合点，显示直线还是线段」：只管叠加怎么画，不改量测结果
+    bool     showPoints() const { return m_bShowPoints; }           // 画不画各量测点（每点一个小叉）
+    bool     drawFullLine() const { return m_strLineDisplay == QLatin1String("line"); }   // 真 = 画成贯穿整幅图的直线；假 = 两端点之间的线段
     QString  transition() const { return m_strTransition; }       // 20261031 ZJH 边极性：all / positive / negative
     double   minScore() const { return m_dMinScore; }             // 20261031 ZJH 拟合分数下限，低于它判拟合失败
     // 20260905 ZJH 评审修复轮 1：angleMin/angleMax（线性区间）换成 angleRef/angleTol（参考角+容差）——
@@ -44,6 +47,8 @@ private:
     int      m_nNumMeasures = 30;        // 20261031 ZJH 缺省 30 个量测区
     double   m_dThreshold = 20.0;        // 20261031 ZJH 边幅值阈值缺省 20
     bool     m_bOutputProfile = false;   // 20260922 ZJH 输出幅值曲线（缺省关）
+    bool     m_bShowPoints = true;                              // 20261110 ZJH 画量测点
+    QString  m_strLineDisplay = QStringLiteral("segment");       // 20261110 ZJH 线的画法：segment / line
     QString  m_strTransition = QStringLiteral("all");  // 20261031 ZJH 缺省两种极性都收
     double   m_dMinScore = 0.5;                        // 20261031 ZJH 拟合分数下限缺省 0.5
     double   m_dAngleRef = 0.0, m_dAngleTol = 1e9;     // 20261031 ZJH 参考角 0°，容差缺省不判

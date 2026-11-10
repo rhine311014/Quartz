@@ -28,7 +28,7 @@
 
 #include <algorithm>   // 20261019 ZJH std::max / std::min
 #include <functional>  // 20261019 ZJH 右键菜单动作（std::function）
-#include <cmath>       // 20261019 ZJH std::ceil / std::sqrt（工位画面骨架的格子数）
+#include <cmath>       // 20261019 ZJH std::sin（函数图示意曲线；20261109 ZJH G1：骨架分格挪进 uiStationGridCells，不再开方）
 
 namespace quartz::ui {
 
@@ -41,10 +41,19 @@ constexpr int kMarginPx = 8;    // 20261019 ZJH 工作区四周留白（屏幕�
 class UiSkeletonPreview : public QWidget {
 public:
     UiSkeletonPreview(const QString& strKind, QWidget* pParent) : QWidget(pParent), m_strKind(strKind) {}   // 20261019 ZJH 记下种类
-    void setInfo(const QVariantMap& mapProps, const QStringList& lstStations) {   // 20261019 ZJH 属性与工位表变了：重画
+    void setInfo(const QVariantMap& mapProps, const QStringList& lstTitles) {   // 20261019 ZJH 属性与工位表变了：重画（20261109 ZJH G1：工位表换成每一格的标题表）
         m_mapProps = mapProps;          // 20261019 ZJH 图像显示画它绑的工位名
-        m_lstStations = lstStations;    // 20261019 ZJH 工位画面画各工位的抬头
+        m_lstTitles = lstTitles;        // 20261109 ZJH G1：工位画面每一格的标题（生产网格的标题；画布没拿到时是本机工位名）
         update();   // 20261019 ZJH 重画
+    }
+    // 20261109 ZJH G1：图像类此刻画的格子（paintEvent 与画布的 skeletonCells 用同一份）；不是图像类 = 空
+    QVector<UiGridCell> imageCells() const {
+        const UiKindSpec* pSpec = uiKindSpec(m_strKind);   // 20261109 ZJH 种类规格
+        if (!pSpec || !pSpec->bImage) return {};   // 20261109 ZJH 认不出的 / 普通面板：没有格子
+        // 20261109 ZJH 工位画面（内建网格）：照标题表分格，格数、行列同生产；图像显示（绑一个工位）：一格写它绑的那个工位（行为不变）
+        const QStringList lst = m_strKind == QLatin1String(PanelId::kImage) ? m_lstTitles
+                                                                            : QStringList{m_mapProps.value(QStringLiteral("station")).toString()};
+        return uiStationGridCells(lst, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));   // 20261109 ZJH 线画在像素中心（同 paintEvent 的 rc）
     }
 
 protected:
@@ -65,21 +74,16 @@ protected:
                        QCoreApplication::translate("quartz::ui::UiDesignCanvas", "本版不认识的控件「%1」（运行时不显示）").arg(m_strKind));   // 20261019 ZJH 说明这一块运行时不显示
             return;   // 20261019 ZJH 画完
         }
-        if (pSpec->bImage) {   // 20261019 ZJH 图像类：深色图像区 + 每个工位一格抬头
+        if (pSpec->bImage) {   // 20261019 ZJH 图像类：深色图像区 + 每一格一条抬头
             p.fillRect(rc, t.colorImageBg);   // 20261019 ZJH 图像底色
-            QStringList lst = m_strKind == QLatin1String(PanelId::kImage) ? m_lstStations   // 20261019 ZJH 工位画面：方案里的本机工位
-                                                                          : QStringList{m_mapProps.value(QStringLiteral("station")).toString()};   // 20261019 ZJH 图像显示：它绑的那一个工位
-            if (lst.isEmpty()) lst << QString();   // 20261019 ZJH 没有工位：画一格空的
-            const int nShown = static_cast<int>(std::min<qsizetype>(9, lst.size()));   // 20261019 ZJH 网格一页最多 9 格（同 StationGrid）
-            const int nCols = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(nShown))));   // 20261019 ZJH 列数 = 格数开方向上取整
-            const int nRows = (nShown + nCols - 1) / nCols;   // 20261019 ZJH 行数
-            const double dW = rc.width() / nCols, dH = rc.height() / nRows;   // 20261019 ZJH 每格大小
-            for (int i = 0; i < nShown; ++i) {   // 20261019 ZJH 每一格
-                const QRectF rcTile(rc.x() + (i % nCols) * dW, rc.y() + (i / nCols) * dH, dW, dH);   // 20261019 ZJH 这一格的矩形
+            // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：分格交给 uiStationGridCells——格数、行列同生产网格（gridShape、一页 9 格），
+            // 原来这里按本机工位一个一格（装配方案多画出装配工位与位置工位），列数自己按开方算（1–9 格时恰与 gridShape 同，现在不再另算一套）
+            for (const UiGridCell& cell : imageCells()) {   // 20261019 ZJH 每一格
+                const QRectF& rcTile = cell.rc;   // 20261019 ZJH 这一格的矩形
                 const QRectF rcHead(rcTile.x() + 2, rcTile.y() + 2, rcTile.width() - 4, std::min(22.0, rcTile.height() / 4));   // 20261019 ZJH 抬头条（最高 22 px）
                 p.fillRect(rcHead, t.colorPanel);   // 20261019 ZJH 抬头条
                 p.setPen(t.colorText);   // 20261019 ZJH 字色
-                const QString strName = lst.at(i).isEmpty() ? uiKindTitle(m_strKind) : lst.at(i);   // 20261019 ZJH 抬头写工位名（没有就写种类名）
+                const QString strName = cell.strTitle.isEmpty() ? uiKindTitle(m_strKind) : cell.strTitle;   // 20261019 ZJH 抬头写这一格的标题（没有就写种类名）
                 p.drawText(rcHead.adjusted(6, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,   // 20261019 ZJH 抬头里靠左写
                            p.fontMetrics().elidedText(strName, Qt::ElideRight, static_cast<int>(rcHead.width()) - 12));   // 20261019 ZJH 太长省略
                 p.setPen(QPen(t.colorImageEdge, 1.0));   // 20261019 ZJH 格边颜色
@@ -141,7 +145,7 @@ protected:
 private:
     QString     m_strKind;       // 20261019 ZJH 种类
     QVariantMap m_mapProps;      // 20261019 ZJH 属性（图像显示的工位）
-    QStringList m_lstStations;   // 20261019 ZJH 方案里的本机工位
+    QStringList m_lstTitles;     // 20261109 ZJH G1：工位画面每一格的标题（原来是本机工位名）
 };
 
 // 20261019 ZJH 按种类建预览部件：可多实例的用运行时同一个类，其余画骨架
@@ -186,7 +190,8 @@ QWidget* makePreview(const QString& strKind, QWidget* pParent) {
 }
 
 // 20261019 ZJH 按属性重配预览（每次会话变了都配一遍：便宜，且不必判哪个属性变了）
-void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStations, const UiDoc& doc, const QString& strViewId) {   // 20261019 ZJH Q14d：再给文档与所在视图（选项卡的页签名）
+// 20261109 ZJH G1：lstGridTitles = 工位画面骨架每一格的标题（画布的 stationGridTitles：生产网格的格子标题，没给时是本机工位名）
+void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstGridTitles, const UiDoc& doc, const QString& strViewId) {   // 20261019 ZJH Q14d：再给文档与所在视图（选项卡的页签名）
     if (auto* pDlg = dynamic_cast<DialogButtonWidget*>(p)) {   // 20261019 ZJH Q14d：对话框按钮——画成可点
         pDlg->configure(w.mapProps);   // 20261019 ZJH 文字、颜色
         UiDialogTarget t;   // 20261019 ZJH 示意状态
@@ -233,7 +238,7 @@ void configurePreview(QWidget* p, const UiWidget& w, const QStringList& lstStati
     if (auto* pSlider = dynamic_cast<ParamSliderWidget*>(p)) { pSlider->configure(w.mapProps); pSlider->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH Q14f 滑动条
     if (auto* pRadio = dynamic_cast<ParamRadioWidget*>(p)) { pRadio->configure(w.mapProps); pRadio->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH Q14f 单选按钮组
     if (auto* pText = dynamic_cast<ParamTextWidget*>(p)) { pText->configure(w.mapProps); pText->setExposeState(exposePreviewState(w.strKind, w.mapProps)); return; }   // 20261019 ZJH Q14f 文本框
-    if (auto* pSk = dynamic_cast<UiSkeletonPreview*>(p)) pSk->setInfo(w.mapProps, lstStations);   // 20261019 ZJH 骨架：属性与工位表
+    if (auto* pSk = dynamic_cast<UiSkeletonPreview*>(p)) pSk->setInfo(w.mapProps, lstGridTitles);   // 20261019 ZJH 骨架：属性与每一格的标题（20261109 ZJH G1）
 }
 
 }   // namespace
@@ -387,6 +392,18 @@ QRect UiDesignCanvas::workspaceRect() const {
     return QRect(m_ptOrigin, QSize(qRound(szView.width() * m_dScale), qRound(szView.height() * m_dScale)));   // 20261019 ZJH 原点 + 缩放后的尺寸
 }
 
+// 20261109 ZJH G1：工位画面骨架此刻按哪张标题表分格（见头文件）
+QStringList UiDesignCanvas::stationGridTitles() const {
+    // 20261109 ZJH 有生产网格的标题就照它（装配工位不占格、同一台相机的位置工位一格）；没给（老调用方）退回本机工位名一个一格
+    return m_lstGridTitles.isEmpty() ? m_lstStations : m_lstGridTitles;
+}
+
+// 20261109 ZJH G1：某个控件的骨架预览此刻画的格子（见头文件）
+QVector<UiGridCell> UiDesignCanvas::skeletonCells(const QString& strWidgetId) const {
+    const auto* pSk = dynamic_cast<const UiSkeletonPreview*>(m_mapPreviews.value(strWidgetId, nullptr));   // 20261109 ZJH 这个编号的预览是不是骨架
+    return pSk ? pSk->imageCells() : QVector<UiGridCell>();   // 20261109 ZJH 是：交它画的格子；不是 / 没有：空
+}
+
 // 20261019 ZJH 会话变了：对齐预览（见头文件）
 void UiDesignCanvas::syncFromSession() {
     if (!m_pSession) return;   // 20261019 ZJH 没会话：不动
@@ -411,7 +428,8 @@ void UiDesignCanvas::syncFromSession() {
             m_mapPreviewKey.insert(w.strId, w.strKind);   // 20261019 ZJH 记下建它时的种类
             p->show();   // 20261019 ZJH 显示
         }
-        configurePreview(p, w, m_lstStations, m_pSession->doc(), m_pSession->currentView().strId);   // 20261019 ZJH 属性可能改过：重配（Q14d：带文档与所在视图）
+        // 20261019 ZJH 属性可能改过：重配（Q14d：带文档与所在视图）；20261109 ZJH G1：工位画面骨架拿生产网格的格子标题（没给才是工位名）
+        configurePreview(p, w, stationGridTitles(), m_pSession->doc(), m_pSession->currentView().strId);
     }
     for (auto it = m_mapPreviews.begin(); it != m_mapPreviews.end();) {   // 20261019 ZJH 不在当前视图里的（删掉的 / 换了视图）：拆掉
         if (setIds.contains(it.key())) { ++it; continue; }   // 20261019 ZJH 还在：留着

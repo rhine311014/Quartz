@@ -52,4 +52,17 @@ QHash<QString, QString> overlayCameraOf(const vision::StationDef& st, const visi
 // 这一轮没有那台的帧（缺帧判 NG 的那条）→ 帧与缩图都空，格子只更新判定与件号。mapNodeCam 空 = 不拆图元（单相机工位原样）
 RecordView recordViewForTile(const RecordView& v, const GridTile& tile, const QStringList& lstCameras, const QHash<QString, QString>& mapNodeCam);
 
+// 20261106 ZJH 现场简化 P3（用户 11-06：双位置运行时只有一个位置在显示抓取结果，另一个根本不显示）：合格格（同一台相机的几个位置一格）
+// 一次只来一个位置的那一帧，原来只画它自己的结果。这里记一个位置最近一次的显示包与到达时刻
+struct TileShot {
+    std::shared_ptr<const vision::DisplayPack> pDisplay;   // 20261106 ZJH 那一次的显示包
+    qint64 nMs = 0;                                        // 20261106 ZJH 到达时刻（毫秒）
+};
+// 20261106 ZJH 位置工位名里的位置名（「装配1·目标1」→「目标1」；没有「·」原样交回）
+QString positionNameOf(const QString& strStation);
+// 20261106 ZJH 合成合格格这一帧要画的显示包：先画同一格别的位置在 nWindowMs 之内到的结果，再画这一帧自己的（压在最上）；
+// 每个位置的图元前面写一行位置名（画在它那几样图元外接框的左上角）。pOwn 空交回空；其余字段（检查项、简报、判定）照这一帧自己的
+std::shared_ptr<const vision::DisplayPack> mergeTileShots(const QString& strStation, const std::shared_ptr<const vision::DisplayPack>& pOwn,
+                                                          const QVector<QPair<QString, TileShot>>& vecOthers, qint64 nNowMs, qint64 nWindowMs);
+
 }   // namespace quartz::ui

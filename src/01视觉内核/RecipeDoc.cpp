@@ -12,6 +12,7 @@
 #include "LegacyComm.h"       // 20261102 ZJH 第 3 刀 P3（D2）：装载时把基恩士上位链路的 BV 口径通道换成普通上位链路
 #include "LegacyAlign.h"      // 20261102 ZJH 第 3 刀：装载时拿掉 BV 对位配置段（align）
 #include "LocatorParams.h"    // 20261105 ZJH P6 评审 3：配方里的定位节点参数认主与节点类型对不上时换位
+#include "CpkConfig.h"        // 20261109 ZJH CPK P1：规格的键（合成带进来、存盘写回配方、流程文件不带）
 
 #include <QFile>
 #include <QFileInfo>
@@ -167,6 +168,12 @@ bool isRecipeLayered(const Solution& sol) {
 }
 
 // 20261031 ZJH 合成：以流程为底稿，逐节点套用配方参数（规则见头文件）
+// 20261109 ZJH 对位 Mark 工具链（评审重要 1）：节点 extra 里记的方案级参数盖到参数上（见头文件 kSolutionParamsKey）
+static void applySolutionParams(FlowNode* pNode) {
+    const QJsonObject o = pNode->extra.value(QLatin1String(kSolutionParamsKey)).toObject();   // 20261109 ZJH {键: 值}
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) pNode->params.set(it.key(), it.value().toVariant());   // 20261109 ZJH 逐键盖
+}
+
 bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pConnConflicts) {
     // 20261031 ZJH 没有输出位置：算调用方用错
@@ -197,6 +204,10 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
     // 从"有自己资产目录的配方"切到"没有的"时，残留的前缀会让训练写进上一份配方的目录里
     if (recipe.strAssetDir.isEmpty()) out.extra.remove(QStringLiteral("assetDir"));
     else out.extra.insert(QStringLiteral("assetDir"), recipe.strAssetDir);   // 20261031 ZJH 配方声明了自己的资产目录：记进 extra
+    // 20261109 ZJH CPK P1（设计 §3）：规格存在配方——合成方案里放在 extra 同名键下（运行期的读写、撤销都对它）。
+    // 同 assetDir：**配方没有时要删掉旧值**——同一个方案对象会被反复合成，从填过规格的配方换到没填的，残留的规格会冒充新配方的
+    if (recipe.extra.contains(QLatin1String(kCpkSpecsKey))) out.extra.insert(QLatin1String(kCpkSpecsKey), recipe.extra.value(QLatin1String(kCpkSpecsKey)));
+    else out.extra.remove(QLatin1String(kCpkSpecsKey));   // 20261109 ZJH 配方没填：不带（流程文件里的老残留也去掉）
     out.strName = recipe.strName.isEmpty() ? strFlowName : recipe.strName;   // 界面上显示的是配方名
 
     // 20260922 ZJH 记下配方里哪些键被用掉了，剩下的就是"流程里已经没有这个节点"的那些
@@ -256,6 +267,7 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
                 if (bLegacyRecipe) node.extra.remove(QLatin1String(kConnResetKey));
                 else if (bFlowReset) node.extra.insert(QLatin1String(kConnResetKey), true);  // 20261031 ZJH 新配方设定过、流程那份是重置出来的：标记留着
                 if (!lstAdopted.isEmpty()) bAdopted = true;  // 20261031 ZJH 有沿用就要置脏
+                applySolutionParams(&node);   // 20261109 ZJH 对位 Mark 工具链：方案级参数盖上（配方里存的旧值不算）
                 if (!lstDiffer.isEmpty()) {                  // 20261031 ZJH 有以方案为准的差异
                     // 20261031 ZJH 逐节点一句：配方与方案不同的连线，以方案为准
                     lstConflict << QCoreApplication::translate("RecipeDoc", "配方「%1」的「%2/%3」连线与方案不同，以方案为准：%4。连线属于方案、所有配方共用，请核对这份配方的判定与输入")
@@ -277,6 +289,7 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
                     if (psFlow.contains(strConn)) defaults.set(strConn, psFlow.value(strConn));          // 20261031 ZJH 流程里有就用流程的连线
                 }
                 node.params = defaults;  // 20261031 ZJH 整份换成缺省
+                applySolutionParams(&node);   // 20261109 ZJH 对位 Mark 工具链：方案级参数盖上（缺省补完再盖：别的配方里交点照样是交点）
                 node.extra.insert(QStringLiteral("recipeUnset"), true);                  // 20261031 ZJH 打上「本配方尚未设定」标记，界面据此提示
                 if (bFlowReset) node.extra.insert(QLatin1String(kConnResetKey), true);   // 20261024 ZJH 连线仍是重置出来的缺省：标记留着（评审第二轮重要 2）
                 if (pWarn) {             // 20261031 ZJH 调用方要告警才写
@@ -667,6 +680,9 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
         // 否则下次装载会退回共享的 assets/，把别的配方的模板当成自己的
         doc.strAssetDir = sol.extra.value(QStringLiteral("assetDir")).toString();
     }
+    // 20261109 ZJH CPK P1：规格以内存里这一份为准（上面照旧的未知键里有盘上那份旧的）——有就写、清空了就删
+    if (sol.extra.contains(QLatin1String(kCpkSpecsKey))) doc.extra.insert(QLatin1String(kCpkSpecsKey), sol.extra.value(QLatin1String(kCpkSpecsKey)));
+    else doc.extra.remove(QLatin1String(kCpkSpecsKey));   // 20261109 ZJH 内存里没有（全删了）：盘上也不留
     // 20260925 ZJH P1 复查 R2：**存成功要清脏**，与 Solution::save 成功后清脏对称。
     // 原先配方分支只调 doc.save（上面 flow.save 作用在副本上），sol 的脏标记从不清——
     // 换型确认窗于是谎称「有未存的改动，会先保存」，换型前还要再完整存一遍；
@@ -703,6 +719,7 @@ Solution flowDocOf(const Solution& sol, const QString& strFlowName) {
     flow.extra.remove(QStringLiteral("flow"));          // 流程自己不属于任何流程
     flow.extra.remove(QStringLiteral("assetDir"));      // 资产目录是配方的
     flow.extra.remove(QStringLiteral("recipeNo"));      // 型号是配方的
+    flow.extra.remove(QLatin1String(kCpkSpecsKey));     // 20261109 ZJH CPK P1：规格是配方的（统计项在工位 extra 里，随流程走）
     // 20261024 ZJH P2-a5（评审重要 1）：「本配方尚未设定」是配方层的标记，不进流程文件——留着的话下次合成会把流程里这份连线
     // 当成老程序重置的缺省（老配方沿用自己的、把方案里真接好的线顶掉）
     // 20261024 ZJH 评审第二轮重要 2：kConnResetKey（流程层的「连线是重置出来的缺省」）照留，见 NodeRefs.h
@@ -718,6 +735,8 @@ RecipeDoc extractRecipe(const Solution& solution, const QString& strFlowName, co
     RecipeDoc doc;  // 20261031 ZJH 抽出的配方
     doc.strName = strRecipeName;  // 20261031 ZJH 配方名由调用方给
     doc.strFlow = strFlowName;    // 20261031 ZJH 它挂的流程名由调用方给
+    // 20261109 ZJH CPK P1：规格随配方抽出（另存为新配方 = 照这一份的规格起步）
+    if (solution.extra.contains(QLatin1String(kCpkSpecsKey))) doc.extra.insert(QLatin1String(kCpkSpecsKey), solution.extra.value(QLatin1String(kCpkSpecsKey)));
     // 20260922 ZJH 抽全量：每个工位每个节点的整份参数集都收进去。
     // 不做"跟缺省一样的就省略"这种优化——那就退化成增量了，见头文件决定②
     for (const StationDef& station : solution.stations) {

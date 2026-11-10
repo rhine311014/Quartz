@@ -83,6 +83,10 @@ struct TemplatePageHooks {
     // 进撤销栈、在新图上整条跑一遍）。给了：页上「从文件打开…」「上一张 / 下一张」换的就是工位的调机图（同一张图贯穿，编辑器那边也换），
     // 换完按「当前帧」重取；交回假 = 没换（*pWhy 说原因），页上退回只看这张本地文件。没给（老用例 / 无头）：照旧只在页上看
     std::function<bool(const QString& strStation, const QString& strFile, QString* pWhy)> fnPinSetupImage;
+    // 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始在模板界面中保留测试功能」）：「测试」拍一张——从这个工位的相机现拍一帧（产线在跑给最近一帧），
+    // **不钉成调机图、不动平台**；在界面线程上经 fnDone 交回（拍不到交空帧、strMsg 说原因）。交回假 = 拍不了（*pErr 说原因：读盘来源 / 没相机 / 相机占着），
+    // 页上退回用眼前这张图找。没给（老用例 / 无头）同拍不了
+    std::function<bool(const QString& strStation, std::function<void(const abi::FramePtr& pFrame, const QString& strMsg)> fnDone, QString* pErr)> fnGrabFrame;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -123,6 +127,11 @@ public:
     // 20261101 ZJH P1-2：在同一目录里按图像源工具同样的排序前后翻（nDelta = −1 上一张、+1 下一张），到头循环；翻到的图按本地文件看。做不了交回假
     bool stepImage(int nDelta);
     QString imageFilePath() const { return m_strBrowseFile; }      // 20261101 ZJH P1-2：眼前这张图来自哪个文件（绝对路径；内存帧 / 没图为空）
+    // 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始在模板界面中保留测试功能」）：「测试」——能拍就现拍一张（宿主钩子，不钉调机图、不动平台），
+    // 拍不了用眼前这张；拿线上那份找一次，结果画在图上，提示行说找没找到、分数与位置。不能测（没选条目 / 没训练 / 不是模板与定位 / 在忙）交回假、*pWhy 说原因
+    bool testOnce(QString* pWhy);
+    bool canTest(QString* pWhy) const;                  // 20261106 ZJH 此刻能不能「测试」（按钮亮灭与悬停用）
+    bool testing() const { return m_bTestGrabbing || m_bTestReport; }   // 20261106 ZJH 在拍 / 在等结果
     void setTool(TplTool eTool) { m_eTool = eTool; emit changed(); }  // 20261031 ZJH 换图上工具并通知页面刷新
     TplTool tool() const { return m_eTool; }                        // 20261031 ZJH 当前图上工具
 
@@ -173,6 +182,21 @@ public:
     bool setLocatorRoi(const QString& strKey);       // 换改哪个框（不在露着的里 = 假）
     QStringList locatorParamKeys() const;            // 右栏就地改的参数键（规格顺序；框不算；按显示条件筛掉不露的）
     bool setLive(const QString& strKey, const QVariant& value);   // 改了就生效
+    // 20261106 ZJH 现场简化 P1c：搜索框（只在框里找）。能不能画 = 选中条目的工具有 searchMode 与 searchRoi 两个查找期键；
+    // 线上那个框（searchMode 不是 roi = 空）；写框 = searchMode=roi + 规整后的框（空 = 回整幅图 full），一步撤销、改了就生效、当场重评
+    // 20261106 ZJH 现场简化 P2：定位点放到图形中心——按眼前这张图（点「训练」时用的就是它）在模型框里（扣掉掩模）的形状算中心，
+    // 写进定位点草稿（一步撤销，点「训练」生效）；框里没有形状 / 这种工具没有定位点交回假并说原因
+    // 20261106 ZJH 现场简化 P3（用户 11-06：双位置做完一个又要回去选另一个）：选中条目所在装配工位的全部位置（按拍照位置表顺序；
+    // 选中的不是装配的位置 = 空）、某一条训没训过、同组里选中那条之后（绕回开头）第一个没训过的（都训过 = 空）
+    QVector<TemplateEntry> groupEntries() const;
+    bool                   entryTrained(const TemplateEntry& e) const;
+    QString                nextUntrainedInGroup() const;
+    bool        centerOrigin();
+    // 20261106 ZJH 现场简化 P2：图上该画的定位点——草稿里设过的，否则线上那份（训练域重心 + 偏移，单份形状匹配）；都没有交回假
+    bool        currentOriginPoint(double* pRow, double* pCol) const;
+    bool        searchBoxCapable() const;
+    QVariantMap searchBox() const;
+    bool        setSearchBox(const QVariantMap& roi);
     QVariantMap onlineModel() const { return m_onlineModel; }      // 线上建模键
 
     // ---- 多模板 / 训练集 ----
@@ -252,6 +276,12 @@ public:
     QVector<abi::OverlayItem> referenceContours() const;
     bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
     bool currentClutterRegion(HalconCpp::HRegion* pOut) const;   // 20261011 ZJH Q2c-T10 该画的负区域：同上
+    // 20261110 ZJH Mark 工具链走查：几何定位条目跟着的基准每换一次加一（页面据此重挂手柄：图上的框要按新基准摆）；0 = 还没到过
+    quint64 locatorBaseSerial() const { return m_nLocBaseSerial; }
+    // 20261110 ZJH 用户 11-10「测试时搜索成功或者失败都不要显示自己绘制的 ROI，只显示找到的线或者模型轮廓」：点了「测试」起图上只画结果
+    //（页面收起手柄、不画框），直到人再点工具按钮 / 重新框 / 换条目 / 换图
+    bool testView() const { return m_bTestView; }
+    void endTestView();   // 回到调框（没在测试显示里 = 什么都不做）
     QString currentRoiShape() const;                 // 模型框形状（rect1 / rect2，按参数规格）
     TrainKeys currentKeys() const;                   // 选中条目的键集
     QString specLabel(const QString& strKey) const;  // 参数的中文名（规格里的）
@@ -314,6 +344,9 @@ private:
     void startEvalCurrent();                          // 线上版本评估当前图（作业空闲时）
     bool wantsWideRetry(const EvalOutcome& o) const;  // 20261102 ZJH 第 1 刀 A5：这次没找到要不要按全角度再找一次（形状匹配、跑成了、没找到、查找范围不满一圈）
     void startWideRetry();                            // 20261102 ZJH 第 1 刀 A5：按上一次的评估目标、角度窗放到整圈再评一次（作业空闲时；忙就作罢）
+    // 20261106 ZJH 现场简化 P1b：这次找到了要不要多找一次看图上有没有别处也过门限（三种匹配、节点只找 1 个）；多找那一次按上一次的目标放宽查找个数
+    bool wantsMultiCheck(const EvalOutcome& o) const;
+    void startMultiCheck();
     bool permit();                                    // 权限（没有就提示）
     // 20261011 ZJH Q2c 评审 F11：权限（框可能开嵌套事件循环，期间回测回来会重列清单）——调用方框前拷好条目，框后核这一条还在
     bool permitFor(const TemplateEntry& e);
@@ -349,6 +382,18 @@ private:
     std::unique_ptr<TemplateBacktestJob> m_pJob;          // 回测作业（自带线程）
     TemplateEntryList                    m_list;          // 清单
     QString                              m_strSelected;   // 选中条目的键
+    // 20261110 ZJH Mark 工具链走查：选中的几何定位条目最近一次评估看到的输入基准（六元组；空 = 还没到）与它的换代号
+    QVariantList                         m_lstLocBase;
+    bool                                 m_bTestView = false;   // 20261110 ZJH 「测试」之后图上只画结果（见 testView）
+    quint64                              m_nLocBaseSerial = 0;
+    // 20261110 ZJH 选中的几何定位条目此刻要不要按基准换算：0 = 不换（不跟基准 / 还没到 / 单位阵 / 形状认不得），1 = 换（*pOut 交回基准），
+    // -1 = 上游这一帧没定到（基准是坏的：框换算不了）
+    int locatorBaseState(HalconCpp::HHomMat2D* pOut) const;
+    // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上模型框是训练图上的坐标；眼前这张图上件挪了位置，框还摆在老地方、
+    // 匹配结果在别处（这时点「训练」训的是框下面随便什么东西）。线上那份在这张图上找到了，就把框与定位点平移到找到的地方（只平移、不转）。
+    // 交回要不要挪与挪多少（行、列）；草稿里拖过框 / 没找到 / 多模板 / 挪不到半个像素（就是训练图）= 不挪
+    bool matchShift(double* pRow, double* pCol) const;
+    bool evalShift(const EvalOutcome& o, double* pRow, double* pCol) const;   // 同上，只看评估结果与线上摘要（不看草稿）
     QString                              m_strLocatorRoi;   // 20261105 ZJH P6-2 几何定位正在改的框键（空 = 第一个）
     QString                              m_strStationFilter;   // 20261011 ZJH Q3-T6 只列这个工位（空 = 全部）
     bool                                 m_bCurrentFrameOnly = false;   // 20261011 ZJH Q3-T6 图像只用当前帧
@@ -417,9 +462,16 @@ private:
     int                                  m_nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：方案代号（reset 加一；在途回测 / 撤回回来时对不上就作废）
     int                                  m_nRevertToken = 0;  // 撤回那次评估的请求号
     bool                                 m_bEvalPending = false;   // 作业忙时欠着一次评估
+    bool                                 m_bTestGrabbing = false;  // 20261106 ZJH 现场简化 P4：「测试」在拍
+    bool                                 m_bTestReport = false;    // 20261106 ZJH 现场简化 P4：下一次评估回来要在提示行说结果（「测试」发的）
+    QString                              m_strTestKey;             // 20261106 ZJH 「测试」对着哪一条（拍回来条目换了就不用）
+    void finishTestGrab(const abi::FramePtr& pFrame, const QString& strMsg);   // 20261106 ZJH 「测试」拍回来了：换图、评估
+    void reportTest(const EvalOutcome& o);              // 20261106 ZJH 「测试」那次评估回来：提示行说结果
     std::unique_ptr<EvalTarget>          m_pLastEvalTarget;         // 20261102 ZJH 第 1 刀 A5：最近一次发出的线上评估目标（全角度再找一次照它改角度窗；空 = 没记过）
     int                                  m_nWideToken = 0;          // 20261102 ZJH 第 1 刀 A5：全角度那一次的请求号（0 = 没在跑）
     bool                                 m_bWideWanted = false;     // 20261102 ZJH 第 1 刀 A5：刚回来的那次要补全角度（等排着的作业开完再发）
+    int                                  m_nMultiToken = 0;         // 20261106 ZJH 现场简化 P1b：多找那一次的请求号（0 = 没在跑）
+    bool                                 m_bMultiWanted = false;    // 20261106 ZJH 现场简化 P1b：刚回来的那次要多找一次（等排着的作业开完再发）
     Pending                              m_pending;       // 在途训练
     PendingRevert                        m_revert;        // 在途撤回
     // 20261011 ZJH 作业正在评估当前图时，训练 / 撤回先排着（评估一回来就开跑），不拿「作业忙」拒用户

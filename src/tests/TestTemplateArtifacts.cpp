@@ -10,6 +10,7 @@
 // （RootGuard 析构里 setRoot("")），Paths 是**进程级**单例，后面跑到的用例会拿着一个已被删掉的目录当根
 #include <doctest/doctest.h>
 
+#include "ModelBox.h"   // 20261109 ZJH R1：转框的四个角（与读侧同一份几何）
 #include "Overlay.h"
 #include "PathExpand.h"
 #include "Paths.h"
@@ -25,6 +26,7 @@
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <memory>   // 20260909 ZJH registry.create 返回 std::unique_ptr<abi::ITool>
+#include <cmath>    // 20261109 ZJH R1：std::abs(double)（斜框四角逐个对）
 
 using namespace quartz;
 using namespace quartz::ui;
@@ -386,4 +388,50 @@ TEST_CASE("TemplateArtifacts 09-22: 两种方言都对不上时仍然拒绝，�
     CHECK_FALSE(art.bValid);
     INFO("错误文案 = " << art.strError.toStdString());
     CHECK(art.strError.contains(QStringLiteral("不完整")));
+}
+
+// 20261109 ZJH R1（用户 11-09「这个矩形不能旋转」）：模型框能转之后，模板窗格的模型区框要按四个斜角画——
+// 轮廓方言读摘要 roi 的 rect2 五键（ShapeMatchTool::writeModelJsonTmp），参考点方言读 refPhi（灰度 / 形变匹配的 saveAssets）。
+// 同样真训（同上面两条用例的理由：钉写侧与读侧的契约，不手写摘要）
+TEST_CASE("R1 模板窗格：转框训完，模型区框是四个斜角（轮廓匹配 / 灰度匹配两种方言）") {
+    RootGuard guard;
+    Solution sol;
+    REQUIRE(loadDefaultSolution(&sol));
+    const QVariantMap roiRot{{"row", 100.0}, {"col", 100.0}, {"phi", 0.5}, {"len1", 45.0}, {"len2", 22.0}};   // 20261109 ZJH 转 0.5 rad 的框（罩住亮矩形的一部分边）
+    double dRows[4], dCols[4];                                                                                  // 20261109 ZJH 参考图上的四个斜角（真值）
+    abi::modelBoxCorners(abi::modelBoxOf(roiRot), dRows, dCols);                                               // 20261109 ZJH 算
+    // 20261109 ZJH 两种方言各训一份
+    for (const QString strType : {QStringLiteral("ShapeMatch"), QStringLiteral("NccMatch")}) {
+        const QString strDir = s_tmpRootDir.path() + QStringLiteral("/rot_") + strType;                       // 20261109 ZJH 各自的目录
+        REQUIRE(QDir().mkpath(strDir));
+        const QString strRef = strDir + QStringLiteral("/ref.png");                                             // 20261109 ZJH 参考图
+        const QString strModel = strDir + (strType == QStringLiteral("ShapeMatch") ? QStringLiteral("/m.gshm") : QStringLiteral("/m.ncm"));   // 20261109 ZJH 模型文件
+        synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+        std::unique_ptr<abi::ITool> pTool = reg().create(strType);                                              // 20261109 ZJH 真算子
+        REQUIRE(pTool);
+        abi::ParamSet ps;                                                                                       // 20261109 ZJH 训练参数
+        ps.set("refImage", strRef);
+        ps.set("modelFile", strModel);
+        ps.set("modelRoi", roiRot);
+        ps.set("trainRequest", 1);
+        QString strErr;                                                                                         // 20261109 ZJH 训不成的原因
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        setNodeParam(sol, QStringLiteral("refImage"), strRef);                                                  // 20261109 ZJH 读侧按这两个参数找资产
+        setNodeParam(sol, QStringLiteral("modelFile"), strModel);
+        const TemplateArtifacts art = loadTemplateArtifacts(sol, QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+        REQUIRE_MESSAGE(art.bValid, art.strError.toStdString());
+        int nRect = 0;                                                                                          // 20261109 ZJH 模型区框个数
+        for (const abi::OverlayItem& it : art.overlays) {
+            if (it.kind != abi::OverlayKind::Rect || it.color != abi::OverlayColor::Info) continue;            // 20261109 ZJH 只看模型区框
+            ++nRect;
+            REQUIRE(it.pts.size() == 4);
+            // 20261109 ZJH 四个角逐个对（pts 是 (x = 列, y = 行)；写读两侧同一份几何，逐位相等）
+            for (int k = 0; k < 4; ++k) {
+                INFO(strType.toStdString() << " 角 " << k << "：(" << it.pts[k].y() << ", " << it.pts[k].x() << ") 应为 (" << dRows[k] << ", " << dCols[k] << ")");
+                CHECK(std::abs(it.pts[k].x() - dCols[k]) < 1e-6);
+                CHECK(std::abs(it.pts[k].y() - dRows[k]) < 1e-6);
+            }
+        }
+        CHECK(nRect == 1);
+    }
 }

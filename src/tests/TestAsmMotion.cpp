@@ -11,6 +11,7 @@
 #include "AsmSimStage.h"     // 被测：仿真平台
 #include "AsmStageMotion.h"  // 20261011 ZJH Q4-T3 被测：平台换算
 #include "AsmTestSupport.h"  // 内存寄存器
+#include "Watchdog.h"        // 20261106 ZJH 现场简化 P4：等到位时喂本线程的看门狗
 #include "AlignStage.h"      // 20261011 ZJH Q4-T3 正逆解（造起点、核目标）
 #include <memory>            // 20261011 ZJH Q4-T3 std::make_shared
 #include <QElapsedTimer>
@@ -61,6 +62,67 @@ TEST_CASE("Q1-6 编码: × 1000 四舍五入远离零，超出 int32 与非有�
     CHECK_FALSE(scaleToInt(std::numeric_limits<double>::quiet_NaN(), &n));
     CHECK_FALSE(scaleToInt(std::numeric_limits<double>::infinity(), &n));
     CHECK(intToScale(-1235) == doctest::Approx(-1.235));
+}
+
+// 20261106 ZJH 现场简化 P4（用户 11-06「前面固定是是后面填1，2，3，4软件内部换算」）：整数倍率 ×10^n——n = 1–4 各自放大、还原；
+// 缺省 3 与原来一致；越界的 n 按 3（读方案时已拒，这里兜底）；放大后超 int32 的报错点名倍率
+TEST_CASE("FieldSimplify P4 codec: the integer multiplier 10^n scales and restores for n = 1-4; out-of-range n falls back to 1000") {
+    CHECK(plcIntScale(1) == 10.0);
+    CHECK(plcIntScale(2) == 100.0);
+    CHECK(plcIntScale(3) == 1000.0);
+    CHECK(plcIntScale(4) == 10000.0);
+    CHECK(plcIntScale(0) == 1000.0);
+    CHECK(plcIntScale(5) == 1000.0);
+    qint32 n = 0;
+    REQUIRE(scaleToInt(1.2345, &n, 1));
+    CHECK(n == 12);
+    REQUIRE(scaleToInt(1.2345, &n, 2));
+    CHECK(n == 123);
+    REQUIRE(scaleToInt(1.2345, &n));   // 20261106 ZJH 缺省 = 3
+    CHECK(n == 1235);
+    REQUIRE(scaleToInt(-1.23456, &n, 4));
+    CHECK(n == -12346);   // 20261106 ZJH 半数远离零照旧
+    CHECK(intToScale(12346, 4) == doctest::Approx(1.2346));
+    CHECK(intToScale(123, 2) == doctest::Approx(1.23));
+    CHECK(intToScale(1235) == doctest::Approx(1.235));
+    CHECK(scaleToInt(2147483.647, &n, 3));
+    CHECK_FALSE(scaleToInt(214748.3648, &n, 4));   // 20261106 ZJH ×10000 后超 int32
+    QVector<quint16> vecAxis;
+    QString strErr;
+    REQUIRE(encodeAxis(Axis3{12.345, -0.01, 1.5}, &vecAxis, &strErr, 2));
+    CHECK(getI32(vecAxis, 0) == 1235);   // 20261106 ZJH 12.345 × 100 = 1234.5 → 1235
+    CHECK(getI32(vecAxis, 2) == -1);
+    CHECK(getI32(vecAxis, 4) == 150);
+    Axis3 back;
+    REQUIRE(decodeAxis(vecAxis, 0, &back, 2));
+    CHECK(back.dX == doctest::Approx(12.35));
+    CHECK(back.dD == doctest::Approx(1.5));
+    CHECK_FALSE(encodeAxis(Axis3{1e6, 0.0, 0.0}, &vecAxis, &strErr, 4));
+    CHECK(strErr.contains(QStringLiteral("10000")));   // 20261106 ZJH 报错点名倍率
+    REQUIRE(encodePose(quartz::align::Pose{0.5, 0.25, -0.1}, &vecAxis, &strErr, 1));
+    CHECK(getI32(vecAxis, 0) == 5);
+    CHECK(getI32(vecAxis, 2) == 3);   // 20261106 ZJH 2.5 → 3
+    CHECK(getI32(vecAxis, 4) == -1);
+}
+
+// 20261106 ZJH 现场简化 P4：PLC 运动按倍率写目标、读当前轴位（缺省 ×1000 照旧）
+TEST_CASE("FieldSimplify P4 PLC motion: the target and the current axis follow the integer multiplier") {
+    AsmMemoryIo io;
+    armPlcMotion(io);
+    AsmPlcMotion motion(&io, kB, 1);
+    motion.setIntExp(2);   // 20261106 ZJH ×100
+    bool bTimeout = false;
+    QString strErr;
+    REQUIRE_MESSAGE(motion.moveAbsolute(Axis3{1.5, -2.25, 0.125}, 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    const QVector<quint16> vecT = io.peek(kB + plcmap::kMoveTarget, 6);   // 20261106 ZJH 写下去的目标
+    CHECK(getI32(vecT, 0) == 150);
+    CHECK(getI32(vecT, 2) == -225);
+    CHECK(getI32(vecT, 4) == 13);   // 20261106 ZJH 12.5 → 13
+    Axis3 cur;
+    REQUIRE(motion.currentAxis(&cur, &strErr));
+    CHECK(cur.dX == doctest::Approx(1.5));
+    CHECK(cur.dY == doctest::Approx(-2.25));
+    CHECK(cur.dD == doctest::Approx(0.13));
 }
 
 TEST_CASE("Q1-6 编码: 32 位低字在前；轴位六个字往返") {
@@ -166,6 +228,27 @@ TEST_CASE("Q1-6 PLC 运动: 不到位报超时且请求回 0；停止旗报中�
     io.setFailWrite(true);
     CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 1000, nullptr, &bTimeout, &strErr));
     CHECK_FALSE(strErr.isEmpty());
+}
+
+// 20261106 ZJH 现场简化 P4（AlignSim 实测：标定走位时看门狗误报）：等 PLC 到位的时候每片喂一下本线程的看门狗——
+// 等 600 ms（周期 50 ms，不喂会超过 3 倍周期变 Warn），等完巡检仍是 Ok
+TEST_CASE("FieldSimplify P4 PLC motion: waiting for in-position feeds the calling worker's watchdog") {
+    quartz::foundation::Watchdog& dog = quartz::foundation::Watchdog::instance();
+    dog.resetForTests();
+    dog.registerWorker(QStringLiteral("fs-p4-motion"), 50);
+    AsmMemoryIo io;
+    armPlcMotion(io, false);   // 20261106 ZJH 永远不到位
+    AsmPlcMotion motion(&io, kB, 1);
+    std::thread th([&motion] {
+        quartz::foundation::Watchdog::setCurrentThreadWorker(QStringLiteral("fs-p4-motion"));
+        bool bTimeout = false;
+        QString strErr;
+        motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 600, nullptr, &bTimeout, &strErr);
+    });
+    th.join();
+    dog.checkNow();
+    CHECK(dog.stateOf(QStringLiteral("fs-p4-motion")) == quartz::foundation::Watchdog::State::Ok);
+    dog.resetForTests();
 }
 
 TEST_CASE("Q2a-T6 PLC 运动第 0 相（Q1 M1）：到位信号残留 1——先等它回 0 才写目标、抬请求；一直不回 0 报运动超时并说明「上一次的到位信号没清」，一个字都不写") {

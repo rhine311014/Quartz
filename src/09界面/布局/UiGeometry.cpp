@@ -1,5 +1,7 @@
 // 20261019 ZJH Q14a：见 UiGeometry.h 头注
 #include "UiGeometry.h"
+#include "GridShape.h"      // 20261109 ZJH G1：工位画面骨架的行列照生产网格
+#include "StationPager.h"   // 20261109 ZJH G1：一页几格照生产网格（只画第一页）
 
 #include <QtGlobal>   // 20261019 ZJH qRound
 
@@ -191,6 +193,24 @@ double uiCoveredFraction(const QVector<QRect>& vecRects, int nIdx) {
         }
     }
     return static_cast<double>(nCovered) / static_cast<double>(nArea);   // 20261019 ZJH 返回盖住的比例
+}
+
+// 20261109 ZJH G1 工位画面骨架分格（见头文件）：每一步都照 StationGrid::layoutPage 摆第一页的做法，不另定一套
+QVector<UiGridCell> uiStationGridCells(const QStringList& lstTitles, const QRectF& rc) {
+    QStringList lstPage = stationsOnPage(lstTitles, 0);   // 20261109 ZJH 生产网格第一页那几格（9 格一页，第 10 格起在第二页、骨架不画）
+    if (lstPage.isEmpty()) lstPage << QString();          // 20261109 ZJH 一格都没有：画一格空标题（认得出这块是工位画面）
+    const int nShown = static_cast<int>(lstPage.size());  // 20261109 ZJH 画几格
+    const GridShape shape = gridShape(nShown);            // 20261109 ZJH 行列照生产（StationGrid 也按这一页的格数算；行列恒 ≥ 1，下面不会除零）
+    const double dW = rc.width() / shape.nCols;           // 20261109 ZJH 每格宽：等分
+    const double dH = rc.height() / shape.nRows;          // 20261109 ZJH 每格高：等分
+    QVector<UiGridCell> vecCells;                         // 20261109 ZJH 交出去的格子
+    vecCells.reserve(nShown);                             // 20261109 ZJH 格数已知
+    // 20261109 ZJH 按行先后铺：第 i 格在第 i / 列数 行、第 i % 列数 列（同 StationGrid::layoutPage 的 nSlot）
+    for (int i = 0; i < nShown; ++i) {
+        const QRectF rcCell(rc.x() + (i % shape.nCols) * dW, rc.y() + (i / shape.nCols) * dH, dW, dH);   // 20261109 ZJH 这一格的矩形
+        vecCells.push_back(UiGridCell{rcCell, lstPage.at(i)});   // 20261109 ZJH 标题逐格照标题表
+    }
+    return vecCells;   // 20261109 ZJH 交回（网格顺序）
 }
 
 }

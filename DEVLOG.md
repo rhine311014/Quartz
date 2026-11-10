@@ -1,5 +1,213 @@
 # 开发记录
 
+## [2026-11-10]
+
+### 11:24 - 模型框跟着找到的位置
+- **修改文件**: `src/07适配层/TemplateEval.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplatePage.cpp`、`src/tests/TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-10「模板匹配结果和 ROI 框是错开的这个 bug 你发现了吗」——走查截图里看到过、当成「演示模板是在别的参考图上训的」没追，是漏判。根因：线上模型框是训练图上的坐标，眼前这张图上件挪了位置，框与定位点还摆在老地方、匹配结果在别处；这时不拖框直接点「训练」，训的是框下面随便什么东西（真软件上复现：训出一个只有 190 点的角）。改：形状匹配线上那份在这张图上找到了，就把模型框与定位点平移到找到的地方（找到的位置 − 训练摘要里的定位点；不到半个像素不挪、只平移不转），评估带回新位置时重挂手柄；没拖过框点训练按图上摆的那个框训（只是平移，不算换了模型框，定位点偏移照旧）；人拖过框以他摆的为准。真软件复核：演示方案打开对象1 的 Mark，红框与定位点落在绿色轮廓上。新增用例一条（就在训练位置不挪 / 挪了跟过去 / 拖过框不替他挪 / 直接训练写进挪过的框）。只做了形状匹配（灰度 / 形变的训练摘要键不同，没做）
+- **关联功能**: 模板页、形状匹配
+
+### 11:12 - 找线：曲线图、显示项、测试只画结果、直接拖框
+- **修改文件**: `src/06检测工具/12拟合直线/FitLineParams.h/.cpp`、`FitLineTool.cpp`、`src/07适配层/BacktestJudge.h`、`TemplateEval.h/.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`src/tests/TestFitLine.cpp`、`TestTemplatePageController.cpp`、`resources/i18n/tools_en.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-10 看真软件（20 MP 图上链上找线）：「找线没找到并且还没有卡尺曲线图，检测工位是有的；卡尺找到的线要能选择显示拟合点，显示直线还是线段；测试时搜索成功或者失败都不要显示自己绘制的 ROI，只显示找到的线或者模型轮廓」。① 没找到的原因：新加的找线摆的是规格缺省框（120×40 像素、横着），大图上只是一个小红点、对不上竖边——几何定位的框从没设过时模板页直接进拖框态（不摆缺省框、算子按缺省框画的那一圈也不画），找线第一次拖框按长边定线的方向（竖长条 = 竖线）。② 曲线图：评估带回目标节点的曲线数据（EvalOutcome::mapChart：卡尺 wave / 拟合直线 profile 等），有「输出幅值曲线」开关的目标节点只在评估拷贝里打开（方案不动）；模板页大图下面用检测工位同一个部件画卡尺波形 / 幅值曲线，拖阈值线松手写阈值（进撤销栈、重评）。③ 找线加两个显示参数：「显示拟合点」（每个量测点一个小叉，原来连成一条折线看不出点；可关）、「线的画法」线段 / 直线（直线延长到图框，结果字段不变）。④ 点「测试」后图上只画结果：手柄收起、算子自己的搜索框（信息色矩形 / 圆）筛掉，点工具按钮 / 重新框 / 换条目回到调框。真软件复走：加找线 → 拖竖长条到方框左边一次找到（89.79°）、曲线图出来、测试后只剩线与点、选「直线」贯穿整幅图、点「搜索框」手柄回来。新增用例：找线显示三态、控制器三个子例（没框过 = 拖框态 + 长边定向 / 测试显示进出 / 评估带回曲线）；页面层的摆法只在真软件上验过
+- **关联功能**: 对位 ③ 产品 Mark 工具链、模板页、拟合直线
+
+### 10:45 - Mark 工具链真软件走查与两处修复
+- **修改文件**: `src/07适配层/BacktestJudge.h`、`TemplateEval.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`src/09界面/装配/AsmWizardPage.h/.cpp`、`src/tests/TestTemplatePageController.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-10「可以，你用」：在本工作树构建上（--root 临时目录、演示装配方案）走 ③ 页主线——开卡、加找线、拖框、取数角度改成直线方向、点「Mark 取数」看结果、Ctrl+Z 逐步撤回都通。走出两处现场不能用的：① 链上工具跟着 Mark 的基准走，模板页却把参数里的框原样摆到图上、画的框原样写回——人把框拖到边上，工具在另一处找（实测差约 (+17, −14) 像素，没找到）。评估结果带回目标节点看到的输入基准（EvalOutcome::lstInputBase），图上摆换到这一帧的框、画的框换回参考系再写（roiFromBase / roiToBase，同检测工位编辑器），基准换了重挂手柄；单位阵不换算（老行为逐位不变）；这张图上 Mark 没找到时不写并说一句。② 六步页缩到三行时链条在卡片下面、被滚在视口外，每加一个工具又滚回顶——开卡 / 链变了都把链条滚进视口。修后真软件复走：链条开卡即见，找线框一次拖到边上就找到（列 264.06、行 119.84、0.20°）。新增用例：控制器三个子例（假评估器回非单位基准 / 真评估器带回基准 / 上游没定到不写）、markchain 场景加两条「链条真在屏幕上」（改前红）；页面「基准换了重挂手柄」只在真软件上验过，没有自动用例。新句英文已补（未译 0、漏包 0）
+- **关联功能**: 对位 ③ 产品 Mark 工具链、模板页
+
+### 08:14 - 合入 ui-field-layout（旋转框 + CPK）
+- **修改文件**: `DEVLOG.md`（解冲突）；其余 ui-field-layout 92d9e911 带来的文件自动合并
+- **修改类型**: 修改
+- **修改内容**: 用户 11-10「提交并合并」：Mark 工具链本地提交 6e04bfd0 后，`--no-ff` 合入 ui-field-layout（含 ui-rotbox 模型框旋转 R1、CPK 统计第二到第四段）。只有 DEVLOG 11-09 段冲突，两边条目按时间倒序交错；TemplatePage / AsmWizardPage / main / TestAsmUi / 两份译文等自动合并，合后全目标构建与全量闸门再跑两遍
+- **关联功能**: 对位 Mark 工具链、模型框旋转、CPK 统计
+
+### 00:27 - CPK 统计第四段（导出 CSV）
+- **修改文件**: `src/00工程底座/CsvField.h/.cpp`（新增）、`00工程底座/CMakeLists.txt`、`src/10应用/存储/RecordExport.h/.cpp`、`src/09界面/统计/CpkExport.h/.cpp`（新增）、`统计/CpkStatsPage.h/.cpp`、`09界面/CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 统计页顶行「导出 CSV…」一次写两份：汇总（每项一行，数原样取表上那一次 computeCpk，不另算）与明细（一件一行的宽表，分穴的项展开成「项名#k」）。数据是点按钮那一刻页上的快照，按值拷进页上第二条后台线程；QSaveFile 明细先提交、成了再提交汇总，失败 / 退出都不留半截文件。没有件、查询在途、导出在途时置灰并悬停说原因。截断说明写在每行的「备注」列。csvField 从 10应用 下沉到 00工程底座（只此一份，老名字留转发）。界面场景 cpkp4 里几处取下标改成取值（行数不对时变红，不弹 Debug 断言框挂住）
+- **关联功能**: CPK 统计（统计页导出）
+
+## [2026-11-09]
+
+### 22:10 - 链条删除按钮改用图标
+- **修改文件**: `src/09界面/装配/AsmMarkChainBar.cpp`
+- **修改类型**: 修改
+- **修改内容**: 闸门第一遍 4552 例两遍各红 1 例（P3-b「界面文字不放符号图标」）：链条芯片旁的删除按钮原来写「×」，改用 Lucide 的 x 图标（themedIcon(icons::kClose)）；规则用例与 ③ 页场景重跑绿
+- **关联功能**: 对位 Mark 工具链条
+
+### 21:52 - 合入模型框旋转（R1）
+- **修改文件**: `src/01视觉内核/abi/ModelBox.h`（新增）、`abi/CMakeLists.txt`、`取样/RoiBase.cpp`、`TouchObjects.cpp`、`src/06检测工具/02形状匹配/ShapeMatchParams.h/.cpp`、`ShapeMatchTool.h/.cpp`、`33灰度匹配/NccMatchParams.h/.cpp`、`NccMatchTool.h/.cpp`、`34形变匹配/DeformableMatchParams.h/.cpp`、`DeformableMatchTool.h/.cpp`、`06检测工具/README.md`、`src/09界面/模板制作/TemplateAuto.cpp`、`TemplateCandidate.h/.cpp`、`TemplatePage.h/.cpp`、`节点设置/ModelHealth.cpp`、`ModelSetup.cpp`、`NodeSetupWindow.cpp`、`TemplateArtifacts.cpp`、`TemplateList.cpp`、`运行画面/ViewGeometry.cpp`、`src/tests/TestModelBoxRotate.cpp`（新增）、`CMakeLists.txt`、`TestAsmUi.cpp`、`TestPropertyModel.cpp`、`TestShapeMatch.cpp`、`TestTemplateArtifacts.cpp`、`resources/i18n/tools_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-09 15:45「这个矩形不能旋转」（对位 ③ 产品 Mark 模板页）：轮廓 / 灰度 / 形变三种匹配的模型框能转，搜索框照旧轴向。另开工作树并行做（ui-rotbox f5886fda），这里 `--no-ff` 合入。模型框存 rect2 五键（row / col / phi / len1 / len2），老四键原样读写、转角 0 走老路 gen_rectangle1，老配方逐位不变；转了的框训练走 gen_rectangle2，参考点钉在框中心；手柄、摘要、体检、多模板清单、模板窗格都认转框
+- **关联功能**: 模板页、三种匹配工具
+
+### 21:47 - CPK 统计第三段（统计页与班次）
+- **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`、`src/07适配层/AppSettings.h/.cpp`、`src/09界面/CMakeLists.txt`、`主题/IconNames.h`、`系统页/SystemSettingsPage.h/.cpp`、`统计/CpkStatsPage.h/.cpp`（新增）、`CpkShifts.h/.cpp`（新增）、`CpkHistogram.h/.cpp`（新增）、`CpkPanel.h/.cpp`、`CpkStats.h`、`CpkStore.h/.cpp`、`运行画面/RunWindow.h/.cpp`、`TopBar.h/.cpp`、`src/10应用/AssemblyAssembler.cpp`、`SolutionAssembler.h/.cpp`、`main.cpp`、`存储/CpkRecords.cpp`、`PersistService.cpp`、`src/tests/TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`TestCpk.cpp`、`TestCpkRecords.cpp`、`TestPersistService.cpp`、`TestUiDesignerUi.cpp`、`resources/icons/chart-column.svg`（新增）、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 顶栏加「统计」入口（只留图标、两态都露），开主窗口里的统计页（与系统设置页同挂法、只藏不换父、两页互斥）：左栏按时间段（今天 / 本班 / 昨天 / 近 7 天 / 自定义）、班次、配方、工位、统计项筛；右边 13 列汇总表（复用 computeCpk）、直方图（Sturges 分箱，叠正态曲线与 USL / LSL / 均值线）、单值图 / 移动极差图（复用 SpcChart）、第三份 CPK 设置。查询直接读库、在页自己的后台线程跑，换筛选作废在途那次；截断、没件、没填规格、工具字段从几点起才有数据都有提示。三份设置改的是同一份数据、改完互相同步；统计页上那份生产态也进撤销栈，撤销闸只放行「只差 CPK 两键」的那一步并核「改参数」权限。页签「设置…」改成开统计页。班次一到三班存机台设置（系统页「常规」可改、可跨零点），页签范围加「本班」。对位工位行原来一律记 origin=file，现在按拍照位置用的相机补登，有真相机就记 camera
+- **关联功能**: 生产画面顶栏、统计页、系统页常规、记录库落盘来源
+
+### 21:10 - Mark 工具链变异补漏
+- **修改文件**: `src/tests/TestMarkPick.cpp`、`TestAsmMarkChain.cpp`、`TestAsmTrunk.cpp`、`TestSolutionAssemblerAlign.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`、`tools_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 编译型变异 51 处（`.tmp_test/fix/mutate_markchain.py`）首轮 41 红；存活的 6 处补用例后全红——角度折进 (-180, 180]、删掉取数直接指着的工具点退回 Mark、交点元素排在它后面要拒、链头是找顶点时端口读取数的 angle 不读请求的 dir（端口用例）、改拍照位置表换定位方式取数角度跟着换（主干用例）、交点下拉不列卡尺（界面场景）。另 4 处判为防御 / 等价：取数没跑到时追因（引擎对不跟基准的节点照跑，走不到）、撤销前核流程（撤销会话先认出记录外改动）、标定卡链头不是匹配（新建工位都带标定点、只能选匹配）、链上排除图像源（下游判据已排掉）。评审修复新增三句英文与插件「分数」字段补译（未译 0、漏包 0）
+- **关联功能**: 对位 Mark 工具链测试
+
+### 20:21 - Mark 工具链评审修复
+- **修改文件**: `src/01视觉内核/RecipeDoc.h/.cpp`、`src/01视觉内核/装配/AsmMarkChain.h/.cpp`、`AssemblyDef.cpp`、`AsmTrunk.cpp`、`src/06检测工具/52Mark取数/MarkPickTool.cpp`、`src/10应用/AssemblerPositionPort.cpp`、`main.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`TrainKinds.cpp`、`src/09界面/装配/AsmWizardPage.cpp`、`AsmMarkChainBar.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestMarkPick.cpp`、`TestAsmMarkChain.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 只读评审（Sonnet，报告 `.tmp_test/fix/review_markchain.md`）13 条全处理：① 链上交点的算法 / 元素类型、二次匹配的「只在框里找」改方案级（节点 extra `solutionParams`，合成配方时盖上：别的配方没这个节点或存着旧值，照样是方案那份）；② 几何运算 / 取数没框的条目不进拖框态；③ 卡尺不能当交点元素（只出边坐标）；④ 找线角度按两端算有向角（phi 折进 ±90°，近竖直边会整跳 180°）；⑤ 模板页右栏不露交点的算法与元素类型；⑥ PLC 发标定前的「Mark 训没训」并上链上二次匹配；⑦ 删工具级联（交点断了取数退回 Mark）、不连带清合法的两点连线；⑧ 卡片只按 Mark / 链上节点点亮（同站卡槽模板不算；撤没的节点仍算这张卡并退回 Mark）；⑨ 取数出分数（点的来源的匹配分）；⑩ 没找到回 NotFound（业务结果），取数跑了没成时端口补一句链上最早没成的工具；⑪ 撤 / 重做前核对流程还是这一步留下的样子；⑫ 卡槽名不能叫「Mark 取数」；⑬ 芯片按下态以宿主刷回来的为准、下拉选不成时退回
+- **关联功能**: 对位工位 ③ / ② 页、配方合成、位置端口
+
+### 19:56 - 对位 Mark 工具链与取数
+- **修改文件**: `src/06检测工具/52Mark取数/`（新增插件 MarkPick：`MarkPickParams.h/.cpp`、`MarkPickTool.h/.cpp`、`Plugin.cpp`、`CMakeLists.txt`）、`src/06检测工具/CMakeLists.txt`、`README.md`、`src/01视觉内核/装配/AsmMarkChain.h/.cpp`（新增）、`装配/CMakeLists.txt`、`AsmTrunk.cpp`、`AsmStepCore.cpp`、`src/01视觉内核/NodeRefs.cpp`、`InstanceRegions.cpp`、`src/10应用/AssemblerPositionPort.cpp`、`main.cpp`、`src/09界面/装配/AsmMarkChainBar.h/.cpp`（新增）、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/模板制作/TemplateEntries.cpp`、`TrainKinds.h/.cpp`、`TemplatePage.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/主题/ToolCatalog.cpp`、`src/09界面/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`tools_en.ts`、`src/tests/TestMarkPick.cpp`、`TestAsmMarkChain.cpp`（新增）、`TestAsmUi.cpp`、`TestFieldDecl.cpp`、`src/tests/CMakeLists.txt`、`src/tests/plugins/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-09「海康对位能组合不同算法工具再选数据对位，我们现在只能选一个固定工具」→ 拍板跟方案、摆法 A、首批工具全上、标定点也做。① 新插件「Mark 取数」：点按点（匹配 / 圆心 / 矩形 / 顶点 / 斑 / 交点、卡尺边对中点、线段中点）或按坐标（X、Y 各取一个字段），角度不要 / 取某工具角度（angle、phi 取反，dir 原样）/ 两点连线，统一成对位口径（顺时针为正）出 x / y / angle / found；上游没找到（found 假、个数 0、自己判 NG、NaN）不拿残留值、点名那个工具；五个参数全是引用（连线键，随方案、改名跟着改）。② 端口：位置工位里有固定名「Mark 取数」就读它（老方案没有它照旧读 Mark，存盘逐字节不变），取数没跑到按执行顺序追到链上第一个失败的工具；对位失败的说明把每个位置的原因带上（原来只写「目标1没有定位成功」）。③ 装配层纯逻辑 AsmMarkChain：十种可加工具（找线、交点 / 中点、找圆、找矩形、找顶点、Blob、三种二次匹配、卡尺），加在链尾（第一次加一并建取数，缺省读 Mark、结果不变）、删工具前后接上并把引用退回 Mark、删光取数跟着删、设取数只认链上工具与它出的字段、设交点（两线交点 / 两点中点，线 / 点按工具定）、换定位方式时取数里 Mark 的角度字段跟着换。④ 编辑器四个操作（整段换流程、一步撤销、运行欠一次重装）；③ 产品 Mark / ② 标定页开着的卡下面一条「Mark 工具链」：芯片（点了模板页就地调它）、「+ 加工具」、取数一行（点 / 按坐标、角度 / 两点连线）、交点一行；卡上写组合；标定卡链头不是匹配不能加；链上二次匹配没训卡上算没训。⑤ 模板页把链上工具与取数列成条目（拟合直线 / 卡尺就地调框，几何运算 / 取数只看结果、框按钮灰着）
+- **关联功能**: 对位工位 ③ 产品 Mark、② 标定、位置端口、模板页
+
+### 19:20 - CPK 统计第二段（对位与工具字段落盘）
+- **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`、`RunRecord.h`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`装配/AsmTrunk.h/.cpp`、`src/07适配层/RecordView.h`、`SignalBridge.cpp`、`src/09界面/统计/CpkPanel.cpp`、`CpkSettingsPanel.h/.cpp`、`CpkStats.h/.cpp`、`CpkStore.h/.cpp`、`src/09界面/装配/AsmWizardPage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/AssemblyAssembler.cpp`、`SolutionAssembler.cpp`、`存储/CpkRecords.h/.cpp`、`PersistService.cpp`、`RecordStore.h/.cpp`、`src/tests/TestAsmAssembler.cpp`、`TestAsmUi.cpp`、`TestCpk.cpp`、`TestCpkRecords.cpp`、`TestPersistService.cpp`、`TestRecordStore.cpp`、`TestSignalBridge.cpp`、`TestSolutionAssembler.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
+- **修改类型**: 新增
+- **修改内容**: 记录库 schema 2 加 vals 列（老库幂等补列）；工位线程在判定定了之后从结果表抄这一件要存的数进 RunRecord::mapVals（对位工位固定一组：产品偏差 P、复检偏差、贴合残差；检测工位只抄被选进统计项的工具字段，选中集合原子换、改了不重装、下一件生效），随记录进库与界面桥；统计项三类分发（检查项 / 工具字段 / 对位结果）；读库可按配方筛（核实 recipe 列即配方名，不另加列）；对位工位的 CPK 设置挂在六步页 ④ 页底；回填与来件按（墙钟, 运行序号）去重，交界不丢不重
+- **关联功能**: 统计、记录库、对位六步页
+
+### 19:12 - 对位 Mark 工具组合设计草案
+- **修改文件**: `docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 11-09「海康对位能组合不同算法工具再选数据对位，我们现在做模板只能选一个固定工具」：摸清 Mark 从选类型、端口取点到 ③ 页的整条链（卡在位置表只记一个节点、端口只读 Mark、③ 页七选一），查了海康 VisionMaster（模块链 + 订阅上游输出、按点 / 按坐标、角度单独订阅或两点连线）；方案为每个位置 Mark 后挂一条工具链 + 新节点「Mark 取数」，老方案逐字节不变，分 P1 运行通路 / P2 ③ 页 / P3 收尾，四个问题待用户拍板。只写文档，没动代码
+- **关联功能**: 对位工位 ③ 产品 Mark
+
+### 16:30 - CPK 统计第一段（检测项）
+- **修改文件**: `src/01视觉内核/CpkConfig.h/.cpp`（新增）、`RecipeDoc.cpp`、`Solution.cpp`、`CMakeLists.txt`、`src/09界面/统计/CpkStats.h/.cpp`、`CpkStore.h/.cpp`、`CpkPanel.h/.cpp`、`CpkSettingsPanel.h/.cpp`（新增）、`src/09界面/布局/ScreenLayout.h/.cpp`、`UiCatalog.cpp`、`UiDoc.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`StepPages.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/存储/CpkRecords.h/.cpp`（新增）、`src/10应用/main.cpp`、`CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestCpkRecords.cpp`（新增）、`TestUiDesignerUi.cpp`、`TestUiDoc.cpp`、`TestUiP1.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 11-09「还要增加 CPK 统计功能」（三类数据、三处看、存盘按时间段、规格单独填存配方）的 P1：统计项存方案（工位 extra cpkItems）、USL / LSL / 门槛存配方（RecipeDoc extra cpkSpecs，合成带进、存盘写回、流程文件不带、撤销不算结构）；能力计算包 SpcMath（Cp / Cpk 组内 σ、Pp / Ppk 整体 σ，中心取这段均值，单侧、样本少、未填规格、规格无效）；只读连接从记录库 runs.items 读检查项（后台线程、最多 20 万件可取消），启动 / 换方案 / 换配方回填、之后来一件加一件；生产画面右栏页签加「CPK」（低于门槛 NG 色、样本少灰），「设置…」进调机态判定页底「CPK 统计项」（改了就生效、每步可撤销、权限核过）
+- **关联功能**: 生产画面右栏页签、调机态判定页、统计
+
+### 14:40 - 界面页预览照生产网格分格
+- **修改文件**: `src/09界面/布局/UiGeometry.h/.cpp`、`UiDesignCanvas.h/.cpp`、`UiDesignerPage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/main.cpp`、`src/tests/TestUiGeometry.cpp`、`TestUiDesignerUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-09「界面这个和生产主界面显示不一致」：装配方案（对位1 + 5 个位置工位都在 Cam1）生产画面合成 1 格，「界面」设计页的工位画面骨架却按本机工位名一个一格画了 6 格。RunWindow 新增 gridTileTitles()（直接读生产网格每格标题条上那句），打开设计页时交进 UiDesignContext::lstGridTitles；骨架按它分格（uiStationGridCells：一页最多 9 格、行列走 gridShape），空表退回工位名。工位下拉 / 结果键照旧用 lstStations
+- **关联功能**: 调机态「界面」设计页
+
+### 08:55 - 板一角出画面也能标定
+- **修改文件**: `src/01视觉内核/CalibGridBoard.h/.cpp`、`CalibCodedBoard.h`、`CalibSolver.h/.cpp`、`src/09界面/标定页/CalibWizardLogic.h/.cpp`、`src/tests/TestCalibGridBoard.cpp`、`TestCalibWizardLogic.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-09「倾斜后都找不到」（AlignSim Halcon 风格圆点板 14×7，向导后 5 张没找到）：真图核过是板倾斜后一角压在任务栏下 / 出了屏幕（只看得见 96–97 个圆），红字却先说 HALCON「对比度太低」；另查出屏幕黑边框会被当成定向三角。① 定向三角两侧（原点圆心只沿行向、只沿列向外 0.6 格）也要像板底色，否则这种朝向不算三角（几何按 AlignSim 框厚 0.15 / 三角两腿 0.45 与官方 caltab 核过）。② Halcon 风格圆点板部分可见也收：看得见的 ≥ 一半、跨 3 行 3 列、三角唯一定出编号（保持手性）、缺的格位按局部射影推到图上要么出图要么被挡（落在干净板底色上 = 行列数填多了，不收）；被切掉一块的圆（重心偏）按局部拟合挑掉；求解点表照旧取并集。其余板型仍要整块。③ 没找到时提示先说网格那条路的结论（板没拍全 / 三角看不出 / 行列数），HALCON 那句放括号里；向导图上没找到时用红色画出找到的那片圆，部分找到时缺位画红叉。真图 10 张：整块 4、部分 4、不收 2（三角那一角在画面外）
+- **关联功能**: 标定页向导
+
+## [2026-11-08]
+
+### 22:30 - 自动认板型与板描述文件内置
+- **修改文件**: `src/01视觉内核/CalibPlateFiles.h/.cpp`（新增）、`resources/calib/`（新增 22 个）、`.gitattributes`、`src/01视觉内核/CalibGridBoard.h/.cpp`、`CalibSolver.h/.cpp`、`abi/PathExpand.h`、`CMakeLists.txt`、`src/07适配层/PrecisionCheckJob.h/.cpp`、`src/09界面/标定页/CalibWizard.h/.cpp`、`CalibWizardLogic.h/.cpp`、`src/10应用/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`TestCalibGridBoard.cpp`、`TestCalibWizardLogic.cpp`、`TestPrecisionJob.cpp`、`TestToolFlowUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-08「还是不行」（板型停在缺省的 HALCON 标准板、图是 AlignSim 的 Halcon 风格圆点板 → #8404）、「描述文件应该是软件内置」、「（AlignSim 里）没有你说的标准版」。① 认板型 CalibSolver::recognizeBoard：先便宜地数行列（圆点簇 / 棋盘角点），再按优先序真找（有定向三角 → Halcon 风格 > 对称圆点；交错 → 棋盘格 > 非对称圆点；再棋盘格 > DM），反色一起判，DM 的 P 当格距；真图 12 MP 整轮 0.1–0.16 s。② 向导：按当前板型没找到就认，前面没有找到的图 → 直接改板型 / 列行 / 反色并把其余图重找；已有找到的 → 不改、问「不是同一块板？」。③ #8404 那句改中性。④ 下拉前五项照 AlignSim 同序同字、缺省棋盘格，「HALCON 官方标定板（实物板 + .descr / .cpd）」挪最后；打开已有标定按记的还原（calibRecordedSetup）。⑤ HALCON 22 个板描述文件收进 resources/calib、构建拷到 exe 旁 calib/，路径记成 ${APPDIR}/calib/<名>（expandEnv 新增 ${APPDIR}），老 ${HALCONROOT}/calib/<内置名> 映射到内置；「板描述文件」改下拉（带一句人话），最后一项「其它文件…」才浏览；精度体检猜板描述也走内置
+- **关联功能**: 标定页向导、精度体检
+
+### 20:10 - Halcon 风格圆点板与 DM 码口径
+- **修改文件**: `src/01视觉内核/CalibCodedBoard.h/.cpp`、`CalibGridBoard.h/.cpp`、`CalibSolver.h/.cpp`、`src/09界面/标定页/CalibWizard.cpp`、`CalibWizardLogic.h/.cpp`、`src/tests/CalibBoardSynth.h/.cpp`、`TestCalibCodedBoard.cpp`、`TestCalibGridBoard.cpp`、`TestCalibWizardLogic.cpp`、`TestToolFlowUi.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: AlignSim 板型第二段。① DM 码棋盘格两种口径都认：AlignSim 的码 "X,Y V1 P<格距> MM" 里 X,Y 是格坐标，现场真板（09-13 实测）是毫米；检测器量「码值差 / 实测格数」之比自动判（≈1 = 格、≈格距 = 毫米，判不出按现有毫米口径，矛盾就拒并给约数），P 当格距核对填的格距、不一致说一句；判出口径的板（格距 ≠ 1）走严格档（真鞍点核验、三次多项式扛畸变、梯度正交细化），2.5 mm AlignSim 板角点最大偏 0.11 px、10 姿态重投影 0.09 px（原来按毫米读残差 426 µm、对上 0 个）。② Halcon 风格圆点板接上：先按 gen_caltab 参数生成 .descr（缓存 %TEMP%/quartz_caltab）用 find_calib_object 找，找不到（反色板 #8431、镜头型号不认识）退到圆点网格 + 定向三角定方向（三角被挡不猜），走哪条路写进单张找板结果。③ 向导下拉里这一项不再灰，单张找板带镜头参数。④ T1 加的「方向」说明行超了 P3-h 常驻折行预算：随板型换、紧挨原点偏移两行，预算 3 → 4 写明理由
+- **关联功能**: 标定页向导
+
+## [2026-11-07]
+
+### 23:55 - 标定板型下拉与三种网格板
+- **修改文件**: `src/01视觉内核/CalibGridBoard.h/.cpp`（新增）、`CalibSolver.h/.cpp`、`CalibQuality.h/.cpp`、`CalibCodedBoard.h`、`CMakeLists.txt`、`src/09界面/标定页/CalibWizard.h/.cpp`、`CalibWizardLogic.h/.cpp`、`src/tests/CalibBoardSynth.h/.cpp`（新增）、`TestCalibGridBoard.cpp`（新增）、`TestCalibWizardLogic.cpp`、`TestToolFlowUi.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-07 在 AlignSim 拍屏台上采「对称圆点阵列」（无外框）报 #8404，要求「支持 AlignSim 所有的标定板」。第一段：向导 ① 的「标定板 / 编码棋盘格」合成一张卡，② 第一行「板型」下拉（HALCON 标准板 / 棋盘格 / 对称圆点 / 非对称圆点 / DM 码棋盘格 / Halcon 风格圆点板〔下一段〕），按板型只露要填的参数（列数、行数、格距、直径比、反色、方向）。新检测器：圆点（阈值 + 形状筛 + 覆盖率加权重心）、棋盘格（鞍点 + 梯度正交细化），近邻长格片认出行列、唯一匹配；对称板方向按左上那个点定、棋盘格用左上黑格去歧义；反色勾错直接说「反过来能找全」。求解复用编码板的自定义标定物路，加圆心透视偏差校正；HALCON 标准板 #8404 而图里有成格圆点时提示改板型。实拍图 10×7 找全 70 点；合成图单点误差 ≤0.043 px（圆点）/ 0.064 px（棋盘格）
+- **关联功能**: 标定页向导
+
+### 21:15 - 标定向导多姿态板图能从相机采
+- **修改文件**: `src/01视觉内核/CalibSolver.h/.cpp`、`src/09界面/标定页/CalibWizard.h/.cpp`、`CalibWizardLogic.h/.cpp`、`src/09界面/运行画面/HalconView.h`、`src/10应用/main.cpp`、`src/tests/TestCalibWizardLogic.cpp`、`TestToolFlowUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-07「这个内参标定不能直接相机采图做标定，alignsim 已经写好了标定板」——标定向导第 ② 步（标定板 / 编码棋盘格）原来只能「选目录」导入。加「从相机采一张」：每点一次抓一帧（走对位 ① 页「拍」同一条取帧路，产线在跑用最近一帧并说明），存进 `recipes/<工位>.calibimages/`（序号接着最大号、不覆盖），当场找一遍板并在图上画出标志点 / 写原因；图下缩略图条标「找到 / 没找到 / 未检」，可删（采来的连文件删，选目录来的只去掉）；能用的不足 3 张或当工件平面那张没找到板不让下一步。对位工位从各位置用到的相机里选。单张找板复用求解的放宽重试（抽出 findPlateOne / findCodedBoardOne 与 initPlateCalibData），选目录照旧
+- **关联功能**: 标定页向导
+
+### 18:50 - 对位 ① 页一拍多 Mark
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`src/10应用/main.cpp`、`src/tests/TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-07「产品上是两个 mark 不是直接拍一次就搞定了吗」——生产时同相机同阶段本来就一次曝光，调机 ① 页的「拍」却按位置一个个拍、一个个钉。改成按「同一拍组」（同一台相机 + 同一侧 + 同一种安装 + 同一个取图来源）：「全部位置一起拍」、卡上「拍」、停线并拍都拍整组，相机只取一帧（读盘来源只换一次图；产线在跑用第一个位置的最近一帧并说明），钉给组里每个位置工位，整组一步撤销；组里一个过不了拍照闸就整组不拍并点名。① 同一组合成一张组卡（一张图、列出各位置、提示每个 Mark 框自己的搜索区），②③ 的 Mark 卡标「与 X 同一拍」。顺带修单个位置钉图后来源签名对不上（下回按盘上重读、卡上时刻变文件名）
+- **关联功能**: 对位工位 ① 拍照位置
+
+### 17:30 - 对位按「对位方式 + Mark 数」建位置表
+- **修改文件**: `src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`、`AddStationDialog.h/.cpp`、`src/09界面/装配/AsmWizardModel.h/.cpp`、`AsmWizardPage.h/.cpp`、`src/10应用/StationEdit.cpp`、`src/tests/TestAsmCreate.cpp`、`TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestNewSolution.cpp`、`TestStationEdit.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 用户 11-07「单相机双位置时为什么是一个对象一个目标，我的产品上有两个 mark 这样都做不了」——原来按「位置数」两两配成目标 / 对象，2 个位置只成 1 个点。改成三种对位方式：对基准（每个 Mark 一行目标+对象，目标是设好的位置）、对治具上的固定 Mark（每个 Mark 一对目标 / 对象，目标拍一次留着）、对另一件（目标每次拍）+ Mark 数（1–8）。新建方案框、加工位框的对位行改成「对位方式 + Mark 数 + 相机台数」（缺省对治具、2 个 Mark、单相机也能建）；对位 ① 页加同样两个控件，认出当前表的方式（认不出写「自定义」），改了按新方式重排、当场生效、一步撤销，会删掉训好的 Mark 时先在页上点名、再选一次才改
+- **关联功能**: 对位工位建工位与 ① 拍照位置
+
+### 14:45 - 编辑器建通道后六步页当场跟上
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/装配/AsmWizardPage.h/.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: P1 子代理报：检测工位 PLC 工具里新建了通道，对位 ⑤ 还说「方案里还没有 PLC 通道」、PLC 照旧灰着，要等方案变了 / 重开工位。编辑器 writeCommSection 写完 comm 段发 commChanged，运行画面挂六步页时接到 contextChanged；contextChanged 原来只重取 IO 设备，改为字读写 / 文本通道一起重取、再刷两个下拉与 ⑤ 说明行（草稿不动）。alignplc 场景加 ①b（改前红）；变异 6 处全红；闸门全目标 0 警告、全量 4449 ×2 全绿
+- **关联功能**: 对位工位调机 ⑤ PLC 指令
+
+### 01:40 - 对位 ⑤ 页就地新建 PLC 通道
+- **修改文件**: `src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/01视觉内核/装配/AsmCreate.cpp`、`src/10应用/main.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-07 试用截图「这里改不了」：方案里没有通信通道时对位 ⑤「PLC 指令」的触发来源 / 运动输出只剩手动 / 仿真，界面上没处配通道。两个下拉末尾加「新建 PLC 通道…」，弹检测输出页同一个框、同一套校验；建成把点的那个下拉切到 PLC、通道选新的，通道与工位定义合成一个快照步（Ctrl+Z 一起撤、一起重装），取消什么都不改，撞名 / 校验不过 / 没权限 / 切不过去都拒绝说原因并放回通信段。没有 PLC 通道时两个下拉下面露一行说明 +「新建 PLC 通道…」按钮（新工位顺带说缺文本通道 / IO 设备），配好 PLC 通道后整行藏；灰项悬停的原因改成指向这一项；建成的提示接上 ② 页「运动输出是仿真」同一句
+- **关联功能**: 对位工位调机 ⑤ PLC 指令
+
+## [2026-11-06]
+
+### 22:10 - 照新人卡走查后的修复
+- **修改文件**: `src/09界面/装配/AsmSteps.h/.cpp`、`AsmWizardPage.cpp`；`src/09界面/模板制作/TemplatePageController.cpp`；用例 `TestAsmSteps`、`TestAsmUi`、`TestTemplatePageController`；`resources/i18n/quartz_en.ts`；`docs/现场新人操作卡-对位.md`
+- **修改类型**: 修改
+- **修改内容**: AlignSim 拍屏台照新人卡走查（单相机单目标走到 PLC 全流程 10 轮 OK；双目标、拾取走到建好工位与 ⑤）后修：② 步骤提示不再说「全部开始」；② 就绪按触发来源说等谁发（手动说去 ⑥ 阶段板点「标定」），有外部触发运动却是仿真时黄色提醒；停线 / 重装后中枢 lastCalib 回空不再误报「PLC 发的标定没接（错误码 0）」；标定拍照失败补「去模板页点测试、搜索框要罩住走位范围」；④ 最近一次计算 / 全流程 / 拾取没成时说错误码与原因（原来照旧说「让 PLC 发一次」）；换工位清 ① 拍照结果行；⑤ 撞车提示单占一行（原来挤在运动输出行尾被截断）；位置工位 Mark 换了模型框重训且没点定位点时，定位点放回新框里形状的中心（原来按旧框偏移挂着，实测偏约 120 px）。新人卡按实际顺序重写（⑤ 与启动在 ② 之前），译文补 13 条。变异 18 处全红
+- **关联功能**: 对位六步页、模板制作（现场简化走查）
+
+### 17:30 - 设置进界面与小摩擦
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`、`AsmCreate.cpp`；`src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`；`src/09界面/系统页/NewSolution.cpp`、`AddStationDialog.cpp`；`src/09界面/模板制作/TemplatePage.h/.cpp`；`src/10应用/StationEdit.cpp`、`main.cpp`；用例 `TestAsmDef`、`TestAsmCreate`、`TestAsmWizardModel`、`TestNewSolution`、`TestStationEdit`、`TestAsmUi`；`docs/现场新人操作卡-对位.md`（新增）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 现场简化 P5 / P6。④ 超限上下限就地改（停手生效）；⑤ 命令字 / 运动输出基址可改，与别的装配工位同通道地址交叠当场警告色点名（asmPlcMapClashes，只提示不拒）；加工位框、新建方案框建对位工位时基址自动挑不撞的（asmFreePlcBase，从 100 起每 100 一档）；向导设置合并 / 比较带上超限与两个基址；新加的位置行在表里只用一台相机时挂它；加工位选「只拾取」+ 1 个位置建成拾取工位（原来一律上料定位）。产线在跑时 ① 露「停线并拍」（停稳后每个位置现拍）；模板页换了条目提示行不留上一条的回测文字。新人操作卡初稿
+- **关联功能**: 对位六步页、加工位、模板制作（现场简化 P5 / P6）
+
+### 15:45 - 标定改由 PLC 触发
+- **修改文件**: `src/00工程底座/Watchdog.h/.cpp`、`WorkerHost.cpp`；`src/01视觉内核/装配/AsmTypes.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmPlcCodec.h/.cpp`、`AsmPlcMotion.h/.cpp`、`AsmPlcPoller.h/.cpp`、`AsmCyclicMotion.cpp`、`AsmPluginMotion.cpp`、`AsmToolsCalib.cpp`、`AsmRuntime.h`、`AssemblyDef.h/.cpp`、`AsmCreate.cpp`；`src/09界面/装配/AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AssemblyHooks.h`、`AsmSteps.h/.cpp`；`src/09界面/模板制作/TemplateAccess.h/.cpp`、`TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`；`src/10应用/AssemblyAssembler.h/.cpp`、`main.cpp`；用例 `TestWatchdog`、`TestWorkerHost`、`TestAsmMotion`、`TestAsmTrigger`、`TestAsmDef`、`TestTemplateStatus`、`TestTemplatePageController`、`TestAsmWizardModel`、`TestAsmSteps`、`TestAsmUi`
+- **修改类型**: 修改
+- **修改内容**: 现场简化 P4（用户 11-06「全套流程执行应该是PLC触发控制，软件上只需要做好模板、选好单位幂、移动步长」「去掉全部开始，在模板界面中保留测试功能」「试跑也撤掉」）。② 去掉「全部开始」，换成状态行（还差什么 / 就绪等 PLC 发 6 / 标定中走位第 k / n 步 / 上次成功或被拒的错误码与原因），PLC 标定完了标定表当场刷新；② 直接填走位步长（写「标定走位」节点参数、可撤销）与 PLC 整数倍率 ×10^n（n 填 1–4、缺省 3，提示「寄存器里的 1 = 0.001 mm」；方案 plc.intExp，命令字回复与 PLC 运动都按它换算）。④ 去掉试跑，步骤条 ④ 改看「这一回 PLC 算成过」。新错误码 20「标定模板没训」：PLC 发 6 时中枢先核标定来源 Mark，没训当场拒、点名位置、平台不动（判法在界面线程算缓存，轮询线程只读缓存）。看门狗：工作线程记名，等到位每片喂本线程的狗（标定走位不再误报）。模板页加「测试」：现拍一张（不钉调机图、不动平台）用线上那份找一次，提示行说分数与位置
+- **关联功能**: 对位六步页、触发中枢、PLC 通讯、模板制作（现场简化 P4）
+
+### 13:50 - 六步页卡片打开时不按位置跳
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 检查点闸门红 3 条：六步页从卡片就地训练后被「训好跳下一个」跳走（卡还框着原来那张，后面连锁失败）；六步页就地模板的图被位置条挤矮（P5-5 40% 门槛）；Q3-T6「清单只此工位」与 P3 新设计不符。模板页加 setPositionNavEnabled：六步页卡片打开（就地 / 整页）时关（不摆位置条、不跳），收起与其他入口打开；Q3-T6 断言改成「只列这个装配工位的四个位置」
+- **关联功能**: 模板制作（现场简化 P3）
+
+### 13:05 - 双位置一页做完、画面全显示
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`GridTiles.h/.cpp`、`StationGrid.h/.cpp`、`src/tests/TestTemplatePageController.cpp`、`TestGridTiles.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-06「双位置做模板只能看到当前位置，做完一个又要选其他位置；运行时只有选中的一个位置显示实时抓取，另一个根本不显示」。模板页顶加位置条（同一装配工位的全部位置，按钮写训没训），点一下经宿主换过去（就地做时编辑区跟着换，训练前工位校验对得上）；训练通过后自动跳到组里下一个没训好的；生产态「改模板」按装配工位列全部位置（原来只列格子当前那个）。生产网格的合格格（同一台相机几个位置一格）把别的位置 3 s 内的结果与这一帧一起画，各带位置名（纯函数 mergeTileShots，网格记各位置最近一次）
+- **关联功能**: 模板制作、生产画面（现场简化 P3）
+
+### 12:40 - 原点改名定位点并能放到图形中心
+- **修改文件**: `src/09界面/模板制作/TemplateOrigin.h/.cpp`（新增）、`TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`TemplateCandidate.cpp`、`src/09界面/CMakeLists.txt`、`src/06检测工具/02形状匹配/ShapeMatchParams.cpp`、`src/tests/TestTemplateOrigin.cpp`（新增）、`TestTemplatePageController.cpp`、`TestAsmUi.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-06「把界面上的『原点』改名叫『定位点』，定位点可以手动摆放」。模板页文字与形状匹配两个专家档标签改「定位点」（参数分组名是数据，不动）；图上一直画定位点十字（草稿的，否则线上「重心 + 偏移」），定位点工具下点一下摆过去；新按钮「放到图形中心」：在眼前这张图的模型框里（扣掉掩模）提边缘取外接框中心进草稿；位置工位（对位 / 拾取）的 Mark 第一次训练、没设过定位点时训练前自动放到图形中心（普通工位不动，免得跟随工具的框偏）
+- **关联功能**: 模板制作（现场简化 P2）
+
+### 12:00 - 模板页防错与搜索框
+- **修改文件**: `src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`TemplateEffect.h/.cpp`、`TemplateEffectBar.cpp`、`TrainKinds.h/.cpp`、`TemplateAccess.cpp`、`src/07适配层/BacktestJudge.h`、`TemplateEval.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestTemplatePageController.cpp`、`TestTemplateEval.cpp`
+- **修改类型**: 修改
+- **修改内容**: 现场简化 P1（设计 docs/superpowers/specs/2026-11-06-quartz-field-simplify-design.md）。① 换工位后模板页停在上一个工位的模板：编辑区换工位静默选回同名「Mark」不发信号，换完工位补一次就地对齐；就地做时「训练」前实时比对工作台工位，对不上拒训说原因。② 同一模板图上多处匹配不提醒：找到后后台放宽查找个数多找一次，别处过门限的在效果条接提醒（警告色）、图上画红圈和分数。③ 模板页「搜索框」工具：拖框马上写 searchMode=roi + 框（一步撤销、不出版本），「整幅图」清掉
+- **关联功能**: 模板制作（现场简化 P1）
+
+### 10:00 - 界面经适配层调裁剪撑大
+- **修改文件**: `src/07适配层/RegionClip.h`（新增）、`src/09界面/运行画面/HalconView.cpp`、`src/09界面/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 全量两遍各红一条源码规则「依赖方向」：HalconView.cpp 直接包含 HalconEngine.h 是新违例（09 只许经 07 用 02）。按规则改代码不加例外：07 新增只做原样转交的 `quartz::ui::ensureRegionClipFits`，HalconView 三处改调它。补一处变异（转交体清空 → 界面场景红）
+- **关联功能**: 视觉内核 / 模板掩模
+
+### 09:02 - 搜索区被裁成 128 的修复
+- **修改文件**: `src/02引擎/HalconEngine.h/.cpp`、`src/01视觉内核/FlowEngine.cpp`、`src/09界面/运行画面/HalconView.cpp`、`src/tests/TestRegionClipThread.cpp`（新增）、`src/tests/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestShapeMatchMask.cpp`、`TestMaskPaint.cpp`、`TestBacktestJudge.cpp`、`TestDlPackage.cpp`、`BranchParallelRig.h`
+- **修改类型**: 新增 / 修改
+- **修改内容**: AlignSim 实测 11-06：重启后形状匹配「指定区域」一律找不到、整幅图能找到，算子还报 Ok。根因是 HALCON clip_region 按线程裁区域（tsp_width/height）：线程第一次碰 HALCON 时抄全局值（缺省 128×128），之后只随本线程建的图长；工位线程在 onStarted 设线程数时就定格 128，相机帧在采集线程建、单色图不转灰度不平滑，搜索框被裁成 (0,0)-(127,127)。用户选修法 C：新增 `HalconEngine::ensureRegionClipFits(img)`（把本线程裁剪范围撑到图幅、只增不减、空图不动、出错每线程只记一次 WARN），在 `FlowEngine::run` 入口按帧图幅撑一次；界面线程在 HalconView 换上图（实况帧 / 静态调机图 / 替身）时各撑一次，免得在相机帧上涂掩模被裁。不选全局 clip_region=false（负坐标、贴边膨胀面积会变、CropRectangle1 报 #1301）。评测引擎走整图查找、不生成搜索区，不加。用例：新线程压回 128 后整图矩形被裁到 127（前提）、撑后 599/899、再撑小图不缩；经 FlowEngine 在定格线程上跑形状匹配 / 灰度匹配搜索区与斑点区域（零件在 128 外）都找到；界面子进程场景三条路各撑到图幅。改前 10 条断言红、改后全绿。五处旧注释「进程见过的最大图幅」补订正（按线程）
+- **关联功能**: 视觉内核 / 形状匹配搜索区 / 模板掩模
+
 ## [2026-11-05]
 
 ### 15:05 - 定位工具变异补两条用例

@@ -72,6 +72,9 @@ add_library(quartz_ui STATIC
     # 20261104 ZJH P5-2 一排 Mark 卡（② 标定模板、③ 产品 Mark：训没训、小图、定位方式、就地训练 / 收起）
     装配/AsmMarkCards.h
     装配/AsmMarkCards.cpp
+    # 20261109 ZJH 对位 Mark 工具链条（③ / ② 页开着的卡下面：工具芯片、加工具、取数、交点）
+    装配/AsmMarkChainBar.h
+    装配/AsmMarkChainBar.cpp
     # 20261105 ZJH P6-1 定位方式下拉的共用填法（七种；标定点只给三种匹配）：卡片、① 位置表、六步页 ① 表同一份
     装配/AsmLocatorUi.h
     装配/AsmLocatorUi.cpp
@@ -130,6 +133,9 @@ add_library(quartz_ui STATIC
     # 20261104 ZJH P5-6 模板掩模的涂抹账目（照 VisionPro 三色：不关注 / 不关注但计分 / 关注；选区复制粘贴，见 TestMaskPaint.cpp）
     模板制作/MaskPaint.h
     模板制作/MaskPaint.cpp
+    # 20261106 ZJH 现场简化 P2：定位点放到图形中心（框里提边缘取外接框中心，见 TestTemplateOrigin.cpp）
+    模板制作/TemplateOrigin.h
+    模板制作/TemplateOrigin.cpp
     模板制作/TemplateEntries.h
     模板制作/TemplateEntries.cpp
     # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）
@@ -211,6 +217,8 @@ add_library(quartz_ui STATIC
     # 20260913 ZJH HC2-T2：显示出口的工作线程。把降采样挪出界面线程，产出小图后立刻放掉源帧
     # （池块当场归还）。与 DisplayThrottle 的分工：那个管多久刷一次，这个管每次刷多大
     ${QZ_ADAPTER_DIR}/DisplayImage.h
+    # 20261106 ZJH 界面线程撑大区域裁剪范围的转交口（界面不直连引擎层，见 RegionClip.h）
+    ${QZ_ADAPTER_DIR}/RegionClip.h
     ${QZ_ADAPTER_DIR}/DisplayWorker.h
     ${QZ_ADAPTER_DIR}/DisplayWorker.cpp
     # 20260908 ZJH U1-d Task 2：本地执行器——工作线程跑草稿流程（instantiate/run/buildDisplayPack）、
@@ -576,6 +584,26 @@ add_library(quartz_ui STATIC
     # 20260913 ZJH H2 P2：右栏 SPC 页签，含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理
     统计/SpcPanel.h
     统计/SpcPanel.cpp
+    # 20261109 ZJH CPK 统计 P1（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md）：能力计算与取值的纯函数（复用 SpcMath）、
+    # 页签数据层（异步回填 + 来一件加一件）、右栏页签「CPK」、调机态判定页下面的 CPK 设置。见 TestCpk.cpp 与界面场景 cpkp1
+    统计/CpkStats.h
+    统计/CpkStats.cpp
+    统计/CpkStore.h
+    统计/CpkStore.cpp
+    统计/CpkPanel.h
+    统计/CpkPanel.cpp
+    统计/CpkSettingsPanel.h
+    统计/CpkSettingsPanel.cpp
+    # 20261109 ZJH CPK 统计 P3：班次与时间段的纯函数（TestCpk.cpp「CPK3」）、直方图（Sturges 分箱 + 拟合正态曲线）、独立统计页（界面场景 cpkp3）
+    统计/CpkShifts.h
+    统计/CpkShifts.cpp
+    统计/CpkHistogram.h
+    统计/CpkHistogram.cpp
+    统计/CpkStatsPage.h
+    统计/CpkStatsPage.cpp
+    # 20261109 ZJH CPK 统计 P4：统计页导出两份 CSV 的纯函数（汇总行 / 明细宽表 / 缺省文件名 / 写盘；TestCpk.cpp「CPK4」，界面场景 cpkp4）
+    统计/CpkExport.h
+    统计/CpkExport.cpp
 
     # 20260914 ZJH M1-T1：应用态（Run/Setup + 换型忙态）。含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理。
     # 不含任何部件，所以测试进程只有 QCoreApplication 也能完整覆盖它（见 TestAppMode.cpp）

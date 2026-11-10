@@ -18,6 +18,9 @@
 #include "TemplateAccess.h"   // 20261031 ZJH 审核 P3e：templateEvalTempDir（离线评估临时目录，控制器析构时删）
 #include "AsmTrunk.h"         // 20261105 ZJH P6-2 assembly::applyPositionTable：几何定位用例建位置工位
 #include "AssemblyDef.h"      // 20261105 ZJH P6-2 assembly::AssemblyDef / storeAssemblyDef
+#include "AsmMarkChain.h"     // 20261110 ZJH Mark 工具链走查：asmMarkChainAdd
+#include "RoiBase.h"          // 20261110 ZJH roiFromBase / roiToBase
+#include "BaseTransform.h"    // 20261110 ZJH abi::homToTuple
 
 #include <HalconCpp.h>
 #include <QProcess>   // 20261031 ZJH 审核 P3e：mklink /J 建联接点
@@ -75,6 +78,13 @@ struct FakeScript {
     std::atomic_bool bCandNaNOnSamples{false};     // 20261102 ZJH Q2c 评审 F12：候选在样本上给 NaN 分（找不到时可能就是 NaN）
     std::atomic_bool bNarrowMiss{false};           // 20261102 ZJH 第 1 刀 A5：线上版本在查找范围里找不到、全角度才找到（件转到 −13.2°）
     std::atomic_int  nWideCalls{0};                // 20261102 ZJH 第 1 刀 A5：全角度评估被叫了几次
+    std::atomic_bool bTwin{false};                 // 20261106 ZJH 现场简化 P1b：图上还有一处一样的（收集实例时交回两个）
+    std::atomic_bool bTwinLow{false};              // 20261106 ZJH 现场简化 P1b：还有一处，但分数在门限下（0.30）
+    std::atomic_bool bMissAll{false};              // 20261106 ZJH 现场简化 P1b：线上版本怎么找都找不到（分数 0）
+    // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上版本找到的位置（行、列；NaN = 不报位置）
+    std::atomic<double> dFoundRow{std::numeric_limits<double>::quiet_NaN()};
+    std::atomic<double> dFoundCol{std::numeric_limits<double>::quiet_NaN()};
+    std::atomic_int  nMultiCalls{0};               // 20261106 ZJH 现场简化 P1b：收集实例的评估被叫了几次
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
     QStringList      lstModelFiles;                // 20261011 ZJH Q2c 评审 F6：评估收到的 modelFile 覆盖
     // 20261015 ZJH Q12c 评审 B-I4：每次评估看到了什么（节点、目标里那一份的参考图、是不是候选、图的平均灰度）；mutex 护
@@ -126,7 +136,17 @@ public:
             o.nCount = bWide ? 1 : 0;
             o.dAngleDeg = bWide ? -13.2 : std::numeric_limits<double>::quiet_NaN();
         }
+        if (m_p->bMissAll.load() && !bCand) o.dScore = 0.0;   // 20261106 ZJH 现场简化 P1b：线上版本怎么找都找不到
         o.bFound = o.dScore >= t.dThreshold;
+        o.dY = m_p->dFoundRow.load();   // 20261110 ZJH 找到的位置（没设 = NaN）
+        o.dX = m_p->dFoundCol.load();
+        // 20261106 ZJH 现场简化 P1b：要收集实例时交回各实例（按分数从高到低）；bTwin = 图上还有一处一样的
+        if (t.nCollectInstances > 0) {
+            ++m_p->nMultiCalls;
+            o.vecInstances = {EvalOutcome::Instance{20.0, 15.0, 0.92}};
+            if (m_p->bTwin.load()) o.vecInstances.push_back(EvalOutcome::Instance{20.0, 45.0, 0.90});
+            if (m_p->bTwinLow.load()) o.vecInstances.push_back(EvalOutcome::Instance{20.0, 45.0, 0.30});
+        }
         return o;
     }
 
@@ -211,7 +231,11 @@ struct CtlRig {
     std::unique_ptr<CtlAuditCapture> pAudit;
     std::unique_ptr<TemplatePageController> pCtl;
     const QString strKey = QStringLiteral("工位1/形状匹配");
-    CtlRig() {
+    HImage hoCurrent = grayImage(50);   // 20261106 ZJH 现场简化 P2：当前帧（用例可换成带形状的图）
+    // 20261106 ZJH 现场简化 P4「测试」拍一张：构造时 bGrabHook 真才接（接了就转给它；用例自己填）
+    std::function<bool(const QString&, std::function<void(const abi::FramePtr&, const QString&)>, QString*)> fnGrab;
+    // 20261110 ZJH bRealEval：用真评估器（真插件训练 / 匹配；训练摘要里才有定位点）
+    explicit CtlRig(bool bGrabHook = false, bool bRealEval = false) {
         REQUIRE(tmp.isValid());
         strRecipes = tmp.path() + QStringLiteral("/recipes");
         pAudit = std::make_unique<CtlAuditCapture>(tmp.path() + QStringLiteral("/logs"));
@@ -245,9 +269,9 @@ struct CtlRig {
             r.strProblem = strSampleProblem;
             return r;
         };
-        h.fnCurrentFrame = [](const QString&) {
+        h.fnCurrentFrame = [this](const QString&) {
             auto p = std::make_shared<abi::Frame>();
-            p->hoImage = grayImage(50);
+            p->hoImage = hoCurrent;   // 20261106 ZJH 现场简化 P2：用例可换（缺省灰 50）
             return p;
         };
         h.fnPermitEdit = [this]() {
@@ -257,7 +281,13 @@ struct CtlRig {
         h.fnUser = [this]() { return strUser; };
         const std::shared_ptr<FakeScript> pS = pScript;
         h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
+        if (bRealEval) h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<LocalTemplateEvaluator>(ctlReg())); };
         h.strRecipesDir = strRecipes;
+        if (bGrabHook) {   // 20261106 ZJH 现场简化 P4
+            h.fnGrabFrame = [this](const QString& strSt, std::function<void(const abi::FramePtr&, const QString&)> fnDone, QString* pErr) {
+                return fnGrab && fnGrab(strSt, std::move(fnDone), pErr);
+            };
+        }
         pCtl = std::make_unique<TemplatePageController>(sol, ctlReg(), h);
         pCtl->refresh();
     }
@@ -2001,7 +2031,9 @@ struct LocRig {
     std::unique_ptr<TemplatePageController> pCtl;
     const QString strSt = QStringLiteral("装配1·对象1");
     const QString strKey = QStringLiteral("装配1·对象1/Mark");
-    explicit LocRig(const QString& strLoc) {
+    // 20261110 ZJH Mark 工具链走查：fnPrep 在建控制器前改方案（挂链上工具），fnEval 换评估器（假评估器回一个不是单位阵的基准）
+    explicit LocRig(const QString& strLoc, const std::function<void(Solution&)>& fnPrep = {},
+                    const std::function<std::unique_ptr<ITemplateEvaluator>()>& fnEval = {}) {
         REQUIRE(tmp.isValid());
         strRecipes = tmp.path() + QStringLiteral("/recipes");
         QDir().mkpath(strRecipes);
@@ -2040,6 +2072,8 @@ struct LocRig {
         h.fnUser = [] { return QStringLiteral("工程师甲"); };
         h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<LocalTemplateEvaluator>(ctlReg())); };   // 20261105 ZJH 真评估（真插件）
         h.strRecipesDir = strRecipes;
+        if (fnEval) h.fnMakeEvaluator = fnEval;   // 20261110 ZJH 用例自带评估器
+        if (fnPrep) fnPrep(sol);                  // 20261110 ZJH 建控制器前改方案
         pCtl = std::make_unique<TemplatePageController>(sol, ctlReg(), h);
         pCtl->refresh();
     }
@@ -2764,6 +2798,456 @@ TEST_CASE("Cut 1 A5 controller: a miss inside a narrow angle window triggers one
     CHECK(pNode->params.value(QStringLiteral("angleExtent")).toDouble() == doctest::Approx(5.0));
 }
 
+namespace {
+// 20261106 ZJH 现场简化 P2：64×64 灰底（50）上一个黑方块，行 15–30、列 20–35——外沿亚像素边缘 14.5 / 30.5、19.5 / 35.5，中心 (22.5, 27.5)；
+// 在模型框 (10,10)-(40,40)（重心 25, 25）里偏了 (−2.5, +2.5)
+HImage squareImage() {
+    HImage img = grayImage(200);
+    HRegion sq;
+    sq.GenRectangle1(15.0, 20.0, 30.0, 35.0);
+    return img.PaintRegion(sq, 0.0, "fill");
+}
+// 20261106 ZJH 节点此刻的定位点偏移（行、列）
+QPointF ctlOriginOffset(const CtlRig& rig) {
+    const FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    return pNode ? QPointF(pNode->params.value(QStringLiteral("originCol")).toDouble(), pNode->params.value(QStringLiteral("originRow")).toDouble()) : QPointF(-999, -999);
+}
+// 20261106 ZJH 把台架的「工位1」变成一个装配工位的位置工位（目标1 / 对象1 一对，目标1 = 工位1 的形状匹配）——
+// 位置工位只随所属装配工位的拍照位置表列进清单，所以要有真的装配工位
+void ctlMakePositionStation(CtlRig& rig) {
+    assembly::AssemblyDef def;   // 20261106 ZJH 最小装配定义
+    def.lstProducts = {QStringLiteral("品种1")};
+    for (bool bTarget : {true, false}) {
+        assembly::AsmPosition pos;
+        pos.strName = bTarget ? QStringLiteral("目标1") : QStringLiteral("对象1");
+        pos.strCamera = QStringLiteral("Cam1");
+        pos.eRole = bTarget ? assembly::AsmRole::Target : assembly::AsmRole::Object;
+        pos.nPoint = 1;
+        pos.strStation = bTarget ? QStringLiteral("工位1") : QStringLiteral("工位1·对象1");
+        pos.strMarkNode = QStringLiteral("形状匹配");
+        def.vecPositions.push_back(pos);
+    }
+    StationDef asmSt;   // 20261106 ZJH 装配工位
+    asmSt.strName = QStringLiteral("装配1");
+    quartz::assembly::storeAssemblyDef(&asmSt, def);   // 20261106 ZJH 同 P6-2 用例的存法
+    rig.sol.stations.push_back(asmSt);
+    rig.sol.station(QStringLiteral("工位1"))->extra.insert(QStringLiteral("assemblyOwner"), QStringLiteral("装配1"));
+}
+// 20261106 ZJH 现场简化 P3：再补上对象1 那个位置工位（也有一个形状匹配，没参考图 = 没训过）
+void ctlAddObjectStation(CtlRig& rig) {
+    StationDef st = *rig.sol.station(QStringLiteral("工位1"));   // 20261106 ZJH 抄一份工位1 的流程
+    st.strName = QStringLiteral("工位1·对象1");
+    st.flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("refImage"), QString());
+    rig.sol.stations.push_back(st);
+}
+}   // namespace
+
+// 20261106 ZJH 现场简化 P3（用户 11-06：双位置做完一个又要回去选另一个）：同一装配工位的位置成一组；生产态按其中一个位置过滤时整组都留；
+// 组里下一个没训过的，都训过为空
+// 20261106 ZJH 推事件循环直到条件成立（最多 nMs）
+bool ctlPumpUntil(const std::function<bool()>& fn, int nMs = 10000) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < nMs) {
+        if (fn()) return true;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return fn();
+}
+
+// 20261106 ZJH 现场简化 P4（用户 11-06「去掉全部开始在模板界面中保留测试功能」）：「测试」没接拍照——用眼前这张找一次，提示行说找到、分数与位置；图不换
+TEST_CASE("FieldSimplify P4 template test: without a grab hook it finds once on the image at hand and reports score and position") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    QString strWhy;
+    REQUIRE_MESSAGE(rig.pCtl->canTest(&strWhy), strWhy.toStdString());
+    const int nCalls = rig.pScript->nCalls.load();
+    REQUIRE_MESSAGE(rig.pCtl->testOnce(&strWhy), strWhy.toStdString());
+    CHECK(rig.pCtl->testing());
+    CHECK_FALSE(rig.pCtl->canTest(nullptr));   // 20261106 ZJH 在等结果：不能再点
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：")); }));
+    const QString strAll = lstMsg.join(QLatin1Char('\n'));
+    CHECK(strAll.contains(QStringLiteral("测试：找到了，分数 0.92")));
+    CHECK(strAll.contains(QStringLiteral("位置 (行 20.00, 列 15.00)")));
+    CHECK(rig.pScript->nCalls.load() > nCalls);   // 20261106 ZJH 找了一次
+    CHECK_FALSE(rig.pCtl->testing());
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Train);   // 20261106 ZJH 没拍：图不换
+    // 20261106 ZJH 没找到：说最高分与门限
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    lstMsg.clear();
+    rig.pScript->bMissAll = true;
+    REQUIRE(rig.pCtl->testOnce(&strWhy));
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：")); }));
+    CHECK(lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：没找到（最高分 0.00")));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+}
+
+// 20261106 ZJH 现场简化 P4：没训练的不能测（说原因）
+TEST_CASE("FieldSimplify P4 template test: an untrained entry cannot be tested and says why") {
+    CtlRig rig;
+    rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("refImage"), QString());
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    QString strWhy;
+    CHECK_FALSE(rig.pCtl->canTest(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("还没训练")));
+    strWhy.clear();
+    CHECK_FALSE(rig.pCtl->testOnce(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("还没训练")));
+    CHECK_FALSE(rig.pCtl->testing());
+}
+
+// 20261106 ZJH 现场简化 P4：接了拍照——现拍一张换上（来源写当前帧、说明写「测试拍的一张…没钉成调机图」）、在这张上找；拍不了 / 没拍到说原因、用眼前这张找
+TEST_CASE("FieldSimplify P4 template test: with a grab hook it shows the fresh frame without pinning and finds on it; a refused or empty grab falls back to the image at hand") {
+    CtlRig rig(true);
+    int nGrabs = 0;   // 20261106 ZJH 拍了几次
+    rig.fnGrab = [&nGrabs](const QString& strSt, std::function<void(const abi::FramePtr&, const QString&)> fnDone, QString*) {
+        CHECK(strSt == QStringLiteral("工位1"));
+        ++nGrabs;
+        QTimer::singleShot(10, [fnDone] {   // 20261106 ZJH 异步回（同组合根）
+            auto p = std::make_shared<abi::Frame>();
+            p->hoImage = grayImage(77);
+            fnDone(p, QStringLiteral("相机「相机1」现拍"));
+        });
+        return true;
+    };
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    QString strWhy;
+    REQUIRE_MESSAGE(rig.pCtl->testOnce(&strWhy), strWhy.toStdString());
+    CHECK(rig.pCtl->testing());   // 20261106 ZJH 在拍
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：找到了")); }));
+    CHECK(nGrabs == 1);
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Current);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("测试拍的一张")));
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("没钉成调机图")));
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("相机1")));
+    {
+        QMutexLocker lock(&rig.pScript->mutex);
+        REQUIRE_FALSE(rig.pScript->vecSeen.isEmpty());
+        bool bOnFresh = false;   // 20261106 ZJH 有一次评估是在灰度 77 那张上
+        for (const auto& seen : rig.pScript->vecSeen) bOnFresh = bOnFresh || std::abs(seen.dGray - 77.0) < 0.5;
+        CHECK(bOnFresh);
+    }
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    // 20261106 ZJH 拍不了：说原因，用眼前这张找
+    lstMsg.clear();
+    rig.fnGrab = [](const QString&, std::function<void(const abi::FramePtr&, const QString&)>, QString* pErr) {
+        if (pErr) *pErr = QStringLiteral("相机占着");
+        return false;
+    };
+    REQUIRE(rig.pCtl->testOnce(&strWhy));
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：找到了")); }));
+    CHECK(lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("拍不了（相机占着）")));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    // 20261106 ZJH 拍了没出图：说原因，用眼前这张找
+    lstMsg.clear();
+    rig.fnGrab = [](const QString&, std::function<void(const abi::FramePtr&, const QString&)> fnDone, QString*) {
+        QTimer::singleShot(10, [fnDone] { fnDone(abi::FramePtr(), QStringLiteral("到时没出图")); });
+        return true;
+    };
+    REQUIRE(rig.pCtl->testOnce(&strWhy));
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：找到了")); }));
+    CHECK(lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("没拍到（到时没出图）")));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+}
+
+TEST_CASE("FieldSimplify P3 controller: positions of one assembly form a group; the production filter keeps the whole group; next untrained skips trained ones") {
+    CtlRig rig;
+    ctlMakePositionStation(rig);
+    ctlAddObjectStation(rig);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));   // 20261106 ZJH 目标1（工位1，有参考图 = 训过）
+    const QVector<TemplateEntry> vec = rig.pCtl->groupEntries();
+    REQUIRE(vec.size() == 2);
+    CHECK(vec.at(1).strStation == QStringLiteral("工位1·对象1"));
+    CHECK(rig.pCtl->nextUntrainedInGroup() == QStringLiteral("工位1·对象1/形状匹配"));
+    // 20261106 ZJH 生产态按目标1 过滤：对象1 也还在
+    rig.pCtl->setStationFilter(QStringLiteral("工位1"));
+    CHECK(rig.pCtl->select(QStringLiteral("工位1·对象1/形状匹配")));
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    // 20261106 ZJH 对象1 也有了参考图：都训过
+    rig.sol.station(QStringLiteral("工位1·对象1"))->flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/形状匹配.ref.png"));
+    CHECK(rig.pCtl->nextUntrainedInGroup().isEmpty());
+    // 20261106 ZJH 普通检测工位：没有组
+    CtlRig plain;
+    REQUIRE(plain.pCtl->select(plain.strKey));
+    CHECK(plain.pCtl->groupEntries().isEmpty());
+    CHECK(plain.pCtl->nextUntrainedInGroup().isEmpty());
+}
+
+namespace {
+// 20261106 ZJH 让台架那个模板回到「还没训练过」：清掉参考图，当前帧换成带方块的图，图像来源用当前帧，拖一个框
+void ctlUntrainedWithSquare(CtlRig& rig) {
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    pNode->params.set(QStringLiteral("refImage"), QString());
+    rig.hoCurrent = squareImage();
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    rig.pCtl->setImageSource(TplImageSource::Current);
+    rig.pCtl->onRoiDrawn(ctlRoi(10, 10, 40, 40));
+}
+}   // namespace
+
+// 20261106 ZJH 现场简化 P2（AlignSim 单目标实测：定位点 = 框中心，框偏 0.7 mm 位置就偏 0.7 mm）：「放到图形中心」——按眼前这张图在模型框里的形状算中心，
+// 进定位点草稿（点「训练」生效）；框里没有形状说原因、定位点不动
+TEST_CASE("FieldSimplify P2 controller: centre-on-shape puts the draft locating point on the shape centre inside the model box; no edges leaves it alone") {
+    {
+        CtlRig rig;
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->centerOrigin());
+        const TemplateDraft d = rig.pCtl->draft();
+        CHECK(d.bOrigin);
+        CHECK(d.dOriginRow == doctest::Approx(22.5).epsilon(0.01));
+        CHECK(d.dOriginCol == doctest::Approx(27.5).epsilon(0.01));
+        double dR = 0.0, dC = 0.0;   // 20261106 ZJH 图上十字画在这里
+        REQUIRE(rig.pCtl->currentOriginPoint(&dR, &dC));
+        CHECK(dR == doctest::Approx(22.5).epsilon(0.01));
+        CHECK(dC == doctest::Approx(27.5).epsilon(0.01));
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 纯灰图：没有形状
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->centerOrigin());
+        CHECK_FALSE(rig.pCtl->draft().bOrigin);
+    }
+}
+
+// 20261106 ZJH 现场简化 P2（用户 11-06 裁定）：位置工位（对位 / 拾取）的 Mark 第一次训练、没设过定位点——训练前自动放到图形中心；
+// 普通工位照旧（框中心，不动人家的跟随工具）；人自己设了定位点不改
+TEST_CASE("FieldSimplify P2 controller: the first training of a position station's Mark centres the locating point on the shape; a normal station or a set point is left alone") {
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位、第一次训练
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        const QPointF off = ctlOriginOffset(rig);
+        CHECK(off.y() == doctest::Approx(-2.5).epsilon(0.01));
+        CHECK(off.x() == doctest::Approx(2.5).epsilon(0.01));
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 普通工位：框中心（偏移 0）
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-9);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-9);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位，但人自己点了定位点：照人的
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        rig.pCtl->onOriginClicked(25.0, 25.0);   // 20261106 ZJH 点在框中心
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-6);
+    }
+}
+
+// 20261106 ZJH 现场走查（AlignSim 标定点重画了模型框，定位点还按旧框的偏移挂着、离 Mark 中心约 120 px）：位置工位的 Mark 训过之后换了模型框、
+// 没动定位点——重训时定位点放回新框里形状的中心；同一个框重画一遍不动；人这次点了定位点照人的；普通工位不动
+TEST_CASE("Field walk controller: re-boxing a trained position station's Mark puts the locating point back on the shape centre; same box, a clicked point or a normal station is left alone") {
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位：第一次训练放到图形中心（偏移 列 +2.5、行 -2.5），再换个框重训
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(ctlOriginOffset(rig).x() == doctest::Approx(2.5).epsilon(0.01));
+        rig.pCtl->onRoiDrawn(ctlRoi(10, 15, 40, 45));   // 20261106 ZJH 框中心 (25, 30)，方块中心 (22.5, 27.5)
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        const QPointF off = ctlOriginOffset(rig);
+        CHECK(off.y() == doctest::Approx(-2.5).epsilon(0.01));
+        CHECK(off.x() == doctest::Approx(-2.5).epsilon(0.01));   // 20261106 ZJH 旧偏移是 +2.5
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位，第一次训练时人点在框中心；同一个框重画一遍再训：定位点照旧
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        rig.pCtl->onOriginClicked(25.0, 25.0);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        REQUIRE(rig.pCtl->train());                      // 20261106 ZJH 框不动、只重训
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        rig.pCtl->onRoiDrawn(ctlRoi(10, 10, 40, 40));   // 20261106 ZJH 同一个框
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-6);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 位置工位，换框的同时人点了定位点：照人的
+        ctlMakePositionStation(rig);
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        rig.pCtl->onRoiDrawn(ctlRoi(10, 15, 40, 45));
+        rig.pCtl->onOriginClicked(25.0, 30.0);   // 20261106 ZJH 点在新框中心
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-6);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-6);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 普通工位换框：照旧不动（偏移 0，后面挂着跟随工具）
+        ctlUntrainedWithSquare(rig);
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        rig.pCtl->onRoiDrawn(ctlRoi(10, 15, 40, 45));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(std::abs(ctlOriginOffset(rig).x()) < 1e-9);
+        CHECK(std::abs(ctlOriginOffset(rig).y()) < 1e-9);
+    }
+}
+
+// 20261106 ZJH 现场简化 P1c（AlignSim 双目标实测：搜索区只能改 JSON）：模板页画搜索框——写 searchMode=roi 与框（角点规整），改了就生效、一步撤销、不出版本；
+// 清掉回整幅图；撤两步方案逐字节回原样；没权限什么都不动
+TEST_CASE("FieldSimplify P1c controller: a search box drawn on the template page goes live as searchMode=roi plus the box in one undo step; clearing returns to the whole image") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    qint64 nMs = 0;   // 20261106 ZJH 假钟：两次改动隔开，不合并
+    session.setClockFn([&nMs] { return nMs; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    CHECK(rig.pCtl->searchBoxCapable());
+    CHECK(rig.pCtl->searchBox().isEmpty());   // 20261106 ZJH 缺省整幅图
+    const QByteArray ba0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->setSearchBox(ctlRoi(30, 50, 10, 5)));   // 20261106 ZJH 反着拖的框
+    pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    CHECK(pNode->params.value(QStringLiteral("searchMode")).toString() == QStringLiteral("roi"));
+    const QVariantMap sr = pNode->params.value(QStringLiteral("searchRoi")).toMap();
+    CHECK(sr.value(QStringLiteral("r1")).toDouble() == doctest::Approx(10.0));
+    CHECK(sr.value(QStringLiteral("r2")).toDouble() == doctest::Approx(30.0));
+    CHECK(sr.value(QStringLiteral("c1")).toDouble() == doctest::Approx(5.0));
+    CHECK(sr.value(QStringLiteral("c2")).toDouble() == doctest::Approx(50.0));
+    CHECK(rig.pCtl->searchBox().value(QStringLiteral("c2")).toDouble() == doctest::Approx(50.0));
+    CHECK(session.stack()->count() == 1);         // 20261106 ZJH 两个键一步
+    CHECK(rig.pCtl->versionRows().isEmpty());     // 20261106 ZJH 查找期：不出版本
+    nMs = 3000;
+    REQUIRE(rig.pCtl->setSearchBox(QVariantMap()));   // 20261106 ZJH 清掉
+    pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    CHECK(pNode->params.value(QStringLiteral("searchMode")).toString() == QStringLiteral("full"));
+    CHECK(rig.pCtl->searchBox().isEmpty());
+    CHECK(session.stack()->count() == 2);
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == ba0);
+    rig.bPermit = false;   // 20261106 ZJH 没权限：什么都不动
+    CHECK_FALSE(rig.pCtl->setSearchBox(ctlRoi(1, 1, 20, 20)));
+    CHECK(session.currentSnapshot() == ba0);
+}
+
+// 20261106 ZJH 现场简化 P1b（AlignSim 双目标实测：两个一模一样的方框，整图只报一个、报哪个随机）：线上版本找到了、节点只找 1 个——
+// 后台多找一次（查找个数放宽）；除最高那个以外还有过门限的，记在这次结果上，效果条接一句提醒并点名分数；节点参数不动
+TEST_CASE("FieldSimplify P1b controller: a found template with a second instance above the pass line gets one multi-match check and the effect bar warns") {
+    CtlRig rig;
+    rig.pScript->bTwin = true;   // 20261106 ZJH 图上还有一处一样的
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    const QVariant varNum = pNode->params.value(QStringLiteral("numMatches"));   // 20261106 ZJH 节点自己的查找个数（应原样不动）
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261106 ZJH 线上那一次回来：找到，多找一次在排
+    CHECK(rig.pCtl->lastEval().bFound);
+    CHECK(rig.pCtl->lastEval().bMultiPending);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261106 ZJH 多找的那一次回来
+    CHECK(rig.pScript->nMultiCalls.load() == 1);
+    CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+    REQUIRE(rig.pCtl->lastEval().vecOthers.size() == 1);
+    CHECK(rig.pCtl->lastEval().vecOthers.first().dCol == doctest::Approx(45.0));
+    CHECK(rig.pCtl->lastEval().vecOthers.first().dScore == doctest::Approx(0.90));
+    const TemplateEffect e = rig.pCtl->currentEffect();
+    CHECK(e.bMultiMatch);
+    CHECK(e.strVerdict.contains(QStringLiteral("也能匹配")));
+    CHECK(e.strVerdict.contains(QStringLiteral("0.90")));
+    CHECK(pNode->params.value(QStringLiteral("numMatches")) == varNum);   // 20261106 ZJH 多找只是评估时的覆盖
+}
+
+// 20261106 ZJH 现场简化 P1b：只有一处过门限不提醒；节点本来就找好几个（要的就是多个）不多找；没找到不多找（那时补的是全角度）
+TEST_CASE("FieldSimplify P1b controller: no multi-match warning with a single passing instance, no extra check when the node already asks for several or when nothing was found") {
+    {
+        CtlRig rig;   // 20261106 ZJH 只有一处
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK(rig.pScript->nMultiCalls.load() == 1);
+        CHECK(rig.pCtl->lastEval().vecOthers.isEmpty());
+        CHECK_FALSE(rig.pCtl->currentEffect().bMultiMatch);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 还有一处，但分数在门限下：不算
+        rig.pScript->bTwinLow = true;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK(rig.pScript->nMultiCalls.load() == 1);
+        CHECK(rig.pCtl->lastEval().vecOthers.isEmpty());
+        CHECK_FALSE(rig.pCtl->currentEffect().bMultiMatch);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 节点本来就找 2 个
+        rig.pScript->bTwin = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("numMatches"), 2);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+        CHECK_FALSE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady, 600));   // 20261106 ZJH 不再有第二次
+        CHECK(rig.pScript->nMultiCalls.load() == 0);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 没找到：补的是全角度，不多找
+        rig.pScript->bTwin = true;
+        rig.pScript->bNarrowMiss = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("angleStart"), 0.0);
+        pNode->params.set(QStringLiteral("angleExtent"), 5.0);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bFound);
+        CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261106 ZJH 全角度那一次
+        CHECK(rig.pScript->nMultiCalls.load() == 0);
+    }
+    {
+        CtlRig rig;   // 20261106 ZJH 没找到、角度本来就是整圈（不补全角度）：也不多找
+        rig.pScript->bTwin = true;
+        rig.pScript->bMissAll = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("angleStart"), -180.0);
+        pNode->params.set(QStringLiteral("angleExtent"), 360.0);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bFound);
+        CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+        CHECK_FALSE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady, 600));   // 20261106 ZJH 不再有第二次
+        CHECK(rig.pScript->nMultiCalls.load() == 0);
+    }
+}
+
 // 20261102 ZJH 第 1 刀 A5：找到了不补；查找范围本来就是整圈也不补（再找一次也一样）
 TEST_CASE("Cut 1 A5 controller: no full-angle retry when the online model found the part or the window already covers the full circle") {
     {
@@ -2857,4 +3341,217 @@ TEST_CASE("U4 controller: preferring the setup image shows the pinned setup imag
     REQUIRE(ctl.select(rig.strKey));
     REQUIRE(waitIdle(&ctl));
     CHECK(ctl.imageSource() == TplImageSource::Train);
+}
+
+// 20261110 ZJH Mark 工具链真软件走查（11-10）：链上找线跟着 Mark 的基准走——运行时把框当参考系坐标、按这一帧的基准变到图上。
+// 模板页原来把参数里的框原样摆到图上、画的框原样写回：人把框拖到边上，工具却在另一处找（走查里差 (+17, −14) 像素，没找到）。
+// 现在：评估带回目标节点看到的输入基准，图上摆的是换到这一帧的框，画的框换回参考系再写
+namespace {
+// 20261110 ZJH 假评估器：不跑流程，回「跑成了、没找到」+ 固定的输入基准
+class BaseEvaluator : public ITemplateEvaluator {
+public:
+    explicit BaseEvaluator(const QVariantList& lstBase) : m_lstBase(lstBase) {}
+    EvalOutcome evaluate(const EvalTarget&, const HalconCpp::HImage&) override {
+        EvalOutcome o;
+        o.bRan = true;
+        o.lstInputBase = m_lstBase;
+        return o;
+    }
+
+private:
+    QVariantList m_lstBase;
+};
+// 20261110 ZJH 两个框差在容差内（来回换算只差舍入）
+bool roiNear(const QVariantMap& a, const QVariantMap& b, double dTol = 1e-6) {
+    if (a.keys() != b.keys()) return false;
+    for (auto it = a.constBegin(); it != a.constEnd(); ++it) {
+        if (std::abs(it.value().toDouble() - b.value(it.key()).toDouble()) > dTol) return false;
+    }
+    return true;
+}
+// 20261110 ZJH 找线节点参数里的框；节点没写这个键（刚加上）= 规格缺省
+QVariantMap lineRoiOf(const Solution& sol, const QString& strSt, const QString& strNode) {
+    const QVariantMap roi = sol.station(strSt)->flow.node(strNode)->params.value(QStringLiteral("lineRoi")).toMap();
+    if (!roi.isEmpty()) return roi;
+    return QVariantMap{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 100.0}, {QStringLiteral("phi"), 0.0}, {QStringLiteral("len1"), 60.0}, {QStringLiteral("len2"), 20.0}};
+}
+}   // namespace
+
+TEST_CASE("Mark chain walkthrough: a chain tool's box is shown in this frame and written back in the reference frame (follows the Mark base)") {
+    HalconCpp::HHomMat2D hoBase;
+    hoBase = hoBase.HomMat2dRotate(0.2, 0.0, 0.0).HomMat2dTranslate(17.0, -14.0);   // 20261110 ZJH 带一点旋转的平移：不是单位阵
+    const QVariantList lstBase = abi::homToTuple(hoBase);
+    QString strLine;   // 20261110 ZJH 链上找线的节点名
+    const auto fnPrep = [&strLine](Solution& sol) {
+        StationDef* pSt = sol.station(QStringLiteral("装配1·对象1"));
+        REQUIRE(pSt != nullptr);
+        quartz::assembly::AsmChainKind kind;
+        REQUIRE(quartz::assembly::asmMarkChainKind(QStringLiteral("findLine"), &kind));
+        QString strErr;
+        REQUIRE_MESSAGE(quartz::assembly::asmMarkChainAdd(&pSt->flow, QStringLiteral("Mark"), pSt->flow.node(QStringLiteral("Mark"))->strType, kind, &strLine, &strErr),
+                        strErr.toStdString());
+    };
+    SUBCASE("non-identity base: shown = stored mapped into this frame; drawn is mapped back before it is written") {
+        LocRig rig(QStringLiteral("circle"), fnPrep, [lstBase] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<BaseEvaluator>(lstBase)); });
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        UndoSession session(rig.sol);
+        rig.pCtl->setUndoSession(&session, [] { return true; });
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(rig.pCtl->locatorRoi() == QStringLiteral("lineRoi"));
+        const auto fnStored = [&rig, &strLine] { return lineRoiOf(rig.sol, rig.strSt, strLine); };
+        const QVariantMap roiStored = fnStored();
+        const quartz::vision::RoiShown shown = quartz::vision::roiFromBase(QStringLiteral("rect2"), roiStored, hoBase);
+        REQUIRE_FALSE(roiNear(shown.roi, roiStored, 1.0));                 // 20261110 ZJH 夹具自检：这个基准确实把框挪走了
+        CHECK(roiNear(rig.pCtl->displayRoi(), shown.roi));                 // 20261110 ZJH 图上摆的是这一帧的框（改前：参数原样）
+        const quint64 nSerial = rig.pCtl->locatorBaseSerial();
+        CHECK(nSerial > 0);                                                // 20261110 ZJH 基准到了：页面据此重挂手柄
+        // 20261110 ZJH 人在图上画一个框：写进参数的是换回参考系的那一份，图上摆的还是人画的
+        const QVariantMap roiDrawn{{QStringLiteral("row"), 120.0}, {QStringLiteral("col"), 90.0}, {QStringLiteral("phi"), 0.3},
+                                   {QStringLiteral("len1"), 40.0}, {QStringLiteral("len2"), 12.0}};
+        rig.pCtl->onRoiDrawn(roiDrawn);
+        bool bBoxed = false;
+        const QVariantMap roiWant = quartz::vision::roiToBase(QStringLiteral("rect2"), quartz::vision::RoiShown{QStringLiteral("rect2"), roiDrawn}, hoBase, &bBoxed);
+        CHECK(roiNear(fnStored(), roiWant));
+        CHECK_FALSE(roiNear(fnStored(), roiDrawn, 1.0));
+        CHECK(roiNear(rig.pCtl->displayRoi(), roiDrawn, 1e-4));
+        // 20261110 ZJH 手柄停住再报同一个框（来回换算只差舍入）：不再写一遍
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        const QVariantMap roiAfter = fnStored();
+        rig.pCtl->onRoiDrawn(rig.pCtl->displayRoi());
+        CHECK(fnStored() == roiAfter);
+        CHECK(rig.pCtl->locatorBaseSerial() == nSerial);                   // 20261110 ZJH 基准没变：不重挂（拖着的手柄不被打断）
+    }
+    SUBCASE("real evaluator: the outcome carries the input base the node saw (identity here: a find-circle Mark emits none)") {
+        LocRig rig(QStringLiteral("circle"), fnPrep);
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(pumpCtlUntil([&rig] { return rig.pCtl->lastEval().bRan; }, 15000));
+        CHECK(rig.pCtl->lastEval().lstInputBase.size() == 6);
+        const QVariantMap roiStored = lineRoiOf(rig.sol, rig.strSt, strLine);
+        CHECK(roiNear(rig.pCtl->displayRoi(), roiStored));                 // 20261110 ZJH 单位阵：图上就是参数
+    }
+    // 20261110 ZJH 用户 11-10 看真软件：20 MP 图上缺省框太小、横着，对不上竖边——没设过的框直接拖；找线按长边定方向
+    SUBCASE("a never-framed chain tool counts as box-missing (the page goes straight to drag-a-box); a tall first drag on a find-line means a vertical line") {
+        const QVariantList lstId = abi::homToTuple(HalconCpp::HHomMat2D());
+        LocRig rig(QStringLiteral("circle"), fnPrep, [lstId] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<BaseEvaluator>(lstId)); });
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->boxMissing());
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 50.0}, {QStringLiteral("phi"), 0.0},
+                                          {QStringLiteral("len1"), 10.0}, {QStringLiteral("len2"), 60.0}});
+        QVariantMap roi = lineRoiOf(rig.sol, rig.strSt, strLine);
+        CHECK(roi.value(QStringLiteral("len1")).toDouble() == doctest::Approx(60.0));
+        CHECK(roi.value(QStringLiteral("len2")).toDouble() == doctest::Approx(10.0));
+        CHECK(roi.value(QStringLiteral("phi")).toDouble() == doctest::Approx(1.5707963267948966));
+        CHECK(roi.value(QStringLiteral("row")).toDouble() == doctest::Approx(100.0));
+        CHECK_FALSE(rig.pCtl->boxMissing());
+        // 20261110 ZJH 框过了：之后人自己摆成什么样就是什么样（不再替他转）
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("row"), 90.0}, {QStringLiteral("col"), 50.0}, {QStringLiteral("phi"), 0.0},
+                                          {QStringLiteral("len1"), 10.0}, {QStringLiteral("len2"), 60.0}});
+        roi = lineRoiOf(rig.sol, rig.strSt, strLine);
+        CHECK(roi.value(QStringLiteral("len1")).toDouble() == doctest::Approx(10.0));
+        CHECK(roi.value(QStringLiteral("phi")).toDouble() == doctest::Approx(0.0));
+    }
+    // 20261110 ZJH 用户 11-10「测试时搜索成功或者失败都不要显示自己绘制的 ROI」
+    SUBCASE("test view: after 「测试」 only results are drawn until the user goes back to a tool / another entry") {
+        const QVariantList lstId = abi::homToTuple(HalconCpp::HHomMat2D());
+        LocRig rig(QStringLiteral("circle"), fnPrep, [lstId] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<BaseEvaluator>(lstId)); });
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK_FALSE(rig.pCtl->testView());
+        QString strWhy;
+        REQUIRE_MESSAGE(rig.pCtl->testOnce(&strWhy), strWhy.toStdString());
+        CHECK(rig.pCtl->testView());
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->testView());            // 20261110 ZJH 结果回来了还是只画结果（成功失败都一样）
+        rig.pCtl->endTestView();                // 20261110 ZJH 点工具按钮
+        CHECK_FALSE(rig.pCtl->testView());
+        REQUIRE(rig.pCtl->testOnce(&strWhy));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(rig.pCtl->select(rig.strKey));  // 20261110 ZJH 换条目
+        CHECK_FALSE(rig.pCtl->testView());
+    }
+    // 20261110 ZJH 用户 11-10「没有卡尺曲线图，检测工位是有的」
+    SUBCASE("charts: the evaluation of a find-line brings back its profile curves (the page shows them under the image)") {
+        LocRig rig(QStringLiteral("circle"), fnPrep);
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("numMeasures"), 5));        // 20261110 ZJH 短短一段上少摆几个量测区
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("measureWidth"), 2.0));
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.2));
+        // 20261110 ZJH 圆顶上那一小段近似直线（圆心行 100、列 120、半径 30：顶在行 70；±8 列内弧高约 1 px）
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("row"), 70.0}, {QStringLiteral("col"), 120.0}, {QStringLiteral("phi"), 0.0},
+                                          {QStringLiteral("len1"), 8.0}, {QStringLiteral("len2"), 10.0}});
+        REQUIRE(pumpCtlUntil([&rig] { return rig.pCtl->lastEval().bFound; }, 15000));
+        const QVariantMap mapChart = rig.pCtl->lastEval().mapChart;
+        CHECK(mapChart.value(QStringLiteral("profile")).toList().size() > 0);
+        CHECK(mapChart.value(QStringLiteral("profileLen")).toList().value(0).toInt() > 0);
+        // 20261110 ZJH 只是评估拷贝里打开：方案里的节点没被写上这个开关
+        CHECK_FALSE(rig.sol.station(rig.strSt)->flow.node(strLine)->params.value(QStringLiteral("outputProfile")).toBool());
+    }
+    SUBCASE("upstream did not locate (NaN base): the drawn box is not written") {
+        const double dNan = std::numeric_limits<double>::quiet_NaN();
+        const QVariantList lstBad{dNan, dNan, dNan, dNan, dNan, dNan};
+        LocRig rig(QStringLiteral("circle"), fnPrep, [lstBad] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<BaseEvaluator>(lstBad)); });
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        const QVariantMap roiBefore = lineRoiOf(rig.sol, rig.strSt, strLine);
+        QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::message);
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("row"), 120.0}, {QStringLiteral("col"), 90.0}, {QStringLiteral("phi"), 0.3},
+                                          {QStringLiteral("len1"), 40.0}, {QStringLiteral("len2"), 12.0}});
+        CHECK(lineRoiOf(rig.sol, rig.strSt, strLine) == roiBefore);
+        CHECK(spy.count() == 1);   // 20261110 ZJH 说一句为什么没写
+    }
+}
+
+// 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上模型框是训练图上的坐标；眼前这张图上件挪了位置，框还摆在老地方、
+// 匹配结果在别处——这时点「训练」训的是框下面随便什么东西。找到了就把框与定位点平移到找到的地方，没拖过框的训练按图上摆的那个框训
+TEST_CASE("model box follows the match 11-10: on an image where the part moved, the box and origin are drawn where the model was found; training uses that box") {
+    CtlRig rig;
+    // 20261110 ZJH 线上那份的训练摘要：训练时定位点在训练图的 (行 25, 列 25)（训练域重心，偏移 0）
+    {
+        QFile f(rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 25.0}, {QStringLiteral("domainCentroidCol"), 25.0},
+                                          {QStringLiteral("originRow"), 0.0}, {QStringLiteral("originCol"), 0.0}}).toJson());
+    }
+    const auto fnRoi = [&rig] { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("modelRoi")).toMap(); };
+    // 20261110 ZJH 换一次图（重取 + 重评），等这一次评估报的行到了
+    const auto fnEvalAt = [&rig](double dRow, double dCol) {
+        rig.pScript->dFoundRow = dRow;
+        rig.pScript->dFoundCol = dCol;
+        rig.pCtl->setImageSource(TplImageSource::Current);
+        return ctlPumpUntil([&rig, dRow] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && std::abs(rig.pCtl->lastEval().dY - dRow) < 1e-9; });
+    };
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    // ① 就在训练时的位置找到（差不到半个像素）：框原样、手柄不抖
+    REQUIRE(fnEvalAt(25.2, 25.0));
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));
+    // ② 件挪了（行 +7、列 +9）：框与定位点跟过去，换代号变（页面重挂手柄）
+    const quint64 nSerial = rig.pCtl->locatorBaseSerial();
+    REQUIRE(fnEvalAt(32.0, 34.0));
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));
+    CHECK(rig.pCtl->locatorBaseSerial() != nSerial);
+    double dRow = 0.0, dCol = 0.0;
+    REQUIRE(rig.pCtl->currentOriginPoint(&dRow, &dCol));
+    CHECK(dRow == doctest::Approx(32.0));
+    CHECK(dCol == doctest::Approx(34.0));
+    // ③ 人拖过框：就是他摆的（不再替他挪）；放弃改动回到跟着找到的位置
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(12, 12, 44, 44));
+    rig.pCtl->discardDraft();
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));
+    // ④ 没拖过框直接点训练：按图上摆的那个框训（写进参数的是挪过的框，不是训练图上的老坐标）
+    REQUIRE(fnRoi() == ctlRoi(10, 10, 40, 40));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(fnRoi() == ctlRoi(17, 19, 47, 49));
 }

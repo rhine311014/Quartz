@@ -68,6 +68,9 @@ bool WorkerHost::start() {
     // 根本不经过 HostThread::run() 的 try，处理器也还没装。同一信号的槽按接线顺序执行，先接这条就先装好处理器；
     // installForCurrentThread 幂等，run() 里再装一次没有代价（终审 C1）
     QObject::connect(&m_thread, &QThread::started, m_pWorker.data(), [] { CrashGuard::installForCurrentThread(); }, Qt::DirectConnection);
+    // 20261106 ZJH 现场简化 P4：工作线程记下自己的工作名——线程里的长等待（等平台到位）按它喂看门狗（Watchdog::beatCurrentThread）
+    const QString strName = m_strName;   // 20261106 ZJH 按值抓进去（lambda 在工作线程上跑）
+    QObject::connect(&m_thread, &QThread::started, m_pWorker.data(), [strName] { Watchdog::setCurrentThreadWorker(strName); }, Qt::DirectConnection);
     // 20260902 ZJH started 在工作线程里发，直连即在工作线程执行 onStarted；finished 也在工作线程里发，
     // deleteLater 投到本线程队列，QThread 收尾时处理 DeferredDelete，worker 在自己的线程里死
     QObject::connect(&m_thread, &QThread::started, m_pWorker.data(), &WorkerBase::onStarted);

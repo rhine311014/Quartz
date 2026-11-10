@@ -396,7 +396,8 @@ void UiDesignerPage::open(const UiDesignContext& ctx) {
     }
     m_nSavedChanges = m_pSession->changeCount();   // 20261019 ZJH 从会话此刻的改动计数起算
     m_strStatus.clear();   // 20261019 ZJH 新会话：没有说明
-    m_pCanvas->setStations(ctx.lstStations);   // 20261019 ZJH 工位画面骨架画抬头用
+    m_pCanvas->setStations(ctx.lstStations);   // 20261019 ZJH 工位画面骨架画抬头用（20261109 ZJH G1：生产网格标题为空时才用它）
+    m_pCanvas->setGridTitles(ctx.lstGridTitles);   // 20261109 ZJH G1：生产网格每一格的标题（骨架照它分格；要在接会话之前给，接会话那一下就按它建预览）
     m_pCanvas->setSession(m_pSession.get());   // 20261019 ZJH 工作区接上会话
     m_pProps->setCatalog(ctx.lstStations, ctx.mapSources, ctx.vecExposes);   // 20261019 ZJH 属性面板的工位、结果键与开放项（Q14c）目录
     m_pProps->setAssetPrefix(ctx.strAssetPrefix);   // 20261019 ZJH Q14e：选图拷到哪

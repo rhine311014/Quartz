@@ -42,6 +42,7 @@ const QHash<QString, PerInstanceClass>& classTable() {
         for (const char* sz : {"VariationCompare", "DepthOfFieldFusion", "PhotometricStereo"}) {
             m.insert(QString::fromLatin1(sz), PerInstanceClass::Cannot);          // 20261031 ZJH 登记为不能逐个跑
         }
+        m.insert(QStringLiteral("MarkPick"), PerInstanceClass::Consumer);   // 20261109 ZJH 对位 Mark 取数：读上游的点与角度，不逐个跑
         m.insert(QStringLiteral("ColorRecognize"), PerInstanceClass::Eligible);   // 20261021 ZJH scripts/new_tool.ps1 登记：颜色识别
         m.insert(QStringLiteral("DataHistory"), PerInstanceClass::Consumer);   // 20261021 ZJH scripts/new_tool.ps1 登记：数据历史
         m.insert(QStringLiteral("FitPoints"), PerInstanceClass::Eligible);   // 20261021 ZJH scripts/new_tool.ps1 登记：点集拟合

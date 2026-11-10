@@ -65,9 +65,10 @@ bool NccMatchTool::train(QString* pErr) {
         // 20260928 ZJH HALCON 优化段 1：create_ncc_model 只收单通道图（文档 singlechannelimage），彩色参考图此前直接报
         // #3359「Wrong number of image channels」。与形状匹配训练（ShapeMatchTool::train）同一口径：多通道先转灰度
         if (ref.CountChannels() > 1) ref = ref.Rgb1ToGray();
-        const NccRect1 r = m_params.modelRoi();  // 20261031 ZJH 模型区域
+        const abi::ModelBox r = m_params.modelRoi();  // 20261031 ZJH 模型区域（20261109 ZJH R1：能转）
         // 模板 = 参考图上模型区域这一块。NCC 用的是整块灰度（不是边缘），所以裁的是图不是轮廓
-        const HalconCpp::HRegion hoRoi = [&] { HalconCpp::HRegion h; h.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2); return h; }();
+        // 20261109 ZJH R1：转了 gen_rectangle2，没转 gen_rectangle1(四角原样)——老配方逐像素是改前那块
+        const HalconCpp::HRegion hoRoi = abi::modelBoxRegion(r);
         const HalconCpp::HImage tmpl = ref.ReduceDomain(hoRoi);  // 20261031 ZJH 模板 = 参考图缩到模型区域
         // 20261029 ZJH 全仓审核 A5 第 6 条：模型原点 = 训练域（模型框离散成像素区域、再与图像域求交）的重心——
         // HALCON NCC 模型的缺省原点就在这里，find_ncc_model 报的位置也是它。原先取框的端点中点：整数框两者相同，
@@ -82,12 +83,18 @@ bool NccMatchTool::train(QString* pErr) {
         // 20261031 ZJH 建模：层数、起始角与范围（弧度）、步长、极性
         model.CreateNccModel(tmpl, htLevels, m_params.angleStartDeg() * kPi / 180.0, m_params.angleExtentDeg() * kPi / 180.0,
                              htStep, HalconCpp::HString(m_params.metric().toUtf8().constData()));
+        // 20261109 ZJH R1：转了的框把模型原点钉在**框中心**（同轮廓匹配：旋转框离散成像素后重心与框中心差零点几像素，现场看见的是框）。
+        // set_ncc_model_origin 的原点相对训练域重心给（HALCON 文档），写进 .ncm、读回照旧；find_ncc_model 报的就是框中心的位姿。
+        // 没转的框不碰原点（老口径：原点 = 训练域重心，逐位不变）
+        if (r.rotated()) model.SetNccModelOrigin(r.dRow - dCogRow, r.dCol - dCogCol);
         m_model = model;             // 20261031 ZJH 建模成功才换上新模型
-        // 20261029 ZJH 参考点（发 base 用）= 训练域重心，见上
-        m_dRefRow = dCogRow; m_dRefCol = dCogCol;                              // 20261029 ZJH 模型原点 = 训练域重心
+        // 20261029 ZJH 参考点（发 base 用）= 训练域重心，见上（20261109 ZJH R1：转了的框 = 框中心，与上面下发的原点同一点）
+        m_dRefRow = r.rotated() ? r.dRow : dCogRow; m_dRefCol = r.rotated() ? r.dCol : dCogCol;   // 20261029 ZJH 模型原点 = 训练域重心
         // 20261029 ZJH 框的端点中点另存一份：写进 .model.json 的 refRow/refCol（模板窗格按「中点 ± 半宽半高」画模型框，语义不变）
-        m_dRoiMidRow = (r.dR1 + r.dR2) * 0.5; m_dRoiMidCol = (r.dC1 + r.dC2) * 0.5;   // 20261029 ZJH 框中点
-        m_dRefLen1 = (r.dC2 - r.dC1) * 0.5; m_dRefLen2 = (r.dR2 - r.dR1) * 0.5;       // 20261031 ZJH 模型框半宽、半高，画叠加框用
+        m_dRoiMidRow = r.rotated() ? r.dRow : (r.dR1 + r.dR2) * 0.5; m_dRoiMidCol = r.rotated() ? r.dCol : (r.dC1 + r.dC2) * 0.5;   // 20261029 ZJH 框中点（20261109 ZJH R1：转框取五键原样）
+        // 20261031 ZJH 模型框半宽、半高，画叠加框用（20261109 ZJH R1：转框取五键原样 len1 / len2）
+        m_dRefLen1 = r.rotated() ? r.dLen1 : (r.dC2 - r.dC1) * 0.5; m_dRefLen2 = r.rotated() ? r.dLen2 : (r.dR2 - r.dR1) * 0.5;
+        m_dRefPhi = r.rotated() ? r.dPhi : 0.0;   // 20261109 ZJH R1：框的转角（叠加框 = 找到的角 + 它）
         m_bHasModel = true;  // 20261031 ZJH 有模型了
         m_strNoModelReason.clear();  // 20261031 ZJH 清掉没有模型的原因
     } catch (HalconCpp::HException& e) {  // 20261031 ZJH 建模抛了异常
@@ -124,7 +131,10 @@ bool NccMatchTool::saveAssets(QString* pErr) const {
     // 20261031 ZJH 模型框半宽、半高
     o.insert(QStringLiteral("refLen1"), m_dRefLen1); o.insert(QStringLiteral("refLen2"), m_dRefLen2);
     // 20261029 ZJH 全仓审核 A5 第 6 条：新键 = 模型原点（训练域重心），装载时有它就用它发 base
+    // 20261109 ZJH R1：转框时这里是框中心（.ncm 里的原点已钉在框中心，两边同一点）；键名不改，读侧口径「参考点」不变
     o.insert(QStringLiteral("cogRow"), m_dRefRow); o.insert(QStringLiteral("cogCol"), m_dRefCol);   // 20261029 ZJH 训练域重心
+    // 20261109 ZJH R1：转框才写转角（没转不写：老摘要逐字不变）；模板窗格按「refRow/Col ± refLen」再转 refPhi 画框
+    if (m_dRefPhi != 0.0) o.insert(QStringLiteral("refPhi"), m_dRefPhi);
     o.insert(QStringLiteral("refImage"), m_params.refImage());  // 20261031 ZJH 参考图路径，随模型一起存
     QFile f(strTmpJson);  // 20261031 ZJH 临时元数据文件
     // 20261031 ZJH 打不开或写失败
@@ -174,6 +184,7 @@ bool NccMatchTool::loadAssets(QString* pErr) {
     m_dRoiMidRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRoiMidCol = o.value(QStringLiteral("refCol")).toDouble();   // 20261029 ZJH 框中点（新老格式都有）
     // 20261031 ZJH 模型框半宽、半高
     m_dRefLen1 = o.value(QStringLiteral("refLen1")).toDouble(); m_dRefLen2 = o.value(QStringLiteral("refLen2")).toDouble();
+    m_dRefPhi = o.value(QStringLiteral("refPhi")).toDouble(0.0);   // 20261109 ZJH R1：框的转角（老摘要没有 = 轴向框）
     // 20261029 ZJH 全仓审核 A5 第 6 条：参考点优先取训练域重心 cogRow/cogCol（20261029 起训的模型才有）。
     // **兼容**：老 .model.json 没有这两个键时照旧用框的端点中点——那批模型现场已按中点示教过下游 ROI，
     // 升级后若改用重心，整份配方的 ROI 会静默整体平移零点几像素；重训一次就自动换成重心口径
@@ -334,7 +345,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
             angles << htAngle[i].D() * 180.0 / kPi; scores << htScore[i].D();                                 // 20261029 ZJH 角度与分数照旧
             // 叠加：模型框按找到的位姿画。20261029 ZJH 框心放在参考点的实际像素位置（与发布的 row/col 一致）
             const double dR = vecPx[static_cast<qsizetype>(i)].dRow, dC = vecPx[static_cast<qsizetype>(i)].dCol, dA = htAngle[i].D();   // 20261029 ZJH 框心与转角
-            abi::OverlayItem it = rectOverlay(dR, dC, dA, m_dRefLen1, m_dRefLen2);  // 20261031 ZJH 模型框按实例位置与转角画
+            abi::OverlayItem it = rectOverlay(dR, dC, dA + m_dRefPhi, m_dRefLen1, m_dRefLen2);  // 20261031 ZJH 模型框按实例位置与转角画（20261109 ZJH R1：框自己的转角叠上去）
             it.color = abi::OverlayColor::Ok;  // 20261031 ZJH 先按合格着色，下面再按判定改
             ov.push_back(it);                  // 20261031 ZJH 加进叠加
         }
@@ -498,7 +509,7 @@ abi::ToolStatus NccMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTabl
     QVector<abi::OverlayItem> ov;
     for (Hlong i = 0; i < nCount; ++i) {  // 20261031 ZJH 每个实例画模型框
         // 20261029 ZJH P3a：框心放在实际像素位置（与发布的 row/col 一致）
-        abi::OverlayItem it = rectOverlay(vecPx[static_cast<qsizetype>(i)].dRow, vecPx[static_cast<qsizetype>(i)].dCol, htAngle[i].D(), m_dRefLen1, m_dRefLen2);   // 20261029 ZJH 模型框
+        abi::OverlayItem it = rectOverlay(vecPx[static_cast<qsizetype>(i)].dRow, vecPx[static_cast<qsizetype>(i)].dCol, htAngle[i].D() + m_dRefPhi, m_dRefLen1, m_dRefLen2);   // 20261029 ZJH 模型框（20261109 ZJH R1：叠上框自己的转角）
         // 20261031 ZJH 按这一实例的分数着色
         it.color = abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
         ov.push_back(it);  // 20261031 ZJH 加进叠加

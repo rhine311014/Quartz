@@ -120,7 +120,7 @@ struct PrecisionParams {
     QString strFeatureNode;                        // 20261012 ZJH 2（检测工位）：取坐标的特征节点
     QString strFieldX = QStringLiteral("x");       // 20261012 ZJH 2（检测工位）：x 字段
     QString strFieldY = QStringLiteral("y");       // 20261012 ZJH 2（检测工位）：y 字段
-    QString strPlateDescr;                         // 20261012 ZJH 5：板描述文件（空 = 按标定记下的文件名去 ${HALCONROOT}/calib 找）
+    QString strPlateDescr;                         // 20261012 ZJH 5：板描述文件（空 = 按标定记下的文件名找：内置的 22 个走 ${APPDIR}/calib，20261108 ZJH T3）
     double dSettleAwayMm = 1.0;                    // 20261012 ZJH 4：先沿 X 走开多远再回来（mm），回来那一下就是「到位即拍」
     int nSettleMs = 500;                           // 20261012 ZJH 4：到位即拍之后等多久再拍第二张（ms）
     double dTurnDeg = 3.0;                         // 20261012 ZJH 7：转角（度，钳到 0.1–10）
@@ -132,6 +132,7 @@ struct PrecisionParams {
 };
 
 // 20261012 ZJH 板描述文件的缺省猜法：标定只记了文件名，按 ${HALCONROOT}/calib/<文件名> 找。
+// 20261108 ZJH T3：文件名是内置那 22 个之一时交回内置的 ${APPDIR}/calib/<文件名>（软件自带，现场不必装 HALCON 安装目录）
 // 记的不是 .descr / .cpd（编码棋盘格记的是一句描述）返回空
 QString guessPlateDescr(const vision::CalibPlateData& plate);
 

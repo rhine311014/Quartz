@@ -43,6 +43,8 @@ vision::RecordPublisher SignalBridge::publisher() {
         v.bMissed = rec.bMissed;         // 20261021 ZJH HC13-P3：漏检记录
         v.nMissedKind = rec.nMissedKind;  // 20261021 ZJH 漏检原因
         v.nPartNo = rec.nPartNo;         // 20261021 ZJH 件号（无帧记录也有）
+        v.nWallMs = rec.nWallMs;         // 20261109 ZJH CPK 统计 P2：墙钟（库里 ts_ms 同一个数：页签认件去重）
+        v.mapVals = rec.mapVals;         // 20261109 ZJH CPK 统计 P2：随件落盘的数（隐式共享，拷贝便宜）
         // 20260904 ZJH 终审 I4：在途上限。先占位再决定带不带帧——fetch_add 的返回值是**占位前**的值，
         // 所以「占位后的在途数」= 它 + 1；超过 kMaxInFlight 就不把 pFrame 挂上去，这一条只带计数与显示包。
         // bHasFrame 照留 true：它说的是「这一轮本来有帧」（节流器据此区分超时记录），不是「这条视图带着像素」。

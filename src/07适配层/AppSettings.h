@@ -64,6 +64,10 @@ public:
     static void setTrainSharedRoot(const QString& strDir);                        // 20261031 ZJH 写训练机共享目录
     static QString trainWhere();  // 20261031 ZJH 读训练在哪：local 或 shared
     static void setTrainWhere(const QString& strWhere);    // 20261031 ZJH 写训练在哪
+    // 20261109 ZJH CPK 统计 P3（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5「班次」）：班次表（stats/shifts，JSON 字符串，缺省空 = 没设过）。
+    // 机台级（这台机器上产线怎么排班），不进方案 / 配方；本对只管存取原值，解析、校验与缺省两班在 CpkShifts（cpkShiftsFromJson）。每次用都现读，改了就生效
+    static QString shiftsJson();
+    static void setShiftsJson(const QString& strJson);   // 20261109 ZJH 写班次表（调用方先校验过）
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 测试用，同 Theme::setSettingsScope
 private:
     static QString s_strOrg, s_strApp;                     // 20261031 ZJH 当前的组织名与应用名，缺省都是 Quartz

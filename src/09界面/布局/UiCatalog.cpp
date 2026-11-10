@@ -242,6 +242,8 @@ QVector<UiKindSpec> buildKinds() {
     vec << builtin(PanelId::kTplStatus, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "模板状态"), QSize(300, 200), QSize(160, 100), false, true);   // 20261019 ZJH 模板状态
     // 20261022 ZJH 界面 P1-b：右栏页签——把模板状态 / 历史 / 报警里**这个视图没单独摆**的几块收成页签（单独摆了的不进页签）
     vec << builtin(PanelId::kSideTabs,  QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "右栏页签"), QSize(300, 200), QSize(200, 120), false, true);
+    // 20261109 ZJH CPK 统计 P1：过程能力表（出厂不单独摆、进右栏页签最后一页；现场要就从控件库单独摆出来）
+    vec << builtin(PanelId::kCpk,       QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "CPK"),      QSize(400, 300), QSize(240, 120), false, true);
 
     // ---- 数据可视化 ----
     // 20261019 ZJH 数值：一个检查项的当前值放大显示（旧「数值」，同键同属性）

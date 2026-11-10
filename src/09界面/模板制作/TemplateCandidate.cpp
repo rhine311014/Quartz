@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2c-T5：模板候选。命名规则与「从不覆盖」见 TemplateCandidate.h
 #include "TemplateCandidate.h"
 
+#include "ModelBox.h"         // 20261109 ZJH R1：模型框两种存法（定位点偏移按转没转换基准）
 #include "PathExpand.h"       // abi::expandEnv
 #include "TemplateAccess.h"   // templateItemModelKeys（多模板那一份的键）
 
@@ -78,13 +79,14 @@ QString candidateTag(int nVersion, const QDateTime& now) {
 // 20261031 ZJH 单模板原点：点相对训练域（模型框减掩模）重心的偏移
 bool originOffset(const QVariantMap& roi, const HalconCpp::HRegion* pMask, double dRow, double dCol, double* pRowOff, double* pColOff) {
     try {  // 20261031 ZJH 生成区域可能抛 HALCON 异常
-        HalconCpp::HRegion domain;  // 20261031 ZJH 训练域
-        // 20261031 ZJH 先按模型框的左上与右下角生成矩形
-        domain.GenRectangle1(roi.value(QStringLiteral("r1")).toDouble(), roi.value(QStringLiteral("c1")).toDouble(), roi.value(QStringLiteral("r2")).toDouble(),
-                             roi.value(QStringLiteral("c2")).toDouble());
+        const abi::ModelBox box = abi::modelBoxOf(roi);   // 20261109 ZJH R1：模型框两种存法都认（老四键 = 转角 0，四个数原样）
+        // 20261031 ZJH 先按模型框的左上与右下角生成矩形（20261109 ZJH R1：转框 gen_rectangle2，没转的四角原样 gen_rectangle1——同 ShapeMatchTool::train）
+        HalconCpp::HRegion domain = abi::modelBoxRegion(box);
         if (pMask && pMask->IsInitialized()) domain = domain.Difference(*pMask);   // 20261011 ZJH 训练域 = 模型框 − 掩模（与 ShapeMatchTool::train 同口径）
         double dCr = 0.0, dCc = 0.0;  // 20261031 ZJH 训练域重心的行、列
         if (domain.AreaCenter(&dCr, &dCc) <= 0) return false;   // 20261011 ZJH 全挡掉了：没有重心
+        // 20261109 ZJH R1：转了的框——算子把原点偏移的基准钉在框中心（不看掩模，ShapeMatchTool::train 的 dCentRow），偏移相对它算
+        if (box.rotated()) { dCr = box.dRow; dCc = box.dCol; }
         if (pRowOff) *pRowOff = dRow - dCr;                     // 20261031 ZJH 行偏移 = 点行 − 重心行
         if (pColOff) *pColOff = dCol - dCc;                     // 20261031 ZJH 列偏移 = 点列 − 重心列
         return true;  // 20261031 ZJH 算成了
@@ -184,7 +186,7 @@ bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVarian
             // 20261031 ZJH 按候选的模型框与掩模算偏移，算不出来就失败
             if (!originOffset(model.value(strRoiKey).toMap(), bHasMaskNow ? &hoMaskNow : nullptr, draft.dOriginRow, draft.dOriginCol, &dRo, &dCo)) {
                 // 20261031 ZJH 报原点算不出来
-                return fail(QCoreApplication::translate("quartz::ui::TemplateCandidate", "原点算不出来：模型框减掉掩模之后什么都不剩"));
+                return fail(QCoreApplication::translate("quartz::ui::TemplateCandidate", "定位点算不出来：模型框减掉掩模之后什么都不剩"));
             }
             model.insert(QStringLiteral("originRow"), dRo);  // 20261031 ZJH 行偏移进建模键
             model.insert(QStringLiteral("originCol"), dCo);  // 20261031 ZJH 列偏移进建模键

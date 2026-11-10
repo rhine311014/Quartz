@@ -85,6 +85,14 @@ void AssemblyAssembler::setDataRoot(const QString& strRecipesDir) {
     m_strRoot = strRecipesDir;   // 20261010 ZJH 配方根
 }
 
+// 20261106 ZJH 现场简化 P4 标定前核 Mark 的判法（见头文件）：记下，已建的中枢也换上
+void AssemblyAssembler::setMarkTrainedFn(assembly::AsmTriggerHub::MarkTrainedFn fn) {
+    m_fnMarkTrained = std::move(fn);   // 20261106 ZJH 之后 build 的中枢用它
+    for (const std::unique_ptr<Slot>& pSlot : m_vecSlots) {   // 20261106 ZJH 在用的接线
+        if (pSlot && pSlot->pHub) pSlot->pHub->setMarkTrainedFn(m_fnMarkTrained);   // 20261106 ZJH 换上
+    }
+}
+
 // 20261031 ZJH 工位的数据目录，工位名先换掉非法字符
 QString AssemblyAssembler::dataDirOf(const QString& strStation) const {
     // 20261010 ZJH recipes/assembly/<工位>；20261011 ZJH Q2a-T6（Q1 M11）工位名先过滤 Windows 非法字符（换全角）
@@ -256,6 +264,19 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
                 // 20261031 ZJH 点名不合格的位置工位
                 return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "位置工位「%1」要软触发、从相机或图片取图").arg(p.strStation));
             }
+        }
+        // 20261109 ZJH CPK 统计 P3（设计「P3 定」origin）：对位工位的行按拍照位置用的相机定落盘来源——补登给出口（装配器按节拍来源先登成了文件来源，
+        // 关了「模拟 / 回放也落盘」时对位行一行不写）：相机来源的位置工位消费的相机（去重；图片 / 文件夹来源的位置不算），一台都没有才照旧按文件来源
+        {
+            QStringList lstPosCams;   // 20261109 ZJH 拍照位置用的相机
+            for (const assembly::AsmPosition& p : pSlot->def.vecPositions) {   // 20261109 ZJH 逐个拍照位置
+                const vision::StationRunner* pPos = sa.runner(p.strStation);    // 20261109 ZJH 它的位置工位（上面核过在）
+                if (!pPos || vision::frameSourceOf(pPos->def()).kind != vision::FrameSourceKind::Camera) continue;   // 20261109 ZJH 图片来源：不算相机
+                for (const QString& strCam : pPos->def().lstCameras) {
+                    if (!lstPosCams.contains(strCam)) lstPosCams << strCam;   // 20261109 ZJH 去重（目标 / 对象共用一台相机）
+                }
+            }
+            sa.notePersistStation(st.strName, lstPosCams.isEmpty(), lstPosCams);   // 20261109 ZJH 补登（覆盖 build() 里的文件来源）
         }
         // 20261014 ZJH Q10c-T3 ②b 采集序列（裁定 Q10c-R5）：拍照阶段引用的序列要在方案里且可用（同 MERLIC「引用了有问题的序列，准备配方失败」）；
         // 硬触发同步下不许用已在 validate 里拒（R7）。几个装配工位引用同一条只取一次模板。
@@ -476,6 +497,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             // 20261011 ZJH Q4-T5 实轴 3 / 4 根（四轴 UVW 第 4 根走扩展字）；物理平台包平台换算
             // 20261014 ZJH Q11a-T1 记住构型；Q11a-T2 轮询周期按方案（原来写死 10 ms）
             auto pPlc = std::make_shared<assembly::AsmPlcMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.nBase, pSlot->def.motion.nPollMs, nStageAxes, stage.eKind);
+            pPlc->setIntExp(pSlot->def.plc.nIntExp);   // 20261106 ZJH 现场简化 P4：整数倍率按方案（PLC 通用映射同一个口径）
             std::shared_ptr<assembly::IAsmMotion> pMotion = assembly::asmMotionOf(pPlc, stage, &strErr);   // 20261014 ZJH Q11a-T1 唯一装配口
             // 20261014 ZJH 接不成：点名工位
             if (!pMotion) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的运动输出：%2").arg(st.strName, strErr));
@@ -486,6 +508,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         // 20261010 ZJH ⑤ 触发中枢与 PLC 命令字
         pSlot->pRunPort = std::make_unique<assembly::AsmRunnerPort>(pRunner);
         pSlot->pHub = std::make_unique<assembly::AsmTriggerHub>(pSlot->pRt, pSlot->pRunPort.get());  // 20261031 ZJH 中枢用运行时与运行口
+        pSlot->pHub->setMarkTrainedFn(m_fnMarkTrained);   // 20261106 ZJH 现场简化 P4：PLC 发标定前核标定来源 Mark（没接 = 不核）
         if (pSlot->def.plc.bEnabled) {              // 20261031 ZJH 开了 PLC 命令字才接
             comm::ICommChannel* pCh = sa.commPool().channel(pSlot->def.plc.strChannel);              // 20261031 ZJH 按名取命令字通道
             // 20261031 ZJH 通道不在方案里：点名
@@ -506,6 +529,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             pSlot->pPlcIo->bind(pCh);  // 20261031 ZJH 绑到这一次装配的通道
             // 20261011 ZJH Q4-T5 四轴 UVW：回复多写第 4 根（B+50..51）
             pSlot->pPoller = std::make_unique<assembly::AsmPlcPoller>(pSlot->pHub.get(), pSlot->pPlcIo.get(), pSlot->def.plc.nBase, pSlot->def.plc.nPollMs, nStageAxes);
+            pSlot->pPoller->setIntExp(pSlot->def.plc.nIntExp);   // 20261106 ZJH 现场简化 P4：整数倍率按方案
         }
         // 20261012 ZJH Q9a-T4 机器人请求：文本通道 → 一行一问一答 → 监听器（照 PLC 轮询器：start 起、拆工位先 quiesce 再 stop）。
         // 与机械手运动输出同一条通道由定义校验拒（裁定 Q9a-R5）
@@ -553,6 +577,9 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         pRunner->setNodeStartFn([pRt](quint64 nSeq, const QString& strNode) { pRt->noteNodeStart(nSeq, strNode); });
         // 20261031 ZJH 一轮跑完由运行时成条
         pRunner->setRunDoneFn([pRt](const vision::RunRecord& rec) { pRt->finishRun(rec); });
+        // 20261109 ZJH CPK 统计 P2：对位结果每件随件落盘（产品偏差 / 复检偏差 / 贴合残差，进记录库 runs.vals）——
+        // 工位线程跑完一轮、回复与发布之前从结果表抄，同一件的记录带着自己的对位数进落盘出口，不另开跨线程的共享状态
+        pRunner->setFixedRecordValues(assembly::asmRecordValueSpecs());
         vecNew.push_back(std::move(pSlot));  // 20261031 ZJH 收进这一代
     }
     // 20261012 ZJH Q9a 评审 A-I2：文本通道一条只给一个用处——跨装配工位也核（一问一答发前丢旧、对端主动来的行要被取走，共用就互相抢）

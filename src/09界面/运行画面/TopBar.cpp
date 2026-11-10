@@ -385,6 +385,12 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);  // 20261031 ZJH 点了报「系统设置」
     m_pBtnSettings->setObjectName(QStringLiteral("tbSettings"));  // 20261028 ZJH 对象名（用例按它找）
     makeIconOnly(m_pBtnSettings, icons::kSettings, tr("系统设置"));   // 20261028 ZJH P3-c：只留图标（提示里写全）
+    // 20261109 ZJH CPK 统计 P3：「统计」入口（同「系统设置」：两态都能开、盖住面板区的一页；只留图标，提示里写全）
+    m_pBtnStats = new QPushButton(tr("统计"), this);
+    m_pBtnStats->setObjectName(QStringLiteral("tbStats"));                     // 20261109 ZJH 用例按名字找
+    m_pBtnStats->setToolTip(tr("统计：按时间段 / 班次 / 配方看 CPK（直方图、单值 / 移动极差图），填统计项的规格限"));   // 20261109 ZJH 悬停说明
+    connect(m_pBtnStats, &QPushButton::clicked, this, &TopBar::statsClicked);  // 20261109 ZJH 点了报「统计」
+    makeIconOnly(m_pBtnStats, icons::kChart, tr("统计"));                       // 20261109 ZJH 只留图标（名字进提示与无障碍名）
     m_pBtnTheme = new QPushButton(this);          // 20261031 ZJH 主题按钮（只留图标，见主题图标刷新）
     m_pBtnTheme->setObjectName(QStringLiteral("tbTheme"));        // 20261028 ZJH 对象名（用例按它找）
     m_pBtnTheme->setToolTip(tr("切换深色 / 浅色主题"));   // 20261028 ZJH P3-c：原来只有 ☾ / ☀ 字形、没有提示（图标在 refreshThemeGlyph 里按当前主题换）
@@ -420,6 +426,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     for (QPushButton* pB : {m_pBtnUiEdit, m_pBtnDevice}) connect(pB, &QPushButton::clicked, this, [this] { refreshPageChecks(); });   // 20261028 ZJH 点了以后按 RunWindow 报回的当前页重拨按下态
     syncSegments();   // 20261028 ZJH 按露面的按钮排首 / 中 / 尾
     pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);    // 20261028 ZJH 竖线：页面入口与用户系统组分开
+    pLayout->addWidget(m_pBtnStats, 0, Qt::AlignVCenter);                  // 20261109 ZJH CPK 统计 P3：「统计」（两态都露，排在用户 chip 前）
     pLayout->addWidget(m_pUserChip, 0, Qt::AlignVCenter);                  // 20261028 ZJH 当前用户 chip
     for (QPushButton* pB : {m_pBtnLogin, m_pBtnSettings, m_pBtnTheme, m_pBtnExit}) pLayout->addWidget(pB, 0, Qt::AlignVCenter);                    // 20261028 ZJH 登录 / 系统设置 / 主题 / 退出四颗只留图标的按钮
 
