@@ -2,6 +2,12 @@
 
 ## [2026-11-10]
 
+### 13:32 - 界面页贴边、等距与一键整理
+- **修改文件**: `src/09界面/布局/UiGeometry.h/.cpp`、`UiDesignCanvas.h/.cpp`、`UiEditSession.h/.cpp`、`UiDesignerPage.h/.cpp`、`UiDoc.cpp`、`src/tests/TestUiGeometry.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-10-quartz-ui-designer-snap-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 11-10「界面没有对齐，纯拖动不方便」。S1 拖体 / 拖手柄 / 从控件库拖进来时，边靠近别的控件或工作区边（8 设计像素，缩小显示时不少于 6 屏幕像素）自动贴上并画参考线，挨着的留 4 px 标准缝，贴边优先于网格，按住 Alt 不贴；S2 对齐菜单补等宽 / 等高 / 横向等距 / 纵向等距；S3 工具条「整理」一键贴边、拉齐、收缝（只挪边、一步撤销、幂等）。变异 29 处 28 红、1 处等价
+- **关联功能**: 界面设计页
+
 ### 11:20 - 界面页打开落在本角色画面
 - **修改文件**: `src/09界面/布局/UiDesignerPage.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

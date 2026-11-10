@@ -288,6 +288,16 @@ protected:
             p.setPen(QPen(t.colorAccent, 2.0, Qt::DashLine));   // 20261019 ZJH 粗虚线
             p.drawRect(m_pCanvas->m_rcDrop.adjusted(0, 0, -1, -1));   // 20261019 ZJH 描落点
         }
+        if (!m_pCanvas->m_vecGuides.isEmpty()) {   // 20261110 ZJH S1：贴边参考线（贴到哪条线就画哪条，贯穿被挪的那块与被参照的那块）
+            p.setPen(QPen(t.colorAccent, 1.0, Qt::SolidLine));   // 20261110 ZJH 细实线、强调色
+            for (const UiSnapGuide& g : m_pCanvas->m_vecGuides) {   // 20261110 ZJH 每条线
+                // 20261110 ZJH 两个端点（设计坐标）：竖线 x 不变、y 从 nFrom 到 nTo；横线反过来
+                const QPoint ptA = g.bVertical ? QPoint(g.nPos, g.nFrom) : QPoint(g.nFrom, g.nPos);   // 20261110 ZJH 起点
+                const QPoint ptB = g.bVertical ? QPoint(g.nPos, g.nTo) : QPoint(g.nTo, g.nPos);       // 20261110 ZJH 终点
+                // 20261110 ZJH 换成本部件像素（借 toScreen 按边映射：与预览的边落在同一个像素上）
+                p.drawLine(m_pCanvas->toScreen(QRect(ptA, QSize(1, 1))).topLeft(), m_pCanvas->toScreen(QRect(ptB, QSize(1, 1))).topLeft());
+            }
+        }
     }
 
 private:
@@ -322,6 +332,7 @@ void UiDesignCanvas::setSession(UiEditSession* pSession) {
         m_eDrag = Drag::None;   // 20261019 ZJH 不在拖
         m_rcBand = QRect();   // 20261019 ZJH 没有拉框
         m_rcDrop = QRect();   // 20261019 ZJH 没有落点预示
+        m_vecGuides.clear();   // 20261110 ZJH S1：参考线作废
         update();   // 20261019 ZJH 重画（只剩底色）
         return;   // 20261019 ZJH 放手完了
     }
@@ -470,6 +481,36 @@ int UiDesignCanvas::gridForDrag() const {
     if (!m_pSession) return 0;   // 20261019 ZJH 没会话：不吸
     const UiGrid& g = m_pSession->doc().grid;   // 20261019 ZJH 网格设置
     return g.bSnap ? g.nSize : 0;   // 20261019 ZJH 吸附关着：按像素
+}
+
+// 20261110 ZJH S1：这一下拖动的贴边阈值（见头文件）
+int UiDesignCanvas::snapThresholdFor(Qt::KeyboardModifiers eMods) const {
+    // 20261110 ZJH 按住 Alt：临时不贴边（Alt 在工作区里没有别的用处——Ctrl 是加减选、Shift 是方向键挪一格）
+    if (eMods & Qt::AltModifier) return 0;
+    return uiSnapThreshold(m_dScale);   // 20261110 ZJH 8 设计像素，缩小显示时不少于 6 屏幕像素
+}
+
+// 20261110 ZJH S1：贴边的参照物（见头文件）
+QVector<QRect> UiDesignCanvas::otherRects(const QStringList& lstMoving) const {
+    QVector<QRect> vecOthers;   // 20261110 ZJH 没在挪的控件的矩形
+    if (!m_pSession) return vecOthers;   // 20261110 ZJH 没会话：空
+    for (const UiWidget& w : m_pSession->currentView().vecWidgets) {   // 20261110 ZJH 当前视图的每个控件
+        if (!lstMoving.contains(w.strId)) vecOthers << w.rc;   // 20261110 ZJH 正在挪的那一群自己不当参照物
+    }
+    return vecOthers;   // 20261110 ZJH 交回
+}
+
+// 20261110 ZJH S1：从控件库拖进来落下后的设计矩形（见头文件）
+QRect UiDesignCanvas::dropRectFor(const QString& strKind, const QPoint& ptScreen, Qt::KeyboardModifiers eMods) {
+    m_vecGuides.clear();   // 20261110 ZJH 先清：没贴上就没有线
+    if (!m_pSession) return QRect();   // 20261110 ZJH 没会话：空
+    const UiKindSpec* pSpec = uiKindSpec(strKind);   // 20261110 ZJH 种类规格
+    const UiView& v = m_pSession->currentView();   // 20261110 ZJH 当前视图
+    // 20261110 ZJH 左上角落在鼠标处、缺省尺寸；先夹成不比工作区大（uiMoveGroup 只挪不缩）
+    const QRect rcRaw = uiClampInto(QRect(toDesign(ptScreen), pSpec ? pSpec->szDefault : QSize(100, 100)), v.sz);
+    // 20261110 ZJH 当成「一块控件原地挪 0」：贴边优先，没贴上的方向照吸网格（与拖体移动同一个函数、同一套先后）
+    const QVector<QRect> vecOut = uiMoveGroupSnapped({rcRaw}, 0, QPoint(0, 0), v.sz, gridForDrag(), otherRects({}), snapThresholdFor(eMods), kUiPanelGap, &m_vecGuides);
+    return uiClampInto(vecOut.value(0, rcRaw), v.sz);   // 20261110 ZJH 再夹一次（吸网格可能把边推出去；取不到时退回没吸的）
 }
 
 // 20261019 ZJH 改成了发 changed、没改成说原因（见头文件）
@@ -622,6 +663,7 @@ void UiDesignCanvas::mousePressEvent(QMouseEvent* pEvent) {
     m_mapLive.clear();   // 20261019 ZJH 拖动中的位置清掉
     m_mapStart.clear();   // 20261019 ZJH 起点清掉
     m_strPressHit.clear();   // 20261019 ZJH 按下命中的清掉
+    m_vecGuides.clear();   // 20261110 ZJH S1：上一次的参考线（不该还有）清掉
     const bool bCtrl = pEvent->modifiers() & Qt::ControlModifier;   // 20261019 ZJH 按着 Ctrl 没有
     const UiView& v = m_pSession->currentView();   // 20261019 ZJH 当前视图
     if (!bCtrl && m_pSession->selection().size() == 1) {   // 20261019 ZJH 单选时先看是不是抓在手柄上（改大小）
@@ -700,7 +742,10 @@ void UiDesignCanvas::mouseMoveEvent(QMouseEvent* pEvent) {
         const UiWidget* w = v.find(strId);   // 20261019 ZJH 它的控件
         const UiKindSpec* pSpec = w ? uiKindSpec(w->strKind) : nullptr;   // 20261019 ZJH 种类规格
         const QSize szMin = pSpec ? pSpec->szMin : QSize(1, 1);   // 20261019 ZJH 最小尺寸
-        applyLiveRects({{strId, uiResizeRect(m_mapStart.value(strId), m_eHandle, ptD, szMin, v.sz, gridForDrag())}});   // 20261019 ZJH 只动预览
+        // 20261110 ZJH S1：手柄管的边靠近别的控件的边 / 工作区四边时贴上去（优先于网格；按住 Alt 不贴），贴到的线记进 m_vecGuides 由选择层画
+        const QRect rcLive = uiResizeRectSnapped(m_mapStart.value(strId), m_eHandle, ptD, szMin, v.sz, gridForDrag(), otherRects({strId}),
+                                                 snapThresholdFor(pEvent->modifiers()), kUiPanelGap, &m_vecGuides);
+        applyLiveRects({{strId, rcLive}});   // 20261019 ZJH 只动预览
         return;   // 20261019 ZJH 等下一次移动 / 松手
     }
     if (m_eDrag == Drag::Move && !m_mapStart.isEmpty()) {   // 20261019 ZJH 整群挪：抓的那个吸网格，其余跟着（uiMoveGroup）
@@ -713,7 +758,9 @@ void UiDesignCanvas::mouseMoveEvent(QMouseEvent* pEvent) {
             vecStart << m_mapStart.value(strId);   // 20261019 ZJH 记起点
         }
         const int nGrab = std::max(0, static_cast<int>(lstIds.indexOf(strGrab)));   // 20261019 ZJH 抓的那个排第几（找不到当第一个）
-        const QVector<QRect> vecOut = uiMoveGroup(vecStart, nGrab, ptD, v.sz, gridForDrag());   // 20261019 ZJH 整群挪：抓的那个吸网格，其余跟着
+        // 20261110 ZJH S1：抓着的那个的边 / 整群外接框的边靠近别的控件的边 / 工作区四边时贴上去（优先于网格；按住 Alt 不贴；群内控件不当参照物）
+        const QVector<QRect> vecOut = uiMoveGroupSnapped(vecStart, nGrab, ptD, v.sz, gridForDrag(), otherRects(lstIds),
+                                                         snapThresholdFor(pEvent->modifiers()), kUiPanelGap, &m_vecGuides);   // 20261019 ZJH 整群挪：抓的那个吸网格，其余跟着
         QHash<QString, QRect> mapLive;   // 20261019 ZJH 拖动中的位置
         for (int i = 0; i < lstIds.size(); ++i) mapLive.insert(lstIds.at(i), vecOut.at(i));   // 20261019 ZJH 按编号收
         applyLiveRects(mapLive);   // 20261019 ZJH 只动预览
@@ -758,6 +805,7 @@ void UiDesignCanvas::mouseReleaseEvent(QMouseEvent* pEvent) {
     m_mapStart.clear();   // 20261019 ZJH 起点清掉
     m_strPressHit.clear();   // 20261019 ZJH 按下命中的清掉
     m_bDragStarted = false;   // 20261019 ZJH 不在拖了
+    m_vecGuides.clear();   // 20261110 ZJH S1：松手，参考线消失
     m_pLayer->update();   // 20261019 ZJH 重画选择层
 }
 
@@ -846,11 +894,8 @@ void UiDesignCanvas::dragMoveEvent(QDragMoveEvent* pEvent) {
     if (!m_pSession || !pEvent->mimeData()->hasFormat(QLatin1String(kUiKindMime))) return;   // 20261019 ZJH 没会话 / 不是控件库来的：不收
     pEvent->acceptProposedAction();   // 20261019 ZJH 接受
     const QString strKind = QString::fromUtf8(pEvent->mimeData()->data(QLatin1String(kUiKindMime)));   // 20261019 ZJH 种类键
-    const UiKindSpec* pSpec = uiKindSpec(strKind);   // 20261019 ZJH 种类规格
-    QPoint ptD = toDesign(pEvent->position().toPoint());   // 20261019 ZJH 落点（左上角）
-    const int nGrid = gridForDrag();   // 20261019 ZJH 吸附开着就吸
-    if (nGrid > 1) ptD = QPoint(uiSnap(ptD.x(), nGrid), uiSnap(ptD.y(), nGrid));   // 20261019 ZJH 左上角吸网格
-    const QRect rcD = uiClampInto(QRect(ptD, pSpec ? pSpec->szDefault : QSize(100, 100)), m_pSession->currentView().sz);   // 20261019 ZJH 与插入同一套：缺省尺寸、夹进工作区
+    // 20261110 ZJH S1：落点与真落下用同一份算法（dropRectFor：缺省尺寸、贴边优先于网格、夹进工作区；按住 Alt 不贴边），参考线一并更新
+    const QRect rcD = dropRectFor(strKind, pEvent->position().toPoint(), pEvent->modifiers());
     m_rcDrop = toScreen(rcD);   // 20261019 ZJH 预示落下后的样子（与插入同一套吸附与夹边）
     m_pLayer->update();   // 20261019 ZJH 重画选择层
 }
@@ -858,6 +903,7 @@ void UiDesignCanvas::dragMoveEvent(QDragMoveEvent* pEvent) {
 // 20261019 ZJH 拖出去：不再预示
 void UiDesignCanvas::dragLeaveEvent(QDragLeaveEvent*) {
     m_rcDrop = QRect();   // 20261019 ZJH 拖出去了：不再预示
+    m_vecGuides.clear();   // 20261110 ZJH S1：参考线也不画了
     m_pLayer->update();   // 20261019 ZJH 重画选择层
 }
 
@@ -868,7 +914,10 @@ void UiDesignCanvas::dropEvent(QDropEvent* pEvent) {
     if (!m_pSession || !pEvent->mimeData()->hasFormat(QLatin1String(kUiKindMime))) return;   // 20261019 ZJH 没会话 / 不是控件库来的：不收
     const QString strKind = QString::fromUtf8(pEvent->mimeData()->data(QLatin1String(kUiKindMime)));   // 20261019 ZJH 种类键
     QString strWhy;   // 20261019 ZJH 被拒原因
-    const QString strId = m_pSession->insertWidget(strKind, toDesign(pEvent->position().toPoint()), &strWhy);   // 20261019 ZJH 落在落点（吸网格、夹边）
+    // 20261110 ZJH S1：落点先由 dropRectFor 算好（贴边优先于网格），会话那头不再吸网格（bSnapGrid 假）——与预示的那一块是同一个矩形
+    const QRect rcDrop = dropRectFor(strKind, pEvent->position().toPoint(), pEvent->modifiers());
+    m_vecGuides.clear();   // 20261110 ZJH 落下了：参考线消失
+    const QString strId = m_pSession->insertWidget(strKind, rcDrop.topLeft(), &strWhy, false);   // 20261019 ZJH 落在落点（吸网格、夹边）
     pEvent->acceptProposedAction();   // 20261019 ZJH 接受
     emitEdited(!strId.isEmpty(), strWhy);   // 20261019 ZJH 插上了：通知设计页；插不了：说原因
 }

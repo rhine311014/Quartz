@@ -23,6 +23,8 @@ namespace {
 
 constexpr int kLegacyCell = 100;   // 20261019 ZJH 旧网格一格 = 100 设计像素（R11）
 constexpr int kLegacyInset = 2;    // 20261019 ZJH 相邻两块之间各缩 2 px（旧 QGridLayout 间距 4 px）
+// 20261110 ZJH S1：设计页贴边 / 整理用的标准缝（UiGeometry.h 的 kUiPanelGap）就是这里两边各缩的合计——改一个必须改另一个
+static_assert(kUiPanelGap == 2 * kLegacyInset, "kUiPanelGap must equal the legacy inset on both sides");
 static_assert(kUiDefaultViewW == kLayoutCols * kLegacyCell && kUiDefaultViewH == kLayoutRows * kLegacyCell,   // 20261019 ZJH 缺省工作区必须正好是 12 × 8 个 100 px 格
               "default view size must map the legacy 12 x 8 grid to 100 px cells");   // 20261019 ZJH 缺省工作区与旧网格对不上：编译期拦下
 

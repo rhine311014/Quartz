@@ -145,6 +145,19 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
         const UiAlign e = pr.second;   // 20261019 ZJH 这一项的对齐方式
         connect(pAlignMenu->addAction(pr.first), &QAction::triggered, this, [this, e] { align(e); });   // 20261019 ZJH 点了就对齐
     }
+    // 20261110 ZJH S2（用户 11-10「纯拖动不方便」）：再补四项——等宽 / 等高以最后选中的为准，等距两端不动。没有图标（这个菜单原来的六项也没有）
+    pAlignMenu->addSeparator();   // 20261110 ZJH 与六种对齐隔开
+    const QVector<QPair<QString, UiArrange>> vecArrange = {{tr("等宽"), UiArrange::SameWidth}, {tr("等高"), UiArrange::SameHeight},   // 20261110 ZJH 等宽 / 等高
+                                                           {tr("横向等距"), UiArrange::HSpace}, {tr("纵向等距"), UiArrange::VSpace}};   // 20261110 ZJH 横向 / 纵向等距
+    for (const auto& pr : vecArrange) {   // 20261110 ZJH 逐项加进菜单
+        const UiArrange e = pr.second;   // 20261110 ZJH 这一项的排法
+        QAction* pAct = pAlignMenu->addAction(pr.first);   // 20261110 ZJH 菜单项
+        connect(pAct, &QAction::triggered, this, [this, e] { arrange(e); });   // 20261110 ZJH 点了就排
+        const bool bSpace = (e == UiArrange::HSpace || e == UiArrange::VSpace);   // 20261110 ZJH 是不是等距
+        pAct->setToolTip(bSpace ? tr("两端的不动，中间的挪到间隔相等（至少选三个）") : tr("以最后选中的控件为准（至少选两个）"));   // 20261110 ZJH 悬停说明
+        (bSpace ? m_vecActSpace : m_vecActSameSize) << pAct;   // 20261110 ZJH 记下（syncToolbar 按选中个数开关）
+    }
+    pAlignMenu->setToolTipsVisible(true);   // 20261110 ZJH 菜单项的悬停说明要露出来
     m_pBtnAlign->setMenu(pAlignMenu);   // 20261019 ZJH 挂上菜单
     m_pBtnZ = mkBtn(tr("层次"), tr("改重叠顺序（右键菜单也有）"));   // 20261019 ZJH 层次 ▾
     m_pBtnZ->setPopupMode(QToolButton::InstantPopup);   // 20261019 ZJH 点一下就弹菜单
@@ -156,6 +169,8 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
         connect(pZMenu->addAction(pr.first), &QAction::triggered, this, [this, e] { zOrder(e); });   // 20261019 ZJH 点了就改层次
     }
     m_pBtnZ->setMenu(pZMenu);   // 20261019 ZJH 挂上菜单
+    // 20261110 ZJH S3（用户 11-10「界面没有对齐」）：一键整理——不用选中，对当前视图全部控件
+    m_pBtnTidy = mkBtn(tr("整理"), tr("一键整理当前视图：差几像素的边拉齐成一条线，相邻的小缝 / 小重叠收成 4 px，靠近工作区边的贴上去（可撤销）"));
     pBar->addWidget(vline(this));   // 20261019 ZJH 分隔
     m_pBtnFactory = mkBtn(tr("恢复出厂"), tr("把当前视图换成出厂布局（可撤销）"));   // 20261019 ZJH 恢复出厂
     pBar->addWidget(vline(this));   // 20261019 ZJH 分隔
@@ -238,6 +253,7 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnPaste, &QToolButton::clicked, this, &UiDesignerPage::paste);   // 20261019 ZJH 粘贴
     connect(m_pBtnDelete, &QToolButton::clicked, this, &UiDesignerPage::removeSelected);   // 20261019 ZJH 删除
     connect(m_pBtnFactory, &QToolButton::clicked, this, &UiDesignerPage::restoreFactory);   // 20261019 ZJH 恢复出厂
+    connect(m_pBtnTidy, &QToolButton::clicked, this, &UiDesignerPage::tidy);   // 20261110 ZJH S3：整理
     connect(m_pBtnZoom, &QToolButton::toggled, this, &UiDesignerPage::setActualSize);   // 20261019 ZJH Q14g：100% 档位
     connect(m_pCanvas, &UiDesignCanvas::zoomChanged, this, [this](bool bActual) {   // 20261019 ZJH Q14g：Ctrl+0 换了档位，按钮跟上
         const QSignalBlocker block(m_pBtnZoom);   // 20261019 ZJH 跟上不当成又点了一下
@@ -525,6 +541,26 @@ void UiDesignerPage::zOrder(UiZOrder eOp) {
     if (m_pSession && m_pSession->zOrderSelected(eOp)) onEdited();   // 20261019 ZJH 改成了：全部跟上、排存盘
 }
 
+// 20261110 ZJH S2：等宽 / 等高 / 等距（见头文件）
+void UiDesignerPage::arrange(UiArrange eArrange) {
+    commitPending();   // 20261110 ZJH 属性面板里打了没交的字先交给此刻的目标（同别的工具条动作）
+    if (m_pSession && m_pSession->arrangeSelected(eArrange)) onEdited();   // 20261110 ZJH 排成了：全部跟上、排存盘（本来就一样 / 个数不够不留空步）
+}
+
+// 20261110 ZJH S3：一键整理（见头文件）
+void UiDesignerPage::tidy() {
+    commitPending();   // 20261110 ZJH 属性面板里打了没交的字先交
+    if (!m_pSession) return;   // 20261110 ZJH 没会话：不动
+    QString strWhy;     // 20261110 ZJH 没有可整理的时的那一句
+    int nChanged = 0;   // 20261110 ZJH 挪了几个控件
+    if (m_pSession->tidyView(&strWhy, &nChanged)) {   // 20261110 ZJH 整理了
+        onEdited();   // 20261110 ZJH 全部跟上、排存盘（它会清掉上一步的说明）
+        showStatus(tr("已整理 %1 个控件的边（不满意按 Ctrl+Z 撤销）").arg(nChanged));   // 20261110 ZJH 说一声动了几个
+    } else {
+        showStatus(strWhy);   // 20261110 ZJH 已经是齐的：说一声
+    }
+}
+
 // 20261019 ZJH 显示网格开关
 void UiDesignerPage::setGridShown(bool bShow) {
     if (!m_pSession) return;   // 20261019 ZJH 没会话：不动
@@ -730,6 +766,9 @@ void UiDesignerPage::syncToolbar() {
     m_pBtnDelete->setEnabled(nSel > 0);   // 20261019 ZJH 有选中才能删
     m_pBtnPaste->setEnabled(bOpen && m_pSession->canPaste());   // 20261019 ZJH 复制过才能粘
     m_pBtnAlign->setEnabled(nSel >= 2);   // 20261019 ZJH 对齐至少两个
+    for (QAction* pAct : m_vecActSameSize) pAct->setEnabled(nSel >= 2);   // 20261110 ZJH S2：等宽 / 等高至少两个
+    for (QAction* pAct : m_vecActSpace) pAct->setEnabled(nSel >= 3);      // 20261110 ZJH S2：等距至少三个（两个没有「中间的」）
+    m_pBtnTidy->setEnabled(bOpen);   // 20261110 ZJH S3：开着就能整理（不用选中）
     m_pBtnZ->setEnabled(nSel > 0);   // 20261019 ZJH 有选中才能改层次
     m_pBtnFactory->setEnabled(bOpen);   // 20261019 ZJH 开着才能恢复出厂
     m_pBtnAddView->setEnabled(bOpen);   // 20261019 ZJH 开着才能加视图
@@ -772,7 +811,8 @@ void UiDesignerPage::refreshStatusLine() {
         if (!lstWarn.isEmpty()) lstParts << tr("提示：%1").arg(lstWarn.join(tr("；")));   // 20261019 ZJH 有提示：连起来
         strText = lstParts.join(QStringLiteral("　｜　"));   // 20261019 ZJH 几段连成一行（分隔符，i18n: skip）
     }
-    if (strText.isEmpty()) strText = tr("从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，右键改层次；改了就生效");   // 20261019 ZJH 什么都没有：说怎么用
+    // 20261110 ZJH S1：加上贴边怎么用（靠近就贴、Alt 临时不贴）
+    if (strText.isEmpty()) strText = tr("从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，靠近别的控件的边会自动贴齐（按住 Alt 不贴）；右键改层次；改了就生效");   // 20261019 ZJH 什么都没有：说怎么用
     m_pStatus->setChipText(strText);   // 20261019 ZJH 太长省略、悬停看全文
 }
 

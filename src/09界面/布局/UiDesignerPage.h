@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 
+class QAction;    // 20261110 ZJH 前置声明：对齐菜单里补的四项（按选中个数开关）
 class QCheckBox;  // 20261031 ZJH 前置声明：工具条上显示网格、网格吸附的勾选框
 class QIcon;   // 20261028 ZJH P3-z：uiKindLibraryIcon 的返回类型
 class QLineEdit;  // 20261031 ZJH 前置声明：改视图名用的编辑框
@@ -92,6 +93,8 @@ public:
     void restoreFactory();   // 20261019 ZJH 当前视图恢复出厂（可撤销）
     void align(UiAlign eAlign);   // 20261019 ZJH 群组对齐（至少两个）
     void zOrder(UiZOrder eOp);   // 20261019 ZJH 改层次（右键菜单也有）
+    void arrange(UiArrange eArrange);   // 20261110 ZJH S2：对齐菜单补的四项——等宽 / 等高（至少两个）、横向 / 纵向等距（至少三个）
+    void tidy();                        // 20261110 ZJH S3：一键整理当前视图（一步撤销；没有可整理的在状态行说一声）
     void setGridShown(bool bShow);   // 20261019 ZJH 显示网格开关
     void setGridSnap(bool bSnap);   // 20261019 ZJH 吸附网格开关
     void setGridSize(int nSize);   // 20261019 ZJH 网格大小（4–100）
@@ -110,6 +113,8 @@ public:
     UiPropertyPanel* properties() const { return m_pProps; }   // 20261019 ZJH 属性面板（用例看）
     QTreeWidget* library() const { return m_pLibrary; }   // 20261019 ZJH 控件库（用例看）
     QTabBar* viewTabs() const { return m_pTabs; }   // 20261019 ZJH 视图页签（用例看）
+    QToolButton* alignButton() const { return m_pBtnAlign; }   // 20261110 ZJH S2：「对齐」按钮（用例看菜单项可不可点）
+    QToolButton* tidyButton() const { return m_pBtnTidy; }     // 20261110 ZJH S3：「整理」按钮（用例点）
     QLineEdit* renameEditor() const { return m_pRename; }   // 20261019 ZJH 就地改名的文字框（不在改名时为空）
     QString statusText() const;   // 20261019 ZJH 状态行此刻的字
     int savedChangeCount() const { return m_nSavedChanges; }   // 20261019 ZJH 已存到第几次改动（用例核停手存盘）
@@ -155,6 +160,9 @@ private:
     QSpinBox*         m_pSpinGrid = nullptr;   // 20261019 ZJH 网格大小
     QToolButton*      m_pBtnAlign = nullptr;   // 20261019 ZJH 对齐 ▾
     QToolButton*      m_pBtnZ = nullptr;   // 20261019 ZJH 层次 ▾
+    QToolButton*      m_pBtnTidy = nullptr;   // 20261110 ZJH S3：整理
+    QVector<QAction*> m_vecActSameSize;       // 20261110 ZJH S2：菜单里的「等宽」「等高」（至少两个选中才可点）
+    QVector<QAction*> m_vecActSpace;          // 20261110 ZJH S2：菜单里的「横向等距」「纵向等距」（至少三个选中才可点）
     QToolButton*      m_pBtnFactory = nullptr;   // 20261019 ZJH 恢复出厂
     QToolButton*      m_pBtnZoom = nullptr;   // 20261019 ZJH Q14g：100%（按下 = 1:1）
     QToolButton*      m_pBtnExportTr = nullptr;   // 20261019 ZJH Q14g：导出翻译…

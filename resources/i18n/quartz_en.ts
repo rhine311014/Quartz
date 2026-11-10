@@ -37580,6 +37580,30 @@ Click → back to Live</translation>
             <translation>Align bottom</translation>
         </message>
         <message>
+            <source>等宽</source>
+            <translation>Same width</translation>
+        </message>
+        <message>
+            <source>等高</source>
+            <translation>Same height</translation>
+        </message>
+        <message>
+            <source>横向等距</source>
+            <translation>Space evenly (horizontal)</translation>
+        </message>
+        <message>
+            <source>纵向等距</source>
+            <translation>Space evenly (vertical)</translation>
+        </message>
+        <message>
+            <source>两端的不动，中间的挪到间隔相等（至少选三个）</source>
+            <translation>The two ends stay; the ones in between move so every gap is equal (select at least three)</translation>
+        </message>
+        <message>
+            <source>以最后选中的控件为准（至少选两个）</source>
+            <translation>Follows the last selected widget (select at least two)</translation>
+        </message>
+        <message>
             <source>层次</source>
             <translation>Order</translation>
         </message>
@@ -37602,6 +37626,14 @@ Click → back to Live</translation>
         <message>
             <source>置于底层</source>
             <translation>Send to back</translation>
+        </message>
+        <message>
+            <source>整理</source>
+            <translation>Tidy</translation>
+        </message>
+        <message>
+            <source>一键整理当前视图：差几像素的边拉齐成一条线，相邻的小缝 / 小重叠收成 4 px，靠近工作区边的贴上去（可撤销）</source>
+            <translation>Tidy this view in one click: edges a few pixels apart are pulled onto one line, small gaps / overlaps between neighbours become 4 px, edges near the workspace border stick to it (undoable)</translation>
         </message>
         <message>
             <source>恢复出厂</source>
@@ -37708,6 +37740,10 @@ Click → back to Live</translation>
             <translation>The current view now has the factory layout (can be undone)</translation>
         </message>
         <message>
+            <source>已整理 %1 个控件的边（不满意按 Ctrl+Z 撤销）</source>
+            <translation>Tidied the edges of %1 widget(s) (press Ctrl+Z to undo)</translation>
+        </message>
+        <message>
             <source>%1（%2的运行视图）</source>
             <translation>%1 (run view of %2)</translation>
         </message>
@@ -37736,16 +37772,16 @@ Click → back to Live</translation>
             <translation>Note: %1</translation>
         </message>
         <message>
+            <source>从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，靠近别的控件的边会自动贴齐（按住 Alt 不贴）；右键改层次；改了就生效</source>
+            <translation>Drag a widget from the left into the workspace, or double-click to insert it at the top left; drag to move, drag a handle to resize, edges snap to nearby widgets (hold Alt to turn that off); right-click to change the order; edits apply at once</translation>
+        </message>
+        <message>
             <source>；</source>
             <translation>; </translation>
         </message>
         <message>
             <source>按设计像素 1:1 显示（放不下出滚动条）；再点回到适应窗口（工作区里按 Ctrl+0 也行）</source>
             <translation>Show design pixels 1:1 (scroll bars when it does not fit); click again to fit the window (or press Ctrl+0 in the workspace)</translation>
-        </message>
-        <message>
-            <source>从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，右键改层次；改了就生效</source>
-            <translation>Drag widgets from the left into the workspace, or double-click to insert at the top left; drag to move, drag a handle to resize, right-click to change the order; changes apply at once</translation>
         </message>
     </context>
     <context>
@@ -37816,6 +37852,10 @@ Click → back to Live</translation>
         <message>
             <source>没有选中的控件</source>
             <translation>No widget selected</translation>
+        </message>
+        <message>
+            <source>已经是齐的：没有差几像素的边、没有要收的小缝</source>
+            <translation>Already tidy: no edges a few pixels apart and no small gaps to close</translation>
         </message>
         <message>
             <source>还没有复制过控件</source>
