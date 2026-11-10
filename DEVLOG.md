@@ -2,6 +2,24 @@
 
 ## [2026-11-10]
 
+### 17:35 - 相机插件评审修复
+- **修改文件**: `src/03相机/插件/埃科/ItekCamera.cpp`、`src/03相机/插件/奥普特/OptCamera.cpp`、`src/tests/TestOptCamera.cpp`、`src/tests/TestItekCamera.cpp`、`.gitignore`
+- **修改类型**: 修改
+- **修改内容**: 评审后修：埃科停流时帧回调还在途就不释放数据流（留到下次停流 / 起流 / 关设备再收，关设备时强收），起流失败的回滚走同一条收尾；埃科 SDK 初始化失败时 open 报出错误码；埃科不列经采集卡的 GigE 相机（类别含 Board）；埃科头文件的对齐保护改成带标识符的 pack(push/pop)；OPT 掉线事件回调计入在途回调数，关相机时摘完回调再等一轮；两条加载用例分清「没构建」与「构建了但缺厂商运行时」；OPT SDK 在当前目录写的 `System/Config/OptDriverSet.ini` 加进 .gitignore
+- **关联功能**: 相机插件（OPT、埃科）
+
+### 17:00 - 埃科相机插件
+- **修改文件**: `src/03相机/插件/埃科/ItekCamera.cpp`、`CMakeLists.txt`、`quartz_cam_itek.json`（新增）、根 `CMakeLists.txt`、`src/tests/TestItekCamera.cpp`（新增）、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 新插件 `quartz_cam_itek`（品牌 Itek，IKapC SDK，只管直连的 GigE / USB3 相机）：按枚举序号打开（枚举与打开串行）、数据流在起流时分配停流时释放、帧完成回调里取当前缓冲拷进宿主池块、参数走通用文本接口、只列埃科自己的相机。SDK 路径取环境变量 IKAPC_ROOT，没有则看 `E:/DevelopmentTools/IKapLibrary`，找不到跳过目标。时间戳字段名叫纳秒，真机实测是 0.1 微秒一个刻度（除以 10）。真机 UA20MARGV-9M（740FN010）：5496×3672 Mono8 连续取流、软触发 3/3、Mono12 均通过。实机套件 `itek_real` 缺省跳过
+- **关联功能**: 相机插件（埃科）
+
+### 16:50 - OPT 相机插件
+- **修改文件**: `src/03相机/插件/奥普特/OptCamera.cpp`、`CMakeLists.txt`、`quartz_cam_opt.json`（新增）、根 `CMakeLists.txt`、`src/tests/TestOptCamera.cpp`（新增）、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增
+- **修改内容**: 新插件 `quartz_cam_opt`（品牌 OPT，SciCam SDK，GigE / USB3）：结构照海康插件；帧经 payload 对象交付（回调里取属性与像素指针，SDK 自动释放）；读写参数先问节点类型再分派；枚举列表约 0.8 MB 放堆上；掉线经事件回调置标志；只列厂商名以 OPT 开头的相机（「含 OPT」会误认埃科的 OptoElectronics）。SDK 路径取环境变量 OPTMV_COMMON_ENV，找不到跳过目标。时间戳真机实测是 0.1 微秒一个刻度（除以 10）。真机 OPT-CC1-M200-GR0-10（D263240859）：5120×3840 Mono8 连续取流、软触发 3/3、Mono12 均通过。实机套件 `opt_real` 缺省跳过
+- **关联功能**: 相机插件（OPT）
+
 ### 16:28 - 掉线站冷却期
 - **修改文件**: `src/04通信/MdFuncTransport.h/.cpp`、`src/tests/TestMdFuncTransport.cpp`
 - **修改类型**: 修改

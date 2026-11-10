@@ -1,0 +1,7 @@
+{
+  "brand": "Itek",
+  "runtimeDirs": [
+    "${IKAPC_ROOT}/Dll/C/x64",
+    "C:/Program Files/I-TEK OptoElectronics/IKapLibrary/Dll/C/x64"
+  ]
+}

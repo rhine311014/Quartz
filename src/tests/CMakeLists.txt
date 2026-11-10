@@ -343,6 +343,10 @@ add_executable(quartz_tests
     TestAcquisitionWorker.cpp
     TestCameraSupervisor.cpp
     TestHikCamera.cpp
+    # 20261110 ZJH OPT 相机插件（SciCam SDK）：加载与未打开时的约定必跑；真机套件 opt_real 缺省跳过
+    TestOptCamera.cpp
+    # 20261110 ZJH 埃科相机插件（IKapC SDK）：加载与未打开时的约定必跑（装不上则软跳过）；真机套件 itek_real 缺省跳过
+    TestItekCamera.cpp
     TestHeadless.cpp
     TestSignalBridge.cpp
     # 20260914 ZJH 预览帧桥。只有一条行为要守但很要紧：被覆盖的那一帧**当场释放**（用 use_count 断言，

@@ -1,0 +1,7 @@
+{
+  "brand": "OPT",
+  "runtimeDirs": [
+    "${OPTMV_COMMON_RUNENV64}",
+    "C:/Program Files (x86)/OPTMV/Development/Windows/Runtime/Win64_x64"
+  ]
+}
