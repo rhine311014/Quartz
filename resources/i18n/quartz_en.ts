@@ -34501,6 +34501,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Test: found, score %1%2%3</translation>
         </message>
         <message>
+            <source>「%1」跟着 Mark 的定位走，这张图上 Mark 没找到，框不了：先让 Mark 找到（换一张图或调 Mark）</source>
+            <translation>"%1" follows the Mark's location and the Mark was not found on this image, so its box cannot be placed: get the Mark found first (use another image or adjust the Mark)</translation>
+        </message>
+        <message>
             <source>改动进了草稿：换回「训练图」或工位的调机图才会马上重训（或点「训练」用眼前这张图训）</source>
             <translation>The change went into the draft: switch back to the "Training image" or the station's setup image to retrain right away (or click "Train" to train on this image)</translation>
         </message>

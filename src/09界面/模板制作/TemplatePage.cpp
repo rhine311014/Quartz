@@ -150,9 +150,21 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         // 20261105 ZJH P6 评审 2：几何定位要改的框换了（右栏改了 Blob 的 shape、撤销换回别的形状）——手柄挂到新的框上
         // （排到下一拍：这个信号可能正是右栏某个编辑器发的）
         const TemplateEntry* pChangedE = m_pCtl->current();
-        if (pChangedE && pChangedE->eKind == TrainKind::Locator && m_strRoiKey == pChangedE->key() && m_strRoiHung != m_pCtl->locatorRoi()) {
+        // 20261110 ZJH Mark 工具链走查：跟基准的框——评估带回新基准（换代号变了）也要重挂，手柄才落在工具真正找的地方
+        // 20261110 ZJH 模板类同理：模型框跟着找到的位置挪了（换代号变了）也重挂
+        if (pChangedE && m_strRoiKey == pChangedE->key()
+            && ((pChangedE->eKind == TrainKind::Locator && m_strRoiHung != m_pCtl->locatorRoi()) || m_nRoiHungBase != m_pCtl->locatorBaseSerial())) {
             m_strRoiKey.clear();
             QTimer::singleShot(0, this, [this] { applyTool(); });
+        }
+        // 20261110 ZJH 用户 11-10「测试时不要显示自己绘制的 ROI」：进 / 出测试显示——手柄跟着收起 / 挂回、图按有没有框重画
+        if (m_bTestViewShown != m_pCtl->testView()) {
+            m_bTestViewShown = m_pCtl->testView();
+            m_strRoiKey.clear();   // 出来时按选中重挂
+            QTimer::singleShot(0, this, [this] {
+                applyTool();
+                showImage();   // 图按有没有框重画
+            });
         }
         scheduleRefresh();   // 20261011 ZJH Q2c 评审 F2：清单与右栏推到下一轮——这个信号可能正是右栏某个编辑器发的
     });
@@ -522,6 +534,7 @@ void TemplatePage::buildUi() {
     // 20261031 ZJH 点了工具按钮：编号就是工具，交控制器后按新工具进图上编辑
     connect(m_pToolGroup, &QButtonGroup::idClicked, this, [this](int nTool) {
         if (!m_pCtl) return;                // 20261031 ZJH 没有控制器：不理
+        m_pCtl->endTestView();              // 20261110 ZJH 「测试」之后只画着结果：点工具按钮回到调框
         m_pCtl->setTool(static_cast<TplTool>(nTool));  // 20261031 ZJH 记下工具
         applyTool();                        // 20261031 ZJH 按新工具进 / 出图上编辑
     });
@@ -545,6 +558,7 @@ void TemplatePage::buildUi() {
         endTouch();   // 20261021 ZJH Q16b-P3：重新框与取样互斥
         endRegionSession();  // 20261031 ZJH 收掉区域会话（不提交）
         endRoiUi();          // 20261031 ZJH 收起模型框手柄
+        m_pCtl->endTestView();                          // 20261110 ZJH 「测试」之后只画着结果：重新框回到调框
         if (m_pCtl->tool() == TplTool::Search) {        // 20261106 ZJH 现场简化 P1c：搜索框工具下「重新框」= 重拖一个搜索框（松手马上生效）
             m_pStrip->view()->beginRoiDraw(QStringLiteral("rect1"));
             m_strRoiKey = m_pCtl->current()->key() + QStringLiteral("#sdraw");
@@ -579,6 +593,13 @@ void TemplatePage::buildUi() {
     connect(m_pBtnNextImage, &QPushButton::clicked, this, [fnSwitchImage] { fnSwitchImage([](TemplatePageController* p) { return p->stepImage(1); }); });
     // 20261031 ZJH 「训练」
     // 20261106 ZJH 现场简化 P4「测试」：不能测说原因（能测时结果由控制器在提示行说）
+    // 20261110 ZJH 曲线上拖阈值线松手：写这个工具的阈值（改了就生效、进撤销栈、重评——同右栏那一格）
+    connect(m_pStrip, &PreviewStrip::profileThresholdChanged, this, [this](double dThreshold) {
+        const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;
+        if (pE && pE->eKind == TrainKind::Locator && m_pCtl->onlineModel().contains(QStringLiteral("threshold"))) {
+            m_pCtl->setLive(QStringLiteral("threshold"), dThreshold);
+        }
+    });
     connect(m_pBtnTest, &QPushButton::clicked, this, [this] {
         endTouch();   // 20261106 ZJH 先收取样（同训练）
         QString strWhy;
@@ -1495,13 +1516,57 @@ void TemplatePage::showImage() {
             v.pDisplay = pPack;
         }
     }
+    // 20261110 ZJH 用户 11-10「测试时搜索成功或者失败都不要显示自己绘制的 ROI，只显示找到的线或者模型轮廓」：
+    // 算子把自己的搜索框 / 扫描框按「信息色的矩形 / 圆」放进叠加（rectOverlay 等）——测试显示里去掉这些，留下找到的线、点、轮廓与读数
+    // 还没框过的几何定位（拖框态）同样去掉：那一圈是规格缺省的框，不是人画的，摆在图上只会误导
+    if ((m_pCtl->testView() || (pE->eKind == TrainKind::Locator && m_pCtl->boxMissing())) && v.pDisplay) {
+        auto pPack = std::make_shared<vision::DisplayPack>(*v.pDisplay);   // 拷一份再筛（评估结果那份不动）
+        QVector<abi::OverlayItem> vecKeep;
+        for (const abi::OverlayItem& it : std::as_const(pPack->overlays)) {
+            const bool bBox = it.color == abi::OverlayColor::Info && (it.kind == abi::OverlayKind::Rect || it.kind == abi::OverlayKind::Circle);
+            if (!bBox) vecKeep.push_back(it);
+        }
+        pPack->overlays = vecKeep;
+        v.pDisplay = pPack;
+    }
     m_pStrip->showRecord(v, pE->strNode);            // 20261031 ZJH 预览条按这个节点画图与叠加
+    refreshCharts();                                 // 20261110 ZJH 大图下面的卡尺波形 / 幅值曲线跟着这一轮
     m_pEffect->setEffect(m_pCtl->currentEffect());   // 20261026 ZJH P2-t2：效果条跟着这一轮
     refreshRegionOverlay();   // 20261104 ZJH P5-6 掩模（不关注红）与负区域（不关注但计分黄）两层一起画（草稿的，否则线上的）
     // 20261106 ZJH 现场简化 P2：定位点一直画着（草稿里设过的，否则线上那个）——看得见找到 Mark 时报的是哪一点
     double dOriginRow = 0.0, dOriginCol = 0.0;
     const bool bOrigin = m_pCtl->currentOriginPoint(&dOriginRow, &dOriginCol);
     pView->setPickMarker(bOrigin, dOriginRow, dOriginCol);
+}
+
+// 20261110 ZJH 用户 11-10「没有卡尺曲线图，检测工位是有的」（又一回「撤窗口时功能要搬全」）：大图下面的卡尺波形 / 幅值曲线——
+// 与检测工位同一个部件、同一份数据（评估带回的 mapChart），露一个收另一个；没有数据都收起
+void TemplatePage::refreshCharts() {
+    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 选中的条目
+    const QVariantMap mapChart = pE && m_pCtl->lastEval().bRan ? m_pCtl->lastEval().mapChart : QVariantMap();   // 这一轮的曲线数据
+    const QVariantMap mapWave = mapChart.value(QStringLiteral("wave")).toMap();   // 卡尺波形
+    if (!mapWave.isEmpty()) {
+        m_pStrip->showWave(mapWave, pE->strNode);   // 顶上一行写工具名（幅值曲线随之收起）
+        return;
+    }
+    m_pStrip->hideWave();
+    const QVariantList lstProfile = mapChart.value(QStringLiteral("profile")).toList();   // 幅值曲线（拟合直线：N 条叠画）
+    if (lstProfile.isEmpty()) {
+        m_pStrip->hideProfile();
+        return;
+    }
+    // 结果表里的一列数换成 double 数组
+    const auto fnDoubles = [](const QVariantList& lst) {
+        QVector<double> vec;
+        vec.reserve(lst.size());
+        for (const QVariant& v : lst) vec.push_back(v.toDouble());
+        return vec;
+    };
+    const QVariantList lstLen = mapChart.value(QStringLiteral("profileLen")).toList();   // 每条剖面多长（没有 = 一条）
+    const QVariant varThr = m_pCtl->onlineModel().value(QStringLiteral("threshold"));    // 阈值线摆在工具此刻的阈值上
+    m_pStrip->showProfile(fnDoubles(lstProfile), fnDoubles(mapChart.value(QStringLiteral("edgePos")).toList()),
+                          fnDoubles(mapChart.value(QStringLiteral("edgeAmp")).toList()), lstLen.isEmpty() ? 0 : lstLen.first().toInt(),
+                          varThr.isValid() ? varThr.toDouble() : 20.0, -1, false);
 }
 
 // 20261031 ZJH 选中条目的模型框形状，没有控制器按 rect1
@@ -1526,7 +1591,8 @@ void TemplatePage::applyTool() {
     // 20261031 ZJH 不能编辑、忙、没图或页面藏着：图上编辑全收起
     // 20261109 ZJH 对位 Mark 工具链（评审重要 2）：几何运算 / Mark 取数没有框——同不能编辑，不进拖框态（拖了也没处写）
     const bool bLocNoBox = bLoc && m_pCtl->locatorRois().isEmpty();
-    if ((!bModel && !bLoc) || bLocNoBox || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
+    // 20261110 ZJH 用户 11-10「测试时不要显示自己绘制的 ROI」：测试显示里手柄 / 拖框全收起（点工具按钮回来）
+    if ((!bModel && !bLoc) || bLocNoBox || m_pCtl->testView() || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
         endRoiUi();  // 20261031 ZJH 收起模型框手柄
         endRegionSession();  // 20261031 ZJH 收掉区域会话（不提交）
         syncCenter();        // 20261031 ZJH 按钮跟上
@@ -1539,9 +1605,11 @@ void TemplatePage::applyTool() {
         if (m_bTouch) break;   // 20261021 ZJH Q16b-P3：取样开着不挂手柄（视图的取样与 ROI 编辑互斥）
         HalconView* pView = m_pStrip->view();  // 20261031 ZJH 本页的大图视图
         // 20261011 ZJH 手柄已挂在这一条上：不重挂（会丢掉正在拖的状态）；20261105 ZJH P6-2 几何定位还要是同一个框
-        if (m_strRoiKey == pE->key() && pView->roiEditing() && m_strRoiHung == m_pCtl->locatorRoi()) break;
+        // 20261110 ZJH Mark 工具链走查：还要是同一个基准（评估带回新基准后图上的框位置变了，手柄要跟过去）
+        if (m_strRoiKey == pE->key() && pView->roiEditing() && m_strRoiHung == m_pCtl->locatorRoi() && m_nRoiHungBase == m_pCtl->locatorBaseSerial()) break;
         endRoiUi();            // 20261031 ZJH 收起旧的手柄 / 拖框
         m_strRoiHung = m_pCtl->locatorRoi();   // 20261105 ZJH P6-2 这回挂在哪个框上（不是几何定位为空）
+        m_nRoiHungBase = m_pCtl->locatorBaseSerial();   // 20261110 ZJH 这回按哪一代基准摆的
         const QVariantMap roi = m_pCtl->displayRoi();                 // 20261031 ZJH 该画的框：草稿里的，否则线上的
         // 20261102 ZJH P3-1（用户 11-01 现场走查第 6 条）：没训练过、草稿里也没拖过框——线上那个只是规格缺省值（左上角小红点），
         // 训练也不认它：同「还没有框」直接进拖框态，等同自动点了「重新框」

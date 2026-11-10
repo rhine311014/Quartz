@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-11-10 10:18
+> 保存时间: 2026-11-10 12:36
+> 触发原因（最新，Mark 工具链会话 ui-mark-chain）: 里程碑——用户 11-10「提交」：真软件走查后的修复本地提交（提交号见 `git log ui-mark-chain`）——链上工具的框按 Mark 基准换算、链条滚进视口、找线直接拖框 + 曲线图 + 显示拟合点 / 直线线段、测试只画结果、形状匹配模型框跟着找到的位置。闸门全目标 0 警告、全量 4602 ×2 全绿。未推送。快照 `.tmp_test/run_mc` 是最新版本，等用户拿 20 MP 真图试；没做：灰度 / 形变匹配的框不跟、页面层摆法无自动用例。用户测完后删 `.tmp_test/`
 > 触发原因（最新，Mark 工具链会话 ui-mark-chain）: 里程碑——用户 11-10「提交并合并」：Mark 工具链本地提交 6e04bfd0，`--no-ff` 合入 ui-field-layout 92d9e911（旋转框 R1 + CPK 二到四段，只 DEVLOG 冲突）；合后闸门全目标 0 警告、全量 4599 ×2 全绿。未推送。下一步：问过用户再用屏幕，真软件走 ③ 页主线 → 交用户测 → 删 `.tmp_test/`
 > 触发原因（最新，Mark 工具链会话 ui-mark-chain，工作树 mystifying-stonebraker-8c8927）: 里程碑——用户 11-09「海康对位能组合不同算法工具再选数据，我们也要能」→ 拍板跟方案、③ 页摆法 A、首批工具全上、标定点也做（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md，讲解页 https://claude.ai/artifact/QCAFF919Kdig79MfaVgKJ3）。**P1–P3 做完、未提交**：新插件 MarkPick（52Mark取数）、装配层 AsmMarkChain、端口读「Mark 取数」、③ / ② 页 AsmMarkChainBar、编辑器 markChain* 四个操作（一步撤销）、模板页列链上工具、配方合成盖 solutionParams。评审 13 条已修（报告 .tmp_test/fix/review_markchain.md）；变异 51 处 47 红 4 处防御 / 等价；闸门全目标 0 警告、全量 4552 ×2 全绿（基点 f6e01043）。下一步：问用户能否本地提交 → 合 ui-field-layout@6b424caf（含 ui-rotbox 模型框旋转与 CPK P2/P3）→ 再跑闸门 → 真软件走查（用屏幕前先问）→ 交测；不推送
 > 触发原因（最新，对位会话 ui-align-steps）: 用户 11-07「快进并修通道刷新」——**ui-align-steps 已快进到 P1 会话的 7ee868a4**（⑤ 就地新建 PLC 通道），其上**本地提交「编辑器建 / 撤 PLC 通道后对位六步页当场跟上」**（FlowEditController::commChanged → RunWindow 接到 AsmWizardPage::contextChanged，contextChanged 改为连字读写 / 文本通道一起重取）。变异 6 处全红；闸门全目标 0 警告、全量 4449 ×2 全绿。main 仍停在 a7120735、未推送；.tmp_test/merge_main_msg.txt 已补上 7ee868a4 与这一条，合 main 命令不变（见 11-06 那一行）。协调：P1 会话（p3-visual 工作树、ui-field-layout）改 ⑤ 页期间约定互不碰同一处，它提交后本分支快进

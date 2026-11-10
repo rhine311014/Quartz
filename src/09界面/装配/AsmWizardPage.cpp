@@ -3215,13 +3215,25 @@ void AsmWizardPage::setTemplateOpen(const QString& strStation, const QString& st
     m_strTplOpenNode = strNode;         // 20261104 ZJH 同上
     syncCardsOpen();                    // 20261104 ZJH 两排卡跟上
     if (strStation.isEmpty()) return;   // 20261104 ZJH 收了：不用滚
-    // 20261104 ZJH 评审 6：六步页缩到三行时这一页在滚动区里——下一拍（布局落定）把开着的那排卡滚进视口
+    scrollOpenCardIntoView();           // 20261110 ZJH 开着的那排卡（与它下面的链条）滚进视口
+}
+
+// 20261104 ZJH 评审 6：六步页缩到三行时这一页在滚动区里——下一拍（布局落定）把开着的那排卡滚进视口。
+// 20261110 ZJH 真软件走查：卡片下面的 Mark 工具链条被滚在视口外（要自己往下滚才看得见、每加一个工具又滚回顶）——
+// 链条露着就滚到链条（卡的按钮行紧挨在它上面，一起进视口），没有链条照旧滚到卡
+void AsmWizardPage::scrollOpenCardIntoView() {
     QTimer::singleShot(0, this, [this] {
-        for (AsmMarkCards* pCards : {m_pCalibCards, m_pMarkCards}) {                 // 20261104 ZJH 两排里开着的那排
-            if (!pCards || pCards->openPosition().isEmpty() || !pCards->isVisible()) continue;
-            for (QWidget* w = pCards->parentWidget(); w; w = w->parentWidget()) {    // 20261104 ZJH 往上找它所在的滚动区
+        const struct {
+            AsmMarkCards* pCards;    // 20261110 ZJH 一排卡
+            AsmMarkChainBar* pBar;   // 20261110 ZJH 它下面的链条
+        } arr[] = {{m_pCalibCards, m_pChainCalib}, {m_pMarkCards, m_pChainMark}};
+        for (const auto& it : arr) {                                                  // 20261104 ZJH 两排里开着的那排
+            if (!it.pCards || it.pCards->openPosition().isEmpty() || !it.pCards->isVisible()) continue;
+            QWidget* pTarget = it.pBar && it.pBar->isVisible() ? static_cast<QWidget*>(it.pBar) : static_cast<QWidget*>(it.pCards);   // 20261110 ZJH 滚到谁
+            for (QWidget* w = it.pCards->parentWidget(); w; w = w->parentWidget()) {  // 20261104 ZJH 往上找它所在的滚动区
                 if (auto* pScroll = qobject_cast<QScrollArea*>(w)) {
-                    pScroll->ensureWidgetVisible(pCards);                             // 20261104 ZJH 滚到它
+                    if (pScroll->widget()) pScroll->widget()->layout()->activate();   // 20261110 ZJH 链条刚露出来 / 刚多一行：先让布局落定，位置才是对的
+                    pScroll->ensureWidgetVisible(pTarget, 0, 4);                      // 20261104 ZJH 滚到它
                     break;
                 }
             }
@@ -3268,6 +3280,7 @@ void AsmWizardPage::refreshMarkChain() {
     }
     syncMarkCards();    // 20261109 ZJH ③ 的卡（里面会摆链条）
     syncCalibCards();   // 20261109 ZJH ② 的卡
+    scrollOpenCardIntoView();   // 20261110 ZJH 走查：卡重摆后滚动区回了顶——链条滚回视口
 }
 
 // 20261109 ZJH 这排卡开着的那张对应的位置（见头文件）

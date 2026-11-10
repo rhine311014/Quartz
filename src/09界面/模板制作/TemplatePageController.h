@@ -276,6 +276,12 @@ public:
     QVector<abi::OverlayItem> referenceContours() const;
     bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
     bool currentClutterRegion(HalconCpp::HRegion* pOut) const;   // 20261011 ZJH Q2c-T10 该画的负区域：同上
+    // 20261110 ZJH Mark 工具链走查：几何定位条目跟着的基准每换一次加一（页面据此重挂手柄：图上的框要按新基准摆）；0 = 还没到过
+    quint64 locatorBaseSerial() const { return m_nLocBaseSerial; }
+    // 20261110 ZJH 用户 11-10「测试时搜索成功或者失败都不要显示自己绘制的 ROI，只显示找到的线或者模型轮廓」：点了「测试」起图上只画结果
+    //（页面收起手柄、不画框），直到人再点工具按钮 / 重新框 / 换条目 / 换图
+    bool testView() const { return m_bTestView; }
+    void endTestView();   // 回到调框（没在测试显示里 = 什么都不做）
     QString currentRoiShape() const;                 // 模型框形状（rect1 / rect2，按参数规格）
     TrainKeys currentKeys() const;                   // 选中条目的键集
     QString specLabel(const QString& strKey) const;  // 参数的中文名（规格里的）
@@ -376,6 +382,18 @@ private:
     std::unique_ptr<TemplateBacktestJob> m_pJob;          // 回测作业（自带线程）
     TemplateEntryList                    m_list;          // 清单
     QString                              m_strSelected;   // 选中条目的键
+    // 20261110 ZJH Mark 工具链走查：选中的几何定位条目最近一次评估看到的输入基准（六元组；空 = 还没到）与它的换代号
+    QVariantList                         m_lstLocBase;
+    bool                                 m_bTestView = false;   // 20261110 ZJH 「测试」之后图上只画结果（见 testView）
+    quint64                              m_nLocBaseSerial = 0;
+    // 20261110 ZJH 选中的几何定位条目此刻要不要按基准换算：0 = 不换（不跟基准 / 还没到 / 单位阵 / 形状认不得），1 = 换（*pOut 交回基准），
+    // -1 = 上游这一帧没定到（基准是坏的：框换算不了）
+    int locatorBaseState(HalconCpp::HHomMat2D* pOut) const;
+    // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上模型框是训练图上的坐标；眼前这张图上件挪了位置，框还摆在老地方、
+    // 匹配结果在别处（这时点「训练」训的是框下面随便什么东西）。线上那份在这张图上找到了，就把框与定位点平移到找到的地方（只平移、不转）。
+    // 交回要不要挪与挪多少（行、列）；草稿里拖过框 / 没找到 / 多模板 / 挪不到半个像素（就是训练图）= 不挪
+    bool matchShift(double* pRow, double* pCol) const;
+    bool evalShift(const EvalOutcome& o, double* pRow, double* pCol) const;   // 同上，只看评估结果与线上摘要（不看草稿）
     QString                              m_strLocatorRoi;   // 20261105 ZJH P6-2 几何定位正在改的框键（空 = 第一个）
     QString                              m_strStationFilter;   // 20261011 ZJH Q3-T6 只列这个工位（空 = 全部）
     bool                                 m_bCurrentFrameOnly = false;   // 20261011 ZJH Q3-T6 图像只用当前帧

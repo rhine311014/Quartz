@@ -2396,6 +2396,10 @@
             <translation>Draw the regions to ignore on the reference image (multiple shapes can be added).</translation>
         </message>
         <message>
+            <source>在图上把每个量测点画成一个小叉（含被剔除的点）：看得出哪一段没量到、哪些点偏了</source>
+            <translation>Draws every measure point on the image as a small cross (rejected points included): shows which stretch was not measured and which points are off</translation>
+        </message>
+        <message>
             <source>均值</source>
             <translation>Mean</translation>
         </message>
@@ -3886,6 +3890,10 @@
         <message>
             <source>显示名</source>
             <translation>Display name</translation>
+        </message>
+        <message>
+            <source>显示拟合点</source>
+            <translation>Show fit points</translation>
         </message>
         <message>
             <source>景深融合</source>
@@ -5632,8 +5640,20 @@
             <translation>Line model</translation>
         </message>
         <message>
+            <source>线段</source>
+            <translation>Segment</translation>
+        </message>
+        <message>
+            <source>线段：只画量到的那一段；直线：延长到整幅图（看它与别的边交在哪）。只改画法，结果字段不变</source>
+            <translation>Segment: draws only the measured stretch; Line: extends it across the whole image (to see where it meets other edges). Drawing only, result fields unchanged</translation>
+        </message>
+        <message>
             <source>线的极性</source>
             <translation>Line polarity</translation>
+        </message>
+        <message>
+            <source>线的画法</source>
+            <translation>Line drawing</translation>
         </message>
         <message>
             <source>终止角</source>

@@ -18,6 +18,9 @@
 #include "TemplateAccess.h"   // 20261031 ZJH 审核 P3e：templateEvalTempDir（离线评估临时目录，控制器析构时删）
 #include "AsmTrunk.h"         // 20261105 ZJH P6-2 assembly::applyPositionTable：几何定位用例建位置工位
 #include "AssemblyDef.h"      // 20261105 ZJH P6-2 assembly::AssemblyDef / storeAssemblyDef
+#include "AsmMarkChain.h"     // 20261110 ZJH Mark 工具链走查：asmMarkChainAdd
+#include "RoiBase.h"          // 20261110 ZJH roiFromBase / roiToBase
+#include "BaseTransform.h"    // 20261110 ZJH abi::homToTuple
 
 #include <HalconCpp.h>
 #include <QProcess>   // 20261031 ZJH 审核 P3e：mklink /J 建联接点
@@ -78,6 +81,9 @@ struct FakeScript {
     std::atomic_bool bTwin{false};                 // 20261106 ZJH 现场简化 P1b：图上还有一处一样的（收集实例时交回两个）
     std::atomic_bool bTwinLow{false};              // 20261106 ZJH 现场简化 P1b：还有一处，但分数在门限下（0.30）
     std::atomic_bool bMissAll{false};              // 20261106 ZJH 现场简化 P1b：线上版本怎么找都找不到（分数 0）
+    // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上版本找到的位置（行、列；NaN = 不报位置）
+    std::atomic<double> dFoundRow{std::numeric_limits<double>::quiet_NaN()};
+    std::atomic<double> dFoundCol{std::numeric_limits<double>::quiet_NaN()};
     std::atomic_int  nMultiCalls{0};               // 20261106 ZJH 现场简化 P1b：收集实例的评估被叫了几次
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
     QStringList      lstModelFiles;                // 20261011 ZJH Q2c 评审 F6：评估收到的 modelFile 覆盖
@@ -132,6 +138,8 @@ public:
         }
         if (m_p->bMissAll.load() && !bCand) o.dScore = 0.0;   // 20261106 ZJH 现场简化 P1b：线上版本怎么找都找不到
         o.bFound = o.dScore >= t.dThreshold;
+        o.dY = m_p->dFoundRow.load();   // 20261110 ZJH 找到的位置（没设 = NaN）
+        o.dX = m_p->dFoundCol.load();
         // 20261106 ZJH 现场简化 P1b：要收集实例时交回各实例（按分数从高到低）；bTwin = 图上还有一处一样的
         if (t.nCollectInstances > 0) {
             ++m_p->nMultiCalls;
@@ -226,7 +234,8 @@ struct CtlRig {
     HImage hoCurrent = grayImage(50);   // 20261106 ZJH 现场简化 P2：当前帧（用例可换成带形状的图）
     // 20261106 ZJH 现场简化 P4「测试」拍一张：构造时 bGrabHook 真才接（接了就转给它；用例自己填）
     std::function<bool(const QString&, std::function<void(const abi::FramePtr&, const QString&)>, QString*)> fnGrab;
-    explicit CtlRig(bool bGrabHook = false) {
+    // 20261110 ZJH bRealEval：用真评估器（真插件训练 / 匹配；训练摘要里才有定位点）
+    explicit CtlRig(bool bGrabHook = false, bool bRealEval = false) {
         REQUIRE(tmp.isValid());
         strRecipes = tmp.path() + QStringLiteral("/recipes");
         pAudit = std::make_unique<CtlAuditCapture>(tmp.path() + QStringLiteral("/logs"));
@@ -272,6 +281,7 @@ struct CtlRig {
         h.fnUser = [this]() { return strUser; };
         const std::shared_ptr<FakeScript> pS = pScript;
         h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
+        if (bRealEval) h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<LocalTemplateEvaluator>(ctlReg())); };
         h.strRecipesDir = strRecipes;
         if (bGrabHook) {   // 20261106 ZJH 现场简化 P4
             h.fnGrabFrame = [this](const QString& strSt, std::function<void(const abi::FramePtr&, const QString&)> fnDone, QString* pErr) {
@@ -2021,7 +2031,9 @@ struct LocRig {
     std::unique_ptr<TemplatePageController> pCtl;
     const QString strSt = QStringLiteral("装配1·对象1");
     const QString strKey = QStringLiteral("装配1·对象1/Mark");
-    explicit LocRig(const QString& strLoc) {
+    // 20261110 ZJH Mark 工具链走查：fnPrep 在建控制器前改方案（挂链上工具），fnEval 换评估器（假评估器回一个不是单位阵的基准）
+    explicit LocRig(const QString& strLoc, const std::function<void(Solution&)>& fnPrep = {},
+                    const std::function<std::unique_ptr<ITemplateEvaluator>()>& fnEval = {}) {
         REQUIRE(tmp.isValid());
         strRecipes = tmp.path() + QStringLiteral("/recipes");
         QDir().mkpath(strRecipes);
@@ -2060,6 +2072,8 @@ struct LocRig {
         h.fnUser = [] { return QStringLiteral("工程师甲"); };
         h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<LocalTemplateEvaluator>(ctlReg())); };   // 20261105 ZJH 真评估（真插件）
         h.strRecipesDir = strRecipes;
+        if (fnEval) h.fnMakeEvaluator = fnEval;   // 20261110 ZJH 用例自带评估器
+        if (fnPrep) fnPrep(sol);                  // 20261110 ZJH 建控制器前改方案
         pCtl = std::make_unique<TemplatePageController>(sol, ctlReg(), h);
         pCtl->refresh();
     }
@@ -3327,4 +3341,217 @@ TEST_CASE("U4 controller: preferring the setup image shows the pinned setup imag
     REQUIRE(ctl.select(rig.strKey));
     REQUIRE(waitIdle(&ctl));
     CHECK(ctl.imageSource() == TplImageSource::Train);
+}
+
+// 20261110 ZJH Mark 工具链真软件走查（11-10）：链上找线跟着 Mark 的基准走——运行时把框当参考系坐标、按这一帧的基准变到图上。
+// 模板页原来把参数里的框原样摆到图上、画的框原样写回：人把框拖到边上，工具却在另一处找（走查里差 (+17, −14) 像素，没找到）。
+// 现在：评估带回目标节点看到的输入基准，图上摆的是换到这一帧的框，画的框换回参考系再写
+namespace {
+// 20261110 ZJH 假评估器：不跑流程，回「跑成了、没找到」+ 固定的输入基准
+class BaseEvaluator : public ITemplateEvaluator {
+public:
+    explicit BaseEvaluator(const QVariantList& lstBase) : m_lstBase(lstBase) {}
+    EvalOutcome evaluate(const EvalTarget&, const HalconCpp::HImage&) override {
+        EvalOutcome o;
+        o.bRan = true;
+        o.lstInputBase = m_lstBase;
+        return o;
+    }
+
+private:
+    QVariantList m_lstBase;
+};
+// 20261110 ZJH 两个框差在容差内（来回换算只差舍入）
+bool roiNear(const QVariantMap& a, const QVariantMap& b, double dTol = 1e-6) {
+    if (a.keys() != b.keys()) return false;
+    for (auto it = a.constBegin(); it != a.constEnd(); ++it) {
+        if (std::abs(it.value().toDouble() - b.value(it.key()).toDouble()) > dTol) return false;
+    }
+    return true;
+}
+// 20261110 ZJH 找线节点参数里的框；节点没写这个键（刚加上）= 规格缺省
+QVariantMap lineRoiOf(const Solution& sol, const QString& strSt, const QString& strNode) {
+    const QVariantMap roi = sol.station(strSt)->flow.node(strNode)->params.value(QStringLiteral("lineRoi")).toMap();
+    if (!roi.isEmpty()) return roi;
+    return QVariantMap{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 100.0}, {QStringLiteral("phi"), 0.0}, {QStringLiteral("len1"), 60.0}, {QStringLiteral("len2"), 20.0}};
+}
+}   // namespace
+
+TEST_CASE("Mark chain walkthrough: a chain tool's box is shown in this frame and written back in the reference frame (follows the Mark base)") {
+    HalconCpp::HHomMat2D hoBase;
+    hoBase = hoBase.HomMat2dRotate(0.2, 0.0, 0.0).HomMat2dTranslate(17.0, -14.0);   // 20261110 ZJH 带一点旋转的平移：不是单位阵
+    const QVariantList lstBase = abi::homToTuple(hoBase);
+    QString strLine;   // 20261110 ZJH 链上找线的节点名
+    const auto fnPrep = [&strLine](Solution& sol) {
+        StationDef* pSt = sol.station(QStringLiteral("装配1·对象1"));
+        REQUIRE(pSt != nullptr);
+        quartz::assembly::AsmChainKind kind;
+        REQUIRE(quartz::assembly::asmMarkChainKind(QStringLiteral("findLine"), &kind));
+        QString strErr;
+        REQUIRE_MESSAGE(quartz::assembly::asmMarkChainAdd(&pSt->flow, QStringLiteral("Mark"), pSt->flow.node(QStringLiteral("Mark"))->strType, kind, &strLine, &strErr),
+                        strErr.toStdString());
+    };
+    SUBCASE("non-identity base: shown = stored mapped into this frame; drawn is mapped back before it is written") {
+        LocRig rig(QStringLiteral("circle"), fnPrep, [lstBase] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<BaseEvaluator>(lstBase)); });
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        UndoSession session(rig.sol);
+        rig.pCtl->setUndoSession(&session, [] { return true; });
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(rig.pCtl->locatorRoi() == QStringLiteral("lineRoi"));
+        const auto fnStored = [&rig, &strLine] { return lineRoiOf(rig.sol, rig.strSt, strLine); };
+        const QVariantMap roiStored = fnStored();
+        const quartz::vision::RoiShown shown = quartz::vision::roiFromBase(QStringLiteral("rect2"), roiStored, hoBase);
+        REQUIRE_FALSE(roiNear(shown.roi, roiStored, 1.0));                 // 20261110 ZJH 夹具自检：这个基准确实把框挪走了
+        CHECK(roiNear(rig.pCtl->displayRoi(), shown.roi));                 // 20261110 ZJH 图上摆的是这一帧的框（改前：参数原样）
+        const quint64 nSerial = rig.pCtl->locatorBaseSerial();
+        CHECK(nSerial > 0);                                                // 20261110 ZJH 基准到了：页面据此重挂手柄
+        // 20261110 ZJH 人在图上画一个框：写进参数的是换回参考系的那一份，图上摆的还是人画的
+        const QVariantMap roiDrawn{{QStringLiteral("row"), 120.0}, {QStringLiteral("col"), 90.0}, {QStringLiteral("phi"), 0.3},
+                                   {QStringLiteral("len1"), 40.0}, {QStringLiteral("len2"), 12.0}};
+        rig.pCtl->onRoiDrawn(roiDrawn);
+        bool bBoxed = false;
+        const QVariantMap roiWant = quartz::vision::roiToBase(QStringLiteral("rect2"), quartz::vision::RoiShown{QStringLiteral("rect2"), roiDrawn}, hoBase, &bBoxed);
+        CHECK(roiNear(fnStored(), roiWant));
+        CHECK_FALSE(roiNear(fnStored(), roiDrawn, 1.0));
+        CHECK(roiNear(rig.pCtl->displayRoi(), roiDrawn, 1e-4));
+        // 20261110 ZJH 手柄停住再报同一个框（来回换算只差舍入）：不再写一遍
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        const QVariantMap roiAfter = fnStored();
+        rig.pCtl->onRoiDrawn(rig.pCtl->displayRoi());
+        CHECK(fnStored() == roiAfter);
+        CHECK(rig.pCtl->locatorBaseSerial() == nSerial);                   // 20261110 ZJH 基准没变：不重挂（拖着的手柄不被打断）
+    }
+    SUBCASE("real evaluator: the outcome carries the input base the node saw (identity here: a find-circle Mark emits none)") {
+        LocRig rig(QStringLiteral("circle"), fnPrep);
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(pumpCtlUntil([&rig] { return rig.pCtl->lastEval().bRan; }, 15000));
+        CHECK(rig.pCtl->lastEval().lstInputBase.size() == 6);
+        const QVariantMap roiStored = lineRoiOf(rig.sol, rig.strSt, strLine);
+        CHECK(roiNear(rig.pCtl->displayRoi(), roiStored));                 // 20261110 ZJH 单位阵：图上就是参数
+    }
+    // 20261110 ZJH 用户 11-10 看真软件：20 MP 图上缺省框太小、横着，对不上竖边——没设过的框直接拖；找线按长边定方向
+    SUBCASE("a never-framed chain tool counts as box-missing (the page goes straight to drag-a-box); a tall first drag on a find-line means a vertical line") {
+        const QVariantList lstId = abi::homToTuple(HalconCpp::HHomMat2D());
+        LocRig rig(QStringLiteral("circle"), fnPrep, [lstId] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<BaseEvaluator>(lstId)); });
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->boxMissing());
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 50.0}, {QStringLiteral("phi"), 0.0},
+                                          {QStringLiteral("len1"), 10.0}, {QStringLiteral("len2"), 60.0}});
+        QVariantMap roi = lineRoiOf(rig.sol, rig.strSt, strLine);
+        CHECK(roi.value(QStringLiteral("len1")).toDouble() == doctest::Approx(60.0));
+        CHECK(roi.value(QStringLiteral("len2")).toDouble() == doctest::Approx(10.0));
+        CHECK(roi.value(QStringLiteral("phi")).toDouble() == doctest::Approx(1.5707963267948966));
+        CHECK(roi.value(QStringLiteral("row")).toDouble() == doctest::Approx(100.0));
+        CHECK_FALSE(rig.pCtl->boxMissing());
+        // 20261110 ZJH 框过了：之后人自己摆成什么样就是什么样（不再替他转）
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("row"), 90.0}, {QStringLiteral("col"), 50.0}, {QStringLiteral("phi"), 0.0},
+                                          {QStringLiteral("len1"), 10.0}, {QStringLiteral("len2"), 60.0}});
+        roi = lineRoiOf(rig.sol, rig.strSt, strLine);
+        CHECK(roi.value(QStringLiteral("len1")).toDouble() == doctest::Approx(10.0));
+        CHECK(roi.value(QStringLiteral("phi")).toDouble() == doctest::Approx(0.0));
+    }
+    // 20261110 ZJH 用户 11-10「测试时搜索成功或者失败都不要显示自己绘制的 ROI」
+    SUBCASE("test view: after 「测试」 only results are drawn until the user goes back to a tool / another entry") {
+        const QVariantList lstId = abi::homToTuple(HalconCpp::HHomMat2D());
+        LocRig rig(QStringLiteral("circle"), fnPrep, [lstId] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<BaseEvaluator>(lstId)); });
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK_FALSE(rig.pCtl->testView());
+        QString strWhy;
+        REQUIRE_MESSAGE(rig.pCtl->testOnce(&strWhy), strWhy.toStdString());
+        CHECK(rig.pCtl->testView());
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->testView());            // 20261110 ZJH 结果回来了还是只画结果（成功失败都一样）
+        rig.pCtl->endTestView();                // 20261110 ZJH 点工具按钮
+        CHECK_FALSE(rig.pCtl->testView());
+        REQUIRE(rig.pCtl->testOnce(&strWhy));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(rig.pCtl->select(rig.strKey));  // 20261110 ZJH 换条目
+        CHECK_FALSE(rig.pCtl->testView());
+    }
+    // 20261110 ZJH 用户 11-10「没有卡尺曲线图，检测工位是有的」
+    SUBCASE("charts: the evaluation of a find-line brings back its profile curves (the page shows them under the image)") {
+        LocRig rig(QStringLiteral("circle"), fnPrep);
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("numMeasures"), 5));        // 20261110 ZJH 短短一段上少摆几个量测区
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("measureWidth"), 2.0));
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.2));
+        // 20261110 ZJH 圆顶上那一小段近似直线（圆心行 100、列 120、半径 30：顶在行 70；±8 列内弧高约 1 px）
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("row"), 70.0}, {QStringLiteral("col"), 120.0}, {QStringLiteral("phi"), 0.0},
+                                          {QStringLiteral("len1"), 8.0}, {QStringLiteral("len2"), 10.0}});
+        REQUIRE(pumpCtlUntil([&rig] { return rig.pCtl->lastEval().bFound; }, 15000));
+        const QVariantMap mapChart = rig.pCtl->lastEval().mapChart;
+        CHECK(mapChart.value(QStringLiteral("profile")).toList().size() > 0);
+        CHECK(mapChart.value(QStringLiteral("profileLen")).toList().value(0).toInt() > 0);
+        // 20261110 ZJH 只是评估拷贝里打开：方案里的节点没被写上这个开关
+        CHECK_FALSE(rig.sol.station(rig.strSt)->flow.node(strLine)->params.value(QStringLiteral("outputProfile")).toBool());
+    }
+    SUBCASE("upstream did not locate (NaN base): the drawn box is not written") {
+        const double dNan = std::numeric_limits<double>::quiet_NaN();
+        const QVariantList lstBad{dNan, dNan, dNan, dNan, dNan, dNan};
+        LocRig rig(QStringLiteral("circle"), fnPrep, [lstBad] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<BaseEvaluator>(lstBad)); });
+        const QString strKey = rig.strSt + QLatin1Char('/') + strLine;
+        REQUIRE(rig.pCtl->select(strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        const QVariantMap roiBefore = lineRoiOf(rig.sol, rig.strSt, strLine);
+        QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::message);
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("row"), 120.0}, {QStringLiteral("col"), 90.0}, {QStringLiteral("phi"), 0.3},
+                                          {QStringLiteral("len1"), 40.0}, {QStringLiteral("len2"), 12.0}});
+        CHECK(lineRoiOf(rig.sol, rig.strSt, strLine) == roiBefore);
+        CHECK(spy.count() == 1);   // 20261110 ZJH 说一句为什么没写
+    }
+}
+
+// 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上模型框是训练图上的坐标；眼前这张图上件挪了位置，框还摆在老地方、
+// 匹配结果在别处——这时点「训练」训的是框下面随便什么东西。找到了就把框与定位点平移到找到的地方，没拖过框的训练按图上摆的那个框训
+TEST_CASE("model box follows the match 11-10: on an image where the part moved, the box and origin are drawn where the model was found; training uses that box") {
+    CtlRig rig;
+    // 20261110 ZJH 线上那份的训练摘要：训练时定位点在训练图的 (行 25, 列 25)（训练域重心，偏移 0）
+    {
+        QFile f(rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 25.0}, {QStringLiteral("domainCentroidCol"), 25.0},
+                                          {QStringLiteral("originRow"), 0.0}, {QStringLiteral("originCol"), 0.0}}).toJson());
+    }
+    const auto fnRoi = [&rig] { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("modelRoi")).toMap(); };
+    // 20261110 ZJH 换一次图（重取 + 重评），等这一次评估报的行到了
+    const auto fnEvalAt = [&rig](double dRow, double dCol) {
+        rig.pScript->dFoundRow = dRow;
+        rig.pScript->dFoundCol = dCol;
+        rig.pCtl->setImageSource(TplImageSource::Current);
+        return ctlPumpUntil([&rig, dRow] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && std::abs(rig.pCtl->lastEval().dY - dRow) < 1e-9; });
+    };
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    // ① 就在训练时的位置找到（差不到半个像素）：框原样、手柄不抖
+    REQUIRE(fnEvalAt(25.2, 25.0));
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));
+    // ② 件挪了（行 +7、列 +9）：框与定位点跟过去，换代号变（页面重挂手柄）
+    const quint64 nSerial = rig.pCtl->locatorBaseSerial();
+    REQUIRE(fnEvalAt(32.0, 34.0));
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));
+    CHECK(rig.pCtl->locatorBaseSerial() != nSerial);
+    double dRow = 0.0, dCol = 0.0;
+    REQUIRE(rig.pCtl->currentOriginPoint(&dRow, &dCol));
+    CHECK(dRow == doctest::Approx(32.0));
+    CHECK(dCol == doctest::Approx(34.0));
+    // ③ 人拖过框：就是他摆的（不再替他挪）；放弃改动回到跟着找到的位置
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(12, 12, 44, 44));
+    rig.pCtl->discardDraft();
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));
+    // ④ 没拖过框直接点训练：按图上摆的那个框训（写进参数的是挪过的框，不是训练图上的老坐标）
+    REQUIRE(fnRoi() == ctlRoi(10, 10, 40, 40));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(fnRoi() == ctlRoi(17, 19, 47, 49));
 }

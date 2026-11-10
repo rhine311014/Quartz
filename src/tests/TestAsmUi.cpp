@@ -10397,6 +10397,10 @@ int scenarioMarkChain() {
            "the chain bar shows under the open card: Mark only, no pick row yet", pBar->chips().join(QLatin1Char(',')));
     expect(pBar->addChoices().size() == 10 && pBar->addChoices().contains(QStringLiteral("caliper")) && pBar->addChoices().contains(QStringLiteral("fineShape")),
            "「+ 加工具」 lists the ten kinds (lines + intersect, four geometric, three fine matches, caliper)", pBar->addChoices().join(QLatin1Char(',')));
+    // 20261110 ZJH 真软件走查：六步页缩到三行时链条在卡片下面、被滚出视口，要自己往下滚才看得见——开着卡就得真露在屏幕上
+    expect(!pBar->visibleRegion().isEmpty() && pBar->visibleRegion().boundingRect().height() >= pBar->height() - 2,
+           "the chain bar is really on screen under the open card (not scrolled out of the viewport)",
+           QStringLiteral("visible %1 of %2").arg(pBar->visibleRegion().boundingRect().height()).arg(pBar->height()));
     // ② 加找圆：流程多两个节点、一步撤销、模板页开到找圆1、取数行出来（缺省点取 Mark、角度取 Mark 的匹配角度）
     const int nUndo0 = pSession->stack()->index();
     expect(pBar->pickAdd(QStringLiteral("circle")), "add 找圆");
@@ -10409,6 +10413,9 @@ int scenarioMarkChain() {
     expect(pBar->chips() == QStringList{QStringLiteral("Mark"), QStringLiteral("找圆1"), qa::kMarkPickNode} && pBar->pickRowVisible(),
            "chips Mark → 找圆1 → Mark 取数, pick row shows", pBar->chips().join(QLatin1Char(',')));
     expect(fnOpenNode() == QStringLiteral("找圆1") && pTpl->isVisible(), "the in-place template opens on 找圆1", fnOpenNode());
+    expect(!pBar->visibleRegion().isEmpty() && pBar->visibleRegion().boundingRect().height() >= pBar->height() - 2,
+           "after adding a tool the chain bar (with its pick row) is still on screen",
+           QStringLiteral("visible %1 of %2").arg(pBar->visibleRegion().boundingRect().height()).arg(pBar->height()));
     expect(pBar->pointChoices().contains(QStringLiteral("p:找圆1")) && pBar->angleChoices().contains(QStringLiteral("a:Mark.angle"))
                && !pBar->angleChoices().contains(QStringLiteral("a:找圆1.angle")),
            "pick choices: the circle gives a point, no angle", pBar->angleChoices().join(QLatin1Char(',')));

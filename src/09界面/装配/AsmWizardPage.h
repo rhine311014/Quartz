@@ -160,7 +160,8 @@ public:
     bool grabbing() const { return !m_strGrabbing.isEmpty(); }   // 20261104 ZJH P5-4 有一张在拍
     QVector<QStringList> shotGroupsUi() const { return shotGroups(); }   // 20261107 ZJH S2 用例核一拍组（与卡片、「拍」同一份）
     void refreshCardImages();                                    // 20261104 ZJH P5-4 宿主叫：位置工位换了调机图——三排卡换图、步骤条跟上（不重问训没训）
-    void refreshMarkChain();                                     // 20261109 ZJH 宿主叫：名下位置工位的 Mark 工具链改了（含撤销 / 重做）——两条链条、卡片上的一句话跟上
+    void refreshMarkChain();
+    void scrollOpenCardIntoView();   // 20261110 ZJH 开着的那排卡滚进视口（下面露着链条就滚到链条）；下一拍做                                     // 20261109 ZJH 宿主叫：名下位置工位的 Mark 工具链改了（含撤销 / 重做）——两条链条、卡片上的一句话跟上
     // 20261104 ZJH P5-4 评审 M4：宿主装的拍照闸——给位置工位名，交回不能拍的原因（空 = 能拍）。就地模板正画着笔的那一条不拍（拍了配方里的调机图换了、模板还在旧图上训）
     void setGrabGate(std::function<QString(const QString& strPositionStation)> fn) { m_fnGrabGate = std::move(fn); }
     // 20261104 ZJH P5-5 ① 卡上选图片文件夹 / 单张图片时怎么选路径（bFolder 真 = 选目录；strStart = 起始路径；交回绝对路径，取消交回空）。缺省弹系统文件框；用例注入，不弹
