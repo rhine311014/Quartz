@@ -2,6 +2,12 @@
 
 ## [2026-11-10]
 
+### 21:06 - Release 不带控制台窗口
+- **修改文件**: `src/10应用/CMakeLists.txt`、`src/10应用/main.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-10「release 版本不要有后台窗口出现」。Release 构建改窗口子系统（入口仍是 main），Debug 不变；从命令行启动且输出没被重定向时附着父控制台、把 stdout / stderr 接回去，无头 / 评测模式的输出不丢。另：没有 HALCONROOT 且 exe 旁有 halcon/ 时自己指过去，发布包直接双击 exe 就能用、不必靠启动脚本。取 exe 路径用 GetModuleFileNameW（窄入口下 _get_wpgmptr 取不到会直接快速失败，第一版因此一启动就崩）
+- **关联功能**: 主程序启动、发布包
+
 ### 17:35 - 相机插件评审修复
 - **修改文件**: `src/03相机/插件/埃科/ItekCamera.cpp`、`src/03相机/插件/奥普特/OptCamera.cpp`、`src/tests/TestOptCamera.cpp`、`src/tests/TestItekCamera.cpp`、`.gitignore`
 - **修改类型**: 修改
@@ -91,7 +97,6 @@
 - **修改类型**: 修改
 - **修改内容**: 用户 11-10「提交并合并」：Mark 工具链本地提交 6e04bfd0 后，`--no-ff` 合入 ui-field-layout（含 ui-rotbox 模型框旋转 R1、CPK 统计第二到第四段）。只有 DEVLOG 11-09 段冲突，两边条目按时间倒序交错；TemplatePage / AsmWizardPage / main / TestAsmUi / 两份译文等自动合并，合后全目标构建与全量闸门再跑两遍
 - **关联功能**: 对位 Mark 工具链、模型框旋转、CPK 统计
-
 
 ### 00:27 - CPK 统计第四段（导出 CSV）
 - **修改文件**: `src/00工程底座/CsvField.h/.cpp`（新增）、`00工程底座/CMakeLists.txt`、`src/10应用/存储/RecordExport.h/.cpp`、`src/09界面/统计/CpkExport.h/.cpp`（新增）、`统计/CpkStatsPage.h/.cpp`、`09界面/CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
