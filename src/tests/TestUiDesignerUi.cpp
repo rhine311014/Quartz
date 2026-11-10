@@ -500,6 +500,14 @@ QRect designRect(UiDesignerPage* pPage, const char* szId) {
     return w ? w->rc : QRect();
 }
 
+// 20261110 ZJH R1：设计页现在打开落在登录角色的运行视图（工程师 = view2）。本意是改主视图（view1）的老场景，打开之后显式切到第 0 个页签
+void showMainView(RunWindow* pWin) {
+    UiDesignerPage* pPage = pWin ? pWin->uiDesigner() : nullptr;   // 20261110 ZJH 设计页
+    if (!pPage || !pPage->isOpen() || pPage->viewTabs()->count() < 1) return;   // 20261110 ZJH 没开着 / 没页签：不动
+    pPage->viewTabs()->setCurrentIndex(0);   // 20261110 ZJH 同用户点第一个页签
+    pump(30);
+}
+
 // 20261019 ZJH 场景 designer（T4）
 int scenarioDesigner(const QString& strRoot) {
     auto* pRig = new DesignUiRig();   // 20261019 ZJH 故意不释放（_Exit 收尾）
@@ -510,6 +518,7 @@ int scenarioDesigner(const QString& strRoot) {
     pump(300);
     auto* pLog = new SaveLog();
     pWin->openUiDesigner(designContext(pWin, pLog));
+    showMainView(pWin);   // 20261110 ZJH R1：这个场景改的是主视图（打开落在工程师的运行视图 view2，先切回第 0 个）
     pump(200);
     UiDesignerPage* pPage = pWin->uiDesigner();
     expect(pPage && pPage->isOpen(), "designer opened");
@@ -1038,6 +1047,7 @@ int scenarioDesigner3(const QString& strRoot) {
     pump(300);
     auto* pLog = new SaveLog();
     pWin->openUiDesigner(designContext(pWin, pLog));
+    showMainView(pWin);   // 20261110 ZJH R1：这个场景改的是主视图（打开落在工程师的运行视图 view2，先切回第 0 个）
     pump(200);
     UiDesignerPage* pPage = pWin->uiDesigner();
     expect(pPage && pPage->isOpen(), "designer opened");
@@ -1088,6 +1098,7 @@ int scenarioDesigner3(const QString& strRoot) {
            QStringLiteral("%1 -> %2 ").arg(nBeforeClose).arg(pLog->vecDocs.size()) + (pLog->vecDocs.isEmpty() ? QString() : pLog->vecDocs.last().vecViews.at(1).strName));
     expect(pWin->uiDoc().vecViews.at(1).strName == QStringLiteral("乙"), "and the run window gets the renamed document", pWin->uiDoc().vecViews.at(1).strName);
     pWin->openUiDesigner(designContext(pWin, pLog));
+    showMainView(pWin);   // 20261110 ZJH R1：这个场景改的是主视图（打开落在工程师的运行视图 view2，先切回第 0 个）
     pump(150);
     pWin->activateWindow();
     pump(50);
@@ -1275,9 +1286,10 @@ int scenarioDesigner3(const QString& strRoot) {
         const QPoint ptDrop = pCanvas->toScreen(QRect(433, 217, 1, 1)).topLeft();
         QDragEnterEvent enter(ptDrop, Qt::CopyAction, pMime, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(pCanvas, &enter);
-        QDragMoveEvent move(ptDrop, Qt::CopyAction, pMime, Qt::LeftButton, Qt::NoModifier);
+        // 20261110 ZJH S1：这一条核的是「落点吸网格」。现在贴边优先于网格（这个落点会先贴上旁边控件的边），按住 Alt 关掉贴边、只留网格；贴边另见场景 snapui
+        QDragMoveEvent move(ptDrop, Qt::CopyAction, pMime, Qt::LeftButton, Qt::AltModifier);
         QApplication::sendEvent(pCanvas, &move);
-        QDropEvent drop(QPointF(ptDrop), Qt::CopyAction, pMime, Qt::LeftButton, Qt::NoModifier);
+        QDropEvent drop(QPointF(ptDrop), Qt::CopyAction, pMime, Qt::LeftButton, Qt::AltModifier);
         QApplication::sendEvent(pCanvas, &drop);
         delete pMime;
     }
@@ -1461,6 +1473,7 @@ int scenarioDesigner3(const QString& strRoot) {
 
     // ---- 评审 B-8：关窗之前把停手还没到 0.5 s 的改动存完
     pWin->openUiDesigner(designContext(pWin, pLog));
+    showMainView(pWin);   // 20261110 ZJH R1：这个场景改的是主视图（打开落在工程师的运行视图 view2，先切回第 0 个）
     pump(150);
     pPage->insertFromLibrary(QStringLiteral("rect"));
     pump(30);
@@ -8843,6 +8856,7 @@ int scenarioP4Production(const QString& strRoot) {
     pump(300);
     auto* pLog = new SaveLog();   // 20261104 ZJH 存盘记录（不释放）
     pWin->openUiDesigner(designContext(pWin, pLog));
+    showMainView(pWin);   // 20261110 ZJH R1：这个场景改的是主视图（打开落在工程师的运行视图 view2，先切回第 0 个）
     pump(200);
     UiDesignerPage* pPage = pWin->uiDesigner();   // 20261104 ZJH 设计页
     expect(pPage && pPage->isOpen(), "designer opened");
@@ -8896,6 +8910,7 @@ int scenarioP4Production(const QString& strRoot) {
     pump(300);
     auto* pLog2 = new SaveLog();   // 20261104 ZJH 这一回的存盘记录（不释放）
     pWin->openUiDesigner(designContext(pWin, pLog2));
+    showMainView(pWin);   // 20261110 ZJH R1：这个场景改的是主视图（打开落在工程师的运行视图 view2，先切回第 0 个）
     pump(200);
     UiDesignerPage* pPage2 = pWin->uiDesigner();   // 20261104 ZJH 设计页（重开过：重取）
     expect(pPage2 && pPage2->isOpen() && pPage2->session() && pPage2->session()->currentView().strId == QStringLiteral("view1"), "designer opened on view1");
@@ -9407,6 +9422,421 @@ int scenarioDesignerGrid(const QString& strRoot) {
     pump(200);
     return g_nFails;   // 20261109 ZJH 失败条数（expect 只计数）
 }
+
+// ============================================================================
+// 20261110 ZJH R1 场景 roleview（用户 11-10「界面页改了布局，生产画面没照着变」）：根因是设计页固定从第 0 个视图打开，而生产画面按登录角色挑运行视图——
+// 管理员改的是「操作员画面」，自己在生产态看的却是「工程师画面」。三处：① 打开时落在当前角色的运行视图（找不到退第 0 个）；
+// ② 页签直接写给谁看（「工程师画面 · 工程师 / 管理员」，没有角色用的不加）；③ 正在改的不是当前角色的运行视图时状态行明说一句
+// ============================================================================
+namespace {
+// 20261110 ZJH 状态行那一句的固定开头（整句带角色名与视图名，另核）
+const QString kRoleViewHint = QStringLiteral("在生产画面看到的是");
+
+int scenarioRoleView(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261110 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    pWin->setUiDoc(twoViewDoc());   // 20261110 ZJH 两个视图：操作员 → view1，工程师 / 管理员 → view2（同用户那份文件的指法）
+    pump(150);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Admin);   // 20261110 ZJH 管理员（同用户现场）
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261110 ZJH 调机态（「界面」入口只在调机态）
+    pump(300);
+    auto* pLog = new SaveLog();   // 20261110 ZJH 存盘记录（故意不释放）
+    pWin->openUiDesigner(designContext(pWin, pLog));
+    pump(200);
+    UiDesignerPage* pPage = pWin->uiDesigner();
+    expect(pPage && pPage->isOpen() && pPage->session(), "designer opened");
+    if (!pPage || !pPage->isOpen() || !pPage->session()) return g_nFails + 1;
+    QTabBar* pTabs = pPage->viewTabs();   // 20261110 ZJH 视图页签
+    const QString strOp = roleDisplayName(Role::Operator), strEng = roleDisplayName(Role::Engineer), strAdmin = roleDisplayName(Role::Admin);   // 20261110 ZJH 三种角色上屏的名字
+
+    // ---- A 打开落在当前角色（管理员）的运行视图 ----
+    expect(pPage->session()->currentView().strId == QStringLiteral("view2"), "A: the designer opens on the logged-in role's run view (admin -> view2)",
+           pPage->session()->currentView().strId);
+    expect(pTabs->currentIndex() == 1, "A: and its tab is the current one", QString::number(pTabs->currentIndex()));
+
+    // ---- C 页签写给谁看；状态行只在「不是我的运行视图」时说 ----
+    expect(pTabs->count() == 2, "C: two tabs", QString::number(pTabs->count()));
+    expect(pTabs->tabText(0) == QStringLiteral("操作员画面 · ") + strOp, "C: the operator view's tab names the operator", pTabs->tabText(0));
+    expect(pTabs->tabText(1) == QStringLiteral("工程师画面 · ") + strEng + QStringLiteral(" / ") + strAdmin, "C: the engineer view's tab names engineer and admin", pTabs->tabText(1));
+    expect(!pPage->statusText().contains(kRoleViewHint), "C: editing my own run view: no hint", pPage->statusText());
+    pTabs->setCurrentIndex(0);   // 20261110 ZJH 切到「操作员画面」（管理员在生产态看不到的那个）
+    pump(50);
+    expect(pPage->session()->currentView().strId == QStringLiteral("view1"), "C: switched to view1", pPage->session()->currentView().strId);
+    const QString strHint = QStringLiteral("当前角色（%1）在生产画面看到的是「工程师画面」，不是这一个").arg(strAdmin);   // 20261110 ZJH 整句
+    expect(pPage->statusText().contains(strHint), "C: editing a view that is not my run view: the status line says which one I see", pPage->statusText());
+    // 20261110 ZJH 属性面板（没选中控件）把管理员的运行视图改成当前这个 → 那一句没了、页签跟上
+    pPage->properties()->rebuildNow();
+    pump(30);
+    auto* pRun = qobject_cast<QComboBox*>(pPage->properties()->editorFor(QStringLiteral("run:admin")));   // 20261110 ZJH 管理员的运行视图下拉
+    expect(pRun != nullptr, "C: the admin run view combo exists");
+    if (pRun) pRun->setCurrentIndex(pRun->findData(QStringLiteral("view1")));
+    pump(50);
+    expect(pPage->doc().runViewId(Role::Admin) == QStringLiteral("view1"), "C: admin's run view is view1 now", pPage->doc().runViewId(Role::Admin));
+    expect(!pPage->statusText().contains(kRoleViewHint), "C: it is my run view now: the hint goes", pPage->statusText());
+    expect(pTabs->tabText(0) == QStringLiteral("操作员画面 · ") + strOp + QStringLiteral(" / ") + strAdmin && pTabs->tabText(1) == QStringLiteral("工程师画面 · ") + strEng,
+           "C: the tabs follow the run view change", pTabs->tabText(0) + QStringLiteral(" | ") + pTabs->tabText(1));
+    pPage->undo();   // 20261110 ZJH 撤销：管理员又看 view2
+    pump(50);
+    expect(pPage->doc().runViewId(Role::Admin) == QStringLiteral("view2") && pPage->session()->currentView().strId == QStringLiteral("view1"), "C: undo restores admin -> view2",
+           pPage->doc().runViewId(Role::Admin) + QStringLiteral(" / ") + pPage->session()->currentView().strId);
+    expect(pPage->statusText().contains(strHint), "C: after undo the hint is back", pPage->statusText());
+    expect(pTabs->tabText(0) == QStringLiteral("操作员画面 · ") + strOp && pTabs->tabText(1) == QStringLiteral("工程师画面 · ") + strEng + QStringLiteral(" / ") + strAdmin,
+           "C: and the tabs too", pTabs->tabText(0) + QStringLiteral(" | ") + pTabs->tabText(1));
+    pPage->redo();   // 20261110 ZJH 重做：管理员看 view1
+    pump(50);
+    expect(!pPage->statusText().contains(kRoleViewHint) && pTabs->tabText(1) == QStringLiteral("工程师画面 · ") + strEng, "C: redo: no hint, tabs follow",
+           pPage->statusText() + QStringLiteral(" | ") + pTabs->tabText(1));
+    pPage->undo();   // 20261110 ZJH 再撤回（后面按管理员 → view2 接着做）
+    pump(50);
+    // 20261110 ZJH 改名：页签的名字换、后缀还在；没有角色用的新视图不加后缀
+    QString strWhy;
+    expect(pPage->session()->renameView(1, QStringLiteral("调试屏"), &strWhy), "C: view2 renamed", strWhy);
+    pPage->undo();   // 20261110 ZJH 经页面撤一步（页签回原名）……
+    pPage->redo();   // 20261110 ZJH ……再重做（页面这才跟上会话：页签换新名）
+    pump(50);
+    expect(pTabs->tabText(1) == QStringLiteral("调试屏 · ") + strEng + QStringLiteral(" / ") + strAdmin, "C: a renamed view keeps its role suffix", pTabs->tabText(1));
+    pPage->undo();   // 20261110 ZJH 名字改回「工程师画面」
+    pump(50);
+    expect(pTabs->tabText(1) == QStringLiteral("工程师画面 · ") + strEng + QStringLiteral(" / ") + strAdmin, "C: undo restores the tab name", pTabs->tabText(1));
+    pPage->addView();   // 20261110 ZJH 「+」新视图：没有角色用它
+    pump(50);
+    expect(pTabs->count() == 3 && pPage->doc().vecViews.size() == 3 && pTabs->tabText(2) == pPage->doc().vecViews.value(2).strName, "C: a view nobody runs has no suffix",
+           pTabs->count() == 3 ? pTabs->tabText(2) : QString());
+    expect(pPage->statusText().contains(strHint), "C: the new view is not my run view either", pPage->statusText());
+    pPage->undo();   // 20261110 ZJH 新视图撤掉
+    pump(50);
+    expect(pTabs->count() == 2, "C: the extra view is undone", QString::number(pTabs->count()));
+
+    // ---- B 在打开时那个视图里加 CPK 面板 → 回生产：上屏的就是它、面板在设计矩形映射出来的位置 ----
+    pTabs->setCurrentIndex(1);   // 20261110 ZJH 回到打开时的视图（管理员的运行视图）
+    pump(50);
+    expect(pPage->session()->currentView().strId == QStringLiteral("view2") && !pPage->statusText().contains(kRoleViewHint), "B: back on my run view, no hint", pPage->statusText());
+    pPage->insertFromLibrary(QStringLiteral("cpk"));   // 20261110 ZJH 同双击控件库：CPK 面板插到左上角
+    pump(100);
+    const QRect rcCpk = designRect(pPage, "cpk");   // 20261110 ZJH 插进来的设计矩形
+    expect(rcCpk.isValid() && rcCpk.width() > 0, "B: the cpk panel is in the opened view", rectText(rcCpk));
+    const QSize szView = pPage->session()->currentView().sz;   // 20261110 ZJH 这个视图的设计尺寸
+    AppMode::instance().setMode(AppMode::Mode::Run);   // 20261110 ZJH 回生产态（设计页的文档交给运行画面）
+    pump(300);
+    expect(pWin->runViewId() == QStringLiteral("view2"), "B: production shows the view the designer opened on", pWin->runViewId());
+    QWidget* pCpk = pWin->panelWidgetOf(QStringLiteral("cpk"));   // 20261110 ZJH 内建 CPK 面板
+    expect(pCpk && pCpk->isVisible() && pCpk->parentWidget() == pWin->panelHost() && rcCpk.isValid() && pCpk->geometry() == pRig->mapped(rcCpk, szView),
+           "B: the cpk panel sits where the designer put it (uiMapRect of the design rect)", pCpk ? rectText(pCpk->geometry()) + QStringLiteral(" visible=%1").arg(pCpk->isVisible()) : QStringLiteral("null"));
+
+    // ---- 角色的运行视图编号在文档里找不到：退第 0 个，状态行不说（它就是我看的那个）----
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    pWin->closeUiDesigner();   // 20261110 ZJH 收页（存完再关）
+    pump(200);
+    UiDoc docBroken = twoViewDoc();   // 20261110 ZJH 管理员指着一个不存在的视图
+    docBroken.arrRunViews[2] = QStringLiteral("gone");
+    pWin->setUiDoc(docBroken);
+    pump(150);
+    pWin->openUiDesigner(designContext(pWin, pLog));
+    pump(200);
+    pPage = pWin->uiDesigner();
+    expect(pPage && pPage->isOpen() && pPage->session(), "designer reopened");
+    if (!pPage || !pPage->isOpen() || !pPage->session()) return g_nFails + 1;
+    expect(pPage->session()->currentView().strId == QStringLiteral("view1"), "a run view id that is gone falls back to the first view", pPage->session()->currentView().strId);
+    expect(!pPage->statusText().contains(kRoleViewHint), "and there is no hint (the first view is what that role sees)", pPage->statusText());
+    pWin->closeUiDesigner();
+    pump(200);
+
+    // ---- 操作员的运行视图是第 0 个：工程师登录落在 view2（不是固定第 0 个，也不是固定第 1 个）；直接开页、没给角色：照旧第 0 个、不说那一句、页签照样写角色 ----
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    UiDoc docSwap = twoViewDoc();   // 20261110 ZJH 工程师 → view1、管理员 → view2
+    docSwap.arrRunViews[1] = QStringLiteral("view1");
+    pWin->setUiDoc(docSwap);
+    pump(150);
+    pWin->openUiDesigner(designContext(pWin, pLog));
+    pump(200);
+    pPage = pWin->uiDesigner();
+    expect(pPage && pPage->isOpen() && pPage->session() && pPage->session()->currentView().strId == QStringLiteral("view1"), "an engineer whose run view is view1 opens on view1",
+           pPage && pPage->session() ? pPage->session()->currentView().strId : QString());
+    if (pPage && pPage->isOpen()) {
+        pPage->viewTabs()->setCurrentIndex(1);   // 20261110 ZJH 切到管理员才看的那个
+        pump(50);
+        expect(pPage->statusText().contains(QStringLiteral("当前角色（%1）在生产画面看到的是「操作员画面」，不是这一个").arg(strEng)), "the hint names the logged-in role and its run view",
+               pPage->statusText());
+        PermGuard::instance().login(QStringLiteral("uichild"), Role::Admin);   // 20261110 ZJH 开着时换成管理员（也能改界面，页不关）：view2 正是管理员的运行视图
+        pump(200);
+        expect(pPage->isOpen() && pPage->session() && pPage->session()->currentView().strId == QStringLiteral("view2") && !pPage->statusText().contains(kRoleViewHint),
+               "switching to a role that runs this view drops the hint without moving the view", pPage->statusText());
+        PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261110 ZJH 换回工程师：那一句回来
+        pump(200);
+        expect(pPage->isOpen() && pPage->statusText().contains(kRoleViewHint), "and switching back brings it back", pPage->statusText());
+    }
+    pWin->closeUiDesigner();
+    pump(200);
+    auto* pBare = new UiDesignerPage();   // 20261110 ZJH 不经运行画面直接开（老调用方：没给角色；故意不释放）
+    UiDesignContext ctxBare;
+    ctxBare.doc = twoViewDoc();
+    pBare->open(ctxBare);
+    pump(50);
+    expect(pBare->session() && pBare->session()->currentView().strId == QStringLiteral("view1"), "without a role the page opens on the first view as before");
+    pBare->viewTabs()->setCurrentIndex(1);
+    pump(50);
+    expect(!pBare->statusText().contains(kRoleViewHint), "without a role there is no hint", pBare->statusText());
+    expect(pBare->viewTabs()->count() == 2 && pBare->viewTabs()->tabText(1) == QStringLiteral("工程师画面 · ") + strEng + QStringLiteral(" / ") + strAdmin, "the tabs still say who runs each view",
+           pBare->viewTabs()->count() == 2 ? pBare->viewTabs()->tabText(1) : QString());
+    return g_nFails;   // 20261110 ZJH 失败条数（expect 只计数）
+}
+}   // namespace
+
+// ============================================================================
+// 20261110 ZJH S1–S3 场景 snapui（用户 11-10「界面没有对齐，纯拖动不方便」；设计 docs/superpowers/specs/2026-11-10-quartz-ui-designer-snap-design.md）：
+// 用用户那份布局里「工程师画面」的矩形开设计页 → S3「整理」一键拉齐（一步撤销、再点说已经齐了）→ S1 拖体 / 拖手柄 / 从控件库拖进来都贴边、
+// 贴边优先于网格、拖着时有参考线松手没有、按住 Alt 不贴 → S2 对齐菜单的等宽 / 等高 / 等距（个数不够置灰、一步撤销、不小于最小尺寸）
+// ============================================================================
+namespace {
+// 20261110 ZJH 用户 11-10 那份 配方2.recipe.layout.json 里 view2 的矩形当主视图（三种角色都看它）
+UiDoc snapDoc() {
+    UiDoc doc;
+    UiView v;
+    v.strId = QStringLiteral("view1");
+    v.strName = QStringLiteral("对位画面");
+    QVariantMap mapNum = uiDefaultProps(QStringLiteral("numeric"));
+    mapNum.insert(QStringLiteral("label"), QStringLiteral("CPK"));
+    v.vecWidgets << UiWidget{QStringLiteral("rail"), QStringLiteral("rail"), QRect(0, 0, 198, 400), {}}
+                 << UiWidget{QStringLiteral("image"), QStringLiteral("image"), QRect(202, 0, 696, 800), {}}
+                 << UiWidget{QStringLiteral("sideTabs"), QStringLiteral("sideTabs"), QRect(902, 602, 298, 198), {}}
+                 << UiWidget{QStringLiteral("asmBoard"), QStringLiteral("asmBoard"), QRect(902, 0, 298, 598), {}}
+                 << UiWidget{QStringLiteral("numeric#1"), QStringLiteral("numeric"), QRect(0, 400, 200, 400), mapNum};
+    doc.vecViews = {v};
+    doc.arrRunViews = {QStringLiteral("view1"), QStringLiteral("view1"), QStringLiteral("view1")};
+    return doc;
+}
+
+// 20261110 ZJH 当前视图里不在 lstSkip 里的控件的矩形（自己算期望值时的参照物）
+QVector<QRect> rectsExcept(UiDesignerPage* pPage, const QStringList& lstSkip) {
+    QVector<QRect> vec;
+    for (const UiWidget& w : pPage->session()->currentView().vecWidgets) if (!lstSkip.contains(w.strId)) vec << w.rc;
+    return vec;
+}
+
+// 20261110 ZJH 「对齐」菜单里按字找一项（没有 = 空）
+QAction* alignAction(UiDesignerPage* pPage, const QString& strText) {
+    QMenu* pMenu = pPage->alignButton() ? pPage->alignButton()->menu() : nullptr;
+    if (!pMenu) return nullptr;
+    for (QAction* pAct : pMenu->actions()) if (pAct->text() == strText) return pAct;
+    return nullptr;
+}
+
+// 20261110 ZJH 只按下并拖到（不松手）：看拖着时的参考线
+void mousePressMove(QWidget* w, const QPoint& ptFrom, const QPoint& ptTo, Qt::KeyboardModifiers eMods = Qt::NoModifier) {
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(ptFrom), w->mapToGlobal(QPointF(ptFrom)), Qt::LeftButton, Qt::LeftButton, eMods);
+    QApplication::sendEvent(w, &press);
+    const QPoint ptMid = (ptFrom + ptTo) / 2;   // 20261110 ZJH 中途一下（超过拖动距离）
+    QMouseEvent move1(QEvent::MouseMove, QPointF(ptMid), w->mapToGlobal(QPointF(ptMid)), Qt::NoButton, Qt::LeftButton, eMods);
+    QApplication::sendEvent(w, &move1);
+    QMouseEvent move2(QEvent::MouseMove, QPointF(ptTo), w->mapToGlobal(QPointF(ptTo)), Qt::NoButton, Qt::LeftButton, eMods);
+    QApplication::sendEvent(w, &move2);
+}
+void mouseReleaseAt(QWidget* w, const QPoint& pt, Qt::KeyboardModifiers eMods = Qt::NoModifier) {
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(pt), w->mapToGlobal(QPointF(pt)), Qt::LeftButton, Qt::NoButton, eMods);
+    QApplication::sendEvent(w, &release);
+}
+
+int scenarioSnapUi(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261110 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    pWin->setUiDoc(snapDoc());
+    pump(150);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261110 ZJH 调机态
+    pump(300);
+    auto* pLog = new SaveLog();   // 20261110 ZJH 存盘记录（故意不释放）
+    pWin->openUiDesigner(designContext(pWin, pLog));
+    pump(200);
+    UiDesignerPage* pPage = pWin->uiDesigner();
+    expect(pPage && pPage->isOpen() && pPage->session(), "designer opened");
+    if (!pPage || !pPage->isOpen() || !pPage->session()) return g_nFails + 1;
+    UiEditSession* pS = pPage->session();
+    UiDesignCanvas* pCanvas = pPage->canvas();
+    pPage->setActualSize(true);   // 20261110 ZJH 100%：屏幕位移 = 设计位移（阈值 8）
+    pump(100);
+    expect(qFuzzyCompare(pCanvas->scale(), 1.0), "canvas at 100%", QString::number(pCanvas->scale()));
+    const QSize szView = pS->currentView().sz;
+    expect(pS->doc().grid.bSnap && pS->doc().grid.nSize == 10, "grid snapping on at 10 px (edge snapping has to beat it)", QString::number(pS->doc().grid.nSize));
+
+    // ================= S3 一键整理 =================
+    expect(pPage->tidyButton() && pPage->tidyButton()->isEnabled(), "S3: the tidy button is there and enabled without any selection");
+    const int nChangesBefore = pS->changeCount();
+    if (pPage->tidyButton()) pPage->tidyButton()->click();
+    pump(50);
+    expect(designRect(pPage, "numeric#1") == QRect(0, 404, 198, 396), "S3: tidy pulls the numeric widget onto the rail's right edge and leaves the standard gap below the rail",
+           rectText(designRect(pPage, "numeric#1")));
+    expect(designRect(pPage, "rail") == QRect(0, 0, 198, 400) && designRect(pPage, "image") == QRect(202, 0, 696, 800) && designRect(pPage, "asmBoard") == QRect(902, 0, 298, 598)
+               && designRect(pPage, "sideTabs") == QRect(902, 602, 298, 198), "S3: widgets that were already aligned stay put");
+    expect(pPage->statusText().contains(QStringLiteral("已整理 1 个")), "S3: the status line says how many widgets moved", pPage->statusText());
+    expect(pS->changeCount() == nChangesBefore + 1, "S3: tidy is one edit", QString::number(pS->changeCount() - nChangesBefore));
+    pPage->undo();
+    pump(50);
+    expect(designRect(pPage, "numeric#1") == QRect(0, 400, 200, 400), "S3: one undo restores the layout", rectText(designRect(pPage, "numeric#1")));
+    pPage->redo();
+    pump(50);
+    expect(designRect(pPage, "numeric#1") == QRect(0, 404, 198, 396), "S3: redo tidies again", rectText(designRect(pPage, "numeric#1")));
+    const int nChangesTidy = pS->changeCount();
+    if (pPage->tidyButton()) pPage->tidyButton()->click();   // 20261110 ZJH 再点一次：已经齐了
+    pump(50);
+    expect(pS->changeCount() == nChangesTidy && pPage->statusText().contains(QStringLiteral("已经是齐的")), "S3: tidying a tidy layout changes nothing and says so", pPage->statusText());
+
+    // ================= S1 拖体移动：贴边优先于网格 + 参考线 + Alt =================
+    pPage->insertFromLibrary(QStringLiteral("label"));   // 20261110 ZJH 插一个标签（落在左上角、已选中）
+    pump(50);
+    expect(pS->setWidgetRect(QStringLiteral("label#1"), QRect(300, 300, 160, 40)), "label placed at a known spot");
+    pCanvas->syncFromSession();
+    pump(30);
+    const QRect rcLabel0 = designRect(pPage, "label#1");
+    expect(rcLabel0 == QRect(300, 300, 160, 40), "label start rect", rectText(rcLabel0));
+    const QPoint ptGrab = pCanvas->toScreen(rcLabel0).center();   // 20261110 ZJH 抓标签中间
+    // 20261110 ZJH 往左上拖 (−95, −63)：左边到 205——离左栏右边的标准缝（198 + 4 = 202，也是工位画面的左边）差 3 → 贴上；纵向没有可贴的 → 吸网格 240
+    mousePressMove(pCanvas, ptGrab, ptGrab + QPoint(-95, -63));
+    pump(30);
+    bool bGuideAt202 = false;   // 20261110 ZJH 拖着时有没有 x = 202 的竖线
+    for (const UiSnapGuide& g : pCanvas->snapGuides()) bGuideAt202 = bGuideAt202 || (g.bVertical && g.nPos == 202 && g.nFrom <= 240 && g.nTo >= 280);
+    expect(bGuideAt202, "S1: while dragging, a vertical guide shows at the line it snapped to (x = 202)", QString::number(pCanvas->snapGuides().size()));
+    expect(pCanvas->previewOf(QStringLiteral("label#1")) && pCanvas->previewOf(QStringLiteral("label#1"))->geometry().topLeft() == pCanvas->toScreen(QRect(202, 240, 160, 40)).topLeft(),
+           "S1: the live preview already sits on the snapped position");
+    mouseReleaseAt(pCanvas, ptGrab + QPoint(-95, -63));
+    pump(50);
+    expect(designRect(pPage, "label#1") == QRect(202, 240, 160, 40), "S1: a move snaps X to the neighbour's edge (202, not the grid's 210) and Y to the grid", rectText(designRect(pPage, "label#1")));
+    expect(pCanvas->snapGuides().isEmpty(), "S1: the guides go away on release", QString::number(pCanvas->snapGuides().size()));
+    pPage->undo();   // 20261110 ZJH 回到 (300, 300)
+    pump(50);
+    expect(designRect(pPage, "label#1") == rcLabel0, "the move is one undo step", rectText(designRect(pPage, "label#1")));
+    mousePressMove(pCanvas, ptGrab, ptGrab + QPoint(-95, -63), Qt::AltModifier);   // 20261110 ZJH 按住 Alt 同样拖：不贴边，只吸网格
+    pump(30);
+    expect(pCanvas->snapGuides().isEmpty(), "S1: with Alt held there are no guides", QString::number(pCanvas->snapGuides().size()));
+    mouseReleaseAt(pCanvas, ptGrab + QPoint(-95, -63), Qt::AltModifier);
+    pump(50);
+    expect(designRect(pPage, "label#1") == QRect(210, 240, 160, 40), "S1: Alt turns edge snapping off (grid only: 210)", rectText(designRect(pPage, "label#1")));
+    pPage->undo();
+    pump(50);
+    // 20261110 ZJH 正在挪的那个自己不当参照物：只拖 (6, 6)——要是拿它原来的位置当参照，会被吸回 (300, 300) 一动不动；应当照吸网格到 (310, 310)
+    mouseDrag(pCanvas, ptGrab, ptGrab + QPoint(6, 6));
+    pump(50);
+    expect(designRect(pPage, "label#1") == QRect(310, 310, 160, 40), "S1: a widget never snaps to its own old position (a short drag still moves it)", rectText(designRect(pPage, "label#1")));
+    pPage->undo();
+    pump(50);
+    mouseDrag(pCanvas, ptGrab, ptGrab + QPoint(-95, -63));   // 20261110 ZJH 再贴边拖一次，留在 (202, 240) 给下面改大小用
+    pump(50);
+    expect(designRect(pPage, "label#1") == QRect(202, 240, 160, 40), "label back on the snapped spot", rectText(designRect(pPage, "label#1")));
+
+    // ================= S1 拖手柄改大小：只动的那条边贴 =================
+    const QPoint ptHandle = uiHandleRect(pCanvas->toScreen(designRect(pPage, "label#1")), UiHandle::Right, 8).center();   // 20261110 ZJH 右边中点的手柄
+    // 20261110 ZJH 右边 362 往右拖 530 → 892：离工位画面右边（898，也是装配看板左边 902 − 4）差 6 → 贴上；网格本来会吸到 890
+    mousePressMove(pCanvas, ptHandle, ptHandle + QPoint(530, 0));
+    pump(30);
+    bool bGuideAt898 = false;
+    for (const UiSnapGuide& g : pCanvas->snapGuides()) bGuideAt898 = bGuideAt898 || (g.bVertical && g.nPos == 898);
+    expect(bGuideAt898, "S1: resizing shows the guide at the snapped edge (x = 898)", QString::number(pCanvas->snapGuides().size()));
+    mouseReleaseAt(pCanvas, ptHandle + QPoint(530, 0));
+    pump(50);
+    expect(designRect(pPage, "label#1") == QRect(202, 240, 696, 40), "S1: a resize snaps the dragged edge to the neighbour (898, not the grid's 890); the other edges stay",
+           rectText(designRect(pPage, "label#1")));
+    expect(pCanvas->snapGuides().isEmpty(), "S1: no guides after the resize");
+    pPage->undo();
+    pump(50);
+    const QPoint ptHandle2 = uiHandleRect(pCanvas->toScreen(designRect(pPage, "label#1")), UiHandle::Right, 8).center();
+    mouseDrag(pCanvas, ptHandle2, ptHandle2 + QPoint(530, 0), Qt::AltModifier);   // 20261110 ZJH Alt：只吸网格
+    pump(50);
+    expect(designRect(pPage, "label#1") == QRect(202, 240, 688, 40), "S1: Alt resize snaps to the grid only (890)", rectText(designRect(pPage, "label#1")));
+    pPage->undo();
+    pump(50);
+
+    // ================= S1 从控件库拖进来：落点贴边 =================
+    {
+        const UiKindSpec* pRectSpec = uiKindSpec(QStringLiteral("rect"));
+        expect(pRectSpec != nullptr, "the rect kind exists");
+        const QRect rcRaw = uiClampInto(QRect(QPoint(205, 603), pRectSpec ? pRectSpec->szDefault : QSize(100, 100)), szView);
+        const QVector<QRect> vecWant = uiMoveGroupSnapped({rcRaw}, 0, QPoint(0, 0), szView, 10, rectsExcept(pPage, {}), 8, kUiPanelGap);   // 20261110 ZJH 同一个纯函数算期望
+        auto* pMime = new QMimeData;
+        pMime->setData(QLatin1String(kUiKindMime), QByteArray("rect"));
+        const QPoint ptDrop = pCanvas->toScreen(QRect(205, 603, 1, 1)).topLeft();
+        QDragEnterEvent enter(ptDrop, Qt::CopyAction, pMime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(pCanvas, &enter);
+        QDragMoveEvent move(ptDrop, Qt::CopyAction, pMime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(pCanvas, &move);
+        expect(!pCanvas->snapGuides().isEmpty(), "S1: dragging a library item over the canvas shows guides where it will snap");
+        QDropEvent drop(QPointF(ptDrop), Qt::CopyAction, pMime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(pCanvas, &drop);
+        delete pMime;
+        pump(50);
+        const QRect rcDropped = designRect(pPage, "rect#1");
+        expect(rcDropped.x() == 202 && rcDropped.y() == 602, "S1: a dropped library item snaps to the neighbours' edges (202, 602), not the grid's (210, 600)", rectText(rcDropped));
+        expect(vecWant.size() == 1 && rcDropped == vecWant.value(0), "S1: and lands exactly where uiMoveGroupSnapped says", rectText(rcDropped));
+        expect(pCanvas->snapGuides().isEmpty(), "S1: no guides after the drop");
+        pPage->undo();   // 20261110 ZJH 收拾：去掉这个矩形
+        pump(50);
+    }
+
+    // ================= S2 等宽 / 等高 / 等距 =================
+    pPage->insertFromLibrary(QStringLiteral("label"));
+    pPage->insertFromLibrary(QStringLiteral("label"));
+    pump(50);
+    expect(pS->setWidgetRect(QStringLiteral("label#1"), QRect(300, 100, 100, 30)) && pS->setWidgetRect(QStringLiteral("label#2"), QRect(430, 110, 150, 40))
+               && pS->setWidgetRect(QStringLiteral("label#3"), QRect(700, 120, 100, 50)), "three labels placed");
+    pCanvas->syncFromSession();
+    QAction* pSameW = alignAction(pPage, QStringLiteral("等宽"));
+    QAction* pSameH = alignAction(pPage, QStringLiteral("等高"));
+    QAction* pHSpace = alignAction(pPage, QStringLiteral("横向等距"));
+    QAction* pVSpace = alignAction(pPage, QStringLiteral("纵向等距"));
+    expect(pSameW && pSameH && pHSpace && pVSpace, "S2: the align menu has the four new entries");
+    if (!pSameW || !pSameH || !pHSpace || !pVSpace) return g_nFails;
+    pS->selectOnly({QStringLiteral("label#1"), QStringLiteral("label#2")});   // 20261110 ZJH 两个：等宽等高可点、等距置灰
+    pCanvas->syncFromSession();
+    emit pCanvas->selectionChanged();
+    pump(30);
+    expect(pSameW->isEnabled() && pSameH->isEnabled() && !pHSpace->isEnabled() && !pVSpace->isEnabled(), "S2: with two selected, same size is enabled and even spacing is greyed");
+    pS->selectOnly({QStringLiteral("label#1"), QStringLiteral("label#2"), QStringLiteral("label#3")});   // 20261110 ZJH 三个：主控件 = 最后那个（label#3）
+    emit pCanvas->selectionChanged();
+    pump(30);
+    expect(pHSpace->isEnabled() && pVSpace->isEnabled(), "S2: with three selected, even spacing is enabled");
+    pSameW->trigger();
+    pump(50);
+    expect(designRect(pPage, "label#1") == QRect(300, 100, 100, 30) && designRect(pPage, "label#2") == QRect(430, 110, 100, 40) && designRect(pPage, "label#3") == QRect(700, 120, 100, 50),
+           "S2: same width follows the last selected (100) and keeps every top-left", rectText(designRect(pPage, "label#2")));
+    pPage->undo();
+    pump(50);
+    expect(designRect(pPage, "label#2") == QRect(430, 110, 150, 40), "S2: same width is one undo step", rectText(designRect(pPage, "label#2")));
+    pSameH->trigger();
+    pump(50);
+    expect(designRect(pPage, "label#1").height() == 50 && designRect(pPage, "label#2").height() == 50 && designRect(pPage, "label#1").width() == 100 && designRect(pPage, "label#2").width() == 150,
+           "S2: same height follows the last selected (50) and keeps the widths", rectText(designRect(pPage, "label#1")));
+    pPage->undo();
+    pump(50);
+    pHSpace->trigger();   // 20261110 ZJH 首块右边 400、末块左边 700、中间宽 150 → 两个间隔各 75：中间挪到 475
+    pump(50);
+    expect(designRect(pPage, "label#1") == QRect(300, 100, 100, 30) && designRect(pPage, "label#2") == QRect(475, 110, 150, 40) && designRect(pPage, "label#3") == QRect(700, 120, 100, 50),
+           "S2: even horizontal spacing moves only the middle one (to 475)", rectText(designRect(pPage, "label#2")));
+    pPage->undo();
+    pump(50);
+    expect(designRect(pPage, "label#2") == QRect(430, 110, 150, 40), "S2: even spacing is one undo step", rectText(designRect(pPage, "label#2")));
+    expect(pS->setWidgetRect(QStringLiteral("label#2"), QRect(430, 300, 150, 40)) && pS->setWidgetRect(QStringLiteral("label#3"), QRect(700, 600, 100, 50)), "labels stacked for vertical spacing");
+    pCanvas->syncFromSession();
+    pVSpace->trigger();   // 20261110 ZJH 首块下边 130、末块上边 600、中间高 40 → 间隔 215：中间挪到 345
+    pump(50);
+    expect(designRect(pPage, "label#2") == QRect(430, 345, 150, 40), "S2: even vertical spacing moves only the middle one (to 345)", rectText(designRect(pPage, "label#2")));
+    // 20261110 ZJH 不小于最小尺寸：工位画面（最小高度见种类表）跟一个 30 高的标签「等高」——停在它自己的下限
+    const UiKindSpec* pImgSpec = uiKindSpec(QStringLiteral("image"));
+    pS->selectOnly({QStringLiteral("image"), QStringLiteral("label#1")});   // 20261110 ZJH 主控件 = 标签（高 30）
+    emit pCanvas->selectionChanged();
+    pump(30);
+    pSameH->trigger();
+    pump(50);
+    expect(pImgSpec && pImgSpec->szMin.height() > 30 && designRect(pPage, "image").height() == pImgSpec->szMin.height() && designRect(pPage, "image").width() == 696,
+           "S2: same height never shrinks a widget below its kind's minimum", rectText(designRect(pPage, "image")));
+    pPage->undo();
+    pump(50);
+    expect(designRect(pPage, "image") == QRect(202, 0, 696, 800), "the image is back", rectText(designRect(pPage, "image")));
+    pWin->closeUiDesigner();
+    pump(200);
+    return g_nFails;   // 20261110 ZJH 失败条数（expect 只计数）
+}
+}   // namespace
 
 // ============================================================================
 // 20261109 ZJH CPK 统计 P1 场景 cpkp1（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md §5）：
@@ -10137,6 +10567,8 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("newsolchips")) nRc = scenarioNewSolutionChips(strRoot);   // 20261104 ZJH P4：新建方案框相机小签
     else if (strScenario == QStringLiteral("newsolmarks")) nRc = scenarioNewSolutionMarks(strRoot);   // 20261107 ZJH S1：对位行按对位方式 + Mark 数
     else if (strScenario == QStringLiteral("designergrid")) nRc = scenarioDesignerGrid(strRoot);       // 20261109 ZJH G1：工位画面骨架照生产网格
+    else if (strScenario == QStringLiteral("snapui")) nRc = scenarioSnapUi(strRoot);                 // 20261110 ZJH S1–S3：贴边 + 参考线、等宽等高等距、一键整理
+    else if (strScenario == QStringLiteral("roleview")) nRc = scenarioRoleView(strRoot);             // 20261110 ZJH R1：设计页落在当前角色的运行视图、页签写角色、状态行提示
     else if (strScenario == QStringLiteral("cpkp1")) nRc = scenarioCpkP1();                           // 20261109 ZJH CPK 统计 P1：右栏页签与设置
     else if (strScenario == QStringLiteral("cpkp3")) nRc = scenarioCpkP3();                           // 20261109 ZJH CPK 统计 P3：统计页、班次、生产态撤销
     else if (strScenario == QStringLiteral("cpkp4")) nRc = scenarioCpkP4(strRoot);                    // 20261109 ZJH CPK 统计 P4：统计页导出两份 CSV
@@ -10469,4 +10901,24 @@ TEST_CASE("CPK4 cpkp4: the stats page exports a summary and a detail CSV from it
     INFO(strOut.toStdString());   // 20261109 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261109 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS cpkp4")));   // 20261109 ZJH 结论行
+}
+
+// 20261110 ZJH R1（用户 11-10「界面页改了布局，生产画面没照着变」）：设计页打开落在当前登录角色的运行视图（找不到退第 0 个）、在那里加的面板回生产就在设计矩形映射的位置；
+// 页签写给谁看（改运行视图 / 改名 / 撤销重做都跟上）；正在改的不是当前角色的运行视图时状态行明说
+TEST_CASE("R1 roleview: the designer opens on the logged-in role's run view, a panel added there shows in production at its mapped rect, tabs name the roles that run each view, the status line says when the edited view is not mine") {
+    QString strOut;   // 20261110 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("roleview"), &strOut);   // 20261110 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261110 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261110 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS roleview")));   // 20261110 ZJH 结论行
+}
+
+// 20261110 ZJH S1–S3（用户 11-10「界面没有对齐，纯拖动不方便」）：拖体 / 拖手柄 / 从控件库拖进来贴别的控件的边（优先于网格、拖着有参考线、Alt 不贴）；
+// 对齐菜单的等宽 / 等高 / 等距；「整理」一键拉齐用户那份真实布局、一步撤销、已经齐了说一声
+TEST_CASE("S1-S3 snapui: dragging, resizing and dropping snap to neighbouring edges before the grid with guides and Alt to bypass; the align menu equalises sizes and spacing; tidy aligns the user's layout in one undoable step") {
+    QString strOut;   // 20261110 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("snapui"), &strOut);   // 20261110 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261110 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261110 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS snapui")));   // 20261110 ZJH 结论行
 }

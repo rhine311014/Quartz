@@ -183,13 +183,14 @@ bool UiEditSession::canInsert(const QString& strKind, QString* pWhy) const {
 }
 
 // 20261019 ZJH 从控件库插入（见头文件）
-QString UiEditSession::insertWidget(const QString& strKind, const QPoint& ptDesign, QString* pWhy) {
+QString UiEditSession::insertWidget(const QString& strKind, const QPoint& ptDesign, QString* pWhy, bool bSnapGrid) {
     if (!canInsert(strKind, pWhy)) return QString();   // 20261019 ZJH 插不了：原因已写
     const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子（快照之后才拿可写引用）
     const UiKindSpec* pSpec = uiKindSpec(strKind);   // 20261019 ZJH 种类规格（canInsert 已核过一定在）
     UiView& v = view();   // 20261019 ZJH 当前视图（可写：此刻才分离出自己的一份）
     QPoint ptTl = ptDesign;   // 20261019 ZJH 落点 = 左上角
-    if (m_doc.grid.bSnap) ptTl = QPoint(uiSnap(ptDesign.x(), m_doc.grid.nSize), uiSnap(ptDesign.y(), m_doc.grid.nSize));   // 20261019 ZJH 吸网格
+    // 20261110 ZJH S1：画布已经算好落点（贴边 / 网格）的不再吸一遍——再吸会把贴好的边拉回网格上
+    if (bSnapGrid && m_doc.grid.bSnap) ptTl = QPoint(uiSnap(ptDesign.x(), m_doc.grid.nSize), uiSnap(ptDesign.y(), m_doc.grid.nSize));   // 20261019 ZJH 吸网格
     UiWidget w;   // 20261019 ZJH 新控件
     w.strKind = strKind;   // 20261019 ZJH 种类
     w.strId = pSpec->bSingleton ? strKind : uiNewInstanceId(v, strKind);   // 20261019 ZJH 单例编号 = 种类；实例取新号
@@ -317,6 +318,62 @@ bool UiEditSession::alignSelected(UiAlign eAlign) {
     const QVector<QRect> vecOut = uiAlignRects(vecRc, primaryIndex(vecIdx), eAlign);   // 20261019 ZJH 以主控件为准对齐
     for (int i = 0; i < vecIdx.size(); ++i) v.vecWidgets[vecIdx.at(i)].rc = uiClampInto(vecOut.at(i), v.sz);   // 20261019 ZJH 对齐后可能出界：夹回
     return finishEdit(before);   // 20261019 ZJH 一步撤销
+}
+
+// 20261110 ZJH S2 等宽 / 等高 / 等距（见头文件）
+bool UiEditSession::arrangeSelected(UiArrange eArrange) {
+    const bool bSpace = (eArrange == UiArrange::HSpace || eArrange == UiArrange::VSpace);   // 20261110 ZJH 是不是等距
+    if (m_lstSel.size() < (bSpace ? 3 : 2)) return false;   // 20261110 ZJH 等距至少三个、等宽等高至少两个
+    const Snapshot before = snapshot();   // 20261110 ZJH 改之前的样子（快照之后才拿可写引用）
+    UiView& v = view();   // 20261110 ZJH 当前视图（可写）
+    QVector<int> vecIdx;    // 20261110 ZJH 选中的下标（按选中顺序：主控件在最后）
+    QVector<QRect> vecRc;   // 20261110 ZJH 对应的矩形
+    for (const QString& strId : m_lstSel) {   // 20261110 ZJH 按选中顺序
+        const int n = v.indexOf(strId);   // 20261110 ZJH 下标
+        if (n < 0) continue;   // 20261110 ZJH 不在本视图：跳过
+        vecIdx << n;   // 20261110 ZJH 记下标
+        vecRc << v.vecWidgets.at(n).rc;   // 20261110 ZJH 记矩形
+    }
+    const QVector<QRect> vecOut = uiArrangeRects(vecRc, primaryIndex(vecIdx), eArrange);   // 20261110 ZJH 纯函数算好（个数不够原样）
+    for (int i = 0; i < vecIdx.size() && i < vecOut.size(); ++i) {   // 20261110 ZJH 逐个换上
+        UiWidget& w = v.vecWidgets[vecIdx.at(i)];   // 20261110 ZJH 这个控件
+        const UiKindSpec* pSpec = uiKindSpec(w.strKind);   // 20261110 ZJH 种类规格（取最小尺寸）
+        const QSize szMin = pSpec ? pSpec->szMin : QSize(1, 1);   // 20261110 ZJH 认不出的种类按 1 × 1
+        QRect rc = vecOut.at(i);   // 20261110 ZJH 算出来的矩形
+        // 20261110 ZJH 下限只管改过的那一边（同 setWidgetRect：没改的那一边不把比下限小的旧控件撑大）
+        if (rc.width() != w.rc.width()) rc.setWidth(std::max(rc.width(), szMin.width()));       // 20261110 ZJH 宽改了才守下限
+        if (rc.height() != w.rc.height()) rc.setHeight(std::max(rc.height(), szMin.height()));   // 20261110 ZJH 高改了才守下限
+        w.rc = uiClampInto(rc, v.sz);   // 20261110 ZJH 夹进工作区
+    }
+    return finishEdit(before);   // 20261110 ZJH 一步撤销（本来就一样宽 / 等距时不留空步）
+}
+
+// 20261110 ZJH S3 一键整理（见头文件）
+bool UiEditSession::tidyView(QString* pWhy, int* pnChanged) {
+    if (pnChanged) *pnChanged = 0;   // 20261110 ZJH 先清
+    const Snapshot before = snapshot();   // 20261110 ZJH 改之前的样子
+    UiView& v = view();   // 20261110 ZJH 当前视图（可写）
+    QVector<QRect> vecRc;    // 20261110 ZJH 全部控件的矩形（按 Z 顺序）
+    QVector<QSize> vecMin;   // 20261110 ZJH 各自种类的最小尺寸
+    for (const UiWidget& w : v.vecWidgets) {   // 20261110 ZJH 逐个取
+        const UiKindSpec* pSpec = uiKindSpec(w.strKind);   // 20261110 ZJH 种类规格
+        vecRc << w.rc;   // 20261110 ZJH 矩形
+        vecMin << (pSpec ? pSpec->szMin : QSize(1, 1));   // 20261110 ZJH 最小尺寸（认不出的种类 1 × 1）
+    }
+    // 20261110 ZJH 阈值用设计像素的那个下限（不随此刻的缩放变：同一份布局整理出来的结果不该看窗口大小）
+    const QVector<QRect> vecOut = uiTidyRects(vecRc, vecMin, v.sz, kUiSnapDesignPx, kUiPanelGap);
+    int nChanged = 0;   // 20261110 ZJH 挪了几个
+    for (int i = 0; i < v.vecWidgets.size() && i < vecOut.size(); ++i) {   // 20261110 ZJH 逐个换上
+        if (v.vecWidgets.at(i).rc == vecOut.at(i)) continue;   // 20261110 ZJH 没动的不碰
+        v.vecWidgets[i].rc = vecOut.at(i);   // 20261110 ZJH 换上整理好的（纯函数保证在工作区里、不小于下限）
+        ++nChanged;   // 20261110 ZJH 计数
+    }
+    if (pnChanged) *pnChanged = nChanged;   // 20261110 ZJH 交出个数
+    if (!finishEdit(before)) {   // 20261110 ZJH 一个都没动：不留空步，说一声
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::UiEditSession", "已经是齐的：没有差几像素的边、没有要收的小缝");   // 20261110 ZJH 说原因
+        return false;   // 20261110 ZJH 没整理
+    }
+    return true;   // 20261110 ZJH 整理了（一步撤销）
 }
 
 // ============================================================================ 剪贴

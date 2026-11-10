@@ -1,6 +1,11 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-11-10 12:36
+> 保存时间: 2026-11-10 14:36
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——用户测过、14:30「合 main」；main 已是 18400a47（ui-mark-chain，含 CPK P4），还缺界面页两个提交 4f807770 / 3f190a84：正把 main 合进本分支、过闸门后给第二条合并命令。续做见正文最上面一节（68 个 0）
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——CPK P4（导出 CSV）本地提交 92d9e911，闸门 gate_cpk4 全绿（4583 ×2）；快照已刷新、01:24 起了 Quartz（PID 20560），叫用户一次测（T4、G1、CPK P1–P4、模型框旋转）。续做见正文最上面一节（68 个 0）
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——CPK P4（导出 CSV）本地提交 92d9e911；闸门 gate_cpk4 后台在跑。绿了刷快照、叫用户一次测（T4、G1、CPK P1–P4、模型框旋转）。续做见正文最上面一节（68 个 0）
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——CPK P3 本地提交 bda26ace、合入模型框旋转 ui-rotbox（952ac190，DEVLOG 6b424caf）；闸门 gate_cpk3 后台在跑，CPK P4（导出 CSV）子代理在跑（闸门 .done 前只读）。续做见正文最上面一节（68 个 0）
+> 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 用户 11-09 17:30「全部暂停一下晚点继续」——两条后台线已停在安全点（都没在跑变异）：**CPK P2 未提交改动留在 p3-visual 工作树**（38 个文件，备份 `.tmp_test/fix/cpk_p2_wip.patch`），停时正在编译；**模型框旋转 R1 在另一个工作树 `.claude/worktrees/agent-a5c27fe0f7d25d40b`（分支 ui-rotbox，仍 = dd764458，改动未提交）**，停时在跑它自己的闸门。已提交：T4 1e0a6d62、G1 dd764458、CPK P1 f6e01043（闸门 4536 ×2 绿）。续做见正文最上面一节
 > 触发原因（最新，Mark 工具链会话 ui-mark-chain）: 里程碑——用户 11-10「提交」：真软件走查后的修复本地提交（提交号见 `git log ui-mark-chain`）——链上工具的框按 Mark 基准换算、链条滚进视口、找线直接拖框 + 曲线图 + 显示拟合点 / 直线线段、测试只画结果、形状匹配模型框跟着找到的位置。闸门全目标 0 警告、全量 4602 ×2 全绿。未推送。快照 `.tmp_test/run_mc` 是最新版本，等用户拿 20 MP 真图试；没做：灰度 / 形变匹配的框不跟、页面层摆法无自动用例。用户测完后删 `.tmp_test/`
 > 触发原因（最新，Mark 工具链会话 ui-mark-chain）: 里程碑——用户 11-10「提交并合并」：Mark 工具链本地提交 6e04bfd0，`--no-ff` 合入 ui-field-layout 92d9e911（旋转框 R1 + CPK 二到四段，只 DEVLOG 冲突）；合后闸门全目标 0 警告、全量 4599 ×2 全绿。未推送。下一步：问过用户再用屏幕，真软件走 ③ 页主线 → 交用户测 → 删 `.tmp_test/`
 > 触发原因（最新，Mark 工具链会话 ui-mark-chain，工作树 mystifying-stonebraker-8c8927）: 里程碑——用户 11-09「海康对位能组合不同算法工具再选数据，我们也要能」→ 拍板跟方案、③ 页摆法 A、首批工具全上、标定点也做（设计 docs/superpowers/specs/2026-11-09-quartz-mark-tool-chain-design.md，讲解页 https://claude.ai/artifact/QCAFF919Kdig79MfaVgKJ3）。**P1–P3 做完、未提交**：新插件 MarkPick（52Mark取数）、装配层 AsmMarkChain、端口读「Mark 取数」、③ / ② 页 AsmMarkChainBar、编辑器 markChain* 四个操作（一步撤销）、模板页列链上工具、配方合成盖 solutionParams。评审 13 条已修（报告 .tmp_test/fix/review_markchain.md）；变异 51 处 47 红 4 处防御 / 等价；闸门全目标 0 警告、全量 4552 ×2 全绿（基点 f6e01043）。下一步：问用户能否本地提交 → 合 ui-field-layout@6b424caf（含 ui-rotbox 模型框旋转与 CPK P2/P3）→ 再跑闸门 → 真软件走查（用屏幕前先问）→ 交测；不推送
@@ -216,6 +221,51 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 00000000000000000000000000000000000000000000000000000000000000000000. 11-09 CPK 统计 P1–P4 + 模型框旋转 R1（工作树 p3-visual，分支 ui-field-layout）
+
+**任务与授权**
+- 用户 11-09 14:08「还要增加 CPK 统计功能」，两轮问答全选最全档：
+  - 统计对象：对位结果 + 检测项 + 测量工具输出。
+  - 在哪看：右栏页签 + 独立统计页 + 导出。
+  - 存盘，按时间段算。
+  - 规格单独填，存配方。
+  - 班次两班可改。
+  - 导出 CSV。
+  - 「P1–P4 连续做完」，中间不发进度。
+- 设计文档：`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`（「P1 定」到「P4 定」都已写回）。memory：`cpk-feature-request-1109`。
+- 用户 15:45「这个矩形不能旋转」：轮廓 / 灰度 / 形变匹配的**模型框**能转，搜索框照旧轴向；另开工作树并行做（已合入）。
+- 用户 16:19「做完叫我测」：CPK 四段 + R1 全合好、闸门过了，才一次叫测。17:30 暂停、18:24「继续」。
+- 用户 18:31 另提「对位 Mark 支持多种定位工具组合并选数据」（海康现场看到的）：要求**新开会话**做，那个会话在分支 ui-mark-chain。它会在征得用户同意提交后把 ui-field-layout@6b424caf 合进去（带上 P3 + R1，带不上 P4）；最后合 main 时谁后合谁把对方带上。
+
+**已完成（本地提交，未推送；main 仍 a7120735）**
+- 1e0a6d62：T4，标定板一角出画面也能用（闸门 4517 ×2）。
+- dd764458：G1，「界面」页预览照生产网格分格（闸门 4519 ×2）。
+- f6e01043：CPK P1，统计项 + 配方规格 + 右栏页签「CPK」+ 判定页底设置（闸门 4536 ×2）。
+- 7659f881：CPK P2，库 schema 2 vals、对位结果 / 选中工具字段逐件落盘、④ 页底设置。
+- bda26ace：CPK P3，顶栏「统计」页（筛选 / 汇总表 / 直方图 / I-MR / 第三份设置）、班次（AppSettings stats/shifts）、生产态撤销闸、对位行 origin 补登（变异 55 全红）。
+- 952ac190：`--no-ff` 合入 ui-rotbox（f5886fda，R1 模型框旋转；它工作树闸门 4533 ×2、变异 45/44 + 1 等价）。6b424caf：DEVLOG 记合入。闸门 gate_cpk3（P3 + R1）：全目标 0 警告、全量 4577 ×2 全绿。
+- 92d9e911：CPK P4，统计页「导出 CSV…」一次两份（汇总取表上那一次 computeCpk、明细宽表分穴展开、快照按值进第二条 BackgroundIo、QSaveFile 明细先提交）；csvField 下沉 00工程底座（变异 50/49 + 1 等价）。
+
+**进行中（11-10 01:2x）**
+- [x] 闸门 gate_cpk4（P4）：全目标 0 警告、全量 4583 ×2 全绿；i18n 界面 9345 / 插件 1804 未译 0、漏包 0。
+- [x] 试用快照已刷新（exe 00:23 含 P4），01:24 从 `.tmp_test/run` 起了 Quartz（PID 20560）。
+- [ ] **等用户一次测**：T4、G1、CPK P1–P4、模型框旋转；待拍：统计页导出不过权限闸（记录导出靠系统设置页的门），比记录导出门槛低，要不要加。
+
+**11-10 白天追加**
+- [x] 用户测过模型框、CPK，没问题。
+- [x] 4f807770：「界面」页打开落在当前角色的运行视图（用户「界面改了生产没变」：admin 上屏的是 view2，设计页固定开 view1）。
+- [x] 3f190a84：界面页拖动贴边 + 参考线、等宽 / 等高 / 等距、一键整理（闸门 4595 ×2 绿）。
+- [x] 用户 14:30「合 main」——但 14:32 实际跑的是 Mark 工具链会话那条（main = 18400a47 = ui-mark-chain，含到 92d9e911），**缺 4f807770、3f190a84**。
+- [ ] 把 main 合进 ui-field-layout（只 DEVLOG 冲突）→ 闸门 → 给用户第二条合并命令（说明 `.tmp_test/fix/merge_main_ui.txt`）。
+
+**下次会话怎么续**
+0. 先看上面「11-10 白天追加」没打勾的那条。
+1. 用户测出问题 → 修 → 提交 → 闸门 → 刷快照（`& .tmp_test\noise\refresh_snapshot.ps1`，Quartz 开着会抛错：先请用户关）→ 再叫测。
+2. （已做完：闸门、i18n、刷快照、起程序。）
+3. 用户测过 → 写合并说明 → 给用户 `git -C E:\DevelopmentTools\Quartz merge --no-ff ui-field-layout -F <说明>`（桌面会话写不了主检出）。不推送。和 ui-mark-chain 会话对齐谁后合。
+4. 收尾（用户说完了才做）：删 `.tmp_test/`、开始菜单「Quartz 试用.lnk」、R1 子代理工作树 `.claude/worktrees/agent-a5c27fe0f7d25d40b`（有自己的 build/，先问用户）。
+5. **构建纪律**：p3-visual 同一时刻只许一个构建 / 闸门（共用 build/Debug）；子代理在闸门 `.done` 出现前一律只读（不只是不构建）；界面场景 / 用例里取下标前先验长度，否则 Qt Debug 断言弹框把测试进程挂住。
 
 ## 0000000000000000000000000000000000000000000000000000000000000000000. P3 视觉体系——用户选 A，P3-a 起连续做（工作树 p3-visual，分支 p3-visual-system，从 main 2c45e46d 开）
 

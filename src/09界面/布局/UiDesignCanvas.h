@@ -61,6 +61,8 @@ public:
     QWidget* previewOf(const QString& strWidgetId) const { return m_mapPreviews.value(strWidgetId); }
     // 20261019 ZJH 右键菜单（不 exec：用例看动作可不可点，真右键时 exec）
     QMenu* buildContextMenu(QWidget* pParent);
+    // 20261110 ZJH S1：此刻画着的贴边参考线（设计坐标；拖动 / 改大小 / 从控件库拖进来时贴上了才有，松手即清；用例核）
+    const QVector<UiSnapGuide>& snapGuides() const { return m_vecGuides; }
 
 signals:
     void changed();                            // 20261019 ZJH 会话被本部件改过（设计页据此刷属性面板、排存盘）
@@ -94,6 +96,12 @@ private:
     bool handleKey(QKeyEvent* pEvent);     // 20261019 ZJH 快捷键与方向键；处理了返回真
     void emitEdited(bool bChanged, const QString& strWhyNot = QString());   // 20261019 ZJH 改成了发 changed、没改成说原因
     int  gridForDrag() const;              // 20261019 ZJH 拖动时吸的网格（吸附关着 = 0）
+    // 20261110 ZJH S1：这一下拖动的贴边阈值（设计像素）——按住 Alt 返回 0（临时不贴边），否则 uiSnapThreshold(此刻的缩放)
+    int  snapThresholdFor(Qt::KeyboardModifiers eMods) const;
+    // 20261110 ZJH S1：当前视图里不在 lstMoving 里的控件的矩形（贴边的参照物：正在挪的那一群自己不算）
+    QVector<QRect> otherRects(const QStringList& lstMoving) const;
+    // 20261110 ZJH S1：从控件库拖到 ptScreen 落下后的设计矩形（缺省尺寸；贴边优先于网格；夹进工作区）。预示与真落下用同一份，顺带更新参考线
+    QRect dropRectFor(const QString& strKind, const QPoint& ptScreen, Qt::KeyboardModifiers eMods);
 
     UiEditSession*            m_pSession = nullptr;   // 20261019 ZJH 编辑会话（不持有，设计页持有）
     QStringList               m_lstStations;   // 20261019 ZJH 方案里的本机工位
@@ -117,6 +125,7 @@ private:
     QHash<QString, QRect>     m_mapLive;        // 20261019 ZJH 拖动中的设计矩形（松手时交会话）
     QRect                     m_rcBand;         // 20261019 ZJH 拉框（本部件像素）
     QRect                     m_rcDrop;         // 20261019 ZJH 拖放落点预示（本部件像素；空 = 没有）
+    QVector<UiSnapGuide>      m_vecGuides;      // 20261110 ZJH S1：此刻的贴边参考线（设计坐标；选择层画，松手 / 拖出去清）
     QPointer<QMenu>           m_pMenu;          // 20261019 ZJH 最近建的右键菜单（会话换了就关掉它：菜单开着时闲置降权 / 换型会关会话，评审 A-I1）
 };
 

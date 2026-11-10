@@ -2,11 +2,23 @@
 
 ## [2026-11-10]
 
+### 13:32 - 界面页贴边、等距与一键整理
+- **修改文件**: `src/09界面/布局/UiGeometry.h/.cpp`、`UiDesignCanvas.h/.cpp`、`UiEditSession.h/.cpp`、`UiDesignerPage.h/.cpp`、`UiDoc.cpp`、`src/tests/TestUiGeometry.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-10-quartz-ui-designer-snap-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 11-10「界面没有对齐，纯拖动不方便」。S1 拖体 / 拖手柄 / 从控件库拖进来时，边靠近别的控件或工作区边（8 设计像素，缩小显示时不少于 6 屏幕像素）自动贴上并画参考线，挨着的留 4 px 标准缝，贴边优先于网格，按住 Alt 不贴；S2 对齐菜单补等宽 / 等高 / 横向等距 / 纵向等距；S3 工具条「整理」一键贴边、拉齐、收缝（只挪边、一步撤销、幂等）。变异 29 处 28 红、1 处等价
+- **关联功能**: 界面设计页
+
 ### 11:24 - 模型框跟着找到的位置
 - **修改文件**: `src/07适配层/TemplateEval.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplatePage.cpp`、`src/tests/TestTemplatePageController.cpp`
 - **修改类型**: 修改
 - **修改内容**: 用户 11-10「模板匹配结果和 ROI 框是错开的这个 bug 你发现了吗」——走查截图里看到过、当成「演示模板是在别的参考图上训的」没追，是漏判。根因：线上模型框是训练图上的坐标，眼前这张图上件挪了位置，框与定位点还摆在老地方、匹配结果在别处；这时不拖框直接点「训练」，训的是框下面随便什么东西（真软件上复现：训出一个只有 190 点的角）。改：形状匹配线上那份在这张图上找到了，就把模型框与定位点平移到找到的地方（找到的位置 − 训练摘要里的定位点；不到半个像素不挪、只平移不转），评估带回新位置时重挂手柄；没拖过框点训练按图上摆的那个框训（只是平移，不算换了模型框，定位点偏移照旧）；人拖过框以他摆的为准。真软件复核：演示方案打开对象1 的 Mark，红框与定位点落在绿色轮廓上。新增用例一条（就在训练位置不挪 / 挪了跟过去 / 拖过框不替他挪 / 直接训练写进挪过的框）。只做了形状匹配（灰度 / 形变的训练摘要键不同，没做）
 - **关联功能**: 模板页、形状匹配
+
+### 11:20 - 界面页打开落在本角色画面
+- **修改文件**: `src/09界面/布局/UiDesignerPage.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-10「界面修改了生产界面没变化」：管理员登录改的是第 0 个视图「操作员画面」，生产态按角色上屏的却是「工程师画面」。「界面」页打开时落在当前登录角色的运行视图（找不到退第 0 个）；页签写明给谁看（「工程师画面 · 工程师 / 管理员」）；正在改的不是本角色运行视图时状态行明说；开着时换人那一句跟着重算。新场景 roleview；三个老场景显式切回主视图。变异 14 处全红
+- **关联功能**: 界面设计页、运行视图
 
 ### 11:12 - 找线：曲线图、显示项、测试只画结果、直接拖框
 - **修改文件**: `src/06检测工具/12拟合直线/FitLineParams.h/.cpp`、`FitLineTool.cpp`、`src/07适配层/BacktestJudge.h`、`TemplateEval.h/.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`src/tests/TestFitLine.cpp`、`TestTemplatePageController.cpp`、`resources/i18n/tools_en.ts`
@@ -25,6 +37,7 @@
 - **修改类型**: 修改
 - **修改内容**: 用户 11-10「提交并合并」：Mark 工具链本地提交 6e04bfd0 后，`--no-ff` 合入 ui-field-layout（含 ui-rotbox 模型框旋转 R1、CPK 统计第二到第四段）。只有 DEVLOG 11-09 段冲突，两边条目按时间倒序交错；TemplatePage / AsmWizardPage / main / TestAsmUi / 两份译文等自动合并，合后全目标构建与全量闸门再跑两遍
 - **关联功能**: 对位 Mark 工具链、模型框旋转、CPK 统计
+
 
 ### 00:27 - CPK 统计第四段（导出 CSV）
 - **修改文件**: `src/00工程底座/CsvField.h/.cpp`（新增）、`00工程底座/CMakeLists.txt`、`src/10应用/存储/RecordExport.h/.cpp`、`src/09界面/统计/CpkExport.h/.cpp`（新增）、`统计/CpkStatsPage.h/.cpp`、`09界面/CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`

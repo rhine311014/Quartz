@@ -145,6 +145,19 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
         const UiAlign e = pr.second;   // 20261019 ZJH 这一项的对齐方式
         connect(pAlignMenu->addAction(pr.first), &QAction::triggered, this, [this, e] { align(e); });   // 20261019 ZJH 点了就对齐
     }
+    // 20261110 ZJH S2（用户 11-10「纯拖动不方便」）：再补四项——等宽 / 等高以最后选中的为准，等距两端不动。没有图标（这个菜单原来的六项也没有）
+    pAlignMenu->addSeparator();   // 20261110 ZJH 与六种对齐隔开
+    const QVector<QPair<QString, UiArrange>> vecArrange = {{tr("等宽"), UiArrange::SameWidth}, {tr("等高"), UiArrange::SameHeight},   // 20261110 ZJH 等宽 / 等高
+                                                           {tr("横向等距"), UiArrange::HSpace}, {tr("纵向等距"), UiArrange::VSpace}};   // 20261110 ZJH 横向 / 纵向等距
+    for (const auto& pr : vecArrange) {   // 20261110 ZJH 逐项加进菜单
+        const UiArrange e = pr.second;   // 20261110 ZJH 这一项的排法
+        QAction* pAct = pAlignMenu->addAction(pr.first);   // 20261110 ZJH 菜单项
+        connect(pAct, &QAction::triggered, this, [this, e] { arrange(e); });   // 20261110 ZJH 点了就排
+        const bool bSpace = (e == UiArrange::HSpace || e == UiArrange::VSpace);   // 20261110 ZJH 是不是等距
+        pAct->setToolTip(bSpace ? tr("两端的不动，中间的挪到间隔相等（至少选三个）") : tr("以最后选中的控件为准（至少选两个）"));   // 20261110 ZJH 悬停说明
+        (bSpace ? m_vecActSpace : m_vecActSameSize) << pAct;   // 20261110 ZJH 记下（syncToolbar 按选中个数开关）
+    }
+    pAlignMenu->setToolTipsVisible(true);   // 20261110 ZJH 菜单项的悬停说明要露出来
     m_pBtnAlign->setMenu(pAlignMenu);   // 20261019 ZJH 挂上菜单
     m_pBtnZ = mkBtn(tr("层次"), tr("改重叠顺序（右键菜单也有）"));   // 20261019 ZJH 层次 ▾
     m_pBtnZ->setPopupMode(QToolButton::InstantPopup);   // 20261019 ZJH 点一下就弹菜单
@@ -156,6 +169,8 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
         connect(pZMenu->addAction(pr.first), &QAction::triggered, this, [this, e] { zOrder(e); });   // 20261019 ZJH 点了就改层次
     }
     m_pBtnZ->setMenu(pZMenu);   // 20261019 ZJH 挂上菜单
+    // 20261110 ZJH S3（用户 11-10「界面没有对齐」）：一键整理——不用选中，对当前视图全部控件
+    m_pBtnTidy = mkBtn(tr("整理"), tr("一键整理当前视图：差几像素的边拉齐成一条线，相邻的小缝 / 小重叠收成 4 px，靠近工作区边的贴上去（可撤销）"));
     pBar->addWidget(vline(this));   // 20261019 ZJH 分隔
     m_pBtnFactory = mkBtn(tr("恢复出厂"), tr("把当前视图换成出厂布局（可撤销）"));   // 20261019 ZJH 恢复出厂
     pBar->addWidget(vline(this));   // 20261019 ZJH 分隔
@@ -238,6 +253,7 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnPaste, &QToolButton::clicked, this, &UiDesignerPage::paste);   // 20261019 ZJH 粘贴
     connect(m_pBtnDelete, &QToolButton::clicked, this, &UiDesignerPage::removeSelected);   // 20261019 ZJH 删除
     connect(m_pBtnFactory, &QToolButton::clicked, this, &UiDesignerPage::restoreFactory);   // 20261019 ZJH 恢复出厂
+    connect(m_pBtnTidy, &QToolButton::clicked, this, &UiDesignerPage::tidy);   // 20261110 ZJH S3：整理
     connect(m_pBtnZoom, &QToolButton::toggled, this, &UiDesignerPage::setActualSize);   // 20261019 ZJH Q14g：100% 档位
     connect(m_pCanvas, &UiDesignCanvas::zoomChanged, this, [this](bool bActual) {   // 20261019 ZJH Q14g：Ctrl+0 换了档位，按钮跟上
         const QSignalBlocker block(m_pBtnZoom);   // 20261019 ZJH 跟上不当成又点了一下
@@ -388,6 +404,12 @@ void UiDesignerPage::open(const UiDesignContext& ctx) {
     if (m_pSession) close();   // 20261019 ZJH 上一次还开着：先收尾（交改名、存完、两块部件放手——评审 A-M15）
     m_ctx = ctx;   // 20261019 ZJH 记下上下文（存盘函数在这里）
     m_pSession = std::make_unique<UiEditSession>(ctx.doc, ctx.bAssembly);   // 20261019 ZJH 新会话：撤销历史从这里起
+    if (ctx.bRoleKnown) {   // 20261110 ZJH R1：给了登录角色——当前视图落在它的运行视图（生产态这个角色看到的那一个），不再固定第 0 个
+        const UiDoc& docOpen = m_pSession->doc();   // 20261110 ZJH 会话里的文档（空文档已被会话换成出厂）
+        // 20261110 ZJH runViewId 与生产态 runViewFor 同口径：角色记的编号在文档里找不到时退第 0 个视图的编号
+        const int nRunIdx = docOpen.viewIndex(docOpen.runViewId(ctx.eRole));   // 20261110 ZJH 运行视图的下标（一个视图都没有时 -1）
+        if (nRunIdx > 0) m_pSession->setCurrentView(nRunIdx);   // 20261110 ZJH 不是第 0 个才换（会话本来就停在第 0 个；不进撤销）
+    }
     ++m_nSessionSerial;   // 20261019 ZJH Q14g 评审 A-S1：新的一次
     m_pCanvas->setActualSize(false);   // 20261019 ZJH Q14g（R8，评审 A-M1）：打开回到适应窗口（档位不存盘）
     {
@@ -519,6 +541,26 @@ void UiDesignerPage::zOrder(UiZOrder eOp) {
     if (m_pSession && m_pSession->zOrderSelected(eOp)) onEdited();   // 20261019 ZJH 改成了：全部跟上、排存盘
 }
 
+// 20261110 ZJH S2：等宽 / 等高 / 等距（见头文件）
+void UiDesignerPage::arrange(UiArrange eArrange) {
+    commitPending();   // 20261110 ZJH 属性面板里打了没交的字先交给此刻的目标（同别的工具条动作）
+    if (m_pSession && m_pSession->arrangeSelected(eArrange)) onEdited();   // 20261110 ZJH 排成了：全部跟上、排存盘（本来就一样 / 个数不够不留空步）
+}
+
+// 20261110 ZJH S3：一键整理（见头文件）
+void UiDesignerPage::tidy() {
+    commitPending();   // 20261110 ZJH 属性面板里打了没交的字先交
+    if (!m_pSession) return;   // 20261110 ZJH 没会话：不动
+    QString strWhy;     // 20261110 ZJH 没有可整理的时的那一句
+    int nChanged = 0;   // 20261110 ZJH 挪了几个控件
+    if (m_pSession->tidyView(&strWhy, &nChanged)) {   // 20261110 ZJH 整理了
+        onEdited();   // 20261110 ZJH 全部跟上、排存盘（它会清掉上一步的说明）
+        showStatus(tr("已整理 %1 个控件的边（不满意按 Ctrl+Z 撤销）").arg(nChanged));   // 20261110 ZJH 说一声动了几个
+    } else {
+        showStatus(strWhy);   // 20261110 ZJH 已经是齐的：说一声
+    }
+}
+
 // 20261019 ZJH 显示网格开关
 void UiDesignerPage::setGridShown(bool bShow) {
     if (!m_pSession) return;   // 20261019 ZJH 没会话：不动
@@ -602,6 +644,13 @@ void UiDesignerPage::commitEdits() {
     finishRename(true);  // 20261019 ZJH 就地改名框
 }
 
+// 20261110 ZJH R1：开着时换了人（见头文件）
+void UiDesignerPage::setRole(Role role) {
+    if (!m_ctx.bRoleKnown || m_ctx.eRole == role) return;   // 20261110 ZJH 打开时没给角色（老调用方）/ 没换：不动
+    m_ctx.eRole = role;     // 20261110 ZJH 记下新角色（当前视图不跟着跳：人家正改着）
+    refreshStatusLine();    // 20261110 ZJH 状态行那一句按新角色重算
+}
+
 // 20261019 ZJH 属性面板里打了没交的字先交（见头文件）
 void UiDesignerPage::commitPending() {
     m_pProps->commitPending();   // 20261019 ZJH 属性面板自己知道哪个编辑器拿着焦点
@@ -642,10 +691,11 @@ void UiDesignerPage::syncTabs() {
     }
     const UiDoc& d = m_pSession->doc();   // 20261019 ZJH 会话里的文档
     bool bSame = (m_pTabs->count() == d.vecViews.size());   // 20261019 ZJH 名字与个数都没变：不重建（免得闪）
-    for (int i = 0; bSame && i < d.vecViews.size(); ++i) bSame = (m_pTabs->tabText(i) == d.vecViews.at(i).strName);   // 20261019 ZJH 逐个比名字
+    // 20261110 ZJH R1：比的是页签上的整句（视图名 + 给谁看）——改名、改运行视图、撤销 / 重做之后只要有一个不一样就整排重建
+    for (int i = 0; bSame && i < d.vecViews.size(); ++i) bSame = (m_pTabs->tabText(i) == tabLabel(i));   // 20261019 ZJH 逐个比名字
     if (!bSame) {   // 20261019 ZJH 变了：整排重建
         while (m_pTabs->count() > 0) m_pTabs->removeTab(0);   // 20261019 ZJH 逐个删
-        for (const UiView& v : d.vecViews) m_pTabs->addTab(v.strName);   // 20261019 ZJH 按视图逐个加
+        for (int i = 0; i < d.vecViews.size(); ++i) m_pTabs->addTab(tabLabel(i));   // 20261019 ZJH 按视图逐个加（20261110 ZJH R1：字带上给谁看）
         // 20261019 ZJH 主视图不能关：拿掉它的关闭叉（叉在哪一边按样式）
         const auto eSide = static_cast<QTabBar::ButtonPosition>(m_pTabs->style()->styleHint(QStyle::SH_TabBar_CloseButtonPosition, nullptr, m_pTabs));
         if (m_pTabs->count() > 0) {   // 20261019 ZJH 第一个（主视图）没有关闭叉
@@ -663,6 +713,31 @@ void UiDesignerPage::syncTabs() {
                                                      : tr("%1（%2的运行视图）").arg(d.vecViews.at(i).strName, lstRoles.join(tr("、"))));   // 20261019 ZJH 加上哪些角色的运行视图
     }
     m_pTabs->setCurrentIndex(m_pSession->currentViewIndex());   // 20261019 ZJH 当前视图的页签
+}
+
+// 20261110 ZJH R1：页签上的字（见头文件）
+QString UiDesignerPage::tabLabel(int nIndex) const {
+    if (!m_pSession) return QString();   // 20261110 ZJH 没会话：空
+    const UiDoc& d = m_pSession->doc();   // 20261110 ZJH 会话里的文档
+    if (nIndex < 0 || nIndex >= d.vecViews.size()) return QString();   // 20261110 ZJH 越界：空（不取下标）
+    const UiView& v = d.vecViews.at(nIndex);   // 20261110 ZJH 那个视图
+    QStringList lstRoles;   // 20261110 ZJH 把它当运行视图的角色（上屏的名字）
+    for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) {   // 20261110 ZJH 三种角色，权限由低到高
+        if (d.runViewId(r) == v.strId) lstRoles << roleDisplayName(r);   // 20261110 ZJH 这个角色在生产态看的就是它
+    }
+    if (lstRoles.isEmpty()) return v.strName;   // 20261110 ZJH 没有角色用它：只写名字
+    // 20261110 ZJH 「工程师画面 · 工程师 / 管理员」（两个分隔符不含文字，i18n: skip）
+    return v.strName + QStringLiteral(" · ") + lstRoles.join(QStringLiteral(" / "));
+}
+
+// 20261110 ZJH R1：正在改的不是当前角色的运行视图时的那一句（见头文件）
+QString UiDesignerPage::roleViewHint() const {
+    if (!m_pSession || !m_ctx.bRoleKnown) return QString();   // 20261110 ZJH 没会话 / 没给角色（老调用方）：不说
+    const UiDoc& d = m_pSession->doc();   // 20261110 ZJH 会话里的文档
+    const UiView& viewRun = d.runViewFor(m_ctx.eRole);   // 20261110 ZJH 这个角色在生产态看到的视图（同 RunWindow::applyPanels 的口径）
+    if (viewRun.strId == m_pSession->currentView().strId) return QString();   // 20261110 ZJH 正在改的就是它：不说
+    // 20261110 ZJH 说清楚谁、看到的是哪一个——改完回生产态看不到变化不是没生效，是改的不是自己那一屏
+    return tr("当前角色（%1）在生产画面看到的是「%2」，不是这一个").arg(roleDisplayName(m_ctx.eRole), viewRun.strName);
 }
 
 // 20261019 ZJH 控件库按「能不能插」灰掉（见头文件）
@@ -691,6 +766,9 @@ void UiDesignerPage::syncToolbar() {
     m_pBtnDelete->setEnabled(nSel > 0);   // 20261019 ZJH 有选中才能删
     m_pBtnPaste->setEnabled(bOpen && m_pSession->canPaste());   // 20261019 ZJH 复制过才能粘
     m_pBtnAlign->setEnabled(nSel >= 2);   // 20261019 ZJH 对齐至少两个
+    for (QAction* pAct : m_vecActSameSize) pAct->setEnabled(nSel >= 2);   // 20261110 ZJH S2：等宽 / 等高至少两个
+    for (QAction* pAct : m_vecActSpace) pAct->setEnabled(nSel >= 3);      // 20261110 ZJH S2：等距至少三个（两个没有「中间的」）
+    m_pBtnTidy->setEnabled(bOpen);   // 20261110 ZJH S3：开着就能整理（不用选中）
     m_pBtnZ->setEnabled(nSel > 0);   // 20261019 ZJH 有选中才能改层次
     m_pBtnFactory->setEnabled(bOpen);   // 20261019 ZJH 开着才能恢复出厂
     m_pBtnAddView->setEnabled(bOpen);   // 20261019 ZJH 开着才能加视图
@@ -717,6 +795,8 @@ void UiDesignerPage::refreshStatusLine() {
     QString strText = m_strStatus;   // 20261019 ZJH 先用说明（被拒原因等）
     if (strText.isEmpty() && m_pSession) {   // 20261019 ZJH 没有说明：选中说明 + 遮挡提示（设计 §6；评审 A-2：原来没有选中说明）
         QStringList lstParts;   // 20261019 ZJH 状态行的几段
+        const QString strRoleHint = roleViewHint();   // 20261110 ZJH R1：正在改的不是当前角色的运行视图
+        if (!strRoleHint.isEmpty()) lstParts << strRoleHint;   // 20261110 ZJH 排最前面（状态行太长时省略的是尾巴）
         const QStringList& lstSel = m_pSession->selection();   // 20261019 ZJH 选中
         if (lstSel.size() == 1) {   // 20261019 ZJH 选中一个：名字 + 位置大小
             if (const UiWidget* w = m_pSession->currentView().find(lstSel.first())) {   // 20261019 ZJH 那个控件
@@ -731,7 +811,8 @@ void UiDesignerPage::refreshStatusLine() {
         if (!lstWarn.isEmpty()) lstParts << tr("提示：%1").arg(lstWarn.join(tr("；")));   // 20261019 ZJH 有提示：连起来
         strText = lstParts.join(QStringLiteral("　｜　"));   // 20261019 ZJH 几段连成一行（分隔符，i18n: skip）
     }
-    if (strText.isEmpty()) strText = tr("从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，右键改层次；改了就生效");   // 20261019 ZJH 什么都没有：说怎么用
+    // 20261110 ZJH S1：加上贴边怎么用（靠近就贴、Alt 临时不贴）
+    if (strText.isEmpty()) strText = tr("从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，靠近别的控件的边会自动贴齐（按住 Alt 不贴）；右键改层次；改了就生效");   // 20261019 ZJH 什么都没有：说怎么用
     m_pStatus->setChipText(strText);   // 20261019 ZJH 太长省略、悬停看全文
 }
 

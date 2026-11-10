@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 
+class QAction;    // 20261110 ZJH 前置声明：对齐菜单里补的四项（按选中个数开关）
 class QCheckBox;  // 20261031 ZJH 前置声明：工具条上显示网格、网格吸附的勾选框
 class QIcon;   // 20261028 ZJH P3-z：uiKindLibraryIcon 的返回类型
 class QLineEdit;  // 20261031 ZJH 前置声明：改视图名用的编辑框
@@ -46,6 +47,11 @@ struct UiDesignContext {
     // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：生产网格此刻每一格的标题（RunWindow::gridTileTitles，网格顺序、跨页全部）——
     // 工位画面骨架照它分格（格数、标题、行列都同生产：装配工位不占格、同一台相机的位置工位一格）。空 = 老调用方没给，骨架退回按本机工位名一个一格
     QStringList lstGridTitles;
+    // 20261110 ZJH R1（用户 11-10「界面页改了布局，生产画面没照着变」）：此刻登录的角色（RunWindow::openUiDesigner 按 PermGuard 填，同生产态挑运行视图的口径）。
+    // 给了：打开时当前视图落在这个角色的运行视图（原来固定第 0 个——管理员改的是「操作员画面」，自己在生产态看的却是另一个）、
+    // 正在改的视图不是它的运行视图时状态行明说。没给（bRoleKnown 假，不经运行画面直接开页的老调用方）：照旧第 0 个、不说
+    bool bRoleKnown = false;                      // 20261110 ZJH 给没给角色
+    Role eRole = Role::Operator;                  // 20261110 ZJH 哪个角色（bRoleKnown 真才看）
     QHash<QString, QStringList> mapSources;       // 20261019 ZJH 工位 → 见过的结果键（结果键下拉）
     QVector<UiExposeEntry> vecExposes;            // 20261019 ZJH Q14c：本机工位的开放项（开放项下拉，组合根按 uiExposeEntriesOf 给）
     QString strAssetPrefix;                       // 20261019 ZJH Q14e：方案资产前缀（选的图拷到 <recipes>/<前缀>/ui/；空 = assets）
@@ -74,6 +80,8 @@ public:
     // 20261019 ZJH 打了没交的字（属性面板里拿着焦点的编辑器）、开着的改名框先交掉：运行画面拷走文档之前调（回生产态也是——
     // 页面藏起来时编辑器才失焦交值，那时文档已经拷走了）
     void commitEdits();
+    // 20261110 ZJH R1：开着的时候换了人（换成同样能改界面的角色，设计页不关）——状态行那一句按新角色重算。打开时没给角色的（老调用方）不理
+    void setRole(Role role);
 
     // ---- 工具条上的动作（按钮与用例共用）----
     void undo();
@@ -85,6 +93,8 @@ public:
     void restoreFactory();   // 20261019 ZJH 当前视图恢复出厂（可撤销）
     void align(UiAlign eAlign);   // 20261019 ZJH 群组对齐（至少两个）
     void zOrder(UiZOrder eOp);   // 20261019 ZJH 改层次（右键菜单也有）
+    void arrange(UiArrange eArrange);   // 20261110 ZJH S2：对齐菜单补的四项——等宽 / 等高（至少两个）、横向 / 纵向等距（至少三个）
+    void tidy();                        // 20261110 ZJH S3：一键整理当前视图（一步撤销；没有可整理的在状态行说一声）
     void setGridShown(bool bShow);   // 20261019 ZJH 显示网格开关
     void setGridSnap(bool bSnap);   // 20261019 ZJH 吸附网格开关
     void setGridSize(int nSize);   // 20261019 ZJH 网格大小（4–100）
@@ -103,6 +113,8 @@ public:
     UiPropertyPanel* properties() const { return m_pProps; }   // 20261019 ZJH 属性面板（用例看）
     QTreeWidget* library() const { return m_pLibrary; }   // 20261019 ZJH 控件库（用例看）
     QTabBar* viewTabs() const { return m_pTabs; }   // 20261019 ZJH 视图页签（用例看）
+    QToolButton* alignButton() const { return m_pBtnAlign; }   // 20261110 ZJH S2：「对齐」按钮（用例看菜单项可不可点）
+    QToolButton* tidyButton() const { return m_pBtnTidy; }     // 20261110 ZJH S3：「整理」按钮（用例点）
     QLineEdit* renameEditor() const { return m_pRename; }   // 20261019 ZJH 就地改名的文字框（不在改名时为空）
     QString statusText() const;   // 20261019 ZJH 状态行此刻的字
     int savedChangeCount() const { return m_nSavedChanges; }   // 20261019 ZJH 已存到第几次改动（用例核停手存盘）
@@ -115,7 +127,11 @@ private:
     void onEdited();                 // 20261019 ZJH 会话被改过（任何一处）：全部部件跟上、排存盘
     void onSelectionChanged();       // 20261019 ZJH 只改了选中：画布选择层、属性面板、工具条
     void syncAll();                  // 20261019 ZJH 画布、属性、页签、控件库、工具条、状态行
-    void syncTabs();   // 20261019 ZJH 页签跟文档（名字与个数变了才重建）
+    void syncTabs();   // 20261019 ZJH 页签跟文档（名字与个数变了才重建；20261110 ZJH R1：页签上的字 = tabLabel，运行视图换了也算变了）
+    // 20261110 ZJH R1：第 nIndex 个视图页签上的字——视图名，有角色把它当运行视图时后面接「 · 操作员 / 工程师」（没有角色用的不加）；越界返回空
+    QString tabLabel(int nIndex) const;
+    // 20261110 ZJH R1：正在改的视图不是当前角色的运行视图时的那一句（是 / 没给角色 / 没会话：空）
+    QString roleViewHint() const;
     void syncLibrary();   // 20261019 ZJH 控件库按「能不能插」灰掉
     void syncToolbar();   // 20261019 ZJH 工具条按钮可不可点、网格三件跟文档
     void showStatus(const QString& strText);   // 20261019 ZJH 一次操作的说明（被拒原因等）；下一次操作前一直显示
@@ -144,6 +160,9 @@ private:
     QSpinBox*         m_pSpinGrid = nullptr;   // 20261019 ZJH 网格大小
     QToolButton*      m_pBtnAlign = nullptr;   // 20261019 ZJH 对齐 ▾
     QToolButton*      m_pBtnZ = nullptr;   // 20261019 ZJH 层次 ▾
+    QToolButton*      m_pBtnTidy = nullptr;   // 20261110 ZJH S3：整理
+    QVector<QAction*> m_vecActSameSize;       // 20261110 ZJH S2：菜单里的「等宽」「等高」（至少两个选中才可点）
+    QVector<QAction*> m_vecActSpace;          // 20261110 ZJH S2：菜单里的「横向等距」「纵向等距」（至少三个选中才可点）
     QToolButton*      m_pBtnFactory = nullptr;   // 20261019 ZJH 恢复出厂
     QToolButton*      m_pBtnZoom = nullptr;   // 20261019 ZJH Q14g：100%（按下 = 1:1）
     QToolButton*      m_pBtnExportTr = nullptr;   // 20261019 ZJH Q14g：导出翻译…
