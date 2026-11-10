@@ -250,6 +250,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20260925 ZJH A2：换人之后先换画面、再按新身份核一次能待在哪一态。顺序无所谓对错，
     // 但 enforceModeForRole 触发的 modeChanged 会再 applyPanels 一次，放后面让最后一次摆放以它为准
     connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this](const QString&, Role) {
+        // 20261110 ZJH R1：设计页开着时换了人——「正在改的不是你的运行视图」那一句按新角色重算（没权限的下面会把页关掉，先说一声无妨）
+        if (m_pUiDesigner && m_pUiDesigner->isOpen()) m_pUiDesigner->setRole(PermGuard::instance().role());
         if (m_pSolutionGate) m_pSolutionGate->clear();   // 20261011 ZJH Q2c-T11：换人 → 方案口令要重输（下面 enforceModeForRole 据此退回生产态）
         closeInPlaceTemplate();   // 20261011 ZJH Q3-T6：换人（可能降权）→ 现场改模板收起
         // 20261015 ZJH Q13a-T5：降回没有「接管产线」能力的身份（登出 / 闲置自动登出）→ 自动交还 PLC——接管「仅供临时使用」，
@@ -3193,7 +3195,14 @@ void RunWindow::openUiDesigner(const UiDesignContext& ctx) {
         connect(m_pUiDesigner, &UiDesignerPage::finishRequested, this, [this] { setSetupPage(0); }, Qt::QueuedConnection);   // 20261019 ZJH 「完成」= 回工作台（离开第 4 页时交文档、关会话）；排队：不在按钮自己的信号里重摆它
         connect(m_pUiDesigner, &UiDesignerPage::pageMessage, this, [this](const QString& strText) { m_pFooter->showHint(strText, 6000); });   // 20261019 ZJH 页面提示也进底栏
     }
-    if (!m_pUiDesigner->isOpen()) m_pUiDesigner->open(ctx);   // 20261019 ZJH 已开着：只切过去（撤销历史还在）
+    if (!m_pUiDesigner->isOpen()) {   // 20261019 ZJH 已开着：只切过去（撤销历史还在）
+        // 20261110 ZJH R1（用户 11-10「界面页改了布局，生产画面没照着变」）：带上此刻登录的角色——设计页打开落在它的运行视图
+        // （applyPanels 里 runViewFor(PermGuard 角色) 同一个来源），不是它的运行视图时状态行明说
+        UiDesignContext ctxRole = ctx;                      // 20261110 ZJH 拷一份再填（形参是只读的）
+        ctxRole.bRoleKnown = true;                          // 20261110 ZJH 给了角色
+        ctxRole.eRole = PermGuard::instance().role();       // 20261110 ZJH 此刻登录的角色（换人时设计页先关，这一次打开期间不变）
+        m_pUiDesigner->open(ctxRole);                       // 20261110 ZJH 开新会话
+    }
     setSetupPage(4);   // 20261019 ZJH 切到第 4 页（调机态里 applyPanels 按盖页摆）
 }
 

@@ -37716,6 +37716,10 @@ Click → back to Live</translation>
             <translation>, </translation>
         </message>
         <message>
+            <source>当前角色（%1）在生产画面看到的是「%2」，不是这一个</source>
+            <translation>The current role (%1) sees "%2" on the production screen, not this view</translation>
+        </message>
+        <message>
             <source>拖进工作区，或双击插到左上角</source>
             <translation>Drag into the workspace, or double-click to insert at the top left</translation>
         </message>

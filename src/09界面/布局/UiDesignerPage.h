@@ -46,6 +46,11 @@ struct UiDesignContext {
     // 20261109 ZJH G1（用户 11-09「界面这个和生产主界面显示不一致」）：生产网格此刻每一格的标题（RunWindow::gridTileTitles，网格顺序、跨页全部）——
     // 工位画面骨架照它分格（格数、标题、行列都同生产：装配工位不占格、同一台相机的位置工位一格）。空 = 老调用方没给，骨架退回按本机工位名一个一格
     QStringList lstGridTitles;
+    // 20261110 ZJH R1（用户 11-10「界面页改了布局，生产画面没照着变」）：此刻登录的角色（RunWindow::openUiDesigner 按 PermGuard 填，同生产态挑运行视图的口径）。
+    // 给了：打开时当前视图落在这个角色的运行视图（原来固定第 0 个——管理员改的是「操作员画面」，自己在生产态看的却是另一个）、
+    // 正在改的视图不是它的运行视图时状态行明说。没给（bRoleKnown 假，不经运行画面直接开页的老调用方）：照旧第 0 个、不说
+    bool bRoleKnown = false;                      // 20261110 ZJH 给没给角色
+    Role eRole = Role::Operator;                  // 20261110 ZJH 哪个角色（bRoleKnown 真才看）
     QHash<QString, QStringList> mapSources;       // 20261019 ZJH 工位 → 见过的结果键（结果键下拉）
     QVector<UiExposeEntry> vecExposes;            // 20261019 ZJH Q14c：本机工位的开放项（开放项下拉，组合根按 uiExposeEntriesOf 给）
     QString strAssetPrefix;                       // 20261019 ZJH Q14e：方案资产前缀（选的图拷到 <recipes>/<前缀>/ui/；空 = assets）
@@ -74,6 +79,8 @@ public:
     // 20261019 ZJH 打了没交的字（属性面板里拿着焦点的编辑器）、开着的改名框先交掉：运行画面拷走文档之前调（回生产态也是——
     // 页面藏起来时编辑器才失焦交值，那时文档已经拷走了）
     void commitEdits();
+    // 20261110 ZJH R1：开着的时候换了人（换成同样能改界面的角色，设计页不关）——状态行那一句按新角色重算。打开时没给角色的（老调用方）不理
+    void setRole(Role role);
 
     // ---- 工具条上的动作（按钮与用例共用）----
     void undo();
@@ -115,7 +122,11 @@ private:
     void onEdited();                 // 20261019 ZJH 会话被改过（任何一处）：全部部件跟上、排存盘
     void onSelectionChanged();       // 20261019 ZJH 只改了选中：画布选择层、属性面板、工具条
     void syncAll();                  // 20261019 ZJH 画布、属性、页签、控件库、工具条、状态行
-    void syncTabs();   // 20261019 ZJH 页签跟文档（名字与个数变了才重建）
+    void syncTabs();   // 20261019 ZJH 页签跟文档（名字与个数变了才重建；20261110 ZJH R1：页签上的字 = tabLabel，运行视图换了也算变了）
+    // 20261110 ZJH R1：第 nIndex 个视图页签上的字——视图名，有角色把它当运行视图时后面接「 · 操作员 / 工程师」（没有角色用的不加）；越界返回空
+    QString tabLabel(int nIndex) const;
+    // 20261110 ZJH R1：正在改的视图不是当前角色的运行视图时的那一句（是 / 没给角色 / 没会话：空）
+    QString roleViewHint() const;
     void syncLibrary();   // 20261019 ZJH 控件库按「能不能插」灰掉
     void syncToolbar();   // 20261019 ZJH 工具条按钮可不可点、网格三件跟文档
     void showStatus(const QString& strText);   // 20261019 ZJH 一次操作的说明（被拒原因等）；下一次操作前一直显示

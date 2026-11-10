@@ -2,6 +2,12 @@
 
 ## [2026-11-10]
 
+### 11:20 - 界面页打开落在本角色画面
+- **修改文件**: `src/09界面/布局/UiDesignerPage.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-10「界面修改了生产界面没变化」：管理员登录改的是第 0 个视图「操作员画面」，生产态按角色上屏的却是「工程师画面」。「界面」页打开时落在当前登录角色的运行视图（找不到退第 0 个）；页签写明给谁看（「工程师画面 · 工程师 / 管理员」）；正在改的不是本角色运行视图时状态行明说；开着时换人那一句跟着重算。新场景 roleview；三个老场景显式切回主视图。变异 14 处全红
+- **关联功能**: 界面设计页、运行视图
+
 ### 00:27 - CPK 统计第四段（导出 CSV）
 - **修改文件**: `src/00工程底座/CsvField.h/.cpp`（新增）、`00工程底座/CMakeLists.txt`、`src/10应用/存储/RecordExport.h/.cpp`、`src/09界面/统计/CpkExport.h/.cpp`（新增）、`统计/CpkStatsPage.h/.cpp`、`09界面/CMakeLists.txt`、`src/tests/TestCpk.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-09-quartz-cpk-design.md`
 - **修改类型**: 新增
