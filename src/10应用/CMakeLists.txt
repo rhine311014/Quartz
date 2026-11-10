@@ -5,6 +5,8 @@
 option(QUARTZ_FORCE_SEED_RECIPES "构建时用仓库 recipes/ 覆盖 exe 旁的同名方案（缺省 OFF：只补缺失）" OFF)
 
 # 20260903 ZJH 主程序：控制台子系统，无头模式的输出直接进 stdout（S1 切 WIN32 子系统再 AttachConsole）
+# 20261110 ZJH 用户 11-10「release 版本不要有后台窗口出现」：Release 改窗口子系统（见下面 target_link_options），
+# Debug 仍是控制台子系统——开发夹具与脚本照旧直接看输出
 add_executable(quartz
     main.cpp
     # 20260929 ZJH 规范审查 P0-5：覆写 notify 的应用类——界面事件处理里漏出的异常在这里接住，不让整个进程 terminate
@@ -116,6 +118,13 @@ add_executable(quartz
 # quartz.rc 里的 IDI_ICON1 是 Qt 的约定名，Windows 平台插件拿它当所有窗口的缺省图标，不用再在代码里设
 if(WIN32)
     target_sources(quartz PRIVATE quartz.rc)
+endif()
+# 20261110 ZJH Release 不带黑色控制台窗口：窗口子系统 + 入口仍是 main（/ENTRY:mainCRTStartup，不用另写 WinMain）。
+# QUARTZ_WINDOWS_SUBSYSTEM 让 main.cpp 在从命令行启动时把 stdout / stderr 接回父控制台——无头 / 评测模式的输出不丢；
+# 被脚本用管道或「> 文件」接着的输出本来就继承句柄，不受影响
+if(MSVC)
+    target_link_options(quartz PRIVATE $<$<CONFIG:Release>:/SUBSYSTEM:WINDOWS> $<$<CONFIG:Release>:/ENTRY:mainCRTStartup>)
+    target_compile_definitions(quartz PRIVATE $<$<CONFIG:Release>:QUARTZ_WINDOWS_SUBSYSTEM>)
 endif()
 # 20260908 ZJH SM Task 10：Task 11 的 EvalEngine.cpp 等 main.cpp 侧代码用 #include "EvalConfig.h"（不带 评测/ 前缀），
 # 与本目录下既有源文件的 include 习惯一致；把 评测/ 加进 quartz 目标自己的 include 目录，其余头文件目录
