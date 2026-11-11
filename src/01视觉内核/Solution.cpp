@@ -612,7 +612,7 @@ bool Solution::setStationCameras(const QString& strStation, const QStringList& l
     if (pDef->lstCameras == lstCameras) return true;
     // 20261031 ZJH 旧绑定的摘要（审计的「从」）
     const QString strOld = pDef->lstCameras.isEmpty() ? QStringLiteral("（无）") : pDef->lstCameras.join(QStringLiteral("、"));
-    pDef->lstCameras = lstCameras;  // 20261031 ZJH 换上新绑定
+    pDef->setCameras(lstCameras);   // 20261031 ZJH 换上新绑定（20261111 ZJH P4 评审 S1：标定按相机名跟着重新对齐）
     m_bDirty = true;                // 20261031 ZJH 置脏
     // 20261031 ZJH 审计：旧到新
     foundation::Audit::record(QStringLiteral("工位相机 %1").arg(strStation), strOld,

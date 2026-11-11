@@ -1455,7 +1455,7 @@ void FlowEditController::refreshWorkspaceCalib() {
 QString FlowEditController::selectedToolCamera() const {
     const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261111 ZJH 工位
     if (!pDef || pDef->lstCameras.size() < 2) return QString();          // 20261111 ZJH 单相机：没有「哪一路」
-    const QString strKey = vision::calibCameraKeyOf(m_model.effectiveFlow(), currentNode(), pDef->lstCameras.value(0));   // 20261111 ZJH 相机键（空 = 主相机）
+    const QString strKey = vision::calibCameraKeyOf(m_model.effectiveFlow(), currentNode(), pDef->lstCameras.value(0), vision::paramSpecsOf(m_registry));   // 20261111 ZJH 相机键（空 = 主相机）
     return strKey.isEmpty() ? pDef->lstCameras.value(0) : strKey;       // 20261111 ZJH 主相机也给真名（向导标题写哪台）
 }
 

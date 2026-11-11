@@ -79,6 +79,22 @@ void StationDef::setCalibrationOf(const QString& strCamera, const QString& strPa
     if (strPath.isEmpty()) mapCameraCalibrations.remove(strKey); else mapCameraCalibrations.insert(strKey, strPath);   // 20261111 ZJH 其余：写 / 删表项
 }
 
+// 20261111 ZJH P4 评审 S1：改相机表，标定按名字重新对齐（规则见头文件）
+void StationDef::setCameras(const QStringList& lstNew) {
+    const QString strOldFirst = lstCameras.value(0);   // 20261111 ZJH 旧的第一台（strCalibration 现在属于它）
+    QMap<QString, QString> mapAll = mapCameraCalibrations;   // 20261111 ZJH 相机名 → 标定文件（含主相机那一份）
+    const bool bOwnerless = strOldFirst.isEmpty();           // 20261111 ZJH 原来没有相机（读盘工位）：strCalibration 无主，谁当第一台谁接
+    if (!bOwnerless && !strCalibration.isEmpty()) mapAll.insert(strOldFirst, strCalibration);   // 20261111 ZJH 旧第一台的标定按名字记下
+    lstCameras = lstNew;                               // 20261111 ZJH 换上新相机表
+    const QString strNewFirst = lstNew.value(0);       // 20261111 ZJH 新的第一台
+    if (!bOwnerless) strCalibration.clear();           // 20261111 ZJH 先清空，下面按新第一台重填
+    mapCameraCalibrations = mapAll;                    // 20261111 ZJH 其余按名字留着（被移走的相机也留）
+    if (!strNewFirst.isEmpty() && mapAll.contains(strNewFirst)) {   // 20261111 ZJH 新第一台自己有标定：提升成主相机那一份
+        strCalibration = mapAll.value(strNewFirst);
+        mapCameraCalibrations.remove(strNewFirst);
+    }
+}
+
 // 20261031 ZJH 从方案 JSON 读一个工位定义，非法值拒收并写原因（不钳位）
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),  // 20261031 ZJH 本函数认识的顶层键，其余原样进 extra

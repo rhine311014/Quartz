@@ -114,6 +114,7 @@
 #include "TrialCommAdapter.h"  // 20261101 ZJH P2-4：试跑通信校验件（同组合根注入的那一份）
 #include "PathExpand.h"        // 20261102 ZJH 钉图 P2：参考图路径按配方目录展开（resolveRecipePath）
 #include "CalibWizard.h"       // 20261107 ZJH 场景 calibgrab：标定向导「从相机采一张」
+#include "RunWindow.h"         // 20261111 ZJH P4 评审 T9：顶栏「标定」选相机弹窗（场景 calibpick）
 #include "CalibWizardLogic.h"  // 20261107 ZJH 场景 calibgrab：相机候选（calibGrabSources）
 #include "AsmCreate.h"         // 20261107 ZJH 场景 calibgrab：建一个两台相机的对位工位
 #include "AsmTrunk.h"          // 20261107 ZJH 场景 calibgrab：位置工位名
@@ -8028,6 +8029,18 @@ int scenarioCalibCam(const QString& strRoot) {
                "P4: the copy says 'copied from cam1'; the source does not", copy.statusNote());
     }
 
+    // ---------------------------------------------------------------- 评审 I4：底图不是这台相机的图——向导第 ① 步明说（不拦）
+    {
+        auto* pDlgN = new CalibWizard(QStringLiteral("站C"), quartz::abi::FramePtr(), QString());   // 20261111 ZJH 故意不释放
+        pDlgN->setCameraTarget(QStringLiteral("cam2"), QStringLiteral("站C.cam2.calib.json"));
+        pDlgN->show();
+        pump(100);
+        auto* pInfoN = qobject_cast<QLabel*>(fnFind(pDlgN, "calibLayerInfo"));
+        expect(pInfoN && !pInfoN->text().contains(QStringLiteral("底图不是")), "I4: no note while the base image is fine", pInfoN ? pInfoN->text() : QString());
+        pDlgN->setBaseFrameNote(QStringLiteral("注意：底图不是相机「cam2」的图"));
+        pump(50);
+        expect(pInfoN && pInfoN->text().startsWith(QStringLiteral("注意：底图不是相机「cam2」的图")), "I4: the note leads the step-1 text", pInfoN ? pInfoN->text() : QString());
+    }
     // ---------------------------------------------------------------- ③ 评审 T8：已有文件读不出
     {
         QFile f(quartz::abi::resolveRecipePath(QStringLiteral("站Q.calib.json")));
@@ -8125,6 +8138,87 @@ int scenarioCalibCam(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261111 ZJH 场景 calibpick（P4 评审 T9）：运行画面顶栏「标定」——多相机检测工位没指定相机时弹窗先选（列各自已 / 未标定），选了发出的信号带那台相机、取消不发；
+// 指定了相机直接发（不弹窗）；单相机工位 / 对位整站不弹窗、相机为空
+int scenarioCalibPick(const QString& strRoot) {
+    Q_UNUSED(strRoot);
+    auto* pReg = new quartz::vision::ToolRegistry();   // 20261111 ZJH 故意不释放（子进程 _Exit 收尾）
+    auto* pHost = new quartz::vision::PluginHost();
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+    auto* pSol = new quartz::vision::Solution(quartz::vision::Solution::makeEmpty(QStringLiteral("calib-pick")));
+    quartz::vision::StationDef multi = quartz::vision::Solution::makeInspectionStation(QStringLiteral("多相机"), {QStringLiteral("CamA"), QStringLiteral("CamB")});
+    multi.strCalibration = QStringLiteral("多相机.calib.json");   // CamA 已标定，CamB 没有
+    pSol->stations.push_back(multi);
+    pSol->stations.push_back(quartz::vision::Solution::makeInspectionStation(QStringLiteral("单相机"), {QStringLiteral("CamS")}));
+    quartz::vision::StationDef asmDef = quartz::vision::Solution::makeInspectionStation(QStringLiteral("对位"), {QStringLiteral("CamP"), QStringLiteral("CamQ")});
+    asmDef.extra.insert(QLatin1String(quartz::vision::kAssemblyKey), QJsonObject());
+    pSol->stations.push_back(asmDef);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261111 ZJH 标定权限
+    AppMode::instance().setMode(AppMode::Mode::Setup);                        // 20261111 ZJH 调机态才能标定
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<quartz::vision::PluginRecord>());
+    pWin->resize(1400, 900);
+    pWin->show();
+    pump(300);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261111 ZJH 窗口建好之后再切（建窗口时按身份 / 方案锁可能退回生产态）
+    pump(100);
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup && PermGuard::instance().can(Capability::Calibrate), "T9 precondition: setup mode and calibrate capability",
+           QString::number(static_cast<int>(AppMode::instance().mode())));
+    QSignalSpy spy(pWin, &RunWindow::calibRequested);
+    // 20261111 ZJH 替人操作选相机窗：nDelayMs 后找到它，nPick = 选第几项（-1 = 取消）；记下列出的项
+    auto* pItems = new QStringList();   // 故意不释放
+    const auto fnAnswer = [pItems](int nPick, int nDelayMs) {
+        QTimer::singleShot(nDelayMs, [pItems, nPick] {
+            for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                auto* pIn = qobject_cast<QInputDialog*>(pTop);
+                if (!pIn || !pIn->isVisible()) continue;
+                *pItems = pIn->comboBoxItems();
+                if (nPick < 0) { pIn->reject(); return; }
+                pIn->setTextValue(pIn->comboBoxItems().value(nPick));
+                pIn->accept();
+                return;
+            }
+        });
+    };
+    // ① 多相机、没指定相机：弹窗列出两台（带状态）；选第 2 项 → 信号带 CamB
+    fnAnswer(1, 300);
+    pWin->requestCalibration(QStringLiteral("多相机"));
+    pump(50);
+    expect(pItems->size() == 2 && pItems->value(0).contains(QStringLiteral("CamA")) && pItems->value(0).contains(QStringLiteral("已标定"))
+               && pItems->value(1).contains(QStringLiteral("CamB")) && pItems->value(1).contains(QStringLiteral("未标定")),
+           "T9: the picker lists each camera with its own calibration state", pItems->join(QLatin1Char('|')));
+    expect(spy.count() == 1 && spy.value(0).value(0).toString() == QStringLiteral("多相机") && spy.value(0).value(1).toString() == QStringLiteral("CamB"),
+           "T9: picking the second item emits the station with CamB", spy.isEmpty() ? QString() : spy.value(0).value(1).toString());
+    // ② 取消：不发信号
+    spy.clear();
+    fnAnswer(-1, 300);
+    pWin->requestCalibration(QStringLiteral("多相机"));
+    pump(50);
+    expect(spy.isEmpty(), "T9: cancelling the picker emits nothing");
+    // ③ 指定了相机：直接发，不弹窗（有弹窗就由兜底定时器拒掉并记下）
+    spy.clear();
+    pItems->clear();
+    fnAnswer(-1, 300);   // 兜底：若弹了窗，会被它拒掉、并把项记进 pItems
+    pWin->requestCalibration(QStringLiteral("多相机"), QStringLiteral("CamA"));
+    pump(500);
+    expect(spy.count() == 1 && spy.value(0).value(1).toString() == QStringLiteral("CamA") && pItems->isEmpty(), "T9: an explicit camera is emitted as is, with no picker", pItems->join(QLatin1Char('|')));
+    // ④ 单相机工位：不弹窗、相机为空（给了别的名字也清空）
+    spy.clear();
+    pItems->clear();
+    fnAnswer(-1, 300);
+    pWin->requestCalibration(QStringLiteral("单相机"), QStringLiteral("bogus"));
+    pump(500);
+    expect(spy.count() == 1 && spy.value(0).value(1).toString().isEmpty() && pItems->isEmpty(), "T9: a single-camera station never asks for a camera");
+    // ⑤ 对位整站（m6）：相机再多也不弹窗、相机为空
+    spy.clear();
+    pItems->clear();
+    fnAnswer(-1, 300);
+    pWin->requestCalibration(QStringLiteral("对位"));
+    pump(500);
+    expect(spy.count() == 1 && spy.value(0).value(1).toString().isEmpty() && pItems->isEmpty(), "m6: an alignment station does not split calibration by camera");
+    if (g_nFails == 0) std::printf("PASS calibpick\n");
+    return g_nFails;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -8206,6 +8300,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("calibboards2")) nRc = scenarioCalibBoards2(strRoot);   // 20261107 ZJH T2：DM 码棋盘格 / Halcon 风格圆点板采图找板
     else if (strScenario == QStringLiteral("calibrecog")) nRc = scenarioCalibRecog(strRoot);       // 20261108 ZJH T3：没找到板时认板型、直接改好；内置板描述文件；打开已有标定还原
     else if (strScenario == QStringLiteral("calibscale")) nRc = scenarioCalibScale(strRoot);       // 20261111 ZJH P1：比例标定两种输入方式（量长度 / 手填 X、Y 像素当量）
+    else if (strScenario == QStringLiteral("calibpick")) nRc = scenarioCalibPick(strRoot);         // 20261111 ZJH P4 评审 T9：顶栏「标定」选相机弹窗
     else if (strScenario == QStringLiteral("calibcam")) nRc = scenarioCalibCam(strRoot);           // 20261111 ZJH P4：每台相机各自一份标定的向导（标哪台、复制、读不出、清最后一层、去畸变说明）
     else if (strScenario == QStringLiteral("calibmap")) nRc = scenarioCalibMap(strRoot);           // 20261111 ZJH P2：两层共存——向导说清层、只换自己那层、单独清除一层
     else std::printf("FAIL unknown scenario\n");
@@ -8699,6 +8794,15 @@ TEST_CASE("calibmap ui: with two layers on file the wizard lists them and says w
     INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261111 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS calibmap")));   // 20261111 ZJH 结论行
+}
+
+// 20261111 ZJH P4 评审 T9：顶栏「标定」选相机弹窗
+TEST_CASE("calibpick ui: the top-bar calibrate asks which camera on a multi-camera inspection station (listing each camera's state; cancel emits nothing), passes an explicit camera straight through, and never asks on a single-camera or alignment station") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("calibpick"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS calibpick")));   // 20261111 ZJH 结论行
 }
 
 // 20261111 ZJH P4 标定向导按相机（用户 11-11）+ 评审 T8 / T12 / T13

@@ -6404,6 +6404,18 @@ This position is a calibration source: during the calibration walk the part move
             <translation>One input of this node went through geometric rectification and another did not (or they went through different rectification nodes): rectified and original images use different coordinates and cannot go into one conversion</translation>
         </message>
         <message>
+            <source>这一路是读盘图像、没有指明相机，无法换算毫米：请在图像源里填「相机」（这些图是哪台相机拍的），或换成相机来源</source>
+            <translation>This route reads images from disk without saying which camera took them, so millimetres cannot be computed: fill in the image source's "Camera" (which camera took these images), or switch to a camera source</translation>
+        </message>
+        <message>
+            <source>找不到这个节点的来源相机（沿输入追不到图像源）：检查它的输入是否接到了某个图像源</source>
+            <translation>Cannot find this node's source camera (its input does not lead back to any image source): check that its input is connected to an image source</translation>
+        </message>
+        <message>
+            <source>这一路（相机 %1）的标定文件装不上：%2；不会借用别的相机的标定</source>
+            <translation>The calibration file of this route (camera %1) cannot be loaded: %2; another camera's calibration is never borrowed</translation>
+        </message>
+        <message>
             <source>这一路（相机 %1）没有标定：请给这台相机做一次标定；不会借用别的相机的标定</source>
             <translation>This route (camera %1) has no calibration: calibrate this camera once; another camera's calibration is never borrowed</translation>
         </message>
@@ -15691,6 +15703,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>program exit</translation>
         </message>
         <message>
+            <source>注意：底图不是相机「%1」的图（来源不明的盘上图，或这一轮没有它的帧）：在这张图上点出来的比例 / 九点不能当这台相机的标定，请换这台相机的图再点，或直接手填</source>
+            <translation>Note: the base image is not camera "%1"'s image (an unidentified image from disk, or there is no frame of it this round): scale / nine-point picked on this image must not be taken as this camera's calibration; pick on this camera's image, or type the values in</translation>
+        </message>
+        <message>
             <source>标定</source>
             <translation>calibration</translation>
         </message>
@@ -15721,6 +15737,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
         <message>
             <source>标定工位「%1」（撤销只撤标定结果，平台不走回去）</source>
             <translation>Calibrate station "%1" (undo only reverts the calibration result, the platform does not move back)</translation>
+        </message>
+        <message>
+            <source>标定工位「%1」相机「%2」（撤销只撤标定结果，平台不走回去）</source>
+            <translation>Calibrate station "%1" camera "%2" (undo only reverts the calibration result; the stage does not move back)</translation>
         </message>
         <message>
             <source>改了工位「%1」的相机</source>

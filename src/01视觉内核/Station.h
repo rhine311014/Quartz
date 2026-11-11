@@ -93,6 +93,11 @@ struct StationDef {
     QString     calibrationOf(const QString& strCamera) const;
     // 20261111 ZJH P4：写这台相机的标定文件（空路径 = 删掉这一份）
     void        setCalibrationOf(const QString& strCamera, const QString& strPath);
+    // 20261111 ZJH P4 评审 S1：改相机表（增 / 删 / 换 / 重排）的**唯一入口**。标定一律按相机名归属：改之前 strCalibration 属于旧的第一台、改之后属于新的第一台——
+    // 这里把每台相机的标定按名字重新对齐（旧第一台的挪进 cameraCalibrations[旧名]，新第一台表里有的提升成 strCalibration，被移走的相机的标定按名字留着：
+    // 加回来 / 改回名字就找得回，谁也不白拿别人的）。相机「改名」= 换了一台新相机：它没有标定，旧名字下的文件仍留在表里。
+    // 没动过相机表的方案不走这里，存盘逐字节不变（这是「老方案原样读写」承诺的边界：动了相机表就可能多出 cameraCalibrations 项）
+    void        setCameras(const QStringList& lstNew);
     Flow        flow;            // 20261031 ZJH 本工位的流程（节点与连线）
     QJsonObject extra;           // 20261031 ZJH 未知键原样保留，存盘时写回
 

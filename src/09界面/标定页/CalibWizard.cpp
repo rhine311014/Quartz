@@ -644,7 +644,13 @@ void CalibWizard::goTo(int nStep) {
     // 20261031 ZJH 输入页且工位没有画面：提示像素只能手填，其余清空提示
     m_pHint->setText(nStep == 1 && !(m_pFrame && m_pFrame->hoImage.IsInitialized())
                          ? tr("这个工位现在没有画面，像素点只能手填（先让工位出一帧再开向导可在图上点）")
-                         : QString());
+                         : (nStep == 1 ? m_strBaseNote : QString()));   // 20261111 ZJH 评审 I4：底图不是这台相机的图时，点选的这一步再提醒一遍
+}
+
+// 20261111 ZJH 评审 I4：宿主告知底图不是正在标的这台相机的图（来源不明 / 这一轮没有它的图）——在第 ① 步与点选的那一步明说，不拦
+void CalibWizard::setBaseFrameNote(const QString& strNote) {
+    m_strBaseNote = strNote;   // 20261111 ZJH 记下
+    updateLayerInfo();         // 20261111 ZJH 第 ① 步跟上
 }
 
 // 20261111 ZJH P4：这次标哪台相机、存哪个文件
@@ -713,6 +719,7 @@ bool CalibWizard::copyFrom(const QString& strSourceCamera, QString* pErr) {
 void CalibWizard::updateLayerInfo() {
     if (!m_pLayerInfo) return;   // 20261111 ZJH 构造途中（还没建）：不做
     QStringList lstText;         // 20261111 ZJH 说明的几段
+    if (!m_strBaseNote.isEmpty()) lstText << m_strBaseNote;   // 20261111 ZJH 评审 I4：底图不是这台相机的图——排在最前
     if (!m_strCamera.isEmpty()) lstText << tr("正在标定：相机「%1」（每台相机各自一份标定）").arg(m_strCamera);   // 20261111 ZJH P4：这一份是哪台相机的
     if (!m_strExistingErr.isEmpty()) {   // 20261111 ZJH 评审 I3：已有文件读不出——明说，不当成「新建」
         lstText << tr("已有标定文件读不出：%1。在这里保存会覆盖它（原文件内容会丢失；运行画面可撤销）").arg(m_strExistingErr);

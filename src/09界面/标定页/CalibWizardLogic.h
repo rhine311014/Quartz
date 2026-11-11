@@ -79,7 +79,8 @@ QString calibFileFor(const QString& strStation);
 // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：某台相机的标定文件名——主相机（空串）沿用 <工位>.calib.json（老方案 / 改名 / 撤销备份都不用变），
 // 其余相机 <工位>.<相机>.calib.json（相机名里的路径分隔符同样换成下划线）
 QString calibFileFor(const QString& strStation, const QString& strCamera);
-// 20261111 ZJH P4：向导底图——从调机图这一帧（可能带同组其它相机的帧）里挑这台相机的；对不上（这一轮没有它的图）退回原帧并置 *pbFallback，调用方在界面上说明
+// 20261111 ZJH P4：向导底图——从调机图这一帧（可能带同组其它相机的帧）里挑这台相机的；对不上（这一轮没有它的图、或帧来源不明：盘上的图）
+// 退回原帧并置 *pbFallback，调用方在向导里明说（评审 I4）。没帧 / 没指定相机（单相机工位）原样、不置
 abi::FramePtr calibFrameOfCamera(const abi::FramePtr& pFrame, const QString& strCamera, bool* pbFallback);
 double  pixelDistance(double dRow1, double dCol1, double dRow2, double dCol2);  // 20261031 ZJH 两个像素点之间的直线距离（像素），比例模式与实物校验量两点长度用
 // 20260915 ZJH 求解：读图（标定板模式）→ CalibSolver → 摘要。失败时 strError 说清是哪一步（读不了哪张图、哪个参数不合法）

@@ -104,6 +104,7 @@ struct RenamePlanInput {
     bool bCopyDirs = false;         // 共享前缀（「assets」与别的流程配方的资产目录）下的目录拷而不搬
     // 20261111 ZJH P4：其余相机此刻的标定文件（键 = 相机名、值 = 相对 recipes 的路径）；每台各自按 calibFileFor(工位, 相机) 的写法判跟不跟着改名
     QMap<QString, QString> mapCameraCalibrations;
+    QString strPrimaryCamera;       // 20261111 ZJH P4 评审 S1：主相机（第一台）的名字——它的标定文件可能是带相机名的写法
     QString strCalibration;         // 20261024 ZJH 评审 8：改名工位此刻的 calibration（相对 recipes；空 = 没有标定文件）
 };
 // 20261031 ZJH 定计划：只读盘、不写盘，成功时回填计划与新旧名对照

@@ -45,31 +45,47 @@ FlowNode makeNode(const QString& strName, const QString& strType, const QVariant
     return n;
 }
 
-// 20261111 ZJH 两台相机（cam1 主、cam2 另一台）的检测流程：覆盖解析的各种边角
+// 20261111 ZJH 评审 I1：引用解析走内核的 referencedNodes，需要真实算子的参数规格——用真实注册表
+ToolRegistry& registryForSpecs() {
+    static ToolRegistry s_registry;
+    static bool s_bLoaded = false;
+    if (!s_bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+ParamSpecsFn specsFn() { return paramSpecsOf(registryForSpecs()); }
+
+// 20261111 ZJH 两台相机（cam1 主、cam2 另一台）的检测流程（真实算子类型）：覆盖解析的各种边角
 Flow twoCamFlow() {
     Flow f;
     f.nodes << makeNode(QStringLiteral("srcA"), QStringLiteral("ImageSource"), {{"source", "camera"}, {"camera", "cam1"}});
     f.nodes << makeNode(QStringLiteral("srcB"), QStringLiteral("ImageSource"), {{"source", "camera"}, {"camera", "cam2"}});
-    f.nodes << makeNode(QStringLiteral("srcF"), QStringLiteral("ImageSource"), {{"source", "file"}, {"camera", "cam2"}});   // 读盘：不算 cam2
-    f.nodes << makeNode(QStringLiteral("calA"), QStringLiteral("Caliper"), {{"imageFrom", "srcA"}});
-    f.nodes << makeNode(QStringLiteral("calB"), QStringLiteral("Caliper"), {{"imageFrom", "srcB"}});
+    f.nodes << makeNode(QStringLiteral("srcF"), QStringLiteral("ImageSource"), {{"source", "file"}, {"camera", "cam2"}});   // 读盘、指明是 cam2 拍的
+    f.nodes << makeNode(QStringLiteral("srcF0"), QStringLiteral("ImageSource"), {{"source", "file"}});                      // 读盘、没指明相机
+    f.nodes << makeNode(QStringLiteral("calA"), QStringLiteral("Caliper"), {{"imageFrom", "srcA.image"}});
+    f.nodes << makeNode(QStringLiteral("calB"), QStringLiteral("Caliper"), {{"imageFrom", "srcB.image"}});
+    f.nodes << makeNode(QStringLiteral("calF0"), QStringLiteral("Caliper"), {{"imageFrom", "srcF0.image"}});
     f.nodes << makeNode(QStringLiteral("p2pA"), QStringLiteral("PixelToPhysical"), {{"nodeA", "calA"}});
     f.nodes << makeNode(QStringLiteral("p2pB"), QStringLiteral("PixelToPhysical"), {{"nodeA", "calB"}});
+    f.nodes << makeNode(QStringLiteral("p2pF0"), QStringLiteral("PixelToPhysical"), {{"nodeA", "calF0"}});
     f.nodes << makeNode(QStringLiteral("mix"), QStringLiteral("PixelToPhysical"), {{"nodeA", "calA"}, {"nodeB", "calB"}});   // 跨相机
-    f.nodes << makeNode(QStringLiteral("expr"), QStringLiteral("Expression"), {{"formula", "{calA.value} - {calB.value}"}});   // 表达式跨相机
-    f.nodes << makeNode(QStringLiteral("exprA"), QStringLiteral("Expression"), {{"formula", "{calA.value} * 2"}});             // 表达式单相机
-    f.nodes << makeNode(QStringLiteral("rect"), QStringLiteral("Rectify"), {{"mode", "calib"}, {"imageFrom", "srcB"}});
-    f.nodes << makeNode(QStringLiteral("rectAlign"), QStringLiteral("Rectify"), {{"mode", "align"}, {"imageFrom", "srcB"}});   // 不是按标定校正
-    f.nodes << makeNode(QStringLiteral("calR"), QStringLiteral("Caliper"), {{"imageFrom", "rect"}});
-    f.nodes << makeNode(QStringLiteral("calAl"), QStringLiteral("Caliper"), {{"imageFrom", "rectAlign"}});
+    f.nodes << makeNode(QStringLiteral("expr"), QStringLiteral("Calc"), {{"rules", R"([{"name":"d","expr":"{calA.value} - {calB.value}"}])"}});   // 表达式跨相机
+    f.nodes << makeNode(QStringLiteral("exprA"), QStringLiteral("Calc"), {{"rules", R"([{"name":"d","expr":"{calA.value} * 2"}])"}});             // 表达式单相机
+    f.nodes << makeNode(QStringLiteral("rect"), QStringLiteral("Rectify"), {{"mode", "calib"}, {"imageFrom", "srcB.image"}});
+    f.nodes << makeNode(QStringLiteral("rectAlign"), QStringLiteral("Rectify"), {{"mode", "align"}, {"imageFrom", "srcB.image"}});   // 不是按标定校正
+    f.nodes << makeNode(QStringLiteral("calR"), QStringLiteral("Caliper"), {{"imageFrom", "rect.image"}});
+    f.nodes << makeNode(QStringLiteral("calAl"), QStringLiteral("Caliper"), {{"imageFrom", "rectAlign.image"}});
     f.nodes << makeNode(QStringLiteral("p2pR"), QStringLiteral("PixelToPhysical"), {{"nodeA", "calR"}});
     f.nodes << makeNode(QStringLiteral("p2pAl"), QStringLiteral("PixelToPhysical"), {{"nodeA", "calAl"}});
     f.nodes << makeNode(QStringLiteral("mixR"), QStringLiteral("PixelToPhysical"), {{"nodeA", "calR"}, {"nodeB", "calB"}});   // 一路校正一路没有
-    f.nodes << makeNode(QStringLiteral("rect2"), QStringLiteral("Rectify"), {{"mode", "calib"}, {"imageFrom", "rect"}});     // 校正再校正
-    f.nodes << makeNode(QStringLiteral("orphan"), QStringLiteral("PixelToPhysical"), {{"nodeA", "nobody"}});                 // 点名的节点不存在
-    f.nodes << makeNode(QStringLiteral("cycA"), QStringLiteral("Expression"), {{"formula", "{cycB.v}"}});                    // 成环
-    f.nodes << makeNode(QStringLiteral("cycB"), QStringLiteral("Expression"), {{"formula", "{cycA.v}"}});
-    f.nodes << makeNode(QStringLiteral("seqB"), QStringLiteral("Delay"));   // 参数里什么都没点名：靠连线
+    f.nodes << makeNode(QStringLiteral("rect2"), QStringLiteral("Rectify"), {{"mode", "calib"}, {"imageFrom", "rect.image"}});     // 校正再校正
+    f.nodes << makeNode(QStringLiteral("orphan"), QStringLiteral("PixelToPhysical"), {{"nodeA", "nobody"}});                       // 点名的节点不存在
+    f.nodes << makeNode(QStringLiteral("cycA"), QStringLiteral("Calc"), {{"rules", R"([{"name":"d","expr":"{cycB.d}"}])"}});      // 成环
+    f.nodes << makeNode(QStringLiteral("cycB"), QStringLiteral("Calc"), {{"rules", R"([{"name":"d","expr":"{cycA.d}"}])"}});
+    f.nodes << makeNode(QStringLiteral("seqB"), QStringLiteral("Judge"));   // 参数里什么都没点名：靠连线
     f.edges << FlowEdge{QStringLiteral("srcB"), QStringLiteral("seqB"), QString()};
     return f;
 }
@@ -88,7 +104,7 @@ CalibSet twoCamSet() {
     mapTables.insert(QString(), scaleTable(0.01));
     mapTables.insert(QStringLiteral("cam2"), scaleTable(0.02));
     CalibSet set;
-    set.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables);
+    set.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables, specsFn());
     return set;
 }
 
@@ -101,43 +117,46 @@ TEST_CASE("标定 P4 ①: 节点 → 来源相机——追到图像源、跨相�
     const Flow f = twoCamFlow();
     const QString strPrim = QStringLiteral("cam1");
     // 20261111 ZJH 一台相机的单路径
-    CHECK(calibOriginOf(f, QStringLiteral("p2pA"), strPrim).cameras() == QStringList{QString()});                // cam1 = 主相机键（空）
-    CHECK(calibOriginOf(f, QStringLiteral("p2pB"), strPrim).cameras() == QStringList{QStringLiteral("cam2")});   // 非主相机用原名
-    CHECK(calibCameraKeyOf(f, QStringLiteral("p2pA"), strPrim).isEmpty());
-    CHECK(calibCameraKeyOf(f, QStringLiteral("p2pB"), strPrim) == QStringLiteral("cam2"));
-    CHECK(calibCameraKeyOf(f, QStringLiteral("calB"), strPrim) == QStringLiteral("cam2"));                        // 图类节点也一样
-    CHECK(calibCameraKeyOf(f, QStringLiteral("srcB"), strPrim) == QStringLiteral("cam2"));                        // 图像源自己
+    CHECK(calibOriginOf(f, QStringLiteral("p2pA"), strPrim, specsFn()).cameras() == QStringList{QString()});                // cam1 = 主相机键（空）
+    CHECK(calibOriginOf(f, QStringLiteral("p2pB"), strPrim, specsFn()).cameras() == QStringList{QStringLiteral("cam2")});   // 非主相机用原名
+    CHECK(calibCameraKeyOf(f, QStringLiteral("p2pA"), strPrim, specsFn()).isEmpty());
+    CHECK(calibCameraKeyOf(f, QStringLiteral("p2pB"), strPrim, specsFn()) == QStringLiteral("cam2"));
+    CHECK(calibCameraKeyOf(f, QStringLiteral("calB"), strPrim, specsFn()) == QStringLiteral("cam2"));                        // 图类节点也一样
+    CHECK(calibCameraKeyOf(f, QStringLiteral("srcB"), strPrim, specsFn()) == QStringLiteral("cam2"));                        // 图像源自己
     // 20261111 ZJH 表达式里 {节点.字段} 也算上游
-    CHECK(calibCameraKeyOf(f, QStringLiteral("exprA"), strPrim).isEmpty());
-    CHECK(calibOriginOf(f, QStringLiteral("expr"), strPrim).cameras().size() == 2);
+    CHECK(calibCameraKeyOf(f, QStringLiteral("exprA"), strPrim, specsFn()).isEmpty());
+    CHECK(calibOriginOf(f, QStringLiteral("expr"), strPrim, specsFn()).cameras().size() == 2);
     // 20261111 ZJH 跨相机：两台都在来源里；给界面的键退回主相机（空）
-    const CalibOrigin mix = calibOriginOf(f, QStringLiteral("mix"), strPrim);
+    const CalibOrigin mix = calibOriginOf(f, QStringLiteral("mix"), strPrim, specsFn());
     CHECK(mix.cameras().size() == 2);
     CHECK(mix.cameras().contains(QString()));
     CHECK(mix.cameras().contains(QStringLiteral("cam2")));
-    CHECK(calibCameraKeyOf(f, QStringLiteral("mix"), strPrim).isEmpty());
-    // 20261111 ZJH 读盘的图像源不算相机（算主相机那一份）
-    CHECK(calibCameraKeyOf(f, QStringLiteral("srcF"), strPrim).isEmpty());
+    CHECK(calibCameraKeyOf(f, QStringLiteral("mix"), strPrim, specsFn()).isEmpty());
+    // 20261111 ZJH 评审 I2：读盘的图像源 camera 指明了就按那台相机；没指明的不算任何一台（多相机工位里无法换算）
+    CHECK(calibCameraKeyOf(f, QStringLiteral("srcF"), strPrim, specsFn()) == QStringLiteral("cam2"));
+    CHECK(calibOriginOf(f, QStringLiteral("srcF0"), strPrim, specsFn()).hasDiskNoCamera());
+    CHECK(calibOriginOf(f, QStringLiteral("srcF0"), strPrim, specsFn()).cameras().isEmpty());
+    CHECK(calibOriginOf(f, QStringLiteral("p2pF0"), strPrim, specsFn()).hasDiskNoCamera());
     // 20261111 ZJH 经过 mode = calib 的几何校正：路径上记下校正节点；mode = align 不记
-    const CalibOrigin oR = calibOriginOf(f, QStringLiteral("p2pR"), strPrim);
+    const CalibOrigin oR = calibOriginOf(f, QStringLiteral("p2pR"), strPrim, specsFn());
     REQUIRE(oR.vecPaths.size() == 1);
     CHECK(oR.vecPaths[0].strCamera == QStringLiteral("cam2"));
     CHECK(oR.vecPaths[0].strRectify == QStringLiteral("rect"));
-    const CalibOrigin oAl = calibOriginOf(f, QStringLiteral("p2pAl"), strPrim);
+    const CalibOrigin oAl = calibOriginOf(f, QStringLiteral("p2pAl"), strPrim, specsFn());
     REQUIRE(oAl.vecPaths.size() == 1);
     CHECK(oAl.vecPaths[0].strRectify.isEmpty());
     // 20261111 ZJH 校正节点自己的来源不含「自己」这一次校正（校正再校正才记第一次）
-    CHECK(calibOriginOf(f, QStringLiteral("rect"), strPrim).vecPaths[0].strRectify.isEmpty());
-    CHECK(calibOriginOf(f, QStringLiteral("rect2"), strPrim).vecPaths[0].strRectify == QStringLiteral("rect"));
-    // 20261111 ZJH 点名的节点不存在 / 没有图像源：没有来源 → 主相机
-    CHECK(calibOriginOf(f, QStringLiteral("orphan"), strPrim).vecPaths.isEmpty());
-    CHECK(calibCameraKeyOf(f, QStringLiteral("orphan"), strPrim).isEmpty());
-    CHECK(calibOriginOf(f, QStringLiteral("没有这个节点"), strPrim).vecPaths.isEmpty());
+    CHECK(calibOriginOf(f, QStringLiteral("rect"), strPrim, specsFn()).vecPaths[0].strRectify.isEmpty());
+    CHECK(calibOriginOf(f, QStringLiteral("rect2"), strPrim, specsFn()).vecPaths[0].strRectify == QStringLiteral("rect"));
+    // 20261111 ZJH 点名的节点不存在 / 没有图像源：没有来源（界面键按主相机；多相机工位的绑定报错，见 ②）
+    CHECK(calibOriginOf(f, QStringLiteral("orphan"), strPrim, specsFn()).vecPaths.isEmpty());
+    CHECK(calibCameraKeyOf(f, QStringLiteral("orphan"), strPrim, specsFn()).isEmpty());
+    CHECK(calibOriginOf(f, QStringLiteral("没有这个节点"), strPrim, specsFn()).vecPaths.isEmpty());
     // 20261111 ZJH 参数里没点名：退回连线的上游
-    CHECK(calibCameraKeyOf(f, QStringLiteral("seqB"), strPrim) == QStringLiteral("cam2"));
+    CHECK(calibCameraKeyOf(f, QStringLiteral("seqB"), strPrim, specsFn()) == QStringLiteral("cam2"));
     // 20261111 ZJH 成环：不挂死、也给得出结果（没有图像源 = 空来源）
-    CHECK(calibOriginOf(f, QStringLiteral("cycA"), strPrim).vecPaths.isEmpty());
-    CHECK(calibOriginOf(f, QStringLiteral("cycB"), strPrim).vecPaths.isEmpty());
+    CHECK(calibOriginOf(f, QStringLiteral("cycA"), strPrim, specsFn()).vecPaths.isEmpty());
+    CHECK(calibOriginOf(f, QStringLiteral("cycB"), strPrim, specsFn()).vecPaths.isEmpty());
 }
 
 // ============================================================================
@@ -175,17 +194,20 @@ TEST_CASE("标定 P4 ②: 绑定——每一路用自己的标定、跨相机 / 
     CHECK(bMixR.strWhy.contains(QStringLiteral("几何校正")));
     // 20261111 ZJH 对齐类校正（mode = align）不算
     CHECK(set.bindingOf(QStringLiteral("p2pAl")).strRectifyNode.isEmpty());
-    // 20261111 ZJH 没有来源（点名的节点不存在）：主相机那一份
-    CHECK(set.bindingOf(QStringLiteral("orphan")).pCalib != nullptr);
-    CHECK(set.bindingOf(QStringLiteral("orphan")).pCalib->mmPerPixel() == doctest::Approx(0.01));
-    // 20261111 ZJH 不在流程里的节点名：同样按主相机，不抛
-    CHECK(set.bindingOf(QStringLiteral("不存在")).pCalib != nullptr);
+    // 20261111 ZJH 评审 m3：多相机工位里追不到图像源（点名的节点不存在）——不借主相机，说找不到来源相机
+    CHECK(set.bindingOf(QStringLiteral("orphan")).pCalib == nullptr);
+    CHECK(set.bindingOf(QStringLiteral("orphan")).strWhy.contains(QStringLiteral("找不到这个节点的来源相机")));
+    // 20261111 ZJH 评审 I2：读盘指明了 cam2 → 用 cam2 的；没指明 → 报错不借 cam1
+    CHECK(set.bindingOf(QStringLiteral("p2pF0")).pCalib == nullptr);
+    CHECK(set.bindingOf(QStringLiteral("p2pF0")).strWhy.contains(QStringLiteral("没有指明相机")));
+    // 20261111 ZJH 不在流程里的节点名：同样追不到来源，不抛
+    CHECK(set.bindingOf(QStringLiteral("不存在")).pCalib == nullptr);
 
     SUBCASE("cam2 没标定：这一路明说、不借用 cam1 的；cam1 不受影响") {
         QMap<QString, std::shared_ptr<const CalibTable>> mapTables;   // 只有主相机那一份
         mapTables.insert(QString(), scaleTable(0.01));
         CalibSet only1;
-        only1.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables);
+        only1.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables, specsFn());
         const CalibBinding b2 = only1.bindingOf(QStringLiteral("p2pB"));
         CHECK(b2.pCalib == nullptr);   // 绝不借用 cam1 的 0.01
         CHECK(b2.strWhy.contains(QStringLiteral("这一路（相机 cam2）没有标定")));
@@ -196,7 +218,7 @@ TEST_CASE("标定 P4 ②: 绑定——每一路用自己的标定、跨相机 / 
         QMap<QString, std::shared_ptr<const CalibTable>> mapTables;   // 只有 cam2
         mapTables.insert(QStringLiteral("cam2"), scaleTable(0.02));
         CalibSet only2;
-        only2.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables);
+        only2.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables, specsFn());
         const CalibBinding b1 = only2.bindingOf(QStringLiteral("p2pA"));
         CHECK(b1.pCalib == nullptr);
         CHECK(b1.strWhy.contains(QStringLiteral("这一路（相机 cam1）没有标定")));
@@ -205,12 +227,12 @@ TEST_CASE("标定 P4 ②: 绑定——每一路用自己的标定、跨相机 / 
         QMap<QString, std::shared_ptr<const CalibTable>> mapTables;
         mapTables.insert(QString(), scaleTable(0.01));
         CalibSet single;
-        single.assemble(twoCamFlow(), QStringLiteral("cam1"), 1, mapTables);
+        single.assemble(twoCamFlow(), QStringLiteral("cam1"), 1, mapTables, specsFn());
         CHECK(single.bindingOf(QStringLiteral("p2pB")).pCalib != nullptr);
         CHECK(single.bindingOf(QStringLiteral("p2pB")).pCalib->mmPerPixel() == doctest::Approx(0.01));
         CHECK(single.bindingOf(QStringLiteral("mix")).strWhy.isEmpty());   // 不会因「跨相机」被拒
         CalibSet none;
-        none.assemble(twoCamFlow(), QStringLiteral("cam1"), 1, {});
+        none.assemble(twoCamFlow(), QStringLiteral("cam1"), 1, {}, specsFn());
         CHECK(none.bindingOf(QStringLiteral("p2pA")).pCalib == nullptr);
         CHECK(none.bindingOf(QStringLiteral("p2pA")).strWhy.isEmpty());
     }
@@ -301,7 +323,7 @@ TEST_CASE("标定 P4 ③: 工位运行器按相机装标定文件——主相机
     REQUIRE_MESSAGE(t1.save(strMain, &strErr), strErr.toStdString());
     REQUIRE_MESSAGE(t2.save(strCam2, &strErr), strErr.toStdString());
 
-    ToolRegistry registry;
+    ToolRegistry& registry = registryForSpecs();   // 20261111 评审 I1：绑定解析要真实算子规格
     StationDef def;
     def.strName = QStringLiteral("站P4");
     def.lstCameras = {QStringLiteral("cam1"), QStringLiteral("cam2")};
@@ -329,7 +351,8 @@ TEST_CASE("标定 P4 ③: 工位运行器按相机装标定文件——主相机
         CHECK(runner.calibrationOf(QStringLiteral("cam2")) == nullptr);
         const CalibBinding b = runner.calibBindingOf(QStringLiteral("p2pB"));
         CHECK(b.pCalib == nullptr);
-        CHECK(b.strWhy.contains(QStringLiteral("这一路（相机 cam2）没有标定")));
+        CHECK(b.strWhy.contains(QStringLiteral("这一路（相机 cam2）的标定文件装不上")));   // 评审 m2：文件坏了和没标过分开说，不误导人去重标
+        CHECK(b.strWhy.contains(QStringLiteral("不会借用别的相机")));
     }
     SUBCASE("没给 cam2 标定（老方案升级上来）：cam2 这一路没有标定，绝不自动用主相机的") {
         def.mapCameraCalibrations.clear();
@@ -466,7 +489,7 @@ TEST_CASE("标定 P4 ⑤: 像素转物理——跨相机 / 这一路没标定 / 
         QMap<QString, std::shared_ptr<const CalibTable>> mapTables;
         mapTables.insert(QString(), scaleTable(0.01));
         CalibSet only1;
-        only1.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables);
+        only1.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables, specsFn());
         ResultTable t;
         fnFeed(t, "calB");
         QString strErr;
@@ -583,7 +606,7 @@ TEST_CASE("标定 P4 ⑤: 几何校正——输入已经是校正图时拒绝再
     QMap<QString, std::shared_ptr<const CalibTable>> mapTables;
     mapTables.insert(QString(), scaleTable(0.01));
     CalibSet only1;
-    only1.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables);
+    only1.assemble(twoCamFlow(), QStringLiteral("cam1"), 2, mapTables, specsFn());
     CHECK(fnRunRect(only1, QStringLiteral("rect"), QStringLiteral("srcB"), &strErr) == ToolStatus::ConfigError);
     CHECK(strErr.contains(QStringLiteral("这一路（相机 cam2）没有标定")));
 }

@@ -88,7 +88,10 @@ QString calibFileFor(const QString& strStation) {
 QString calibFileFor(const QString& strStation, const QString& strCamera) {
     const QString strCam = strCamera.trimmed();   // 20261111 ZJH 去首尾空白
     if (strCam.isEmpty()) return calibFileFor(strStation);   // 20261111 ZJH 主相机：老文件名
-    return stationFileStem(strStation) + QLatin1Char('.') + stationFileStem(strCam) + QStringLiteral(".calib.json");   // 20261111 ZJH <工位>.<相机>.calib.json
+    // 20261111 ZJH 评审 m4：相机名里 Windows 文件名不许的字符一律换成下划线（冒号在 NTFS 上会写进备用数据流）
+    QString strCamStem = strCam;   // 20261111 ZJH 相机名换写后的主干
+    for (const QChar ch : QStringLiteral("<>:\"/\\|?*")) strCamStem.replace(ch, QLatin1Char('_'));   // 20261111 ZJH 逐个非法字符换成下划线
+    return stationFileStem(strStation) + QLatin1Char('.') + strCamStem + QStringLiteral(".calib.json");   // 20261111 ZJH <工位>.<相机>.calib.json
 }
 
 // 20261111 ZJH P4：这台相机的底图
@@ -99,8 +102,9 @@ abi::FramePtr calibFrameOfCamera(const abi::FramePtr& pFrame, const QString& str
     for (const abi::FramePtr& pPeer : pFrame->vecPeers) {   // 20261111 ZJH 同组里找
         if (pPeer && pPeer->strCamera == strCamera) return pPeer;
     }
-    if (pFrame->vecPeers.empty() && pFrame->strCamera.isEmpty()) return pFrame;   // 20261111 ZJH 来源不明的单帧（盘上的图）：照用（同 frameOfCamera 的口径）
-    if (pbFallback) *pbFallback = true;   // 20261111 ZJH 这一轮没有它的图：退回原帧，调用方说明
+    // 20261111 ZJH 评审 I4：来源不明的单帧（盘上的图）与「这一轮没有它的图」一样——退回原帧并置回退标志，调用方在向导里明说（不拦，但要让人看见：
+    // 在别的相机的图上点出来的比例 / 九点，不能当这台相机的标定）
+    if (pbFallback) *pbFallback = true;
     return pFrame;
 }
 

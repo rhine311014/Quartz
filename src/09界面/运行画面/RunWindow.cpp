@@ -2347,7 +2347,7 @@ void RunWindow::requestCalibration(const QString& strStation, const QString& str
     }
     // 20261111 ZJH P4：多相机工位——没指定相机时先选一台（列出每台相机的标定状态）；单相机工位不问
     QString strCamera = strCameraReq;   // 20261111 ZJH 要标的相机
-    if (const vision::StationDef* pDef = m_solution.station(strStation); pDef && pDef->lstCameras.size() >= 2) {
+    if (const vision::StationDef* pDef = m_solution.station(strStation); pDef && pDef->lstCameras.size() >= 2 && !vision::isAssemblyStation(*pDef)) {   // 20261111 评审 m6：对位整站不按相机分标定（装配器不读 cameraCalibrations），不弹选相机窗
         if (strCamera.isEmpty()) {
             QStringList lstItems;   // 20261111 ZJH 每台相机一项（带标定状态）
             for (const QString& strCam : pDef->lstCameras) {

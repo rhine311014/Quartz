@@ -84,6 +84,9 @@ public:
     // 20261111 ZJH P4：把某台相机的标定（两层）整份复制成这一路的并保存、关闭向导（Accepted）；标明「复制自 相机X（时间）」。按钮点了先弹确认再调它；用例直接调。失败写原因交回假
     bool copyFrom(const QString& strSourceCamera, QString* pErr);
     QString copiedFromCamera() const { return m_strCopiedFrom; }   // 20261111 ZJH P4：accept() 之后：这次是复制来的（宿主记审计）；空 = 不是
+    // 20261111 ZJH 评审 I4：底图不是正在标的这台相机的图（来源不明的盘上图 / 这一轮没有它的图）时，宿主交一句话进来，向导第 ① 步与点选那一步明说（不拦）
+    void setBaseFrameNote(const QString& strNote);
+    QString baseFrameNote() const { return m_strBaseNote; }
     // 20261111 ZJH 评审 I3：打开时已有标定文件读不出的原因（空 = 读得出 / 没有文件）
     QString existingError() const { return m_strExistingErr; }
 
@@ -151,6 +154,7 @@ private:
     QString         m_strStation;          // 20261031 ZJH 工位名，决定标定文件名
     abi::FramePtr   m_pFrame;              // 20261031 ZJH 点像素用的底图（工位当前那一帧，可空）
     QString         m_strExisting;         // 20261031 ZJH 方案里已有的标定文件（可空，只用来提示会覆盖）
+    QString         m_strBaseNote;         // 20261111 ZJH 评审 I4：底图来源提醒（空 = 没问题）
     QString         m_strSavedPath;        // 20261031 ZJH 保存成功后的相对路径，宿主读去写进方案
     CalibWizardInput      m_input;         // 20261031 ZJH 各输入页收集来的输入
     vision::CalibTable    m_table;         // 20261031 ZJH 求解出的标定表，保存时写盘（20261111 ZJH P2：已有标定 + 这次新解的那一层，另一层原样保留）

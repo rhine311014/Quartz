@@ -12,6 +12,7 @@
 #include "RecipeDoc.h"
 #include "Solution.h"
 #include "StationEdit.h"         // 被测：renameStationOnLine
+#include "CalibHost.h"            // 20261111 ZJH P4 评审 T8：复制标定的审计
 #include "StationRename.h"       // 被测：改写、计划、执行
 #include "TemplateVersions.h"    // versionStoreSegment：版本库目录名
 #include "AsmCreate.h"           // 评审 7：装配新建同一套名字规则
@@ -908,4 +909,13 @@ TEST_CASE("P2-a5 renameStationOnLine refusals and rollback: line gate, the solut
         CHECK(log.nReassemble == 0);
         CHECK_FALSE(sol.isDirty());
     }
+}
+
+// 20261111 ZJH P4 评审 T8：从其它相机复制标定——宿主记一条审计（谁的标定复制给了谁），只记一条
+TEST_CASE("P4 评审 T8: 复制标定记审计——类别「标定/从其它相机复制」、对象「工位 / 目标相机」、内容「复制自 来源相机」，各一条") {
+    RenameDiskAudit audit;
+    quartz::app::recordCalibCopyAudit(QStringLiteral("检测1"), QStringLiteral("cam2"), QStringLiteral("cam1"));
+    CHECK(audit.count(QStringLiteral("标定/从其它相机复制")) == 1);
+    CHECK(audit.count(QStringLiteral("检测1 / cam2")) == 1);
+    CHECK(audit.count(QStringLiteral("复制自 cam1")) == 1);
 }

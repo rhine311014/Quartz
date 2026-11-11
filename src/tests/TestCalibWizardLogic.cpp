@@ -35,8 +35,14 @@ TEST_CASE("CalibWizardLogic P4: 每台相机各自一份标定文件——主相
     CHECK(calibFileFor(QStringLiteral("工位1"), QStringLiteral("CamB")) != calibFileFor(QStringLiteral("工位1")));                           // 且不撞主相机那份
 }
 
+// 20261111 ZJH P4 评审 m4：相机名里 Windows 文件名不许的字符一律换成下划线（冒号在 NTFS 上会写进备用数据流）
+TEST_CASE("CalibWizardLogic P4 评审 m4: 相机名里的 < > : \" / \\ | ? * 都换成下划线，写不出备用数据流") {
+    CHECK(calibFileFor(QStringLiteral("站"), QStringLiteral("a:b*c?d\"e<f>g|h")) == QStringLiteral("站.a_b_c_d_e_f_g_h.calib.json"));
+    CHECK_FALSE(calibFileFor(QStringLiteral("站"), QStringLiteral("cam:1")).contains(QLatin1Char(':')));
+}
+
 // 20261111 ZJH P4：向导底图——从调机图这一帧（带同组其它相机的帧）里挑这台相机的；对不上退回原帧并置 *pbFallback
-TEST_CASE("CalibWizardLogic P4: 向导底图按相机挑——主帧就是它用主帧、同组里挑它、没有它的图退回原帧并说明、来源不明的单帧照用、没帧 / 没指定原样") {
+TEST_CASE("CalibWizardLogic P4: 向导底图按相机挑——主帧就是它用主帧、同组里挑它、没有它的图退回原帧并说明、来源不明的单帧照用但提示、没帧 / 没指定原样") {
     const auto fnFrame = [](const QString& strCam) {
         auto p = std::make_shared<quartz::abi::Frame>();
         p->strCamera = strCam;
@@ -63,10 +69,10 @@ TEST_CASE("CalibWizardLogic P4: 向导底图按相机挑——主帧就是它用
     // 20261111 ZJH 这一轮没有 CamC 的图：退回原帧、置回退标志
     CHECK(calibFrameOfCamera(pGroup, QStringLiteral("CamC"), &bFb) == pGroup);
     CHECK(bFb);
-    // 20261111 ZJH 来源不明的单帧（盘上的图，没有相机名）：照用、不算回退
+    // 20261111 ZJH 评审 I4：来源不明的单帧（盘上的图，没有相机名）：照用（不拦），但置回退标志——向导里要明说底图不是这台相机的
     const quartz::abi::FramePtr pDisk = fnFrame(QString());
     CHECK(calibFrameOfCamera(pDisk, QStringLiteral("CamB"), &bFb) == pDisk);
-    CHECK_FALSE(bFb);
+    CHECK(bFb);
 }
 
 // 20261111 ZJH 评审 I4 / T7：板模式第 ④ 步实物校验校的是**刚解出的内参层**。已有映射层时，合成后的运行时标定可能 hasScale 为假

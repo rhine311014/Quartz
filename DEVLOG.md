@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 15:45 - 每相机标定评审修复
+- **修改文件**: `src/01视觉内核/CalibSet.h/.cpp`、`Station.h/.cpp`、`Solution.cpp`、`StationRunner.cpp`、`src/06检测工具/01图像源/ImageSourceParams.cpp`、`src/07适配层/LocalFlowRunner.h/.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.cpp`、`运行画面/RunWindow.cpp`、`src/10应用/CalibHost.h/.cpp`（新增）、`CMakeLists.txt`、`StationEdit.cpp`、`StationRename.*`、`main.cpp`、`src/tests/TestCalibP4Fix.cpp`（新增）、`TestCalibPerCamera.cpp`、`TestCalibWizardLogic.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`、`src/06检测工具/README.md`
+- **修改类型**: 修改
+- **修改内容**: 评审查出严重 2、重要 4，全部修掉。① 标定归属按相机名不按位置：移除 / 替换 / 重排第一台相机后各台标定跟着名字走，不再白拿别人的。② 产线的「节点 → 相机」绑定跟着引擎重算引用的时机同步重算（热改输入图、图像源相机、换型、PLC 会话覆盖）。③ 来源解析改用内核现成的引用解析，隐藏槽与缺省输入图不再误判。④ 多相机工位的读盘图像源要指明相机，没指明就报不能换算，不借主相机。⑤ 试跑的标定缓存每个文件只留最新一份。⑥ 向导底图来源不明时明说。相机改名按换了一台新相机处理；单相机工位接在几何校正后的毫米读数由原来的重复去畸变变为正确值，按旧值定的上下限要复核。宿主的向导接线抽成 CalibHost 并补了界面用例
+- **关联功能**: 标定向导、多相机工位、像素转物理
+
 ### 14:00 - 检测工位标定：分层、分相机、手填当量
 - **修改文件**: `src/01视觉内核/CalibTable.h/.cpp`、`CalibSolver.h/.cpp`、`CalibSet.h/.cpp`（新增）、`Station.h/.cpp`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`abi/ICalibView.h`、`abi/RunContext.h`、`abi/ToolPluginAbi.h`、`src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`、`22几何校正/RectifyTool.cpp`、`13几何运算/GeoCalcTool.cpp`、`README.md`、`src/07适配层/LocalFlowRunner.*`、`BatchRunner.*`、`TemplateEval.*`、`AsmTuneJob.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.*`、`SourceCameraPanel.*`、`SourceCameraEdit.h`、`模板制作/TemplatePageController.cpp`、`节点设置/NodeSetupWindow.cpp`、`运行画面/RunWindow.*`、`src/10应用/main.cpp`、`PrecisionWiring.*`、`StationEdit.cpp`、`StationRename.*`、`src/tests/TestCalibLayers.cpp`（新增）、`TestCalibPerCamera.cpp`（新增）、`TestCalibTable.cpp`、`TestCalibWizardLogic.cpp`、`TestPixelToPhysical.cpp`、`TestLocalFlowRunner.cpp`、`TestPrecisionWiring.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`TestAbi.cpp`、`TestSourceRules.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`（新增）
 - **修改类型**: 新增
