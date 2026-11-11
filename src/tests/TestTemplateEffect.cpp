@@ -154,3 +154,16 @@ TEST_CASE("Cut 1 A5 template effect: a pending retry says so, a retry that also 
     CHECK_FALSE(eFound.bAngleOutside);
     CHECK(eFound.dAngleDeg == doctest::Approx(3.0));
 }
+
+// 20261111 ZJH S3 修（评审 S7③）：灰度 / 形变匹配的训练摘要是「参考点」方言（refRow / refCol / refLen1 / refLen2，后两个是半宽 / 半高）——信息行补「模型区 W×H · 参考点」；
+// 形状匹配的摘要（点数 / 层数）没有这几个键，信息行不多出这一项
+TEST_CASE("S3-fix template effect info line: gray / deform summaries show the model area size and the reference point, shape summaries do not") {
+    const QJsonObject jsonRef{{QStringLiteral("refRow"), 120.5}, {QStringLiteral("refCol"), 200.5}, {QStringLiteral("refLen1"), 30.0}, {QStringLiteral("refLen2"), 15.0}};
+    const TemplateEffect e = templateEffectOf(ranEval(0.83, 0.7, 0.0, 1, 0), 0.5, 0.0, 5.0, 2, jsonRef);
+    CHECK(e.strInfo.contains(QStringLiteral("模型区 60×30 px")));   // 20261111 ZJH 宽 = 2 × refLen1，高 = 2 × refLen2
+    CHECK(e.strInfo.contains(QStringLiteral("参考点 (120.5, 200.5)")));   // 20261111 ZJH 一位小数
+    const QJsonObject jsonShape{{QStringLiteral("pointsBottom"), 830}, {QStringLiteral("pointsTop"), 15}, {QStringLiteral("numLevels"), 5}};
+    CHECK_FALSE(templateEffectOf(ranEval(0.83, 0.7, 0.0, 1, 0), 0.5, 0.0, 5.0, 2, jsonShape).strInfo.contains(QStringLiteral("模型区")));
+    const QJsonObject jsonHalf{{QStringLiteral("refRow"), 1.0}, {QStringLiteral("refCol"), 2.0}};   // 20261111 ZJH 键不齐（缺半宽 / 半高）：不写
+    CHECK_FALSE(templateEffectOf(ranEval(0.83, 0.7, 0.0, 1, 0), 0.5, 0.0, 5.0, 2, jsonHalf).strInfo.contains(QStringLiteral("模型区")));
+}

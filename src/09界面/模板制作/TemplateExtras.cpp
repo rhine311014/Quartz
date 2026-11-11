@@ -4,13 +4,13 @@
 #include "TemplateExtras.h"
 #include "TemplatePageController.h"
 
-#include "ModelBox.h"          // abi::modelBoxOf：模型框两种存法折成轴向范围（体检按四键量）
 #include "ModelSuggest.h"      // suggestModelRoi
 #include "PathExpand.h"        // abi::expandEnv
 #include "Paths.h"             // foundation::Paths::recipes（钩子没给 recipes 目录时的退路）
 #include "Solution.h"          // 读 / 写方案
 #include "TemplateArtifacts.h" // loadModelContoursByLevel
-#include "TemplateBundle.h"    // canExportTemplate / exportTemplate / importTemplate
+#include "TemplateBundle.h"    // canExportTemplate / exportTemplate / 多模板存包 / readTemplateBundle
+#include "TemplateEntries.h"   // templateFileSafe（文件框起始目录里的节点名净化）
 #include "ToolRegistry.h"      // 参数规格
 
 #include <QCoreApplication>
@@ -51,27 +51,29 @@ QString TemplateExtras::bundleStartDir() const {
 
 // ---------------------------------------------------------------- 模板包
 
-// 20261111 ZJH 能不能存：模板类、单份（模板包只存节点级的那一份）、纯逻辑层说能存（有参考图且文件在）
+// 20261111 ZJH 能不能存：模板类；单份看纯逻辑层（有参考图且文件在），多模板的某一份看这一份自己的参考图（评审 I10：不再整条拒绝）
 bool TemplateExtras::exportCapable(QString* pWhy) const {
     const auto fail = [pWhy](const QString& strWhy) { if (pWhy) *pWhy = strWhy; return false; };   // 20261111 ZJH 统一的失败出口
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
     if (!pE) return fail(tr("左边先选一个模板"));                      // 20261111 ZJH 没选中
     if (pE->eKind != TrainKind::Template) return fail(tr("这一条不是模板类，没有模板包可存"));   // 20261111 ZJH 训练集 / 交付包 / 几何定位没有模板包
-    // 20261111 ZJH 多模板里的某一份：模板包只存节点级的那一份（同窗口 canExportTemplate 的说法：暂不支持多模板）
-    if (pE->nTemplate >= 0) return fail(tr("多模板里的某一份暂不支持存 / 装模板包（模板包只存节点级的那一份）"));
     QString strWhyNot;   // 20261111 ZJH 纯逻辑层给的原因
-    if (!canExportTemplate(m_pCtl->solution(), m_pCtl->registry(), pE->strStation, pE->strNode, &strWhyNot)) return fail(strWhyNot);   // 20261111 ZJH 没建过模 / 参考图不在
+    const QString strRecipes = m_pCtl->hooks().strRecipesDir;   // 20261111 ZJH recipes 目录（用例里与全局路径不同）
+    const bool bOk = pE->nTemplate >= 0
+                         ? canExportTemplateItem(m_pCtl->solution(), m_pCtl->registry(), pE->strStation, pE->strNode, pE->nTemplate, &strWhyNot, strRecipes)
+                         : canExportTemplate(m_pCtl->solution(), m_pCtl->registry(), pE->strStation, pE->strNode, &strWhyNot, strRecipes);
+    if (!bOk) return fail(strWhyNot);   // 20261111 ZJH 没建过模 / 参考图文件不在
     return true;   // 20261111 ZJH 能存
 }
 
-// 20261111 ZJH 能不能装：模板类、单份、训练 / 回测不在途（装进来要写参数）
+// 20261111 ZJH 能不能装：模板类、训练 / 回测不在途、不是现场改模板（只用当前帧）
 bool TemplateExtras::importCapable(QString* pWhy) const {
     const auto fail = [pWhy](const QString& strWhy) { if (pWhy) *pWhy = strWhy; return false; };   // 20261111 ZJH 统一的失败出口
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
     if (!pE) return fail(tr("左边先选一个模板"));
     if (pE->eKind != TrainKind::Template) return fail(tr("这一条不是模板类，没有模板包可装"));
-    if (pE->nTemplate >= 0) return fail(tr("多模板里的某一份暂不支持存 / 装模板包（模板包只存节点级的那一份）"));
-    if (m_pCtl->busy()) return fail(tr("正在训练 / 回测，等它跑完"));   // 20261111 ZJH 在途的训练回来会盖掉装进来的参数
+    if (m_pCtl->currentFrameOnly()) return fail(tr("现场改模板只用当前帧，不能装模板包"));   // 20261111 ZJH 评审 S5：提前灰并说原因（装进来要换图）
+    if (m_pCtl->busy()) return fail(tr("正在训练 / 回测，等它跑完"));   // 20261111 ZJH 在途的训练回来会盖掉装进来的草稿
     return true;
 }
 
@@ -87,19 +89,25 @@ bool TemplateExtras::exportBundle() {
         return false;
     }
     const TemplateEntry e = *m_pCtl->current();   // 20261111 ZJH 拷一份条目（文件框开着时清单可能重列）
+    const bool bDraftDirty = m_pCtl->draft().dirty();   // 20261111 ZJH 评审 S4：存的是线上那一份，草稿里没训练的改动不在里面
     QDir().mkpath(bundleStartDir());              // 20261111 ZJH 先建好模板根目录，文件框才能落在那里（同窗口）
-    const QString strDir = m_pCtl->hooks().fnPickBundleDir(true, bundleStartDir() + QLatin1Char('/') + e.strNode);   // 20261111 ZJH 缺省落在模板根目录下以节点名命名
+    // 20261111 ZJH 缺省落在模板根目录下以节点名（多模板再接模板名）命名；名字里的路径分隔符等先净化（评审 未证实项 12：文件框起始路径不拼出越界的路径）
+    const QString strDefaultName = templateFileSafe(e.nTemplate >= 0 ? e.strNode + QLatin1Char('.') + e.strTemplate : e.strNode);
+    const QString strDir = m_pCtl->hooks().fnPickBundleDir(true, bundleStartDir() + QLatin1Char('/') + strDefaultName);
     if (strDir.isEmpty()) return false;           // 20261111 ZJH 用户取消
     QString strErr;   // 20261111 ZJH 存失败的原因
-    if (!exportTemplate(m_pCtl->solution(), m_pCtl->registry(), e.strStation, e.strNode, strDir, &strErr)) {   // 20261111 ZJH 存到所选文件夹
-        say(strErr, 3);
+    const QString strRecipes = m_pCtl->hooks().strRecipesDir;   // 20261111 ZJH recipes 目录
+    const bool bOk = e.nTemplate >= 0 ? exportTemplateItem(m_pCtl->solution(), m_pCtl->registry(), e.strStation, e.strNode, e.nTemplate, strDir, &strErr, strRecipes)
+                                      : exportTemplate(m_pCtl->solution(), m_pCtl->registry(), e.strStation, e.strNode, strDir, &strErr, strRecipes);
+    if (!bOk) {
+        say(strErr, 3);   // 20261111 ZJH 目录建不出来（不可写）等：提示行说原因
         return false;
     }
-    say(tr("模板已存到 %1").arg(strDir), 1);   // 20261111 ZJH 说存到了哪里
+    say(bDraftDirty ? tr("模板已存到 %1（草稿里没训练的改动没有存进去：存的是线上那一份）").arg(strDir) : tr("模板已存到 %1").arg(strDir), bDraftDirty ? 2 : 1);   // 20261111 ZJH 说存到了哪里
     return true;
 }
 
-// 20261111 ZJH 装模板包：先过权限（没权限不弹文件框）→ 选文件夹 → 经控制器的 applyEdit 一步可撤销地写入
+// 20261111 ZJH 装模板包（R1）：权限 → 工位闸 → 停防抖重训 → 文件框 → 读包 → 草稿 + 换图 → 自动训练
 bool TemplateExtras::importBundle() {
     QString strWhy;   // 20261111 ZJH 不能装的原因
     if (!importCapable(&strWhy)) {
@@ -108,35 +116,68 @@ bool TemplateExtras::importBundle() {
     }
     const TemplateEntry e = *m_pCtl->current();   // 20261111 ZJH 拷一份条目（权限框 / 文件框开着时清单可能重列）
     if (!m_pCtl->permitEntry(e)) return false;    // 20261111 ZJH 没权限 / 框开着时这一条没了：控制器已说原因
+    const QString strMismatch = m_pCtl->contextMismatchWhy();   // 20261111 ZJH 评审 I9：工作台工位与这一条对不上：不动图、不动草稿、不训
+    if (!strMismatch.isEmpty()) {
+        say(strMismatch, 2);
+        return false;
+    }
     if (!m_pCtl->hooks().fnPickBundleDir) {
         say(tr("这里没法选文件夹（宿主没接选文件夹框）"), 3);
         return false;
     }
+    const bool bRetrainWas = m_pCtl->suspendRetrain();   // 20261111 ZJH 评审 I3：文件框开着期间别让防抖重训到点开训（装入后会被训练结果盖掉）
     const QString strDir = m_pCtl->hooks().fnPickBundleDir(false, bundleStartDir());   // 20261111 ZJH 文件框从模板根目录开始
-    if (strDir.isEmpty()) return false;   // 20261111 ZJH 用户取消
-    QString strErr;   // 20261111 ZJH 装载失败或部分被拒的原因（成功但有被拒的参数时也写在这里）
-    // 20261111 ZJH 资产拷进方案 assets、参数逐条经 setParam 落（校验 / 钳位照常生效）；整批登记成一步撤销。已拷进 assets 的文件不回滚（同窗口口径）
-    const bool bOk = m_pCtl->applyEdit(
-        e, tr("装入模板包到「%1」").arg(m_pCtl->entryTitleOf(e)),
-        [&e, &strDir, this](vision::Solution& sol, QString* pErr) { return importTemplate(sol, m_pCtl->registry(), e.strStation, e.strNode, strDir, pErr); },
-        &strErr);
-    if (!bOk) {   // 20261111 ZJH 装不进去（不像模板包 / 类型对不上 / 参考图指不过去）
-        say(strErr, 3);
+    if (strDir.isEmpty()) {   // 20261111 ZJH 用户取消：补上停掉的防抖
+        m_pCtl->resumeRetrain(bRetrainWas);
         return false;
     }
-    // 20261111 ZJH 装上了；有几个参数被拒时照实说（同窗口：既然成功，被拒的点名报出来，不静默吞掉）
-    say(strErr.isEmpty() ? tr("模板包已装入：参数与参考图已就位。点「训练」可立刻建好模型、留一个版本") : strErr, strErr.isEmpty() ? 1 : 2);
+    // 20261111 ZJH 框关了再判一次：框开着时条目换了 / 训练起了——作罢并说原因，不往别处写
+    const TemplateEntry* pNow = m_pCtl->current();
+    if (!pNow || pNow->key() != e.key() || m_pCtl->busy()) {
+        say(tr("装模板包作罢：文件框开着期间选中的模板变了或训练已经开始，请重新选一条再装"), 2);
+        m_pCtl->resumeRetrain(bRetrainWas);
+        return false;
+    }
+    BundleContent content;   // 20261111 ZJH 包的内容
+    QString strErr;          // 20261111 ZJH 读不进的原因（不像模板包 / 版本 / 类型对不上 / 缺参考图）
+    if (!readTemplateBundle(m_pCtl->registry(), e.strToolType, strDir, &content, &strErr)) {
+        say(strErr, 3);   // 20261111 ZJH 读不进：什么都没动
+        m_pCtl->resumeRetrain(bRetrainWas);
+        return false;
+    }
+    QStringList lstNotApplied;   // 20261111 ZJH 包里有、但装不进这一条的参数
+    const QString strBundleName = QFileInfo(strDir).fileName();   // 20261111 ZJH 包的文件夹名（图的来历里说）
+    if (!m_pCtl->installBundle(content, tr("模板包参考图：%1").arg(strBundleName), QStringLiteral("模板包参考图 %1").arg(strBundleName), &lstNotApplied)) {   // i18n: skip（版本说明数据照旧中文）
+        m_pCtl->resumeRetrain(bRetrainWas);
+        return false;   // 20261111 ZJH 没装成：控制器已说原因
+    }
+    // 20261111 ZJH 评审 S6：「部分参数被跳过」留在右栏一行警告（提示行会被随后的训练提示冲掉）
+    QStringList lstSkipped = content.lstSkipped;
+    lstSkipped << lstNotApplied;
+    lstSkipped.removeDuplicates();
+    m_strWarn = lstSkipped.isEmpty() ? QString() : tr("模板包里有 %1 个参数没有装进来（这个工具不认 / 这一份用不上）：%2").arg(lstSkipped.size()).arg(lstSkipped.join(tr("、")));
+    m_strWarnKey = e.key();
+    // 20261111 ZJH 自动走页面的训练链（候选 → 回测 → 版本）；训练被拒（权限 / 没图 / 在忙）时图与草稿留着，控制器已说原因，由人处理
+    if (!m_pCtl->train()) return false;
+    say(tr("模板包已放进草稿并开始训练（包里的参考图当训练图；训练通过后留一个版本，不覆盖任何现有文件）"), 0);
     return true;
+}
+
+// 20261111 ZJH 装包留下的右栏警告：只在那一条条目上有效
+QString TemplateExtras::importWarning() const {
+    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;
+    return (pE && pE->key() == m_strWarnKey) ? m_strWarn : QString();
 }
 
 // ---------------------------------------------------------------- 标准形状
 
-// 20261111 ZJH 能不能做标准形状：模板类、训练 / 回测不在途
+// 20261111 ZJH 能不能做标准形状：模板类、训练 / 回测不在途、不是现场改模板
 bool TemplateExtras::shapeCapable(QString* pWhy) const {
     const auto fail = [pWhy](const QString& strWhy) { if (pWhy) *pWhy = strWhy; return false; };   // 20261111 ZJH 统一的失败出口
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
     if (!pE) return fail(tr("左边先选一个模板"));
     if (pE->eKind != TrainKind::Template) return fail(tr("这一条不是模板类，不能用标准形状建模"));
+    if (m_pCtl->currentFrameOnly()) return fail(tr("现场改模板只用当前帧，不能用标准形状建模"));   // 20261111 ZJH 评审 S5：提前灰并说原因
     if (m_pCtl->busy()) return fail(tr("正在训练 / 回测，等它跑完"));
     return true;
 }
@@ -150,6 +191,11 @@ bool TemplateExtras::applyStandardShape(const StandardShapeSpec& spec) {
     }
     const TemplateEntry e = *m_pCtl->current();   // 20261111 ZJH 拷一份条目
     if (!m_pCtl->permitEntry(e)) return false;    // 20261111 ZJH 没权限：先拦下，不换图、不留草稿
+    const QString strMismatch = m_pCtl->contextMismatchWhy();   // 20261111 ZJH 评审 I9：工作台工位与这一条对不上：不换图、不留草稿、不训
+    if (!strMismatch.isEmpty()) {
+        say(strMismatch, 2);
+        return false;
+    }
     // 20261111 ZJH 画布跟当前图同尺寸（没有图就让 renderStandardShape 按图形自己定）——合成图与实拍图的坐标量级一致，下游 ROI 不必因为换了模型而重画
     int nW = 0, nH = 0;   // 20261111 ZJH 画布宽高
     const HalconCpp::HImage hoNow = m_pCtl->image();   // 20261111 ZJH 眼前这张图
@@ -185,17 +231,16 @@ bool TemplateExtras::healthShown() const {
     return !m_pCtl->displayRoi().isEmpty();                           // 20261111 ZJH 该画的框空 = 没有
 }
 
-// 20261111 ZJH 体检：眼前这张图 + 此刻该画的模型框；按（图换代号 | 条目 | 框）缓存（右栏每次重建都问一遍，不能每次都量）
+// 20261111 ZJH 体检：眼前这张图 + 此刻该画的模型框；按（图换代号 | 条目 | 框的 JSON）缓存（右栏每次重建都问一遍，不能每次都量）。
+// 评审 I8：直接量用户实际的框（含转过的 rect2：checkModelRoi 自己按两种存法量），不再折成摆正后的范围
 ModelHealth TemplateExtras::health() const {
     if (!healthShown()) return ModelHealth();   // 20261111 ZJH 露不了：bValid 假
     const QVariantMap roiShown = m_pCtl->displayRoi();   // 20261111 ZJH 该画的框（草稿的，否则线上的）
-    const abi::ModelBox box = abi::modelBoxOf(roiShown);  // 20261111 ZJH 两种存法折成轴向范围（体检按 r1 / c1 / r2 / c2 四键量）
-    const QVariantMap roiBox{{QStringLiteral("r1"), box.dR1}, {QStringLiteral("c1"), box.dC1}, {QStringLiteral("r2"), box.dR2}, {QStringLiteral("c2"), box.dC2}};   // 20261111 ZJH 轴向框
-    // 20261111 ZJH 缓存键：图换代号、条目、框的数
-    const QString strKey = QStringLiteral("%1|%2|%3").arg(m_pCtl->imageSerial()).arg(m_pCtl->current()->key(), QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(roiBox)).toJson(QJsonDocument::Compact)));
+    // 20261111 ZJH 缓存键：图换代号、条目、框的 JSON
+    const QString strKey = QStringLiteral("%1|%2|%3").arg(m_pCtl->imageSerial()).arg(m_pCtl->current()->key(), QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(roiShown)).toJson(QJsonDocument::Compact)));
     if (strKey != m_strHealthKey) {   // 20261111 ZJH 换了图 / 条目 / 框：重量
-        m_health = checkModelRoi(m_pCtl->image(), roiBox);   // 20261111 ZJH 量框内外反差与边缘占比（大图它自己先缩）
-        m_strHealthKey = strKey;                             // 20261111 ZJH 记下
+        m_health = checkModelRoi(m_pCtl->image(), roiShown);   // 20261111 ZJH 量框内外反差与边缘占比（大图它自己先缩）
+        m_strHealthKey = strKey;                               // 20261111 ZJH 记下
     }
     return m_health;   // 20261111 ZJH 交回
 }
@@ -220,13 +265,13 @@ bool TemplateExtras::suggestBox() {
         say(strWhy, 2);
         return false;
     }
-    const RoiSuggestion s = suggestModelRoi(m_pCtl->image());   // 20261111 ZJH 在眼前这张图上猜（大图它自己先缩、结果放回原图坐标）
-    if (!s.bValid) {   // 20261111 ZJH 猜不出来：说原因，不动画面
-        say(s.strWhy, 2);
+    const RoiSuggestion sugBox = suggestModelRoi(m_pCtl->image());   // 20261111 ZJH 在眼前这张图上猜（大图它自己先缩、结果放回原图坐标）
+    if (!sugBox.bValid) {   // 20261111 ZJH 猜不出来：说原因，不动画面
+        say(sugBox.strWhy, 2);
         return false;
     }
-    m_pCtl->onRoiDrawn(s.roi);   // 20261111 ZJH 建议框进草稿（同手拖：已改未训练、一步撤销；训练才生效，人来确认——MERLIC easyTouch 的节拍）
-    say(tr("已替你摆好模型框（%1）。拖到位后点「训练」建好模型").arg(s.strWhy), 1);   // 20261111 ZJH 说框是哪来的（同窗口：用户得知道图上凭空出现的框是怎么来的）
+    m_pCtl->onRoiDrawn(sugBox.roi);   // 20261111 ZJH 建议框进草稿（同手拖：已改未训练、一步撤销；训练才生效，人来确认——MERLIC easyTouch 的节拍）
+    say(tr("已替你摆好模型框（%1）。拖到位后点「训练」建好模型").arg(sugBox.strWhy), 1);   // 20261111 ZJH 说框是哪来的（同窗口：用户得知道图上凭空出现的框是怎么来的）
     return true;
 }
 
@@ -283,6 +328,12 @@ int TemplateExtras::levelPointCount(int nLevel) const {
     qsizetype nPts = 0;   // 20261111 ZJH 点数合计
     for (const abi::OverlayItem& it : m_vecLevels.at(nLevel - 1)) nPts += it.pts.size();   // 20261111 ZJH 逐条折线累加
     return static_cast<int>(nPts);
+}
+
+// 20261111 ZJH S3 修（评审 S3）：放掉垫底的参考图（离开看层 / 收起「更多」区）
+void TemplateExtras::releaseLevelBase() {
+    m_hoBase = HalconCpp::HImage();   // 20261111 ZJH 句柄放掉（下次看层再读）
+    m_strBasePath.clear();
 }
 
 // 20261111 ZJH 看层次时垫底的图：线上模型的参考图（窗口里的模板浏览窗也是显示参考图 + 轮廓）；按路径 + 文件戳缓存（20 MP 的图不能每拖一格读一次）

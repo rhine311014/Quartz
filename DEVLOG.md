@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 21:08 - 模板页补齐评审修复
+- **修改文件**: `src/09界面/节点设置/TemplateBundle.h/.cpp`、`src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateExtras.h/.cpp`、`TemplateExtrasPanel.h/.cpp`、`TemplatePage.h/.cpp`、`TemplateEffect.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`、`TestTemplateEffect.cpp`
+- **修改类型**: 修改
+- **修改内容**: 节点设置窗口退役 S3 评审修复。装模板包改成「读成内存内容 → 框 / 掩模 / 负区域 / 建模参数整体替换这一条的草稿 → 眼前的图换成包里的参考图 → 自动走页面训练」，通过后留新版本、文件按新名落盘不覆盖现有资产，两步撤销回去；包里不认的参数在右栏留一行警告。多模板的某一份也能存 / 装（单份包与某一份互装）。训练 / 撤回不再把停用的份重新启用（只在从没训练过时打开）。改名把版本表与版本清单迁到新名字下，草稿 / 回测未过标记 / 选中跟着走，一步撤销 / 重做；新名字下的遗留清单先收成 .orphan；名字行常驻、敲到一半不被重建误提交。体检按真框量旋转框；工位闸下沉到控制器 train()，标准形状 / 装包动状态前先查；文件框开着时停防抖；收起「更多」退出看层；参考图惰性读取；现场改模板只用当前帧时装包 / 标准形状提前灰并说原因；参考图路径填着而文件不在时照实提示；灰度 / 形变信息行补「模型区 W×H · 参考点」；存包文件夹名净化。用例扩到 21 个场景 + 3 个纯逻辑用例，变异 32 个（界面 / 控制器 19、纯逻辑 13）全部打红
+- **关联功能**: 节点设置窗口退役、模板页、模板包、模板版本
+
 ### 19:16 - 总表±公差与看第几个
 - **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`HalconView.h`、`src/09界面/编辑器/PreviewStrip.h/.cpp`、`FlowEditController.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestLimitSheet.cpp`、`TestUiDesignerUi.cpp`、`TestInstanceViewUi.cpp`（新增）、`TestMain.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

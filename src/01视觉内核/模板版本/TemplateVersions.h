@@ -58,6 +58,13 @@ public:
     bool append(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, TemplateVersion* pV, QString* pErr);
     // 20261011 ZJH 记「最近一次回测」（通过与没通过都记）。20261029 ZJH A1-6：清单记的是别的条目时拒绝
     bool setLastBacktest(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, const QJsonObject& o, QString* pErr);
+    // 20261111 ZJH S3 修（评审 I7 / 裁定 3）：改名迁移——把 strOldFileKey 的清单迁到 strNewFileKey：版本表与最近一次回测原样搬过去，清单里记的条目键改成 strNewEntryKey，
+    // 旧清单删掉（迁完旧名字下不再留文件）。旧清单不存在 = 本来就没有版本，什么都不做交回真；新清单已存在（别人的版本）拒绝、交回假（调用方先 archiveEntry）；
+    // 旧新两个文件名只差大小写（Windows 上是同一个文件）：原地改条目键。撤销改名时把两个名字对调再调一次即可
+    bool renameEntry(const QString& strStation, const QString& strOldFileKey, const QString& strNewFileKey, const QString& strNewEntryKey, QString* pErr);
+    // 20261111 ZJH S3 修：把 strFileKey 的清单收成同目录下 <文件键>.orphan-<yyyyMMddTHHmmsszzz>.json（不删：用户数据）。目的：删掉模板遗留的版本文件不被同名的新模板「继承」。
+    // 清单不存在交回真；*pArchivedTo 非空时写收到哪了
+    bool archiveEntry(const QString& strStation, const QString& strFileKey, QString* pErr, QString* pArchivedTo = nullptr);
     QString recipesDir() const { return m_strRecipesDir; }   // 20261011 ZJH recipes 目录（文件相对它）
 
 private:

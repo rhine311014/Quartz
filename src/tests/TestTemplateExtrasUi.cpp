@@ -6,7 +6,15 @@
 // 图用真 HALCON 的形状匹配（renderStandardShape 合成的标准形状当夹具）真训练、真评估：训练、评估都走模板页接的真评估器（LocalTemplateEvaluator）。
 //
 // 场景（按任务书的项目编号）：
-//   tpxbundle   1 存 / 装模板包：存出的产物齐全、装进空白同类节点后参数与文件到位、状态变已训练、评估找得到件、一步撤销；不能存时按钮灰且说原因；取消 / 坏目录不动
+//   tpxbundle   1 存 / 装模板包：存出的产物齐全；装包 = 包内容进草稿 + 换成包里的参考图 + 自动训练（新名字落盘、不覆盖任何既有文件、v1）、评估找得到件、撤销回得去；不能存时按钮灰且说具体原因；取消 / 坏目录不动
+//   tpxbundlerev   装包目标已有固定名参考图 + 版本：原文件字节不变、撤回 v1 读到原图；同一节点装两次 = 两版两套文件
+//   tpxbundledraft 装包时已有草稿（框 + 掩模）、眼前没有图：草稿被包整个换掉、图换成包里的、撤销换回旧草稿
+//   tpxbundlefail  坏包（类型 / 版本 / 图读不出）、存不下、存时草稿有改动、文件框开着时防抖到点、包里多出的参数留在右栏
+//   tpxbundleasset / tpxbundlescoped  装包落盘目录：配方资产目录 / 方案级工位的共享 assets
+//   tpxbundlesplit / tpxmultisplit  钩子的 recipes 目录与全局不同：存包按钩子目录找图；「路径填着而文件不在」的说法（算子按全局路径解析，这种夹具不训练）
+//   tpxbundlectx   工作台工位与这一条对不上：标准形状 / 装包 / 点训练都不换图、不留草稿、不训
+//   tpxmultibundle 多模板的存 / 装（某一份 ↔ 单份）；停用的模板训练 / 撤回后仍停用
+//   tpxrename      多模板改名：版本库、草稿跟着迁，一步撤销 / 重做；名字框不被右栏重建误提交
 //   tpxshape    2 标准形状：圆、十字两种各生成并能匹配、撤销回去；取消不动
 //   tpxhealth   3 模型区体检：好框正常结论、无纹理区警示结论、换图 / 改框后结论跟着变
 //   tpxlevel    4 金字塔层滑块：上限 = 模型层数、切到某层显示的是那一层的轮廓、没模型时灰并说原因
@@ -22,6 +30,7 @@
 #include "DisplayPack.h"         // 视图上画的显示包（读叠加）
 #include "HalconView.h"          // 模板页的大图视图（读叠加）
 #include "Logger.h"              // 子进程日志写临时目录
+#include "ModelBox.h"            // 转过的模型框（体检的期望值由它折算）
 #include "ModelHealth.h"         // 体检（期望值由它算）
 #include "ModelSuggest.h"        // 自动建议（期望值由它算）
 #include "Paths.h"               // 子进程根目录
@@ -37,6 +46,8 @@
 #include "TemplateArtifacts.h"   // 逐层轮廓（期望值由它读）
 #include "TemplateBundle.h"      // canExportTemplate（期望的原因文案）
 #include "TemplateEval.h"        // 真评估器与评估作业
+#include "TemplateEntries.h"     // 条目清单（改名后的文件键）
+#include "TemplateVersions.h"    // 版本库（改名迁移）
 #include "TemplateList.h"        // 多模板清单的读写与校验
 #include "TemplatePage.h"        // 被测：模板页
 #include "TemplatePageController.h"   // 被测：模板页控制器
@@ -46,12 +57,15 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QCryptographicHash>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -61,6 +75,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QUndoStack>
@@ -148,11 +163,20 @@ struct TpxRig {
     bool bPickSave = false;                        // 20261111 ZJH 最近一次选目录问的是「存」
     QString strNextFile;                           // 20261111 ZJH 「从文件打开…」选的图
     int nTrainDone = 0;                            // 20261111 ZJH trainFinished 收到几次
+    int nRevertDone = 0;                           // 20261111 ZJH S3 修：revertFinished 收到几次
+    QVariantMap roiCircle;                         // 20261111 ZJH S3 修：丙那张圆的模型框
+    std::function<void()> fnInPick;                // 20261111 ZJH S3 修：文件框开着时发生的事（造「框开着期间防抖到点」）
+    HalconCpp::HImage hoCircle;                    // 20261111 ZJH S3 修：丙的参考图（圆，居中）
 
     // 20261111 ZJH 搭环境
-    bool setUp(const QString& strRootDir, Layout layout) {
+    // 20261111 ZJH S3 修：nAssetMode 0 = 缺省（资产前缀 assets）；1 = 配方声明了自己的资产目录（assets/φ8，训练落 assets/φ8/<工位>/）；
+    // 2 = 再加上方案级工位（装配标定点那种：资产写共享 assets/<工位>/，不跟配方的资产目录走）
+    // 20261111 ZJH S3 修：bSplitRecipes 真 = 钩子里的 recipes 目录与全局 Paths::recipes() 不是同一个（<根>/recipes_ctl）。
+    // 算子（ShapeMatchTool 等）把相对路径一律按全局 Paths::recipes() 解析（abi::resolveRecipePath），所以这种夹具里**不能训练 / 评估**（评估器找不到文件）——
+    // 只用来验「不训练的路径是不是都按控制器钩子的目录走」（存模板包）；要训练的场景缺省与全局同一个目录
+    bool setUp(const QString& strRootDir, Layout layout, int nAssetMode = 0, bool bSplitRecipes = false) {
         strRoot = strRootDir;                                        // 20261111 ZJH 记下根目录
-        strRecipes = quartz::foundation::Paths::recipes();           // 20261111 ZJH recipes 目录（模板包装载按它拷资产）
+        strRecipes = bSplitRecipes ? strRoot + QStringLiteral("/recipes_ctl") : quartz::foundation::Paths::recipes();   // 20261111 ZJH recipes 目录（见上：split 才与全局不同）
         QDir().mkpath(strRecipes + QStringLiteral("/assets/") + QString::fromLatin1(kSt));   // 20261111 ZJH 资产目录先建好
         qv::PluginHost host;                                         // 20261111 ZJH 插件宿主
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);   // 20261111 ZJH 真插件
@@ -180,12 +204,19 @@ struct TpxRig {
             st.flow.nodes << n;
             st.flow.edges << qv::FlowEdge{QStringLiteral("源"), strName};
         };
-        if (layout == Layout::Bundle) {   // 20261111 ZJH 甲：已有参考图与模型框；乙：空白
+        if (layout == Layout::Bundle) {   // 20261111 ZJH 甲：已有参考图与模型框；乙：空白；丙：已有参考图（圆）与模型框
             fnShape(QStringLiteral("甲"));
             fnShape(QStringLiteral("乙"));
+            fnShape(QStringLiteral("丙"));
             qv::FlowNode* pJia = st.flow.node(QStringLiteral("甲"));
             pJia->params.set(QStringLiteral("refImage"), fnRefFile(QStringLiteral("甲")));
             pJia->params.set(QStringLiteral("modelRoi"), roiShape);
+            if (!shapeScene(QStringLiteral("circle"), 100.0, 480, 360, &hoCircle, &roiCircle)) return false;   // 20261111 ZJH 丙的参考图：圆
+            const QString strRelBing = QStringLiteral("assets/%1/丙.ref.png").arg(QString::fromLatin1(kSt));
+            hoCircle.WriteImage("png", 0, (strRecipes + QLatin1Char('/') + strRelBing).toStdString().c_str());
+            qv::FlowNode* pBing = st.flow.node(QStringLiteral("丙"));
+            pBing->params.set(QStringLiteral("refImage"), strRelBing);
+            pBing->params.set(QStringLiteral("modelRoi"), roiCircle);
         } else {   // 20261111 ZJH Multi：一个节点挂两份模板（模板A、模板B）
             fnShape(QStringLiteral("多"));
             QVector<TemplateItem> vec;   // 20261111 ZJH 两份
@@ -198,7 +229,10 @@ struct TpxRig {
                 vec << it;
             }
             st.flow.node(QStringLiteral("多"))->params.set(keyTemplates(), serializeTemplates(vec));
+            fnShape(QStringLiteral("单"));   // 20261111 ZJH S3 修：再挂一个空白的单份形状匹配（多模板的包装进它 / 它的包装进多模板某一份的往返用）
         }
+        if (nAssetMode >= 1) sol.extra.insert(QStringLiteral("assetDir"), QStringLiteral("assets/φ8"));   // 20261111 ZJH S3 修：配方自己的资产目录
+        if (nAssetMode >= 2) st.extra.insert(QStringLiteral("solutionScoped"), true);                      // 20261111 ZJH S3 修：方案级工位：资产要落共享 assets，不是 assets/φ8
         sol.stations.push_back(st);   // 20261111 ZJH 进方案
         PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261111 ZJH 工程师（改参数）
         TemplatePageHooks h;   // 20261111 ZJH 控制器的钩子
@@ -227,6 +261,7 @@ struct TpxRig {
         h.fnPickBundleDir = [this](bool bSave, const QString&) {   // 20261111 ZJH 选模板包目录：不弹框，交回场景给的
             ++nPickCalls;
             bPickSave = bSave;
+            if (fnInPick) fnInPick();   // 20261111 ZJH S3 修：框开着期间发生的事（模态框里事件循环照转：防抖计时器会到点）
             return strPickDir;
         };
         h.fnMakeEvaluator = [this] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<LocalTemplateEvaluator>(registry)); };   // 20261111 ZJH 真评估器
@@ -234,6 +269,7 @@ struct TpxRig {
         pUndo = std::make_unique<UndoSession>(sol);            // 20261111 ZJH 方案会话
         pCtl->setUndoSession(pUndo.get(), [] { return true; });
         QObject::connect(pCtl, &TemplatePageController::trainFinished, pCtl, [this](bool) { ++nTrainDone; });   // 20261111 ZJH 数训练结束
+        QObject::connect(pCtl, &TemplatePageController::revertFinished, pCtl, [this](bool) { ++nRevertDone; });   // 20261111 ZJH S3 修：数撤回结束
         pPage = new TemplatePage(pCtl);                        // 20261111 ZJH 页面
         pPage->resize(1280, 900);
         pPage->show();
@@ -390,24 +426,134 @@ QString listTextOf(TpxRig* pRig, const QString& strKey) {
     return QStringLiteral("<no row>");
 }
 
+
+// 20261111 ZJH S3 修：recipes 目录下全部「资产文件」（png / hobj）的字节指纹——装包 / 撤销前后核「任何既有资产不被覆盖」。版本清单、模型摘要这类会随训练正常变化的不进
+QMap<QString, QByteArray> snapshotAssets(const QString& strDir) {
+    QMap<QString, QByteArray> map;   // 20261111 ZJH 路径 → MD5
+    QDirIterator it(strDir, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString strPath = it.next();
+        if (!strPath.endsWith(QStringLiteral(".png")) && !strPath.endsWith(QStringLiteral(".hobj"))) continue;   // 20261111 ZJH 只看资产
+        QFile f(strPath);
+        if (f.open(QIODevice::ReadOnly)) map.insert(strPath, QCryptographicHash::hash(f.readAll(), QCryptographicHash::Md5));
+    }
+    return map;
+}
+
+// 20261111 ZJH S3 修：before 里的每一个文件现在都还在、字节一样；不一样的路径写进 *pWhy
+bool assetsUnchanged(const QMap<QString, QByteArray>& before, const QString& strDir, QString* pWhy) {
+    const QMap<QString, QByteArray> now = snapshotAssets(strDir);
+    for (auto it = before.cbegin(); it != before.cend(); ++it) {
+        if (!now.contains(it.key()) || now.value(it.key()) != it.value()) {
+            if (pWhy) *pWhy = it.key();
+            return false;
+        }
+    }
+    return true;
+}
+
+// 20261111 ZJH S3 修：一个文件的 MD5（读不到空）
+QByteArray md5Of(const QString& strPath) {
+    QFile f(strPath);
+    return f.open(QIODevice::ReadOnly) ? QCryptographicHash::hash(f.readAll(), QCryptographicHash::Md5) : QByteArray();
+}
+
+// 20261111 ZJH S3 修：点「装模板包…」（用户路径）：把「选文件夹」钩子交回 strDir、点按钮；交回点了没有
+bool importVia(TpxRig* pRig, const QString& strDir) {
+    if (!openExtras(pRig)) return false;
+    pRig->strPickDir = strDir;
+    return clickName(pRig, "tplBundleImport");
+}
+
+// 20261111 ZJH S3 修：选中 strNode（多模板带模板名）→ 展开「更多」→ 点「存模板包…」存到 strDir；交回目录里 template.json 在不在
+bool exportVia(TpxRig* pRig, const QString& strNode, const QString& strTemplate, const QString& strDir) {
+    if (!pRig->selectEntry(strNode, strTemplate) || !openExtras(pRig)) return false;
+    pRig->strPickDir = strDir;
+    if (!clickName(pRig, "tplBundleExport")) return false;
+    pump(200);
+    return QFile::exists(strDir + QStringLiteral("/template.json"));
+}
+
+// 20261111 ZJH S3 修：等训练在 nBefore 之后又结束了一次并稳下来；交回结束了没有
+bool waitTrained(TpxRig* pRig, int nBefore) {
+    const bool bDone = waitFor([&] { return pRig->nTrainDone > nBefore; }, 90000);
+    pRig->settle();
+    return bDone;
+}
+
+// 20261111 ZJH S3 修：把 strSrc 这个包复制到 strDst，再让 fnEdit 改它的 template.json（造「版本不对 / 类型不对 / 多一个不认的参数」的包）
+bool craftBundle(const QString& strSrc, const QString& strDst, const std::function<void(QJsonObject*)>& fnEdit) {
+    QDir().mkpath(strDst);
+    for (const QString& strName : QDir(strSrc).entryList(QDir::Files)) {
+        QFile::remove(strDst + QLatin1Char('/') + strName);
+        if (!QFile::copy(strSrc + QLatin1Char('/') + strName, strDst + QLatin1Char('/') + strName)) return false;
+    }
+    QFile f(strDst + QStringLiteral("/template.json"));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    fnEdit(&o);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    f.write(QJsonDocument(o).toJson());
+    return true;
+}
+
+// 20261111 ZJH S3 修：人在图上拖出一个框（视图的 roiDrawn 就是鼠标松手发的那条）
+void dragRoi(TpxRig* pRig, const QVariantMap& roi) {
+    emit pRig->pPage->strip()->view()->roiDrawn(roi);
+    pump(200);
+}
+
+// 20261111 ZJH S3 修：一个文件目录下版本清单文件（含收起的 .orphan）个数
+int manifestFiles(const QString& strRecipes, const QString& strFilter) {
+    return static_cast<int>(QDir(strRecipes + QStringLiteral("/assets/") + QString::fromLatin1(kSt) + QStringLiteral("/versions")).entryList(QStringList{strFilter}, QDir::Files).size());
+}
+
+// 20261111 ZJH S3 修：选中条目的最大版本号（版本表为空 = 0）
+int topVersion(TpxRig* pRig) {
+    int nTop = 0;   // 20261111 ZJH 最大版本号
+    for (const TplVersionRow& row : pRig->pCtl->versionRows()) nTop = std::max(nTop, row.nVersion);   // 20261111 ZJH 逐行取最大
+    return nTop;
+}
+
+// 20261111 ZJH S3 修：右栏「装包警告」那一行此刻的字（没露 = 空串）
+QString importWarnText(TpxRig* pRig) {
+    QLabel* pLab = labelOf(pRig, "tplImportWarn");   // 20261111 ZJH 警告标签
+    return (pLab && shown(pRig, pLab)) ? pLab->text() : QString();
+}
+
+// 20261111 ZJH S3 修：recipes 下相对路径 → 绝对路径（夹具的 recipes 目录与全局路径不同，别走 resolveRecipePath）
+QString absRef(TpxRig* pRig, const QString& strRel) { return QDir(pRig->strRecipes).filePath(strRel); }
+
+// 20261111 ZJH S3 修：把模型框往里收 nPx 像素（造一个与线上不同的草稿框）
+QVariantMap shrunkRoi(const QVariantMap& roi, double dPx) {
+    QVariantMap out = roi;   // 20261111 ZJH 拷一份
+    out[QStringLiteral("r1")] = roi.value(QStringLiteral("r1")).toDouble() + dPx;
+    out[QStringLiteral("c1")] = roi.value(QStringLiteral("c1")).toDouble() + dPx;
+    out[QStringLiteral("r2")] = roi.value(QStringLiteral("r2")).toDouble() - dPx;
+    out[QStringLiteral("c2")] = roi.value(QStringLiteral("c2")).toDouble() - dPx;
+    return out;
+}
+
 // ============================================================================
-// 场景 tpxbundle：存 / 装模板包（项目 1）
+// 场景 tpxbundle：存 / 装模板包（项目 1）——S3 修后的口径：装包 = 包内容进草稿 + 换成包里的参考图 + 自动训练（新名字落盘，不覆盖任何现有文件）
 // ============================================================================
 int scenarioBundle(const QString& strRoot) {
     g_nFails = 0;
     auto* pRig = new TpxRig();   // 20261111 ZJH 故意不释放
     expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
     const QString strBundle = strRoot + QStringLiteral("/bundle_out");   // 20261111 ZJH 模板包目录
-    // ---- 乙：还没建过模，存模板包的按钮灰、说原因 ----
+    // ---- 乙：还没建过模，存模板包的按钮灰、说原因（原因要是具体的那句，不只是「非空」）----
     expect(pRig->selectEntry(QStringLiteral("乙")), "blank node selected");
     expect(openExtras(pRig), "extras section expanded");
     QPushButton* pExp = btnOf(pRig, "tplBundleExport");
     QString strWhyNot;   // 20261111 ZJH 纯逻辑层给的原因
-    canExportTemplate(pRig->sol, pRig->registry, QString::fromLatin1(kSt), QStringLiteral("乙"), &strWhyNot);
+    canExportTemplate(pRig->sol, pRig->registry, QString::fromLatin1(kSt), QStringLiteral("乙"), &strWhyNot, pRig->strRecipes);
+    expect(strWhyNot.contains(QStringLiteral("还没建过模")), "1: the pure check names the concrete reason", strWhyNot);
     expect(pExp && !pExp->isEnabled(), "1: export is grey on a node that was never modelled");
-    expect(pExp && !strWhyNot.isEmpty() && pExp->toolTip().contains(strWhyNot), "1: the grey export button says why (tooltip)", pExp ? pExp->toolTip() : QString());
+    expect(pExp && pExp->toolTip().contains(QStringLiteral("还没建过模")), "1: the grey export button says why (tooltip)", pExp ? pExp->toolTip() : QString());
     QLabel* pWhy = labelOf(pRig, "tplExtrasWhy");   // 20261111 ZJH 原因行
-    expect(pWhy && shown(pRig, pWhy) && pWhy->text().contains(strWhyNot), "1: the reason line under the buttons says why", pWhy ? pWhy->text() : QString("<no label>"));
+    expect(pWhy && shown(pRig, pWhy) && pWhy->text().contains(QStringLiteral("还没建过模")), "1: the reason line under the buttons says why", pWhy ? pWhy->text() : QString("<no label>"));
     // ---- 甲：能存；存出的产物齐全 ----
     expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
     expect(openExtras(pRig), "extras still expanded");
@@ -435,30 +581,519 @@ int scenarioBundle(const QString& strRoot) {
     expect(pImp && pImp->isEnabled(), "1: import is on for a blank node");
     expect(clickName(pRig, "tplBundleImport"), "1: import clicked (cancelled in the file box)");
     pump(200);
-    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty() && pRig->undoIndex() == nIdx0, "1: a cancelled file box changes nothing");
+    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty() && pRig->undoIndex() == nIdx0 && !pRig->pCtl->draft().dirty(), "1: a cancelled file box changes nothing");
     QDir().mkpath(strRoot + QStringLiteral("/not_a_bundle"));
     pRig->strPickDir = strRoot + QStringLiteral("/not_a_bundle");   // 20261111 ZJH 一个空目录
     expect(clickName(pRig, "tplBundleImport"), "1: import clicked (a folder that is no bundle)");
     pump(300);
-    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty() && pRig->undoIndex() == nIdx0, "1: a folder that is no bundle changes nothing");
+    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty() && pRig->undoIndex() == nIdx0 && !pRig->pCtl->draft().dirty(), "1: a folder that is no bundle changes nothing");
     expect(pRig->pPage->hintShown().contains(QStringLiteral("template.json")), "1: and the hint says what is wrong", pRig->pPage->hintShown());
-    // ---- 装进空白同类节点：参数与文件到位、状态变已训练、评估找得到件 ----
+    // ---- 装进空白同类节点（R1）：包内容进草稿、图换成包里的参考图、自动训练；新名字落盘、不覆盖任何既有文件、版本 v1 ----
+    const QMap<QString, QByteArray> mapAssets0 = snapshotAssets(pRig->strRecipes);   // 20261111 ZJH 装入前全部资产的字节指纹
+    const int nDone0 = pRig->nTrainDone;   // 20261111 ZJH 装入前训练结束了几次
     pRig->strPickDir = strBundle;
     expect(clickName(pRig, "tplBundleImport"), "1: import clicked");
-    pRig->settle();
-    const QString strRef = pRig->param(QStringLiteral("乙"), QStringLiteral("refImage"));   // 20261111 ZJH 装进来的参考图（相对 recipes）
-    expect(!strRef.isEmpty() && QFile::exists(pRig->strRecipes + QLatin1Char('/') + strRef), "1: the reference image landed in the recipe's assets", strRef);
+    // 20261111 ZJH 装完的这一刻（训练刚开）：眼前的图就是包里的参考图（评审 I2：装完换图），说得出来历
+    expect(pRig->pCtl->imageSource() == TplImageSource::Generated && pRig->pCtl->imageLabel().contains(QStringLiteral("模板包参考图")), "1: the picture became the bundle's reference image",
+           pRig->pCtl->imageLabel());
+    expect(pRig->pCtl->image().IsInitialized() && pRig->pCtl->image().Width().L() == 480, "1: and it is that image (480 px wide)");
+    expect(waitTrained(pRig, nDone0), "1: the import trained the template through the page's own chain");
+    const QString strRef = pRig->param(QStringLiteral("乙"), QStringLiteral("refImage"));   // 20261111 ZJH 训练后的参考图（相对 recipes）
+    expect(strRef.contains(QStringLiteral(".v1-")) && QFile::exists(absRef(pRig, strRef)), "1: the reference image landed under a versioned new name", strRef);
+    expect(!QFile::exists(absRef(pRig, QStringLiteral("assets/%1/乙.ref.png").arg(QString::fromLatin1(kSt)))), "1: no fixed-name <node>.ref.png was written (evaluation B1)");
     expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) == pRig->roiShape, "1: the model box landed");
-    expect(pRig->pCtl->pillOf(pRig->pCtl->current() ? pRig->pCtl->current()->key() : QString()) != QStringLiteral("未训练"), "1: the entry state is no longer 'untrained'",
-           pRig->pCtl->pillOf(pRig->pCtl->current() ? pRig->pCtl->current()->key() : QString()));
+    const QString strKeyYi = pRig->pCtl->current() ? pRig->pCtl->current()->key() : QString();
+    expect(pRig->pCtl->pillOf(strKeyYi) == QStringLiteral("v1"), "1: the entry shows version v1", pRig->pCtl->pillOf(strKeyYi));
+    expect(pRig->pCtl->versionRows().size() == 1 && pRig->pCtl->versionRows().first().strNote.contains(QStringLiteral("模板包参考图")), "1: the version note says where the training image came from",
+           pRig->pCtl->versionRows().isEmpty() ? QString() : pRig->pCtl->versionRows().first().strNote);
+    expect(pRig->pCtl->lastBacktest().value(QStringLiteral("pass")).toBool(), "1: the backtest passed");
+    expect(!pRig->pCtl->draft().dirty(), "1: the draft was consumed by the training");
+    QString strChanged;   // 20261111 ZJH 被改过的既有资产
+    expect(assetsUnchanged(mapAssets0, pRig->strRecipes, &strChanged), "1: no existing asset file was overwritten by the import (B1)", strChanged);
+    // 20261111 ZJH 装进去的模板在调机图（十字）上找得到件：评估用线上那份、图是调机图
+    pRig->pCtl->setImageSource(TplImageSource::Current);
     expect(waitFound(pRig), "1: the evaluation on the setup image finds the part with the imported template");
-    expect(pRig->undoIndex() == nIdx0 + 1, "1: the import is exactly one undo step", QStringLiteral("%1 -> %2").arg(nIdx0).arg(pRig->undoIndex()));
-    // ---- 一步撤销回装入前 ----
+    expect(pRig->undoIndex() == nIdx0 + 2, "1: the import is the draft step plus the training step", QStringLiteral("%1 -> %2").arg(nIdx0).arg(pRig->undoIndex()));
+    // ---- 撤销回装入前：参数、草稿都回去，任何既有文件的字节都不变（撤销不删新写的版本文件）----
+    int nUndone = 0;   // 20261111 ZJH 撤了几步
     QString strUndoWhy;
-    expect(pRig->pUndo->undo(&strUndoWhy), "1: undo", strUndoWhy);
-    pRig->settle();
-    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "1: one undo puts the reference image param back", pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")));
+    while (pRig->undoIndex() > nIdx0 && nUndone < 4) {
+        if (!pRig->pUndo->undo(&strUndoWhy)) break;
+        ++nUndone;
+        pRig->settle();
+    }
+    expect(nUndone == 2, "1: two undo steps take the whole import back", QStringLiteral("%1 %2").arg(nUndone).arg(strUndoWhy));
+    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "1: undo puts the reference image param back", pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")));
     expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) != pRig->roiShape, "1: and the model box back");
+    expect(!pRig->pCtl->draft().dirty(), "1: and leaves no draft behind (there was none before)");
+    expect(assetsUnchanged(mapAssets0, pRig->strRecipes, &strChanged), "1: undo does not touch any pre-existing asset either", strChanged);
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxbundlerev：目标已有固定名参考图 + 版本时装包 → 撤回 v1 读的还是原来那张图；同一节点装两次 → 两版两套文件（B1 / 缺口 1、2）
+// ============================================================================
+int scenarioBundleRev(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    const QString strBundleC = strRoot + QStringLiteral("/bundle_c");   // 20261111 ZJH 丙（圆）存的包
+    const QString strBundleJ = strRoot + QStringLiteral("/bundle_j");   // 20261111 ZJH 甲（十字）存的包
+    expect(exportVia(pRig, QStringLiteral("丙"), QString(), strBundleC), "bundle of the circle node made");
+    expect(exportVia(pRig, QStringLiteral("甲"), QString(), strBundleJ), "bundle of the cross node made");
+    // ---- 甲自己已有 <节点>.ref.png：装进圆的包后原文件字节不变；撤回 v1 读到原来那张图（旧做法原地覆盖它，撤回时指纹对不上被拒）----
+    const QString strJiaRef = pRig->param(QStringLiteral("甲"), QStringLiteral("refImage"));   // 20261111 ZJH 甲原来的参考图（相对 recipes）
+    const QByteArray md5Jia0 = md5Of(absRef(pRig, strJiaRef));                                   // 20261111 ZJH 它装入前的指纹
+    expect(!md5Jia0.isEmpty(), "fixture: 甲 has its own reference image file", strJiaRef);
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    int nDone = pRig->nTrainDone;
+    expect(importVia(pRig, strBundleC), "import clicked on 甲 (circle bundle)");
+    expect(waitTrained(pRig, nDone), "trained after the import");
+    const QString strJiaRef2 = pRig->param(QStringLiteral("甲"), QStringLiteral("refImage"));
+    expect(strJiaRef2 != strJiaRef && strJiaRef2.contains(QStringLiteral(".v")), "the new reference image has a new versioned name", strJiaRef2);
+    expect(md5Of(absRef(pRig, strJiaRef)) == md5Jia0, "B1: the target's own reference image is byte-identical after the import");
+    expect(topVersion(pRig) >= 2, "甲 now has the original (v1) and the imported version", QString::number(topVersion(pRig)));
+    const int nRev0 = pRig->nRevertDone;
+    expect(pRig->pCtl->revertTo(1), "revert to v1 accepted (its files verify against their fingerprints)");
+    expect(waitFor([&] { return pRig->nRevertDone > nRev0; }, 60000), "revert finished");
+    pRig->settle();
+    expect(pRig->param(QStringLiteral("甲"), QStringLiteral("refImage")) == strJiaRef, "revert to v1 brings the original reference image path back", pRig->param(QStringLiteral("甲"), QStringLiteral("refImage")));
+    expect(md5Of(absRef(pRig, strJiaRef)) == md5Jia0, "and that file still reads the original image");
+    // ---- 乙：先后装两个包 → 两版、两套文件，前一版的文件字节不变 ----
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 selected");
+    const QMap<QString, QByteArray> mapAssets0 = snapshotAssets(pRig->strRecipes);
+    const int nIdx0 = pRig->undoIndex();
+    nDone = pRig->nTrainDone;
+    expect(importVia(pRig, strBundleC), "first import clicked");
+    expect(waitTrained(pRig, nDone), "first import trained");
+    const QString strRef1 = pRig->param(QStringLiteral("乙"), QStringLiteral("refImage"));
+    const QMap<QString, QByteArray> mapAssets1 = snapshotAssets(pRig->strRecipes);
+    nDone = pRig->nTrainDone;
+    expect(importVia(pRig, strBundleJ), "second import clicked");
+    expect(waitTrained(pRig, nDone), "second import trained");
+    const QString strRef2 = pRig->param(QStringLiteral("乙"), QStringLiteral("refImage"));
+    expect(!strRef1.isEmpty() && strRef1 != strRef2 && QFile::exists(absRef(pRig, strRef1)) && QFile::exists(absRef(pRig, strRef2)), "two imports leave two reference images", strRef1 + QStringLiteral(" | ") + strRef2);
+    QString strChanged;
+    expect(assetsUnchanged(mapAssets1, pRig->strRecipes, &strChanged), "the second import did not overwrite the first one's files", strChanged);
+    expect(topVersion(pRig) == 2 && pRig->pCtl->versionRows().size() == 2, "two imports = two versions", QString::number(pRig->pCtl->versionRows().size()));
+    expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) == pRig->roiShape, "the second bundle's model box is the live one");
+    expect(pRig->undoIndex() - nIdx0 == 4, "two imports = two undo steps each (draft + training)", QString::number(pRig->undoIndex() - nIdx0));
+    int nUndone = 0;
+    QString strUndoWhy;
+    while (pRig->undoIndex() > nIdx0 && nUndone < 8) {
+        if (!pRig->pUndo->undo(&strUndoWhy)) break;
+        ++nUndone;
+        pRig->settle();
+    }
+    expect(nUndone == 4 && pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "undoing everything empties 乙 again", QStringLiteral("%1 %2").arg(nUndone).arg(strUndoWhy));
+    expect(assetsUnchanged(mapAssets1, pRig->strRecipes, &strChanged), "and still no existing file changed", strChanged);
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxbundledraft：装包时这一条已有草稿（框 + 掩模）、眼前没有图——草稿被包的内容整个换掉（评审 I1），图换成包里的（I2），撤销换回旧草稿
+// ============================================================================
+int scenarioBundleDraft(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    const QString strBundle = strRoot + QStringLiteral("/bundle_j");
+    expect(exportVia(pRig, QStringLiteral("甲"), QString(), strBundle), "bundle made");
+    pRig->hoPinned = HalconCpp::HImage();   // 20261111 ZJH 工位没有调机图：装完图要换成包里的参考图
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 selected");
+    expect(!pRig->pCtl->image().IsInitialized(), "fixture: no picture before the import");
+    // 20261111 ZJH 草稿：用户拖了一个框、还涂了一块掩模
+    const QVariantMap roiUser{{"r1", 20.0}, {"c1", 30.0}, {"r2", 90.0}, {"c2", 100.0}};
+    dragRoi(pRig, roiUser);
+    HalconCpp::HRegion hoUserMask;
+    hoUserMask.GenRectangle1(30.0, 40.0, 60.0, 70.0);
+    pRig->pCtl->setMaskLayers(hoUserMask, [] { HalconCpp::HRegion h; h.GenEmptyRegion(); return h; }(), QStringLiteral("test mask"));
+    pRig->settle();
+    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiUser && pRig->pCtl->draft().bMask, "fixture: the draft has the user's box and mask");
+    const int nIdx0 = pRig->undoIndex();
+    const int nDone0 = pRig->nTrainDone;
+    expect(importVia(pRig, strBundle), "import clicked with a draft present");
+    expect(pRig->pCtl->image().IsInitialized() && pRig->pCtl->imageLabel().contains(QStringLiteral("模板包参考图")), "I2: the picture is the bundle's reference image (there was none)",
+           pRig->pCtl->imageLabel());
+    expect(waitTrained(pRig, nDone0), "trained");
+    expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) == pRig->roiShape, "I1: the trained box is the bundle's, not the user's old draft box");
+    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("maskFile")).isEmpty(), "I1: the user's old mask did not leak into the model");
+    expect(!pRig->pCtl->draft().dirty(), "I1: no stale draft is left");
+    // 20261111 ZJH 撤销：训练一步、装包一步；撤完旧草稿（框 + 掩模）回来
+    int nUndone = 0;
+    QString strWhy;
+    while (pRig->undoIndex() > nIdx0 && nUndone < 4) {
+        if (!pRig->pUndo->undo(&strWhy)) break;
+        ++nUndone;
+        pRig->settle();
+    }
+    expect(nUndone == 2, "two undo steps", QStringLiteral("%1 %2").arg(nUndone).arg(strWhy));
+    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiUser && pRig->pCtl->draft().bMask, "undo brings the user's old draft (box and mask) back");
+    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "and the params are as before the import");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxbundlefail：坏包（类型 / 版本 / 参考图读不出）、存不下、存时草稿有改动、文件框开着时防抖到点（I3）、包里多出的参数留在右栏（S6）
+// ============================================================================
+int scenarioBundleFail(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    const QString strGood = strRoot + QStringLiteral("/bundle_j");
+    expect(exportVia(pRig, QStringLiteral("甲"), QString(), strGood), "bundle made");
+    // ---- 三种坏包：类型对不上 / 版本不认 / 参考图读不出——什么都不动，提示行点出原因 ----
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 selected");
+    const int nIdx0 = pRig->undoIndex();
+    const QMap<QString, QByteArray> mapAssets0 = snapshotAssets(pRig->strRecipes);
+    const auto fnNothingChanged = [&](const char* szWhat) {   // 20261111 ZJH 方案 / 草稿 / 撤销栈 / 图来源 / 文件都没动
+        expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty() && pRig->undoIndex() == nIdx0 && !pRig->pCtl->draft().dirty()
+                   && pRig->pCtl->imageSource() != TplImageSource::Generated && assetsUnchanged(mapAssets0, pRig->strRecipes, nullptr),
+               szWhat);
+    };
+    expect(craftBundle(strGood, strRoot + QStringLiteral("/bad_type"), [](QJsonObject* o) { o->insert(QStringLiteral("toolType"), QStringLiteral("NccMatch")); }), "fixture: wrong-type bundle");
+    expect(importVia(pRig, strRoot + QStringLiteral("/bad_type")), "import clicked (wrong tool type)");
+    pump(300);
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("NccMatch")) && pRig->pPage->hintShown().contains(QStringLiteral("ShapeMatch")), "13: wrong tool type: the hint names both tools", pRig->pPage->hintShown());
+    fnNothingChanged("13: wrong tool type changes nothing");
+    expect(craftBundle(strGood, strRoot + QStringLiteral("/bad_ver"), [](QJsonObject* o) { o->insert(QStringLiteral("version"), 99); }), "fixture: wrong-version bundle");
+    expect(importVia(pRig, strRoot + QStringLiteral("/bad_ver")), "import clicked (wrong version)");
+    pump(300);
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("99")), "13: wrong version: the hint names the version", pRig->pPage->hintShown());
+    fnNothingChanged("13: wrong version changes nothing");
+    expect(craftBundle(strGood, strRoot + QStringLiteral("/bad_png"), [](QJsonObject*) {}), "fixture: bundle with a broken reference image");
+    {
+        QFile f(strRoot + QStringLiteral("/bad_png/ref.png"));
+        expect(f.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture: ref.png rewritten");
+        f.write("this is not a png");
+    }
+    expect(importVia(pRig, strRoot + QStringLiteral("/bad_png")), "import clicked (unreadable reference image)");
+    pump(300);
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("读不出来")), "13: unreadable reference image: the hint says so", pRig->pPage->hintShown());
+    fnNothingChanged("13: unreadable reference image changes nothing");
+    // ---- 存不下（目标目录建不出来：路径中间有一段是文件）----
+    {
+        QFile f(strRoot + QStringLiteral("/afile.txt"));
+        expect(f.open(QIODevice::WriteOnly), "fixture: a plain file");
+        f.write("x");
+    }
+    expect(pRig->selectEntry(QStringLiteral("甲")) && openExtras(pRig), "node 甲 selected");
+    pRig->strPickDir = strRoot + QStringLiteral("/afile.txt/sub");
+    expect(clickName(pRig, "tplBundleExport"), "15: export clicked (unwritable target)");
+    pump(200);
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("建不了目录")), "15: the hint says the folder can not be made", pRig->pPage->hintShown());
+    // ---- 存时草稿里有没训练的改动：提示存的是线上那一份（评审 S4）----
+    dragRoi(pRig, shrunkRoi(pRig->roiShape, 8.0));
+    expect(pRig->pCtl->draft().dirty(), "fixture: 甲 has a dirty draft");
+    pRig->strPickDir = strRoot + QStringLiteral("/bundle_dirty");
+    expect(clickName(pRig, "tplBundleExport"), "S4: export clicked with a dirty draft");
+    pump(200);
+    expect(QFile::exists(strRoot + QStringLiteral("/bundle_dirty/template.json")), "S4: the bundle is still saved");
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("没训练")), "S4: and the hint says the untrained draft is not in it", pRig->pPage->hintShown());
+    pRig->pCtl->discardDraft();
+    // ---- 文件框开着时改了马上重训的防抖到点（评审 I3）：到点也不许开训；取消后补上；装包成功时训练结果是包的、不是草稿的 ----
+    expect(pRig->selectEntry(QStringLiteral("乙")) && openExtras(pRig), "node 乙 selected again");
+    dragRoi(pRig, pRig->roiShape);   // 20261111 ZJH 草稿里有模型框（没有框训不了）
+    pRig->pCtl->setLiveRetrain(true);
+    pRig->pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);   // 20261111 ZJH 改一个建模参数：改了马上重训的防抖排上
+    expect(pRig->pCtl->retrainScheduled(), "fixture: the retrain debounce is armed by a draft model param");
+    int nDoneIn = pRig->nTrainDone;   // 20261111 ZJH 文件框开着前训练结束了几次
+    bool bTrainedInBox = false;       // 20261111 ZJH 文件框开着期间有没有训起来
+    pRig->fnInPick = [&] {
+        pump(TemplatePageController::kRetrainDebounceMs + 500);   // 20261111 ZJH 框开着：防抖早该到点了
+        bTrainedInBox = pRig->pCtl->busy() || pRig->nTrainDone != nDoneIn;
+    };
+    pRig->strPickDir.clear();   // 20261111 ZJH 取消
+    expect(clickName(pRig, "tplBundleImport"), "I3: import clicked (cancelled)");
+    expect(!bTrainedInBox, "I3: the debounce did not start a training while the file box was open");
+    expect(pRig->pCtl->retrainScheduled(), "I3: cancelling re-arms the debounce that was held");
+    expect(waitFor([&] { return pRig->nTrainDone > nDoneIn; }, 90000), "I3: and the held retrain then runs");
+    pRig->settle();
+    dragRoi(pRig, shrunkRoi(pRig->roiShape, 6.0));   // 20261111 ZJH 再拖一个不同的框（草稿赢了会训出这个框）
+    pRig->pCtl->setDraftModelParam(QStringLiteral("numLevels"), 4);   // 20261111 ZJH 再改一次建模参数：又排上防抖
+    expect(pRig->pCtl->retrainScheduled(), "fixture: the debounce is armed again");
+    nDoneIn = pRig->nTrainDone;
+    bTrainedInBox = false;
+    pRig->strPickDir = strGood;
+    expect(clickName(pRig, "tplBundleImport"), "I3: import clicked (accepted)");
+    expect(!bTrainedInBox, "I3: no training started in the open box either");
+    expect(waitTrained(pRig, nDoneIn), "I3: the import's own training ran");
+    expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) == pRig->roiShape, "I3: the live box is the bundle's (the dragged box did not win)");
+    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("numLevels")) != QStringLiteral("4"), "I3: and the draft's model param did not win either", pRig->param(QStringLiteral("乙"), QStringLiteral("numLevels")));
+    expect(!pRig->pCtl->versionRows().isEmpty() && pRig->pCtl->versionRows().first().strNote.contains(QStringLiteral("模板包参考图")), "I3: the newest version is the bundle's");
+    pRig->pCtl->setLiveRetrain(false);
+    pRig->fnInPick = nullptr;
+    // ---- 包里多出的参数：训练后警告留在右栏（评审 S6），换条目就没了 ----
+    expect(craftBundle(strGood, strRoot + QStringLiteral("/bundle_bogus"), [](QJsonObject* o) {
+               QJsonObject oParams = o->value(QStringLiteral("params")).toObject();
+               oParams.insert(QStringLiteral("bogusParam"), 7);
+               o->insert(QStringLiteral("params"), oParams);
+           }),
+           "fixture: bundle with an unknown param");
+    expect(pRig->selectEntry(QStringLiteral("丙")), "node 丙 selected");
+    nDoneIn = pRig->nTrainDone;
+    expect(importVia(pRig, strRoot + QStringLiteral("/bundle_bogus")), "import clicked (unknown param)");
+    expect(waitTrained(pRig, nDoneIn), "trained");
+    expect(importWarnText(pRig).contains(QStringLiteral("bogusParam")), "S6: the skipped param is named in the right column after training", importWarnText(pRig));
+    expect(pRig->selectEntry(QStringLiteral("甲")), "other node selected");
+    expect(importWarnText(pRig).isEmpty(), "S6: and the warning does not follow to another entry", importWarnText(pRig));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxbundleassets：装包落盘的目录（评审 I4）——bScoped 假 = 配方资产目录（assets/φ8/<工位>/），真 = 方案级工位（共享 assets/<工位>/）
+// ============================================================================
+int scenarioBundleAssets(const QString& strRoot, bool bScoped) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle, bScoped ? 2 : 1), "rig set up");
+    const QString strBundle = strRoot + QStringLiteral("/bundle_j");
+    expect(exportVia(pRig, QStringLiteral("甲"), QString(), strBundle), "bundle made");
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 selected");
+    const int nDone0 = pRig->nTrainDone;
+    expect(importVia(pRig, strBundle), "import clicked");
+    expect(waitTrained(pRig, nDone0), "trained");
+    const QString strRef = pRig->param(QStringLiteral("乙"), QStringLiteral("refImage"));
+    const QString strWant = bScoped ? QStringLiteral("assets/%1/").arg(QString::fromLatin1(kSt)) : QStringLiteral("assets/φ8/%1/").arg(QString::fromLatin1(kSt));
+    expect(strRef.startsWith(strWant) && QFile::exists(absRef(pRig, strRef)), bScoped ? "I4: a solution-scoped station's import lands in the shared assets" : "I4: the import lands in the recipe's own asset dir",
+           strRef);
+    expect(!bScoped || !QDir(absRef(pRig, QStringLiteral("assets/φ8"))).exists(), "I4: and nothing was written into the recipe's asset dir (scoped)");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxbundlectx：工作台的工位与模板页这一条对不上——标准形状 / 装包不换图、不留草稿、不训，点「训练」也被拦（评审 I9）
+// ============================================================================
+int scenarioBundleCtx(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    const QString strBundle = strRoot + QStringLiteral("/bundle_j");
+    expect(exportVia(pRig, QStringLiteral("甲"), QString(), strBundle), "bundle made (export is not gated)");
+    pRig->pPage->setContextStationFn([] { return QStringLiteral("OTHER"); });   // 20261111 ZJH 工作台上选的是别的工位
+    expect(pRig->selectEntry(QStringLiteral("乙")) && openExtras(pRig), "node 乙 selected");
+    const int nIdx0 = pRig->undoIndex();
+    const int nDone0 = pRig->nTrainDone;
+    const int nPick0 = pRig->nPickCalls;
+    const auto fnBlocked = [&](const char* szWhat) {   // 20261111 ZJH 没训、没草稿、没换图、没写方案
+        pump(400);
+        expect(pRig->nTrainDone == nDone0 && !pRig->pCtl->busy() && !pRig->pCtl->draft().dirty() && pRig->pCtl->imageSource() == TplImageSource::Current && pRig->undoIndex() == nIdx0
+                   && pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(),
+               szWhat);
+        expect(pRig->pPage->hintShown().contains(QStringLiteral("没训练")), "and the hint says nothing was trained", pRig->pPage->hintShown());
+    };
+    expect(clickName(pRig, "tplBundleImport"), "9: import clicked on a mismatching station");
+    fnBlocked("9: import on a mismatching station changes nothing");
+    expect(pRig->nPickCalls == nPick0, "9: and it did not even open the file box");
+    pRig->pPage->setStandardShapeAsker([](StandardShapeSpec* pSpec) { pSpec->strKind = QStringLiteral("circle"); pSpec->dSize = 100.0; return true; });
+    expect(clickName(pRig, "tplStdShape"), "9: standard shape clicked on a mismatching station");
+    fnBlocked("9: standard shape on a mismatching station changes nothing");
+    dragRoi(pRig, pRig->roiShape);   // 20261111 ZJH 画个框（进草稿），点「训练」也被拦
+    QPushButton* pTrain = pRig->pPage->trainButton();
+    expect(pTrain && pTrain->isEnabled(), "fixture: the train button is on");
+    if (pTrain) pTrain->click();
+    pump(400);
+    expect(pRig->nTrainDone == nDone0 && !pRig->pCtl->busy(), "9: the train button is gated in the controller too");
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("没训练")), "9: with the same hint", pRig->pPage->hintShown());
+    // ---- 闸放开：同一个草稿就能训（证明拦的是闸、不是别的）----
+    pRig->pPage->setContextStationFn(nullptr);
+    expect(trainByClick(pRig), "once the gate is lifted the same draft trains");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxmultibundle：多模板的存 / 装（评审 I10）——某一份存成包、单份的包装进某一份、某一份的包装进单份；B2：停用的不被训练 / 撤回重新打开
+// ============================================================================
+int scenarioMultiBundle(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    const QString strM = strRoot + QStringLiteral("/bundle_m");   // 20261111 ZJH 多#模板A 存的包
+    const QString strS = strRoot + QStringLiteral("/bundle_s");   // 20261111 ZJH 单 存的包
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")) && openExtras(pRig), "template A selected");
+    QPushButton* pExp = btnOf(pRig, "tplBundleExport");
+    QPushButton* pImp = btnOf(pRig, "tplBundleImport");
+    expect(pExp && pExp->isEnabled() && pImp && pImp->isEnabled(), "I10: export / import are on for one template of a multi-template node");
+    expect(exportVia(pRig, QStringLiteral("多"), QStringLiteral("模板A"), strM), "I10: one template of a multi-template node saved as a bundle");
+    // ---- 多#模板A 的包 → 单 ----
+    expect(pRig->selectEntry(QStringLiteral("单")), "node 单 selected");
+    int nDone = pRig->nTrainDone;
+    expect(importVia(pRig, strM), "import clicked on 单");
+    expect(waitTrained(pRig, nDone), "trained");
+    expect(pRig->param(QStringLiteral("单"), QStringLiteral("refImage")).contains(QStringLiteral(".v1-")), "the multi-template bundle landed in the single node under a versioned name", pRig->param(QStringLiteral("单"), QStringLiteral("refImage")));
+    expect(pRig->paramMap(QStringLiteral("单"), QStringLiteral("modelRoi")) == pRig->roiShape, "with its model box");
+    // ---- 单 的包 → 多#模板B：只动 B 自己的几个字段，A 与 B 的名字 / 开关都不动 ----
+    expect(exportVia(pRig, QStringLiteral("单"), QString(), strS), "the single node saved as a bundle");
+    const QVector<TemplateItem> vec0 = tplItemsOf(pRig);   // 20261111 ZJH 装入前
+    const QByteArray md5A0 = md5Of(absRef(pRig, vec0.value(0).strRefImage));
+    const QMap<QString, QByteArray> mapAssets0 = snapshotAssets(pRig->strRecipes);
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板B")), "template B selected");
+    nDone = pRig->nTrainDone;
+    expect(importVia(pRig, strS), "import clicked on template B");
+    expect(waitTrained(pRig, nDone), "trained");
+    QVector<TemplateItem> vec = tplItemsOf(pRig);
+    expect(vec.size() == 2 && vec[1].strName == QStringLiteral("模板B") && vec[1].bOn, "B keeps its name and its switch", vec.size() == 2 ? vec[1].strName : QString());
+    expect(vec.size() == 2 && vec[1].strRefImage != vec0.value(1).strRefImage && vec[1].strRefImage.contains(QStringLiteral(".v")) && QFile::exists(absRef(pRig, vec[1].strRefImage)),
+           "B got a new versioned reference image", vec.size() == 2 ? vec[1].strRefImage : QString());
+    expect(vec.size() == 2 && vec[1].roiModel == pRig->roiShape, "and the bundle's model box");
+    expect(vec.size() == 2 && vec[0].strRefImage == vec0.value(0).strRefImage && md5Of(absRef(pRig, vec[0].strRefImage)) == md5A0, "template A is untouched");
+    QString strChanged;
+    expect(assetsUnchanged(mapAssets0, pRig->strRecipes, &strChanged), "no existing file was overwritten", strChanged);
+    // ---- B2：停用后改草稿训练 / 撤回——不被重新打开 ----
+    expect(clickEnableBox(pRig), "B disabled");
+    expect(!tplItemsOf(pRig).value(1).bOn, "fixture: B is off");
+    dragRoi(pRig, shrunkRoi(pRig->roiShape, 5.0));
+    expect(trainByClick(pRig), "B trained while disabled");
+    expect(!tplItemsOf(pRig).value(1).bOn, "B2: training a disabled template does not switch it back on");
+    const int nOldest = pRig->pCtl->versionRows().isEmpty() ? 1 : pRig->pCtl->versionRows().last().nVersion;   // 20261111 ZJH 最老的一版
+    const int nRev0 = pRig->nRevertDone;
+    expect(pRig->pCtl->revertTo(nOldest), "revert accepted");
+    expect(waitFor([&] { return pRig->nRevertDone > nRev0; }, 60000), "revert finished");
+    pRig->settle();
+    expect(!tplItemsOf(pRig).value(1).bOn, "B2: reverting a disabled template does not switch it back on");
+    // ---- 从没训练过的模板：第一次训练才把它打开 ----
+    QPushButton* pAdd = nullptr;   // 20261111 ZJH 「新增模板」
+    for (QPushButton* p : pRig->pPage->findChildren<QPushButton*>()) {
+        if (p->text() == QStringLiteral("新增模板")) pAdd = p;
+    }
+    expect(pAdd && pAdd->isEnabled(), "the add-template button is on");
+    if (pAdd) pAdd->click();
+    pump(400);
+    expect(tplItemsOf(pRig).size() == 3, "a third template was added", QString::number(tplItemsOf(pRig).size()));
+    QString strKeyNew;   // 20261111 ZJH 新那一份的条目键
+    for (const TemplateEntry& e : pRig->pCtl->entries().vecEntries) {
+        if (e.strNode == QStringLiteral("多") && e.nTemplate == 2) strKeyNew = e.key();
+    }
+    expect(!strKeyNew.isEmpty() && pRig->pCtl->select(strKeyNew), "the new template selected");
+    pump(300);
+    expect(!tplItemsOf(pRig).value(2).bOn, "fixture: a freshly added template is off until it has been trained");
+    dragRoi(pRig, pRig->roiShape);
+    expect(trainByClick(pRig), "the never-trained template trained");
+    expect(tplItemsOf(pRig).value(2).bOn, "B2: the first training of a never-trained template switches it on");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxrename：多模板改名——版本库跟着迁、草稿等跟着迁、一步撤销 / 重做都对得上；名字框不被右栏重建误提交（评审 I5 / I6 / I7）
+// ============================================================================
+int scenarioRename(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")), "template A selected");
+    expect(trainByClick(pRig), "template A trained (it gets a version table)");
+    const TemplateEntry eOld = *pRig->pCtl->current();   // 20261111 ZJH 改名前的条目
+    const int nVer0 = static_cast<int>(pRig->pCtl->versionRows().size());   // 20261111 ZJH 改名前版本表行数
+    expect(nVer0 >= 2, "fixture: A has a legacy version and a training version", QString::number(nVer0));
+    const QVariantMap roiUser = shrunkRoi(pRig->roiShape, 9.0);   // 20261111 ZJH 用户拖的一个框（草稿）
+    dragRoi(pRig, roiUser);
+    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiUser, "fixture: A has a draft box");
+    const qv::TemplateVersionStore store(pRig->strRecipes, QStringLiteral("assets"));   // 20261111 ZJH 版本库（直接看清单文件）
+    expect(QFile::exists(store.manifestPath(eOld.strStation, eOld.fileKey())), "fixture: the manifest file of the old name exists");
+    const int nIdx0 = pRig->undoIndex();
+    // ---- 改名：版本表还在、清单文件搬到新名字下、草稿跟着 ----
+    expect(renameByTyping(pRig, QStringLiteral("新甲")), "rename typed");
+    const TemplateEntry* pNew = pRig->pCtl->current();
+    expect(pNew && pNew->strTemplate == QStringLiteral("新甲"), "the selection followed the renamed entry");
+    const QString strFileNew = pNew ? pNew->fileKey() : QString();
+    expect(static_cast<int>(pRig->pCtl->versionRows().size()) == nVer0, "I7: the version table is still there after the rename", QString::number(pRig->pCtl->versionRows().size()));
+    expect(!QFile::exists(store.manifestPath(eOld.strStation, eOld.fileKey())) && QFile::exists(store.manifestPath(eOld.strStation, strFileNew)), "I7: the manifest file moved to the new name");
+    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiUser, "I6: the draft followed the rename");
+    expect(pRig->undoIndex() == nIdx0 + 1, "the rename is one undo step", QStringLiteral("%1 -> %2").arg(nIdx0).arg(pRig->undoIndex()));
+    // ---- 撤销改名：名字、版本表、清单文件、草稿都回到改名前 ----
+    QString strWhy;
+    expect(pRig->pUndo->undo(&strWhy), "undo the rename", strWhy);
+    pRig->settle();
+    expect(tplItemsOf(pRig).value(0).strName == QStringLiteral("模板A"), "undo: the old name is back");
+    expect(pRig->pCtl->current() && pRig->pCtl->current()->strTemplate == QStringLiteral("模板A"), "undo: and the selection is on it");
+    expect(static_cast<int>(pRig->pCtl->versionRows().size()) == nVer0, "I6: undo keeps the version table", QString::number(pRig->pCtl->versionRows().size()));
+    expect(QFile::exists(store.manifestPath(eOld.strStation, eOld.fileKey())) && !QFile::exists(store.manifestPath(eOld.strStation, strFileNew)), "I6: undo moves the manifest file back");
+    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiUser, "I6: undo keeps the draft (drag box, rename, undo: the box is still there)");
+    // ---- 重做：又迁过去 ----
+    expect(pRig->pUndo->redo(&strWhy), "redo the rename", strWhy);
+    pRig->settle();
+    expect(tplItemsOf(pRig).value(0).strName == QStringLiteral("新甲"), "redo: the new name is back");
+    expect(static_cast<int>(pRig->pCtl->versionRows().size()) == nVer0, "redo keeps the version table", QString::number(pRig->pCtl->versionRows().size()));
+    expect(!QFile::exists(store.manifestPath(eOld.strStation, eOld.fileKey())) && QFile::exists(store.manifestPath(eOld.strStation, strFileNew)), "redo moves the manifest file again");
+    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiUser, "redo keeps the draft");
+    // ---- 改成一个名字下已有别人版本清单的：旧清单收成 .orphan，新名字不继承（评审 I7 同名继承）----
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板B")), "template B selected");
+    TemplateEntry eKeep = *pRig->pCtl->current();   // 20261111 ZJH 借 B 的条目算「留名」这个名字下的清单路径
+    eKeep.strTemplate = QStringLiteral("留名");
+    {
+        const QString strManifest = store.manifestPath(eKeep.strStation, eKeep.fileKey());   // 20261111 ZJH 伪造的别人的版本清单
+        QDir().mkpath(QFileInfo(strManifest).absolutePath());
+        QFile f(strManifest);
+        expect(f.open(QIODevice::WriteOnly), "fixture: a leftover manifest of someone else");
+        f.write(QStringLiteral("{\"entry\":\"%1\",\"versions\":[{\"v\":1,\"t\":0,\"user\":\"x\",\"note\":\"别人的\",\"kind\":\"train\",\"params\":{},\"files\":[]}]}").arg(eKeep.key()).toUtf8());
+    }
+    expect(renameByTyping(pRig, QStringLiteral("留名")), "B renamed to a name that has a leftover manifest");
+    bool bInherited = false;   // 20261111 ZJH 新名字下的版本表里有没有「别人的」
+    for (const TplVersionRow& row : pRig->pCtl->versionRows()) bInherited = bInherited || row.strNote.contains(QStringLiteral("别人的"));
+    expect(!bInherited, "I7: the renamed template does not inherit the leftover manifest's versions");
+    expect(manifestFiles(pRig->strRecipes, QStringLiteral("*orphan*")) == 1, "I7: the leftover manifest was set aside as an .orphan file", QString::number(manifestFiles(pRig->strRecipes, QStringLiteral("*orphan*"))));
+    // ---- 名字敲到一半、右栏重建：不改名，名字框还是同一个、字还在（评审 I5）----
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("新甲")), "template 新甲 selected");
+    QLineEdit* pEdit = pRig->pPage->findChild<QLineEdit*>(QStringLiteral("tplTplName"));
+    expect(pEdit && shown(pRig, pEdit), "the name box is there");
+    if (!pEdit) return 1;
+    const int nIdx1 = pRig->undoIndex();
+    pEdit->setFocus();
+    QKeyEvent typed(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, QStringLiteral("半"));   // 20261111 ZJH 敲一个字（textEdited 由真按键发）
+    QApplication::sendEvent(pEdit, &typed);
+    const QString strTyped = pEdit->text();   // 20261111 ZJH 敲了之后框里的字
+    expect(strTyped != QStringLiteral("新甲"), "fixture: a character was typed", strTyped);
+    pRig->pCtl->refresh();   // 20261111 ZJH 右栏重建一轮（清单重列）
+    pump(400);
+    expect(pRig->pPage->findChild<QLineEdit*>(QStringLiteral("tplTplName")) == pEdit, "I5: the name box is the same widget after a right-column rebuild");
+    expect(pEdit->text() == strTyped, "I5: and the half-typed text is still there", pEdit->text());
+    expect(tplItemsOf(pRig).value(0).strName == QStringLiteral("新甲") && pRig->undoIndex() == nIdx1, "I5: nothing was renamed by the rebuild");
+    // 20261111 ZJH 换到另一份：名字框换成那一份的名字，没有谁被改名
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("留名")), "template 留名 selected");
+    pEdit = pRig->pPage->findChild<QLineEdit*>(QStringLiteral("tplTplName"));
+    expect(pEdit && pEdit->text() == QStringLiteral("留名"), "I5: after switching the box shows the other template's name", pEdit ? pEdit->text() : QString());
+    expect(tplItemsOf(pRig).value(0).strName == QStringLiteral("新甲") && tplItemsOf(pRig).value(1).strName == QStringLiteral("留名") && pRig->undoIndex() == nIdx1,
+           "I5: and the half-typed text renamed nothing");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxbundlesplit / tpxmultisplit：钩子里的 recipes 目录与全局 Paths::recipes() 不同——存模板包必须按钩子目录找参考图（评审 I4c；原来的 exportTemplate 走全局路径会找不到）
+// 这种夹具不能训练（算子按全局路径解析），所以只做存包与「参考图路径填着而文件不在」的说法
+// ============================================================================
+int scenarioBundleSplit(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle, 0, true), "rig set up");
+    expect(QDir::cleanPath(pRig->strRecipes) != QDir::cleanPath(quartz::foundation::Paths::recipes()), "fixture: the hook's recipes dir differs from the global one");
+    expect(!QFile::exists(QDir(quartz::foundation::Paths::recipes()).filePath(pRig->param(QStringLiteral("甲"), QStringLiteral("refImage")))), "fixture: the reference image is NOT under the global recipes dir");
+    const QString strBundle = strRoot + QStringLiteral("/bundle_j");
+    expect(exportVia(pRig, QStringLiteral("甲"), QString(), strBundle), "4c: export finds the reference image under the hook's recipes dir");
+    expect(QFile::exists(strBundle + QStringLiteral("/ref.png")), "4c: the bundle has the reference image");
+    // 20261111 ZJH 参考图路径填着、文件不在：说「文件不在」，不说「还没建过模」（评审 S7②）；选中时也说一句
+    pRig->sol.stations[0].flow.node(QStringLiteral("丙"))->params.set(QStringLiteral("refImage"), QStringLiteral("assets/T3/gone.ref.png"));
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 selected");
+    expect(pRig->selectEntry(QStringLiteral("丙")) && openExtras(pRig), "node 丙 selected (its reference image path is set, the file is gone)");
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("参考图文件不在")), "S7: selecting says the reference image file is missing", pRig->pPage->hintShown());
+    QPushButton* pExp = btnOf(pRig, "tplBundleExport");
+    expect(pExp && !pExp->isEnabled() && pExp->toolTip().contains(QStringLiteral("参考图文件不在")) && !pExp->toolTip().contains(QStringLiteral("还没建过模")),
+           "S7: the grey export button says the file is missing, not 'never modelled'", pExp ? pExp->toolTip() : QString());
+    return g_nFails == 0 ? 0 : 1;
+}
+
+int scenarioMultiSplit(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi, 0, true), "rig set up");
+    const QString strBundle = strRoot + QStringLiteral("/bundle_m");
+    expect(exportVia(pRig, QStringLiteral("多"), QStringLiteral("模板A"), strBundle), "4c: a multi-template item's export finds its reference image under the hook's recipes dir");
+    QFile f(strBundle + QStringLiteral("/template.json"));
+    QJsonObject o;
+    if (f.open(QIODevice::ReadOnly)) o = QJsonDocument::fromJson(f.readAll()).object();
+    expect(o.value(QStringLiteral("params")).toObject().value(QStringLiteral("modelRoi")).toObject().contains(QStringLiteral("r1")), "4c: the bundle carries the item's own model box");
+    expect(pRig->selectEntry(QStringLiteral("单")) && openExtras(pRig), "node 单 selected");
+    QPushButton* pExp = btnOf(pRig, "tplBundleExport");
+    expect(pExp && !pExp->isEnabled() && pExp->toolTip().contains(QStringLiteral("还没建过模")), "the blank single node says 'never modelled'", pExp ? pExp->toolTip() : QString());
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -597,6 +1232,32 @@ int scenarioHealth(const QString& strRoot) {
     ModelHealth hMoved = checkModelRoi(imgBig, pRig->roiShape);
     expect(hMoved.bValid && hMoved.bWarn, "fixture: the same box on the bigger canvas is on flat ground", hMoved.strVerdict);
     expect(healthText(pRig).contains(hMoved.strVerdict), "3: after changing the image the verdict follows the new image", healthText(pRig));
+    // ---- 转过的框（评审 I8）：体检量的是用户实际的旋转框，不是折成摆正范围的那一块。找一个「真框与折叠框结论不同」的转角框 ----
+    QVariantMap roiRot;      // 20261111 ZJH 转角框（rect2 五键）
+    ModelHealth hTrue, hFold;   // 20261111 ZJH 真框的结论、折叠成摆正范围的结论
+    bool bFound = false;
+    for (double dPhi : {1.5707963, 0.7853981}) {
+        for (double dRow = 100.0; dRow <= 700.0 && !bFound; dRow += 20.0) {
+            for (double dCol = 100.0; dCol <= 800.0 && !bFound; dCol += 20.0) {
+                const QVariantMap m{{"row", dRow}, {"col", dCol}, {"phi", dPhi}, {"len1", 60.0}, {"len2", 12.0}};
+                const quartz::abi::ModelBox b = quartz::abi::modelBoxOf(m);
+                const QVariantMap fold{{"r1", b.dR1}, {"c1", b.dC1}, {"r2", b.dR2}, {"c2", b.dC2}};
+                const ModelHealth hT = checkModelRoi(imgBig, m);
+                const ModelHealth hF = checkModelRoi(imgBig, fold);
+                if (hT.bValid && hF.bValid && hT.bWarn != hF.bWarn) { roiRot = m; hTrue = hT; hFold = hF; bFound = true; }
+            }
+        }
+        if (bFound) break;
+    }
+    expect(bFound, "fixture: a rotated box whose true verdict differs from its folded (upright) one");
+    if (bFound) {
+        pRig->pCtl->onRoiDrawn(roiRot);
+        pRig->settle();
+        expect(healthText(pRig).contains(hTrue.strVerdict) && !healthText(pRig).contains(hFold.strVerdict), "8: a rotated box is measured as rotated (not as its upright fold)",
+               healthText(pRig) + QStringLiteral(" | true: ") + hTrue.strVerdict + QStringLiteral(" | fold: ") + hFold.strVerdict);
+        QLabel* pLabRot = labelOf(pRig, "tplHealth");
+        expect(pLabRot && (pLabRot->property("level").toInt() == 2) == hTrue.bWarn, "8: and the colour follows the true verdict", pLabRot ? pLabRot->property("level").toString() : QString());
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -613,14 +1274,14 @@ int scenarioLevel(const QString& strRoot) {
     QSlider* pSlider = pRig->pPage->findChild<QSlider*>(QStringLiteral("tplLevelSlider"));
     QLabel* pLabel = labelOf(pRig, "tplLevelLabel");
     expect(pSlider && pLabel && shown(pRig, pSlider) && !pSlider->isEnabled(), "4: the level slider is grey when there is no model");
-    expect(pLabel && !pLabel->text().isEmpty() && pLabel->text().contains(QStringLiteral("金字塔")), "4: and the label says why", pLabel ? pLabel->text() : QString());
+    expect(pLabel && pLabel->text().contains(QStringLiteral("还没有模型")), "4: and the label says the concrete reason (no model yet)", pLabel ? pLabel->text() : QString());
     // ---- 训练出模型 ----
     pRig->pCtl->onRoiDrawn(pRig->roiShape);
     expect(trainByClick(pRig), "node trained (real backtest)");
     expect(pRig->selectEntry(QStringLiteral("乙")), "node reselected");
     expect(openExtras(pRig), "extras expanded");
     const QString strRef = pRig->param(QStringLiteral("乙"), QStringLiteral("refImage"));
-    const QString strStem = stripLastExtension(quartz::abi::resolveRecipePath(strRef));   // 20261111 ZJH 模型资产主干名
+    const QString strStem = stripLastExtension(absRef(pRig, strRef));   // 20261111 ZJH 模型资产主干名（按夹具的 recipes 目录，不走全局路径）
     QString strErr;
     const QVector<QVector<quartz::abi::OverlayItem>> vecLevels = loadModelContoursByLevel(strStem, &strErr);   // 20261111 ZJH 期望：窗口里那份读法
     expect(vecLevels.size() >= 2, "fixture: the trained model has at least two pyramid levels", QStringLiteral("%1 %2").arg(vecLevels.size()).arg(strErr));
@@ -664,6 +1325,16 @@ int scenarioLevel(const QString& strRoot) {
     expect(openExtras(pRig), "extras expanded");
     pSlider = pRig->pPage->findChild<QSlider*>(QStringLiteral("tplLevelSlider"));
     expect(pSlider && pSlider->value() == 0, "4: switching entries resets the level view to 'all'", pSlider ? QString::number(pSlider->value()) : QString());
+    // ---- 评审 S1：看着某一层时收起「更多」区——回到平常画面（不卡在看层里）----
+    if (pSlider) pSlider->setValue(1);
+    pump(300);
+    expect(pRig->pPage->levelView() == 1, "S1: fixture: the page is in the level view", QString::number(pRig->pPage->levelView()));
+    QPushButton* pToggle = btnOf(pRig, "tplExtrasToggle");
+    expect(pToggle && shown(pRig, pToggle), "S1: the toggle is there");
+    if (pToggle) pToggle->click();   // 20261111 ZJH 收起
+    pump(300);
+    expect(!shown(pRig, btnOf(pRig, "tplBundleExport")), "S1: the more panel is collapsed");
+    expect(pRig->pPage->levelView() == 0, "S1: collapsing the more panel leaves the level view", QString::number(pRig->pPage->levelView()));
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -674,18 +1345,19 @@ int scenarioMulti(const QString& strRoot) {
     g_nFails = 0;
     auto* pRig = new TpxRig();
     expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
-    expect(pRig->pCtl->entries().vecEntries.size() == 2, "two template entries listed", QString::number(pRig->pCtl->entries().vecEntries.size()));
+    int nMultiEntries = 0;   // 20261111 ZJH S3 修：只数「多」的条目（夹具里还挂着单份的「单」）
+    for (const TemplateEntry& e : pRig->pCtl->entries().vecEntries) nMultiEntries += e.strNode == QStringLiteral("多") ? 1 : 0;
+    expect(nMultiEntries == 2, "two template entries listed for the multi-template node", QString::number(nMultiEntries));
     expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")), "template A selected");
     QLineEdit* pEdit = pRig->pPage->findChild<QLineEdit*>(QStringLiteral("tplTplName"));
     QCheckBox* pOn = pRig->pPage->findChild<QCheckBox*>(QStringLiteral("tplTplOn"));
     expect(pEdit && shown(pRig, pEdit) && pEdit->text() == QStringLiteral("模板A"), "5: the name box shows the template's name", pEdit ? pEdit->text() : QString());
     expect(pOn && shown(pRig, pOn) && pOn->isChecked(), "5: the enable box is ticked");
-    // ---- 多模板的某一份：存 / 装模板包灰着并说原因（模板包只存节点级的那一份）----
+    // ---- 多模板的某一份：存 / 装模板包都能用（评审 I10：不再整条拒绝；往返见 tpxmultibundle）----
     expect(openExtras(pRig), "5: extras expanded on a multi-template entry");
     QPushButton* pExpM = btnOf(pRig, "tplBundleExport");
     QPushButton* pImpM = btnOf(pRig, "tplBundleImport");
-    expect(pExpM && !pExpM->isEnabled() && pExpM->toolTip().contains(QStringLiteral("多模板")), "5: export is grey on one template of a multi-template node, with the reason", pExpM ? pExpM->toolTip() : QString());
-    expect(pImpM && !pImpM->isEnabled() && pImpM->toolTip().contains(QStringLiteral("多模板")), "5: so is import");
+    expect(pExpM && pExpM->isEnabled() && pImpM && pImpM->isEnabled(), "5: export and import are on for one template of a multi-template node");
     // ---- 改名 ----
     const int nIdx0 = pRig->undoIndex();
     expect(renameByTyping(pRig, QStringLiteral("新甲")), "5: rename typed");
@@ -832,9 +1504,11 @@ int scenarioSteps(const QString& strRoot) {
     expect(pRig->pPage->redrawButton() && pRig->pPage->redrawButton()->isEnabled(), "7-model: the redraw button is on");
     expect(pRig->pPage->toolButton(TplTool::Box) && pRig->pPage->toolButton(TplTool::Box)->isEnabled(), "7-model: the model box tool is on");
     expect(pRig->pPage->touchButton() && shown(pRig, pRig->pPage->touchButton()), "7-model: the touch-to-box button is there");
-    pRig->pCtl->onRoiDrawn(roiFile);   // 20261111 ZJH 视图的 roiDrawn 走的就是这一条
+    if (pRig->pPage->toolButton(TplTool::Box)) pRig->pPage->toolButton(TplTool::Box)->click();   // 20261111 ZJH 点模型框工具
+    pump(200);
+    dragRoi(pRig, roiFile);   // 20261111 ZJH 用户路径：视图松手发 roiDrawn，页面接到后交控制器进草稿
     pRig->settle();
-    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->displayRoi() == roiFile, "7-model: a drawn box lands in the draft");
+    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->displayRoi() == roiFile, "7-model: a box drawn on the picture lands in the draft");
     // ---- ③ 定搜索范围：「搜索框」工具，画了马上生效、一步撤销 ----
     QPushButton* pSearch = pRig->pPage->toolButton(TplTool::Search);
     expect(pSearch && shown(pRig, pSearch) && pSearch->isEnabled(), "7-search: the search box tool is there and on");
@@ -843,7 +1517,7 @@ int scenarioSteps(const QString& strRoot) {
     expect(pRig->pCtl->tool() == TplTool::Search, "7-search: clicking it switches the tool");
     const int nIdxS = pRig->undoIndex();
     const QVariantMap roiSearch{{"r1", 50.0}, {"c1", 60.0}, {"r2", 300.0}, {"c2", 420.0}};
-    expect(pRig->pCtl->setSearchBox(roiSearch), "7-search: a search box can be set");
+    dragRoi(pRig, roiSearch);   // 20261111 ZJH 用户路径：在图上拖出搜索框（视图 roiDrawn → 页面 → 控制器）
     expect(pRig->param(QStringLiteral("乙"), QStringLiteral("searchMode")) == QStringLiteral("roi") && pRig->paramMap(QStringLiteral("乙"), QStringLiteral("searchRoi")) == roiSearch, "7-search: it takes effect at once (no training needed)");
     expect(pRig->undoIndex() == nIdxS + 1, "7-search: as one undo step");
     // ---- ④ 挡掉不要的地方：掩模工具与涂抹条 ----
@@ -852,6 +1526,10 @@ int scenarioSteps(const QString& strRoot) {
     if (pMask) pMask->click();
     pump(300);
     expect(pRig->pPage->maskBarShown(), "7-mask: clicking it opens the paint bar");
+    expect(pRig->pPage->setMaskColorUi(MaskColor::DontCare) && pRig->pPage->setMaskModeUi(TemplatePage::MaskMode::Rect), "7-mask: 'don't care' colour and the rectangle mode can be picked");
+    const QVariantMap roiMask{{"r1", 188.0}, {"c1", 238.0}, {"r2", 212.0}, {"c2", 262.0}};   // 20261111 ZJH 圆心处一小块
+    dragRoi(pRig, roiMask);   // 20261111 ZJH 用户路径：在图上拖出一块不关注的区域
+    expect(pRig->pCtl->draft().bMask, "7-mask: the painted block lands in the draft as a mask");
     // ---- ⑤ 完成建模：「训练」，参考图存下来、状态变已训练 ----
     QPushButton* pBox = pRig->pPage->toolButton(TplTool::Box);
     if (pBox) pBox->click();
@@ -859,6 +1537,9 @@ int scenarioSteps(const QString& strRoot) {
     expect(trainByClick(pRig), "7-commit: the train button trains the template (the working image becomes the reference image)");
     const QString strRef = pRig->param(QStringLiteral("乙"), QStringLiteral("refImage"));
     expect(!strRef.isEmpty() && QFile::exists(pRig->strRecipes + QLatin1Char('/') + strRef), "7-commit: the reference image was saved", strRef);
+    const QString strMaskFile = pRig->param(QStringLiteral("乙"), QStringLiteral("maskFile"));   // 20261111 ZJH 训练后的掩模文件
+    expect(!strMaskFile.isEmpty() && QFile::exists(absRef(pRig, strMaskFile)), "7-commit: the mask entered the training (a mask file is in the model)", strMaskFile);
+    expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) == roiFile, "7-commit: and the model box is the one drawn on the picture");
     const QString strPill = pRig->pCtl->current() ? pRig->pCtl->pillOf(pRig->pCtl->current()->key()) : QString();
     expect(strPill.startsWith(QLatin1Char('v')), "7-commit: the entry shows a version", strPill);
     return g_nFails == 0 ? 0 : 1;
@@ -905,6 +1586,15 @@ int scenarioPerm(const QString& strRoot) {
     expect(!pSug || !shown(pRig, pSug), "h: the auto-suggest button is hidden in the production-lite state");
     pRig->pPage->setProductionMode(false, QString());
     pump(400);
+    // ---- 评审 S5：现场改模板只用当前帧——装包 / 标准形状要换图，提前灰并说原因 ----
+    pRig->pCtl->setCurrentFrameOnly(true);
+    pump(300);
+    expect(pRig->selectEntry(QStringLiteral("乙")) && openExtras(pRig), "S5: node 乙 selected again");
+    QPushButton* pImpS = btnOf(pRig, "tplBundleImport");
+    QPushButton* pStdS = btnOf(pRig, "tplStdShape");
+    expect(pImpS && !pImpS->isEnabled() && pImpS->toolTip().contains(QStringLiteral("现场改模板")), "S5: import is grey with the reason in current-frame-only mode", pImpS ? pImpS->toolTip() : QString());
+    expect(pStdS && !pStdS->isEnabled() && pStdS->toolTip().contains(QStringLiteral("现场改模板")), "S5: so is standard shape", pStdS ? pStdS->toolTip() : QString());
+    pRig->pCtl->setCurrentFrameOnly(false);
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -986,6 +1676,16 @@ int runTplExtrasUiChild(int argc, char** argv) {
     quartz::foundation::Logger::instance().start(logCfg);
     int nRc = 91;   // 20261111 ZJH 没认得场景
     if (strScenario == QStringLiteral("tpxbundle")) nRc = scenarioBundle(strRoot);
+    else if (strScenario == QStringLiteral("tpxbundlerev")) nRc = scenarioBundleRev(strRoot);
+    else if (strScenario == QStringLiteral("tpxbundledraft")) nRc = scenarioBundleDraft(strRoot);
+    else if (strScenario == QStringLiteral("tpxbundlefail")) nRc = scenarioBundleFail(strRoot);
+    else if (strScenario == QStringLiteral("tpxbundleasset")) nRc = scenarioBundleAssets(strRoot, false);
+    else if (strScenario == QStringLiteral("tpxbundlescoped")) nRc = scenarioBundleAssets(strRoot, true);
+    else if (strScenario == QStringLiteral("tpxbundlectx")) nRc = scenarioBundleCtx(strRoot);
+    else if (strScenario == QStringLiteral("tpxbundlesplit")) nRc = scenarioBundleSplit(strRoot);
+    else if (strScenario == QStringLiteral("tpxmultisplit")) nRc = scenarioMultiSplit(strRoot);
+    else if (strScenario == QStringLiteral("tpxmultibundle")) nRc = scenarioMultiBundle(strRoot);
+    else if (strScenario == QStringLiteral("tpxrename")) nRc = scenarioRename(strRoot);
     else if (strScenario == QStringLiteral("tpxshape")) nRc = scenarioShape(strRoot);
     else if (strScenario == QStringLiteral("tpxhealth")) nRc = scenarioHealth(strRoot);
     else if (strScenario == QStringLiteral("tpxlevel")) nRc = scenarioLevel(strRoot);
@@ -1028,6 +1728,40 @@ qv::ToolRegistry& unitRegistry() {
 
 TEST_CASE("S3-1 template bundle in the template page: export on a modelled node and import into a blank node of the same tool (params, files, state, evaluation, one undo step); grey with a reason when it cannot export; cancel / bad folder change nothing") {
     checkScenario("tpxbundle");
+}
+
+TEST_CASE("S3-fix bundle import: target with its own reference image + versions keeps its file byte-identical, revert to v1 reads the original, two imports = two versions with two file sets") {
+    checkScenario("tpxbundlerev");
+}
+
+TEST_CASE("S3-fix bundle import with a draft present and no picture: the draft is replaced by the bundle's content, the picture becomes the bundle's reference image, undo brings the old draft back") {
+    checkScenario("tpxbundledraft");
+}
+
+TEST_CASE("S3-fix bundle failures: wrong type / version / unreadable image refuse with the reason and change nothing; unwritable save target; dirty-draft save hint; retrain debounce held while the file box is open; skipped params stay in the right column") {
+    checkScenario("tpxbundlefail");
+}
+
+TEST_CASE("S3-fix bundle import lands its files in the recipe's asset dir (and in the shared assets for a solution-scoped station)") {
+    checkScenario("tpxbundleasset");
+    checkScenario("tpxbundlescoped");
+}
+
+TEST_CASE("S3-fix bundle export with the hook's recipes dir different from the global one: single node and one multi-template item both find their reference image, the missing-file wording differs from 'never modelled'") {
+    checkScenario("tpxbundlesplit");
+    checkScenario("tpxmultisplit");
+}
+
+TEST_CASE("S3-fix station gate: when the workbench station differs from the selected entry's, standard shape / import / train do not change the picture, leave no draft and do not train") {
+    checkScenario("tpxbundlectx");
+}
+
+TEST_CASE("S3-fix multi-template bundle: one template saved as a bundle and loaded into a single node and back; a disabled template stays disabled through train / revert") {
+    checkScenario("tpxmultibundle");
+}
+
+TEST_CASE("S3-fix multi-template rename: versions and the draft move with the name, one undo / redo step, leftover manifests are set aside, a half-typed name is not committed by a rebuild") {
+    checkScenario("tpxrename");
 }
 
 TEST_CASE("S3-2 standard shape in the template page: circle and cross are generated, trained, usable for matching and undone; cancelling changes nothing") {
@@ -1142,4 +1876,230 @@ TEST_CASE("S3-5 renameTemplateItem / setTemplateEnabled: only the name / the swi
     CHECK(fnEntry(1).bTemplateOn == true);
     CHECK(setTemplateEnabled(&sol, reg, fnEntry(1), true, &strErr));   // 20261111 ZJH 已经是启用：再开一次也不报错
     CHECK(fnItems()[1].bOn);
+}
+
+// 20261111 ZJH S3 修：纯逻辑——readTemplateBundle（把包读成内存内容，不写任何文件，不认的参数记下，坏包说原因且不交出半截内容）
+TEST_CASE("S3-fix readTemplateBundle: content in memory (image, box, mask, params), unknown / path keys skipped and named, every bad bundle refused with its reason and nothing handed out") {
+    qv::ToolRegistry& reg = unitRegistry();
+    QTemporaryDir tmp;   // 20261111 ZJH 临时根
+    REQUIRE(tmp.isValid());
+    const QString strRecipes = tmp.path() + QStringLiteral("/recipes");
+    QDir().mkpath(strRecipes + QStringLiteral("/assets/S"));
+    HalconCpp::HImage img;   // 20261111 ZJH 参考图（十字，480 × 360）
+    QVariantMap roi;         // 20261111 ZJH 模型框
+    REQUIRE(shapeScene(QStringLiteral("cross"), 110.0, 480, 360, &img, &roi));
+    img.WriteImage("png", 0, (strRecipes + QStringLiteral("/assets/S/n.ref.png")).toStdString().c_str());
+    HalconCpp::HRegion hoMask;   // 20261111 ZJH 掩模：21 × 21 的方块
+    hoMask.GenRectangle1(10.0, 10.0, 30.0, 30.0);
+    hoMask.WriteRegion((strRecipes + QStringLiteral("/assets/S/n.mask.hobj")).toStdString().c_str());
+    qv::Solution sol;
+    qv::StationDef st;
+    st.strName = QStringLiteral("S");
+    qv::FlowNode n = mk(QStringLiteral("n"), QStringLiteral("ShapeMatch"));
+    n.params.set(QStringLiteral("refImage"), QStringLiteral("assets/S/n.ref.png"));
+    n.params.set(QStringLiteral("maskFile"), QStringLiteral("assets/S/n.mask.hobj"));
+    n.params.set(QStringLiteral("modelRoi"), roi);
+    n.params.set(QStringLiteral("numLevels"), 3);
+    st.flow.nodes << n;
+    sol.stations.push_back(st);
+    const QString strDir = tmp.path() + QStringLiteral("/pkg");
+    QString strErr;
+    REQUIRE(exportTemplate(sol, reg, QStringLiteral("S"), QStringLiteral("n"), strDir, &strErr, strRecipes));
+    // ---- 好包 ----
+    BundleContent c;
+    REQUIRE(readTemplateBundle(reg, QStringLiteral("ShapeMatch"), strDir, &c, &strErr));
+    CHECK(c.hoRef.IsInitialized());
+    CHECK(c.hoRef.Width().L() == 480);
+    CHECK(c.roiModel == roi);
+    CHECK(c.mapParams.value(QStringLiteral("numLevels")).toInt() == 3);
+    CHECK_FALSE(c.mapParams.contains(QStringLiteral("modelRoi")));   // 20261111 ZJH 模型框单放
+    CHECK_FALSE(c.mapParams.contains(QStringLiteral("refImage")));   // 20261111 ZJH 路径键不带
+    CHECK(c.lstSkipped.isEmpty());
+    CHECK(c.bHasMask);
+    CHECK(c.hoMask.Area().L() == 441);
+    CHECK_FALSE(c.bHasClutter);
+    // ---- 包里多出的键：规格里没有的、路径键都进 lstSkipped（排好序），认的照收 ----
+    REQUIRE(craftBundle(strDir, tmp.path() + QStringLiteral("/pkg_extra"), [](QJsonObject* o) {
+        QJsonObject oParams = o->value(QStringLiteral("params")).toObject();
+        oParams.insert(QStringLiteral("bogusParam"), 7);
+        oParams.insert(QStringLiteral("refImage"), QStringLiteral("elsewhere.png"));
+        o->insert(QStringLiteral("params"), oParams);
+    }));
+    BundleContent cExtra;
+    REQUIRE(readTemplateBundle(reg, QStringLiteral("ShapeMatch"), tmp.path() + QStringLiteral("/pkg_extra"), &cExtra, &strErr));
+    CHECK(cExtra.lstSkipped == QStringList{QStringLiteral("bogusParam"), QStringLiteral("refImage")});
+    CHECK(cExtra.mapParams.value(QStringLiteral("numLevels")).toInt() == 3);
+    // ---- 坏包：每种都拒绝并说原因，*pOut 不动 ----
+    const auto fnRefuse = [&](const QString& strType, const QString& strPkg, const QString& strWantInErr, const char* szWhat) {
+        BundleContent cBad;
+        QString strBadErr;
+        CHECK_MESSAGE(!readTemplateBundle(reg, strType, strPkg, &cBad, &strBadErr), szWhat);
+        CHECK_MESSAGE(strBadErr.contains(strWantInErr), szWhat << ": " << strBadErr.toStdString());
+        CHECK_MESSAGE(!cBad.hoRef.IsInitialized(), szWhat << ": nothing handed out");
+    };
+    fnRefuse(QStringLiteral("NccMatch"), strDir, QStringLiteral("ShapeMatch"), "wrong tool type");
+    QDir().mkpath(tmp.path() + QStringLiteral("/empty"));
+    fnRefuse(QStringLiteral("ShapeMatch"), tmp.path() + QStringLiteral("/empty"), QStringLiteral("template.json"), "no template.json");
+    REQUIRE(craftBundle(strDir, tmp.path() + QStringLiteral("/pkg_ver"), [](QJsonObject* o) { o->insert(QStringLiteral("version"), 99); }));
+    fnRefuse(QStringLiteral("ShapeMatch"), tmp.path() + QStringLiteral("/pkg_ver"), QStringLiteral("99"), "wrong version");
+    REQUIRE(craftBundle(strDir, tmp.path() + QStringLiteral("/pkg_noref"), [](QJsonObject*) {}));
+    QFile::remove(tmp.path() + QStringLiteral("/pkg_noref/ref.png"));
+    fnRefuse(QStringLiteral("ShapeMatch"), tmp.path() + QStringLiteral("/pkg_noref"), QStringLiteral("参考图"), "no reference image");
+    REQUIRE(craftBundle(strDir, tmp.path() + QStringLiteral("/pkg_badpng"), [](QJsonObject*) {}));
+    {
+        QFile f(tmp.path() + QStringLiteral("/pkg_badpng/ref.png"));
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("not a png");
+    }
+    fnRefuse(QStringLiteral("ShapeMatch"), tmp.path() + QStringLiteral("/pkg_badpng"), QStringLiteral("读不出来"), "broken reference image");
+    REQUIRE(craftBundle(strDir, tmp.path() + QStringLiteral("/pkg_badmask"), [](QJsonObject*) {}));
+    {
+        QFile f(tmp.path() + QStringLiteral("/pkg_badmask/mask.hobj"));
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("not a region");
+    }
+    fnRefuse(QStringLiteral("ShapeMatch"), tmp.path() + QStringLiteral("/pkg_badmask"), QStringLiteral("读不出来"), "broken mask");
+    // ---- 「路径填着而文件不在」与「没建过模」的说法不同（评审 S7②）----
+    qv::FlowNode* pNode = sol.stations[0].flow.node(QStringLiteral("n"));
+    pNode->params.set(QStringLiteral("refImage"), QStringLiteral("assets/S/gone.ref.png"));
+    QString strWhy;
+    CHECK_FALSE(canExportTemplate(sol, reg, QStringLiteral("S"), QStringLiteral("n"), &strWhy, strRecipes));
+    CHECK(strWhy.contains(QStringLiteral("参考图文件不在")));
+    pNode->params.set(QStringLiteral("refImage"), QString());
+    CHECK_FALSE(canExportTemplate(sol, reg, QStringLiteral("S"), QStringLiteral("n"), &strWhy, strRecipes));
+    CHECK(strWhy.contains(QStringLiteral("还没建过模")));
+}
+
+// 20261111 ZJH S3 修：纯逻辑——exportTemplateItem（多模板里的某一份存成包）与它的往返
+TEST_CASE("S3-fix exportTemplateItem: one template of a multi-template node saved as a bundle (its own image / box, origin as an offset from the training centroid), refusals say why, round trip through readTemplateBundle") {
+    qv::ToolRegistry& reg = unitRegistry();
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strRecipes = tmp.path() + QStringLiteral("/recipes");
+    QDir().mkpath(strRecipes + QStringLiteral("/assets/S"));
+    HalconCpp::HImage img;
+    QVariantMap roi;
+    REQUIRE(shapeScene(QStringLiteral("cross"), 110.0, 480, 360, &img, &roi));   // 20261111 ZJH 十字居中：训练域重心 ≈ (180, 240)
+    img.WriteImage("png", 0, (strRecipes + QStringLiteral("/assets/S/a.ref.png")).toStdString().c_str());
+    img.WriteImage("png", 0, (strRecipes + QStringLiteral("/assets/S/d.ref.png")).toStdString().c_str());
+    QVector<TemplateItem> vec;   // 20261111 ZJH A：有参考图 + 原点；B：空白；C：路径填着文件不在；D：有参考图、没设原点
+    {
+        TemplateItem a; a.strName = QStringLiteral("A"); a.strRefImage = QStringLiteral("assets/S/a.ref.png"); a.roiModel = roi; a.bHasOrigin = true; a.dOriginRow = 250.0; a.dOriginCol = 330.0;
+        TemplateItem b; b.strName = QStringLiteral("B");
+        TemplateItem cc; cc.strName = QStringLiteral("C"); cc.strRefImage = QStringLiteral("assets/S/gone.ref.png"); cc.roiModel = roi;
+        TemplateItem d; d.strName = QStringLiteral("D"); d.strRefImage = QStringLiteral("assets/S/d.ref.png"); d.roiModel = roi;
+        vec << a << b << cc << d;
+    }
+    qv::Solution sol;
+    qv::StationDef st;
+    st.strName = QStringLiteral("S");
+    qv::FlowNode n = mk(QStringLiteral("多"), QStringLiteral("ShapeMatch"));
+    n.params.set(keyTemplates(), serializeTemplates(vec));
+    n.params.set(QStringLiteral("numLevels"), 4);
+    st.flow.nodes << n;
+    sol.stations.push_back(st);
+    QString strWhy;
+    CHECK(canExportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 0, &strWhy, strRecipes));
+    CHECK_FALSE(canExportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 1, &strWhy, strRecipes));
+    CHECK(strWhy.contains(QStringLiteral("还没建过模")));
+    CHECK_FALSE(canExportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 2, &strWhy, strRecipes));
+    CHECK(strWhy.contains(QStringLiteral("参考图文件不在")));
+    CHECK_FALSE(canExportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 9, &strWhy, strRecipes));
+    CHECK(strWhy.contains(QStringLiteral("节点没有这一份模板")));
+    CHECK_FALSE(canExportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("没有这个节点"), 0, &strWhy, strRecipes));
+    // ---- 拒绝时不建目录 ----
+    QString strErr;
+    CHECK_FALSE(exportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 1, tmp.path() + QStringLiteral("/pkg_b"), &strErr, strRecipes));
+    CHECK(strErr.contains(QStringLiteral("还没建过模")));
+    CHECK_FALSE(QDir(tmp.path() + QStringLiteral("/pkg_b")).exists());
+    // ---- A：自己的图与框；原点 (250, 330) 换算成相对训练域重心 (≈180, ≈240) 的偏移 ≈ (70, 90)；节点级的建模参数跟着带 ----
+    REQUIRE(exportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 0, tmp.path() + QStringLiteral("/pkg_a"), &strErr, strRecipes));
+    BundleContent cA;
+    REQUIRE(readTemplateBundle(reg, QStringLiteral("ShapeMatch"), tmp.path() + QStringLiteral("/pkg_a"), &cA, &strErr));
+    CHECK(cA.roiModel == roi);
+    CHECK(cA.hoRef.Width().L() == 480);
+    CHECK(std::abs(cA.mapParams.value(QStringLiteral("originRow")).toDouble() - 70.0) < 3.0);
+    CHECK(std::abs(cA.mapParams.value(QStringLiteral("originCol")).toDouble() - 90.0) < 3.0);
+    CHECK(cA.mapParams.value(QStringLiteral("numLevels")).toInt() == 4);
+    // ---- D：没设原点 → 偏移恰为 0 ----
+    REQUIRE(exportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 3, tmp.path() + QStringLiteral("/pkg_d"), &strErr, strRecipes));
+    BundleContent cD;
+    REQUIRE(readTemplateBundle(reg, QStringLiteral("ShapeMatch"), tmp.path() + QStringLiteral("/pkg_d"), &cD, &strErr));
+    CHECK(cD.mapParams.value(QStringLiteral("originRow")).toDouble() == 0.0);
+    CHECK(cD.mapParams.value(QStringLiteral("originCol")).toDouble() == 0.0);
+    // ---- 存不下：目录建不出来（路径中间有一段是文件）----
+    {
+        QFile f(tmp.path() + QStringLiteral("/afile.txt"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("x");
+    }
+    CHECK_FALSE(exportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 0, tmp.path() + QStringLiteral("/afile.txt/sub"), &strErr, strRecipes));
+    CHECK(strErr.contains(QStringLiteral("建不了目录")));
+}
+
+// 20261111 ZJH S3 修：纯逻辑——版本库改名迁移与收成 .orphan（评审 I7）
+TEST_CASE("S3-fix TemplateVersionStore::renameEntry / archiveEntry: versions and last backtest move with the entry key rewritten, a taken target is refused untouched, an archived manifest is not inherited, names can not leave the versions dir") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    qv::TemplateVersionStore store(tmp.path(), QStringLiteral("assets"));
+    QString strErr;
+    qv::TemplateVersion v1;   // 20261111 ZJH 两版
+    v1.strKind = QStringLiteral("train");
+    v1.strNote = QStringLiteral("n1");
+    v1.params = QVariantMap{{"a", 1}};
+    REQUIRE(store.append(QStringLiteral("S"), QStringLiteral("x#A"), QStringLiteral("S/x#A"), &v1, &strErr));
+    qv::TemplateVersion v2 = v1;
+    v2.strNote = QStringLiteral("n2");
+    REQUIRE(store.append(QStringLiteral("S"), QStringLiteral("x#A"), QStringLiteral("S/x#A"), &v2, &strErr));
+    REQUIRE(store.setLastBacktest(QStringLiteral("S"), QStringLiteral("x#A"), QStringLiteral("S/x#A"), QJsonObject{{"pass", true}}, &strErr));
+    // ---- 迁移：旧清单没了、新清单在、版本与最近回测都搬过去、清单里的条目键换成新的 ----
+    REQUIRE(store.renameEntry(QStringLiteral("S"), QStringLiteral("x#A"), QStringLiteral("x#B"), QStringLiteral("S/x#B"), &strErr));
+    CHECK_FALSE(QFile::exists(store.manifestPath(QStringLiteral("S"), QStringLiteral("x#A"))));
+    CHECK(QFile::exists(store.manifestPath(QStringLiteral("S"), QStringLiteral("x#B"))));
+    QVector<qv::TemplateVersion> vecOut;
+    QJsonObject last;
+    REQUIRE(store.load(QStringLiteral("S"), QStringLiteral("x#B"), &vecOut, &last, &strErr, QStringLiteral("S/x#B")));
+    REQUIRE(vecOut.size() == 2);
+    CHECK(vecOut[1].strNote == QStringLiteral("n2"));
+    CHECK(last.value(QStringLiteral("pass")).toBool());
+    CHECK_FALSE(store.load(QStringLiteral("S"), QStringLiteral("x#B"), &vecOut, &last, &strErr, QStringLiteral("S/x#A")));   // 20261111 ZJH 条目键已换：按旧键核对不上
+    // ---- 新名字下已有清单：拒绝、两边都不动 ----
+    qv::TemplateVersion vc;
+    vc.strKind = QStringLiteral("train");
+    REQUIRE(store.append(QStringLiteral("S"), QStringLiteral("x#C"), QStringLiteral("S/x#C"), &vc, &strErr));
+    CHECK_FALSE(store.renameEntry(QStringLiteral("S"), QStringLiteral("x#B"), QStringLiteral("x#C"), QStringLiteral("S/x#C"), &strErr));
+    CHECK(strErr.contains(QStringLiteral("已经有")));
+    CHECK(QFile::exists(store.manifestPath(QStringLiteral("S"), QStringLiteral("x#B"))));
+    REQUIRE(store.load(QStringLiteral("S"), QStringLiteral("x#C"), &vecOut, &last, &strErr, QStringLiteral("S/x#C")));
+    CHECK(vecOut.size() == 1);
+    // ---- 旧名字下本来没有清单：什么都不做、不凭空造新文件 ----
+    CHECK(store.renameEntry(QStringLiteral("S"), QStringLiteral("nothing"), QStringLiteral("x#Z"), QStringLiteral("S/x#Z"), &strErr));
+    CHECK_FALSE(QFile::exists(store.manifestPath(QStringLiteral("S"), QStringLiteral("x#Z"))));
+    // ---- 只差大小写（Windows 上是同一个文件）：原地改条目键、版本不丢 ----
+    qv::TemplateVersion vy;
+    vy.strKind = QStringLiteral("train");
+    REQUIRE(store.append(QStringLiteral("S"), QStringLiteral("y#a"), QStringLiteral("S/y#a"), &vy, &strErr));
+    REQUIRE(store.renameEntry(QStringLiteral("S"), QStringLiteral("y#a"), QStringLiteral("y#A"), QStringLiteral("S/y#A"), &strErr));
+    REQUIRE(store.load(QStringLiteral("S"), QStringLiteral("y#A"), &vecOut, &last, &strErr, QStringLiteral("S/y#A")));
+    CHECK(vecOut.size() == 1);
+    // ---- 收成 .orphan：原清单没了、收走的文件在；没清单时什么都不做；之后同名重新开始（版本号从 1 起，不继承）----
+    QString strTo;
+    REQUIRE(store.archiveEntry(QStringLiteral("S"), QStringLiteral("x#C"), &strErr, &strTo));
+    CHECK_FALSE(QFile::exists(store.manifestPath(QStringLiteral("S"), QStringLiteral("x#C"))));
+    CHECK((QFile::exists(strTo) && strTo.contains(QStringLiteral(".orphan-"))));
+    QString strTo2;
+    CHECK(store.archiveEntry(QStringLiteral("S"), QStringLiteral("x#C"), &strErr, &strTo2));
+    CHECK(strTo2.isEmpty());
+    qv::TemplateVersion vn;
+    vn.strKind = QStringLiteral("train");
+    REQUIRE(store.append(QStringLiteral("S"), QStringLiteral("x#C"), QStringLiteral("S/x#C"), &vn, &strErr));
+    CHECK(vn.nVersion == 1);
+    // ---- 名字里带路径分隔符 / 上级目录：清单文件始终落在版本库目录里（评审未证实项 12）----
+    const QString strEvil = store.manifestPath(QStringLiteral("S"), QStringLiteral("../../evil"));
+    const QString strVersionsDir = QDir::cleanPath(tmp.path() + QStringLiteral("/assets/S/versions"));
+    CHECK(QDir::cleanPath(strEvil).startsWith(strVersionsDir + QLatin1Char('/')));
+    REQUIRE(store.renameEntry(QStringLiteral("S"), QStringLiteral("x#B"), QStringLiteral("../../evil"), QStringLiteral("S/evil"), &strErr));
+    CHECK(QFile::exists(strEvil));
+    CHECK_FALSE(QFile::exists(tmp.path() + QStringLiteral("/evil.json")));
+    CHECK_FALSE(QFile::exists(tmp.path() + QStringLiteral("/assets/evil.json")));
 }

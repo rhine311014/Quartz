@@ -13450,6 +13450,14 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <source>v%1 用到的文件被改过（内容和生效时不一样）：%2</source>
             <translation>A file used by v%1 has been modified (content differs from when it went live): %2</translation>
         </message>
+        <message>
+            <source>新名字下已经有一份版本清单：%1</source>
+            <translation>A version manifest already exists under the new name: %1</translation>
+        </message>
+        <message>
+            <source>版本清单收不走（被占用？）：%1</source>
+            <translation>The version manifest could not be set aside (in use?): %1</translation>
+        </message>
     </context>
     <context>
         <name>TextChannel</name>
@@ -33685,6 +33693,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>；</source>
             <translation>; </translation>
         </message>
+        <message>
+            <source>参考图文件不在：%1（换了机器、assets 没拷过来？重新框一次并训练即可重建）</source>
+            <translation>The reference image file is missing: %1 (moved to another machine, assets not copied? Box it again and train to rebuild)</translation>
+        </message>
+        <message>
+            <source>模板包里的文件读不出来：%1</source>
+            <translation>A file in the template bundle cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>节点没有这一份模板</source>
+            <translation>The node has no such template</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateCandidate</name>
@@ -33763,6 +33783,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>没跑成：%1</source>
             <translation>Did not run: %1</translation>
         </message>
+        <message>
+            <source>模型区 %1×%2 px · 参考点 (%3, %4)</source>
+            <translation>Model area %1×%2 px · reference point (%3, %4)</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateEntries</name>
@@ -33833,10 +33857,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>This entry is not a template tool: there is no template bundle to save</translation>
         </message>
         <message>
-            <source>多模板里的某一份暂不支持存 / 装模板包（模板包只存节点级的那一份）</source>
-            <translation>One template of a multi-template node cannot be saved / loaded as a bundle yet (a bundle holds only the node-level template)</translation>
-        </message>
-        <message>
             <source>这一条不是模板类，没有模板包可装</source>
             <translation>This entry is not a template tool: there is no template bundle to load</translation>
         </message>
@@ -33851,14 +33871,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>模板已存到 %1</source>
             <translation>Template saved to %1</translation>
-        </message>
-        <message>
-            <source>装入模板包到「%1」</source>
-            <translation>Load template bundle into "%1"</translation>
-        </message>
-        <message>
-            <source>模板包已装入：参数与参考图已就位。点「训练」可立刻建好模型、留一个版本</source>
-            <translation>Template bundle loaded: parameters and reference image are in place. Click "Train" to build the model right away and keep a version</translation>
         </message>
         <message>
             <source>这一条不是模板类，不能用标准形状建模</source>
@@ -33900,6 +33912,38 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>模型只有一层，没有层次可看</source>
             <translation>The model has only one level: nothing to browse</translation>
         </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>模板包参考图：%1</source>
+            <translation>Template bundle reference image: %1</translation>
+        </message>
+        <message>
+            <source>模板包已放进草稿并开始训练（包里的参考图当训练图；训练通过后留一个版本，不覆盖任何现有文件）</source>
+            <translation>The template bundle is in the draft and training has started (its reference image is the training image; a version is kept once training passes, no existing file is overwritten)</translation>
+        </message>
+        <message>
+            <source>模板包里有 %1 个参数没有装进来（这个工具不认 / 这一份用不上）：%2</source>
+            <translation>%1 parameter(s) in the template bundle were not loaded (this tool does not know them / this template does not use them): %2</translation>
+        </message>
+        <message>
+            <source>模板已存到 %1（草稿里没训练的改动没有存进去：存的是线上那一份）</source>
+            <translation>Template saved to %1 (untrained changes in the draft are not in it: the live one was saved)</translation>
+        </message>
+        <message>
+            <source>现场改模板只用当前帧，不能用标准形状建模</source>
+            <translation>Editing a template on the line only uses the current frame: standard-shape modelling is not available</translation>
+        </message>
+        <message>
+            <source>现场改模板只用当前帧，不能装模板包</source>
+            <translation>Editing a template on the line only uses the current frame: a template bundle cannot be loaded</translation>
+        </message>
+        <message>
+            <source>装模板包作罢：文件框开着期间选中的模板变了或训练已经开始，请重新选一条再装</source>
+            <translation>Loading the template bundle was dropped: the selected template changed or a training started while the file dialog was open; select one again and retry</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateExtrasPanel</name>
@@ -33940,10 +33984,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Save this template (reference image, mask, modelling parameters) to a folder so another line / solution can load it directly</translation>
         </message>
         <message>
-            <source>从一个模板文件夹装进来：参数一条一条走校验、一步可撤销；参考图拷进本方案的 assets</source>
-            <translation>Load from a template folder: parameters go through validation one by one, one undo step; the reference image is copied into this solution's assets</translation>
-        </message>
-        <message>
             <source>存模板包：%1</source>
             <translation>Save template bundle: %1</translation>
         </message>
@@ -33970,6 +34010,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>第 %1 层：%2 点</source>
             <translation>Level %1: %2 points</translation>
+        </message>
+        <message>
+            <source>从一个模板文件夹装进来：包里的框 / 掩模 / 建模参数进草稿，参考图当训练图并自动训练（新文件名落盘，不覆盖现有文件），可撤销</source>
+            <translation>Load from a template folder: the bundle's box / mask / modelling parameters go into the draft, its reference image becomes the training image and training starts automatically (new file names, no existing file is overwritten), undoable</translation>
         </message>
     </context>
     <context>
@@ -34280,10 +34324,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>位置</source>
             <translation>Position</translation>
-        </message>
-        <message>
-            <source>模板页对着「%1」，工作台上选的是「%2」：没训练。在工作台上点一下要做的那个工具再训</source>
-            <translation>The template page is on "%1" but the bench has "%2" selected: not trained. Click the tool you want on the bench, then train</translation>
         </message>
         <message>
             <source>卡槽</source>
@@ -34738,10 +34778,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Arm width ratio</translation>
         </message>
         <message>
-            <source>标准形状图</source>
-            <translation>Standard shape image</translation>
-        </message>
-        <message>
             <source>（停用）</source>
             <translation> (disabled)</translation>
         </message>
@@ -34781,6 +34817,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>自动建议模型区</source>
             <translation>Auto suggest model box</translation>
+        </message>
+        <message>
+            <source>合成 / 装入的图</source>
+            <translation>Synthesised / loaded image</translation>
+        </message>
+        <message>
+            <source>展开后读取</source>
+            <translation>Read after expanding</translation>
         </message></context>
     <context>
         <name>quartz::ui::TemplatePageController</name>
@@ -35387,6 +35431,26 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>模板「%1」已停用——这个节点现在一份启用的模板都没有，产线上它会报没有可用的模板</source>
             <translation>Template "%1" disabled - this node now has no enabled template, the line will report that no template is usable</translation>
+        </message>
+        <message>
+            <source>参考图文件不在：%1——先看当前帧；重新框一次并训练即可重建</source>
+            <translation>The reference image file is missing: %1 - showing the current frame; box it again and train to rebuild</translation>
+        </message>
+        <message>
+            <source>模板页对着「%1」，工作台上选的是「%2」：没训练。在工作台上点一下要做的那个工具再训</source>
+            <translation>The template page is on "%1" but the workbench has "%2" selected: nothing was trained. Click the tool you want on the workbench, then train</translation>
+        </message>
+        <message>
+            <source>现场改模板只用当前帧，不装模板包</source>
+            <translation>Editing a template on the line only uses the current frame: no template bundle is loaded</translation>
+        </message>
+        <message>
+            <source>装入模板包到「%1」</source>
+            <translation>Load template bundle into "%1"</translation>
+        </message>
+        <message>
+            <source>这一条不是模板类，不能装模板包</source>
+            <translation>This entry is not a template tool: a template bundle cannot be loaded</translation>
         </message>
     </context>
     <context>

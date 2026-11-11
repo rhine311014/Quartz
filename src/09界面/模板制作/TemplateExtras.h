@@ -6,7 +6,8 @@
 //   · 自动建议模型区（ModelSuggest）    · 金字塔层次（TemplateArtifacts::loadModelContoursByLevel）
 // 分层与原窗口一致：判据全在上面这几个纯函数模块（有各自用例）；本类做「判能不能做 + 派工 + 写回」，窗口那头的宿主逻辑（NodeSetupWindow::onExportTemplate /
 // onImportTemplate / onStandardShape / onModelSuggest / refreshModelPage 的体检 / refreshTemplatePane 的逐层轮廓）逐项照搬：
-//   · 写方案的动作（装模板包）走控制器的 applyEdit：过权限、登记一步撤销、发信号、重读线上参数、重评眼前这张图；
+//   · 装模板包 = 把包读成内存里的内容（TemplateBundle::readTemplateBundle，不写任何文件）→ 放进这一条的草稿并换图（控制器的 installBundle）→ 走页面自己的训练
+//     （候选 → 回测 → 版本；资产按带版本号的新名落盘，不覆盖任何现有文件，撤销回得去）。不再走会原地覆盖资产的 importTemplate（20261111 评审 B1，裁定 1「R1」）；
 //   · 标准形状 = 合成图当训练图（控制器的 useGeneratedImage）+ 模型框进草稿 + 走页面自己的训练（候选 → 回测 → 版本 → 一步训练撤销），
 //     不为它另开一条建模通路（与窗口「合成图当工作图、剩下走既有训练链」同一个理由）；
 //   · 自动建议 = 把建议的框放进草稿（同手拖一个框：已改未训练、可撤销、训练才生效），建议不出来只说原因、不动画面；
@@ -32,17 +33,19 @@ class TemplateExtras : public QObject {
     Q_OBJECT
 public:
     explicit TemplateExtras(TemplatePageController* pCtl);   // 20261111 ZJH 构造：pCtl 是持有者
-    ~TemplateExtras() override;                              // 20261111 ZJH 析构：什么都不用收
+    ~TemplateExtras() override;                              // 20261111 ZJH 析构：成员（HALCON 对象、容器）自己收
 
     // ---- 模板包（存 / 装）----
-    bool exportCapable(QString* pWhy) const;   // 20261111 ZJH 选中的这一条能不能存模板包（不能时 *pWhy 说原因，按钮灰着并带这句悬停）
-    bool importCapable(QString* pWhy) const;   // 20261111 ZJH 能不能装模板包（模板类、单份、不忙；不能时说原因）
-    bool exportBundle();                       // 20261111 ZJH 存：问文件框（钩子）选文件夹 → exportTemplate → 提示；不写方案
-    bool importBundle();                       // 20261111 ZJH 装：先过权限，再问文件框选文件夹 → importTemplate 经 applyEdit 一步可撤销写入；资产拷进方案 assets 的文件不回滚（同窗口）
+    bool exportCapable(QString* pWhy) const;   // 20261111 ZJH 选中的这一条能不能存模板包（单份 / 多模板的某一份都能；不能时 *pWhy 说原因，按钮灰着并带这句悬停）
+    bool importCapable(QString* pWhy) const;   // 20261111 ZJH 能不能装模板包（模板类、不忙、不是现场改模板；不能时说原因）
+    bool exportBundle();                       // 20261111 ZJH 存：问文件框（钩子）选文件夹 → exportTemplate / exportTemplateItem → 提示；不写方案。草稿里有没训练的改动时提示「存的是线上那一份」
+    bool importBundle();                       // 20261111 ZJH 装：先过权限与工位闸，停防抖重训，问文件框选文件夹 → 读包 → 草稿 + 换图 → 自动训练；训练被拒 / 回测不过时图与草稿留着、说原因
+    // 20261111 ZJH 装包留在右栏的一行警告（包里这个工具不认 / 这一份用不上的参数被跳过了）：直到换条目或下一次装包 / 标准形状；没有交回空
+    QString importWarning() const;
 
     // ---- 标准形状 ----
-    bool shapeCapable(QString* pWhy) const;                    // 20261111 ZJH 能不能做标准形状（模板类、不忙；不能时说原因）
-    bool applyStandardShape(const StandardShapeSpec& spec);    // 20261111 ZJH 合成标准形状图当训练图、框进草稿、开训练；没开成（没权限 / 合成失败 / 在忙）交回假并说原因
+    bool shapeCapable(QString* pWhy) const;                    // 20261111 ZJH 能不能做标准形状（模板类、不忙、不是现场改模板；不能时说原因）
+    bool applyStandardShape(const StandardShapeSpec& spec);    // 20261111 ZJH 合成标准形状图当训练图、框进草稿、开训练；没开成（没权限 / 工位闸 / 合成失败 / 在忙）交回假并说原因
 
     // ---- 模型区体检（只读）----
     bool healthShown() const;       // 20261111 ZJH 体检该不该露：模板类、有图、模型框已经框过（没框过时量的是缺省框，判词与用户要框的那一块无关——同窗口）
@@ -58,6 +61,7 @@ public:
     QVector<abi::OverlayItem> levelContours(int nLevel) const;   // 20261111 ZJH 第 nLevel 层（1 起）的轮廓折线（节点名已填，预览条按它过滤）；越界给空
     HalconCpp::HImage levelBaseImage() const;                    // 20261111 ZJH 看层次时垫底的图 = 线上模型的参考图（读不出给未初始化的图）
     int levelPointCount(int nLevel) const;                       // 20261111 ZJH 第 nLevel 层轮廓的点数合计（滑块旁边的说明用）
+    void releaseLevelBase();                                     // 20261111 S3 修（评审 S3）：离开看层 / 收起「更多」区时放掉垫底的参考图（20 MP 的图不常驻）
 
 private:
     void say(const QString& strText, int nLevel) const;   // 20261111 ZJH 提示一句（控制器的提示行，转给宿主底栏；级别 0 普通 1 成功 2 警告 3 错误）
@@ -65,6 +69,8 @@ private:
     QString bundleStartDir() const;                       // 20261111 ZJH 文件框起始目录：recipes/templates（存时再接节点名）
 
     TemplatePageController*              m_pCtl = nullptr;   // 20261111 ZJH 持有者（读方案、条目、钩子、图，写撤销登记）
+    QString                              m_strWarn;          // 20261111 S3 修：装包留下的警告（importWarning）
+    QString                              m_strWarnKey;       // 20261111 S3 修：那条警告属于哪一条条目
     // ---- 缓存（const 方法里要写，所以 mutable）----
     mutable QString                      m_strHealthKey;     // 20261111 ZJH 体检缓存的键（图换代号 | 条目键 | 框）
     mutable ModelHealth                  m_health;           // 20261111 ZJH 缓存的体检

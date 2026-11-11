@@ -52,6 +52,7 @@ class UndoSession;   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 class ITemplateEvaluator;  // 20261031 ZJH 前置声明：评估器接口（作业线程上跑）
 class TemplateBacktestJob;  // 20261031 ZJH 前置声明：回测作业
 class CavitySession;         // 20261111 ZJH S2：模板页的穴位会话（模板制作/CavitySession.h；示教 / 补新穴 / 归位 / 核对 / 增删改写回）
+struct BundleContent;         // 20261111 ZJH S3 修：模板包读进内存的内容（节点设置/TemplateBundle.h）
 class TemplateExtras;        // 20261111 ZJH S3：模板页的「更多」会话（模板制作/TemplateExtras.h；模板包 / 标准形状 / 体检 / 自动建议 / 金字塔层）
 struct BacktestInputs;      // 20261031 ZJH 前置声明：一次回测回来的输入与结果
 struct BacktestRequest;     // 20261031 ZJH 前置声明：一次回测请求
@@ -122,15 +123,26 @@ public:
     CavitySession* cavity() const { return m_pCavity.get(); }
     // 20261111 ZJH S3：「更多」会话（存 / 装模板包、标准形状、体检、自动建议、金字塔层）；构造里建、随控制器销毁
     TemplateExtras* extras() const { return m_pExtras.get(); }
-    // 20261111 ZJH S3：一次「直接改方案」的写入——模板包装载这类不走 writeNodeParams 计划表的：过这一条的权限（可能弹登录框；框后核这一条还在清单里）、
-    // 登记一步撤销（写了一半失败也登记，撤销能退回去）、发 paramsWritten、重读线上参数、重评眼前这张图（来源是训练图时训练图可能换了：重取）、发 changed。
-    // fnWrite 拿到方案、把失败 / 警告原因写进 *pErr、交回成没成；本函数把它的结果与 *pErr 原样交回。没权限 / 这一条没了交回假（控制器已说原因）
-    bool applyEdit(const TemplateEntry& e, const QString& strUndoText, const std::function<bool(vision::Solution&, QString*)>& fnWrite, QString* pErr);
+    // 20261111 ZJH S3 修（评审 B1 / I1 / I2 / I4，裁定 1「R1」）：装模板包 = 把包里的内容放进这一条的**草稿**并换图，之后由调用方走页面自己的训练（候选 → 回测 → 版本；
+    // 资产按带版本号的新名落盘，不覆盖任何现有文件）。草稿整个换成包的内容（旧草稿作废，这一步记成一步可撤销的草稿步）：模型框；掩模 / 负区域（包里有就进草稿，没有而线上有就记成清空）；
+    // 单份：包里其余建模参数（原点偏移、层数、对比度……）进草稿的建模键，这个工具不认的进 *plstNotApplied；多模板的某一份：只收模型框 / 掩模 / 负区域 / 原点
+    //（原点由偏移换回参考图坐标），节点级建模参数不动。包里的参考图成为眼前的图（来源「合成 / 装入的图」，strLabel 是图的来历、strNote 是版本说明里的中文说法）。
+    // 不是模板类 / 在途 / 现场改模板（只用当前帧）/ 没权限交回假并说原因；不起训练
+    bool installBundle(const BundleContent& content, const QString& strLabel, const QString& strNote, QStringList* plstNotApplied);
+    // 20261111 ZJH S3 修（评审 I3）：文件框开着之前先停掉改了马上重训的防抖（到点开训练会被后来装入的草稿 / 图盖掉）；返回停掉时它是不是排着；框关了再 resumeRetrain 补上
+    bool suspendRetrain();
+    void resumeRetrain(bool bWasScheduled);   // 20261111 ZJH S3 修：框关了（取消 / 失败）：停掉时排着、条目没换、草稿还有改动、眼前还是能重训的图——重新排上
+    // 20261111 ZJH S3 修（评审 I9）：「工作台此刻选的是哪个工位」的查询（就地做时是编辑区的工位，其余交空）。点训练 / 标准形状 / 装包自动训练时选中条目不在这个工位上就不训并说原因——
+    // 换了工位模板页没跟上时，不至于把上一个工位的模板改掉。闸在控制器的训练入口（页面按钮与这几条路统一走）；改了马上重训的自动重训不过这道闸（同改前）
+    void setContextStationFn(std::function<QString()> fn) { m_fnContextStation = std::move(fn); }
+    QString contextMismatchWhy() const;   // 20261111 ZJH S3 修：选中条目与工作台工位对不上时的说法（对得上 / 没接查询交回空）；调用方在动图 / 草稿之前先问
     // 20261111 ZJH S3：把一张合成的图（标准形状）换成眼前的图并评估：来源变「标准形状图」；训练时它就是训练图。不是模板类 / 现场改模板（只用当前帧）/ 图没初始化交回假并说原因
     bool useGeneratedImage(const HalconCpp::HImage& hoImage, const QString& strLabel);
     quint64 imageSerial() const { return m_nImageSerial; }   // 20261111 ZJH S3：眼前这张图的换代号（每取一次图加一；体检缓存认它）
     QString modelStem() const { return currentStem(); }      // 20261111 ZJH S3：线上这份模型的资产主干名（没有空串；金字塔层读 <stem>.gshm）
-    // 20261111 ZJH S3：多模板里选中的这一份改名 / 启用 / 停用（节点设置窗口里模板清单的改名与勾选搬来）。过权限、一步撤销、审计；改名后选中跟着新名字、草稿跟着走。
+    // 20261111 ZJH S3：多模板里选中的这一份改名 / 启用 / 停用（节点设置窗口里模板清单的改名与勾选搬来）。过权限、一步撤销、审计。
+    // 20261111 ZJH S3 修（评审 I6 / I7，裁定 3）：改名把版本库从旧文件键迁到新文件键（清单里记的条目键一起改），连同方案改动登记成**一步撤销**（撤销把版本库迁回）；
+    // 草稿、回测未过标记、防抖重训目标键、涂抹会话键、选中随改名 / 撤销 / 重做双向迁移。新名字下若还留着别人的版本清单（删掉模板遗留的）先收成 .orphan，不被当成自己的。
     // 名字查重 / 保留词 / 空名走 renameTemplateItem（同 validateList）。成了交回真；不合规 / 没权限 / 在忙交回假、*pErr 说原因（也发提示）
     bool renameTemplate(const QString& strNewName, QString* pErr = nullptr);
     bool setTemplateOn(bool bOn, QString* pErr = nullptr);
@@ -534,6 +546,15 @@ private:
     TestWriteFault                       m_eTestWriteFault = TestWriteFault::None;  // 20261015 ZJH 用例：写候选失败 / 抛异常
     std::unique_ptr<CavitySession>       m_pCavity;              // 20261111 ZJH S2：穴位会话（构造里建；析构时执行器等工作线程收尾）
     std::unique_ptr<TemplateExtras>      m_pExtras;              // 20261111 ZJH S3：「更多」会话（构造里建）
+    std::function<QString()>             m_fnContextStation;     // 20261111 ZJH S3 修：工作台此刻的工位（空 = 不限），训练前比对（见 setContextStationFn）
+    QString                              m_strGeneratedNote;     // 20261111 ZJH S3 修：合成 / 装入的图在版本说明里的中文说法（标准形状图 / 模板包参考图）
+    // 20261111 ZJH S3 修（评审 S7③）：灰度 / 形变匹配的训练摘要（参考点方言）的缓存——效果条信息行补「模型区 W×H · 参考点」用
+    mutable QString                      m_strOtherJsonKey;
+    mutable QJsonObject                  m_jsonOtherCache;
+    // 20261111 ZJH S3 修（评审 I6）：改名 / 撤销 / 重做把一条的键 strFrom 换成 strTo：草稿、回测未过标记、防抖重训目标、涂抹会话键、选中、清单状态字缓存各自迁过去
+    void migrateEntryKey(const QString& strFrom, const QString& strTo);
+    // 20261111 ZJH S3 修：改名对应的版本库迁移（旧文件键 → 新文件键，条目键一起改）；撤销 / 重做时两头对调再调一次。失败交回假并说原因
+    bool migrateVersions(const TemplateEntry& eFrom, const TemplateEntry& eTo, QString* pErr);
     HalconCpp::HImage                    m_hoGenerated;          // 20261111 ZJH S3：标准形状合成的那张图（来源「标准形状图」读它；换条目 / 换方案清掉）
     QString                              m_strGeneratedLabel;    // 20261111 ZJH S3：那张图的说法
     quint64                              m_nImageSerial = 0;     // 20261111 ZJH S3：图换代号（loadImage / 测试拍回 / reset 各加一）

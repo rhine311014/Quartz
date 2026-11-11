@@ -43,6 +43,7 @@ signals:
     void importRequested();            // 20261111 ZJH 点了「装模板包…」
     void standardShapeRequested();     // 20261111 ZJH 点了「标准形状…」
     void levelChanged(int nLevel);     // 20261111 ZJH 用户拖了金字塔层滑块（0 = 全部，n = 第 n 层）
+    void expandedChanged(bool bOpen);  // 20261111 ZJH S3 修（评审 S1 / S3）：点开关展开 / 收起（页面据此懒读层次、收起时退出看层）
 
 private:
     void syncOpen();                   // 20261111 ZJH 区块按展开状态露 / 藏、开关箭头跟着换
