@@ -148,7 +148,13 @@
 #include <QTextStream>
 #include <algorithm>   // 20261011 ZJH Q3-T3：std::any_of（方案里有没有装配工位）
 #include <cstdio>
+#include <cstdlib>       // 20261110 ZJH _wputenv_s：发布包自带 HALCON 根目录
 #include <cstring>
+#include <filesystem>    // 20261110 ZJH 同上：exe 旁 halcon/ 在不在
+#include <system_error>  // 20261110 ZJH 同上：查目录不抛异常
+#ifdef _WIN32
+#include <windows.h>     // 20261110 ZJH GetModuleFileNameW（exe 全路径）、AttachConsole（Release 接回父控制台）；NOMINMAX / WIN32_LEAN_AND_MEAN 全局已定义
+#endif
 
 namespace {
 
@@ -178,8 +184,42 @@ QString s_strCrashContext = QStringLiteral("gui, 方案未加载");   // 2026093
 // main() 返回前它与这个指针一起失效（之后不会再装配）
 static quartz::app::AssemblyAssembler* s_pAsmAsm = nullptr;
 
+#ifdef QUARTZ_WINDOWS_SUBSYSTEM   // 20261110 ZJH Release 构建是窗口子系统（CMake 给这个宏）：双击不带黑色控制台窗口
+// 20261110 ZJH 用户 11-10「release 版本不要有后台窗口出现」。窗口子系统的程序从命令行启动时没有标准输出——
+// 无头 / 评测模式的结果行会无处可去。这里接回去：输出已被重定向（脚本用管道、「> 文件」接着）的原样不动；
+// 没重定向又是从命令行窗口起的，就附着到父进程的控制台、把 stdout / stderr 重新指过去；双击启动的（没有父控制台）什么都不做
+static void attachParentConsole() {
+    const HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);                 // 20261110 ZJH 启动时带进来的标准输出（重定向了才有效）
+    const HANDLE hErr = GetStdHandle(STD_ERROR_HANDLE);                  // 20261110 ZJH 启动时带进来的标准错误
+    const bool bOutRedirected = hOut != nullptr && hOut != INVALID_HANDLE_VALUE;   // 20261110 ZJH 输出已有去处（管道 / 文件）
+    const bool bErrRedirected = hErr != nullptr && hErr != INVALID_HANDLE_VALUE;   // 20261110 ZJH 错误已有去处
+    if (bOutRedirected && bErrRedirected) return;                // 20261110 ZJH 两路都接着：不碰（脚本抓输出照旧）
+    if (AttachConsole(ATTACH_PARENT_PROCESS) == 0) return;               // 20261110 ZJH 没有父控制台（双击启动）：不建窗口，直接回
+    FILE* pIgnored = nullptr;                                    // 20261110 ZJH freopen_s 的出参（用不上）
+    if (!bOutRedirected) freopen_s(&pIgnored, "CONOUT$", "w", stdout);   // 20261110 ZJH 标准输出指到父控制台
+    if (!bErrRedirected) freopen_s(&pIgnored, "CONOUT$", "w", stderr);   // 20261110 ZJH 标准错误指到父控制台
+}
+#endif
+
 // 20261031 ZJH 程序入口：无头、评测、FFT 优化走命令行分支，否则起界面
 int main(int argc, char* argv[]) {
+#ifdef QUARTZ_WINDOWS_SUBSYSTEM
+    attachParentConsole();   // 20261110 ZJH Release：从命令行起的把输出接回父控制台（放最前：下面任何一行都可能打印）
+#endif
+    // 20261110 ZJH 发布包自带一个小的 HALCON 根目录（exe 旁 halcon/：ocr 字库、预训练模型、license）。目标机没装 HALCON、
+    // 没有 HALCONROOT 时指到它——直接双击 exe 就能用，不必靠启动脚本（脚本会闪一下命令行窗口）。已有 HALCONROOT 的机器（开发机）不动
+    if (!qEnvironmentVariableIsSet("HALCONROOT")) {
+        wchar_t szExe[32768] = {};                                           // 20261110 ZJH 本程序的全路径（宽字符，中文路径不坏；窄入口下 _wpgmptr 是空的，不能用 _get_wpgmptr）
+        const DWORD nLen = GetModuleFileNameW(nullptr, szExe, 32768);        // 20261110 ZJH 取全路径，返回字符数（0 = 失败）
+        if (nLen > 0 && nLen < 32768) {                                      // 20261110 ZJH 取到了、没截断
+            const wchar_t* pExe = szExe;                                     // 20261110 ZJH 下面用
+            std::error_code ec;                                              // 20261110 ZJH 查目录不抛异常
+            const std::filesystem::path pathRoot = std::filesystem::path(pExe).parent_path() / L"halcon";   // 20261110 ZJH exe 旁的 halcon/
+            if (std::filesystem::is_directory(pathRoot, ec)) {               // 20261110 ZJH 随包带了才设（开发构建目录里没有）
+                _wputenv_s(L"HALCONROOT", pathRoot.c_str());                 // 20261110 ZJH 进程环境里设上（HALCON 首次用到时读）
+            }
+        }
+    }
     // 20260915 ZJH M8-T1：启动期方案加载/装配会经 Solution::setParam 归一化参数，那些审计条目的"谁"是系统而不是"未登录"；
     // 窗口起来后 PermGuard::logout() 会把它换成「操作员」。放在 main 第一行：无头/评估路径在 Logger 起来之前就分岔，
     // 原先放在 Logger::start 之后，无头跑的归一化条目全记成了「未登录」（09-15 真机审计文件里查到）
