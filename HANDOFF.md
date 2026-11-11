@@ -1,6 +1,8 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-11-10 17:40
+> 保存时间: 2026-11-12 03:30
+> 触发原因（最新，节点设置窗口退役会话，工作树 quizzical-visvesvaraya-2eb64e / 分支 ui-nodesetup-retire）: 里程碑——节点设置窗口整窗退役 S1–S5 全部做完，10 个提交已推送到 origin/ui-nodesetup-retire（最新 143bce32 之后还有本文件这一次）；未合 main、未跑全量（合并与全量闸门由 p3-visual / ui-field-layout 会话做）；真界面没走查。详见正文最上面一节（69 个 0）
+> 以下为此前各会话的记录，保存时间 2026-11-10 17:40
 > 触发原因（最新，实机硬件会话，分支 claude/camera-plc-hardware-test-abe41d）: 里程碑——**三菱 CC-Link IE 板卡通信已提交 81913739**（传输 melsecBoard，经 MdFunc32 桥接 MC 3E；工作线程、共用句柄重开、M 非对齐、掉线站冷却期；工控机实测通过）。**OPT 与埃科相机插件已提交 09fdabe0**（工控机真机通过、评审已修、全量 4423 全绿）（`src/03相机/插件/奥普特`、`src/03相机/插件/埃科`、TestOptCamera / TestItekCamera、根与测试 CMakeLists、.gitignore、DEVLOG）。工控机连法与硬件清单见记忆 ipc-remote-hardware-rig（`ssh ipc`，ZeroTier）。未做：完整软件在工控机上看实时画面（工控机没装 HALCON 26.05 运行时）；16K 线扫相机（没接硬件）；两台相机的 IP 是 GVCP 强制 IP 临时改的（OPT 169.254.129.10、埃科 197.168.5.10，断电恢复）；W 地址仍按十进制填。本机没有埃科运行时，埃科插件在笔记本上只能编译、加载用例软跳过
 > 以下为此前各会话的记录，保存时间 2026-11-10 14:36
 > 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——用户测过、14:30「合 main」；main 已是 18400a47（ui-mark-chain，含 CPK P4），还缺界面页两个提交 4f807770 / 3f190a84：正把 main 合进本分支、过闸门后给第二条合并命令。续做见正文最上面一节（68 个 0）
@@ -223,6 +225,47 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 000000000000000000000000000000000000000000000000000000000000000000000. 节点设置窗口整窗退役 S1–S5（工作树 quizzical-visvesvaraya-2eb64e，分支 ui-nodesetup-retire，从 main 7141b2ba 开）——**11-12 五段全部做完并已推送本分支；未合 main、未跑全量，合并与全量闸门由 p3-visual / ui-field-layout 会话做；真界面没走查**
+
+### 1. 任务与授权
+- 用户 11-11：节点设置窗口（第二界面）整窗退役，先把只有它才有的五类功能搬进主界面再撤窗；方案五段 S1–S5 已批，段间不停。
+- **收尾口径（用户 11-11 13:48 当面确认）**：分支上只做先红后绿 + 全目标构建 0 警告 + 改动相关的用例文件 + `i18n.py check` + 纯逻辑变异 + 评审；不跑全量、不做界面接线变异、不给合 main 命令。
+- **提交授权（用户 11-11 13:50「可以直接本地提交推送」）**：只限本分支 ui-nodesetup-retire 的本地提交与推送；不碰 main、不合并。
+
+### 2. 已完成（全部已提交并推送到 origin/ui-nodesetup-retire）
+- `17390c52` S1 计算规则表进工作区（Calc 工具选中时主界面表格编辑规则）+ S2 分穴进模板页（初版）
+- `0c679da9` S2 评审修复
+- `61641c07` S3 模板页补齐（模板包存 / 装、标准形状、体检、金字塔层、多模板改名 / 启停、自动建议）
+- `18abe258` S4 判定总表「± 公差」/ 单行按图集、调机图条「看第几个」（含评审修复）
+- `c5dbe0fb` / `1b7fdea7` / `52219ea4` S3 三轮评审修复（装包进草稿并自动训练、改名迁版本库、清单进撤销、清单属主、名字框提交时机）
+- `07334bdd` S5 整窗撤除；`750aec76` S5 评审修复（**帧池块数不变**：那 1 块改记到判定步骤页；常驻试跑执行器预留 3 → 2）
+- `143bce32` 删 2 条 S4 遗留的失效译文
+- 最后一次验证（11-12，最终产物上）：全目标构建 0 警告；相关 45 个用例文件逐个跑全绿；`i18n.py check` 只剩基线 1 处漏包（GeoCalcTool.cpp:233，main 原有）。
+
+### 3. 未完成
+- [ ] 合进 main 并在合并后的 main 上跑全量两遍（另一会话做）。可能冲突的文件：`FlowEditController.h/.cpp`、`main.cpp`、`RunWindow.h/.cpp`、`TestSourceRules.cpp`、`TestToolFlowUi.cpp`、`TestAsmUi.cpp`、`TestUiDesignerUi.cpp`、`quartz_en.ts`、`DEVLOG.md`、`HANDOFF.md`、`src/tests/CMakeLists.txt`、`src/09界面/CMakeLists.txt`、`节点设置/TemplateBundle.*`、`模板制作/TemplatePage*`
+- [ ] 真界面走查（要用屏幕，先问用户）；没真启动过 quartz.exe，main.cpp 的接线只经编译链接
+- [ ] `i18n.py update` 没跑（会卷进别的会话约 30 条未译的板卡串）；本分支的串都是手工加 / 删的
+
+### 4. 要用户知道的口径与缺口
+- 输出页（勾选节点哪些字段送上位机）随窗口删了、没搬：它写的 `extra["outputs"]` 全仓无人读（方案内）；老配方里的数据原样保留。
+- S1：计算工具选中时规则表占图像位；群组里的计算工具规则在主界面没有编辑入口（原有缺口）。
+- S2：有穴位的节点评估不再压低匹配门限；示教只在图像来源 = 当前帧时允许；S2 修复未复审。
+- S3：新增模板默认停用、至少留一份、窗口首开自动猜框改成按钮（既有差异）；从没训练过的份首训时会被打开；没记条目键的老版本清单当属主不明（改名 / 腾位拒绝、删除不收）；recipes 目录分开的夹具下装包并训练没有用例；重做删除「放回失败」分支没有用例；工位改名后再撤销模板页步骤只做了推演。
+- S4：只跑一个时总表 / 步骤条 / 卡片显示上一次整组结果、没有「已旧」标记；单行按图集不弹确认；S4 修复未复审。
+- S5：编辑区在「相机来源、产线没跑、没钉过图」时没有图可看（窗口会退回参考图）；幅值曲线为空时「节点已停用」说明没有了；穴位区「改名 / 删除后不悬空」用例是直接改方案 + 刷新模拟的。
+- 离屏环境下 HALCON 窗口不出图，图上叠加只数了显示数据。
+
+### 5. 关键文件
+- 新增：`src/09界面/模板制作/CavitySession.*`、`TemplateExtras.*`、`TemplateExtrasPanel.*`；用例 `TestCalcRulesPanelUi.cpp`、`TestCavityTemplateUi.cpp`、`TestTemplateExtrasUi.cpp`、`TestInstanceViewUi.cpp`
+- 删除：`src/09界面/节点设置/` 下 NodeSetupWindow、NodeSetupBar、NodeRail、ParamSnapshots、TemplatePane、OutputPage、JudgePage、ModelPage、RegionPage、RegionRows；`TestParamSnapshots.cpp`、`TestRegionRows.cpp`
+- 保留在 `节点设置/`（主界面在用）：RulesPage、CavityPage、CavityTeach、ModelSuggest、ModelHealth、StandardShape、TemplateBundle、TemplateList、TemplateArtifacts、ModelSetup、JudgeMath、CalcRulesTable、ProfileChart / ProfileMath、NodeSetupController、ISetupView、PreviewStripSetupView
+- 各段细节看 DEVLOG.md [2026-11-11] / [2026-11-12] 的十条；记忆 nodesetup-window-retire-1111
+
+### 6. 下次会话
+- 本分支没有待续的开发。若合并后的全量闸门报红：先 `git log --oneline main..ui-nodesetup-retire` 对提交，再按红的用例文件找对应段的 DEVLOG 条目。
+- 用户实机看过后若有反馈，在本分支上接着改。
 
 ## 00000000000000000000000000000000000000000000000000000000000000000000. 11-09 CPK 统计 P1–P4 + 模型框旋转 R1（工作树 p3-visual，分支 ui-field-layout）
 
