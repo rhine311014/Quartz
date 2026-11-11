@@ -246,6 +246,7 @@
 #include <windows.h>   // 20261010 ZJH SetErrorMode：崩溃不弹 WER 对话框
 #endif
 #include "UiChildSupport.h"   // 20261026 ZJH 子进程收尾（直接终止本进程）与父进程两段等待
+#include "ThemeProbe.h"       // 20261111 ZJH 切主题后抓像素对令牌（场景 tplthemeswap / themepanels）
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -5243,6 +5244,752 @@ int scenarioTplCols() {
     if (g_nFails == 0) std::printf("PASS tplcols\n");   // 20261104 ZJH 全过
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
+
+// 20261111 ZJH 场景 tplpan（用户 11-11 实测：调机态「② 定位」模板页图放大后只看得到一部分，「这个界面不能拖动图像」）。
+// 模板就地、模型框挂着手柄（ROI 编辑态）、滚轮放大到只看得见局部之后：
+//   ① 空白处左键按住拖 = 平移（像抓着图拖）；框不动、节点参数不动、松手不发点击、始终不进「待判点击」
+//   ② 按在框里、框角手柄附近（外扩余量之内）左键拖：不平移（交给 HALCON 的手柄）
+//   ③ 右键、中键按住拖都平移，框不动
+//   ⑤ 搜索框挂手柄时同 ①②
+//   ④ 涂掩模（画笔）、重新框（拖新框）时左键归画、不平移；右键照旧平移
+// 离屏开内存窗口（手柄挂得上）；合成事件 HALCON 原生窗口收不到——「按在框上拖、框跟着动」这里验证不了
+int scenarioTplPan() {
+    HalconView::setBufferWindowForTest(true);   // 20261111 ZJH 离屏开内存窗口：手柄挂得上（大图露面之前设）
+    auto* pRig = new AsmUiRig();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261111 ZJH 台架搭成
+    if (!pRig->bOk) return g_nFails;  // 20261111 ZJH 台架没搭成：做不下去
+    pRig->selectStation(kPlain);      // 20261111 ZJH 检测工位
+    pRig->enterSetup();               // 20261111 ZJH 调机态
+    QString strWhy;                   // 20261111 ZJH 插入 / 写参数失败的原因
+    // 20261111 ZJH 图像源 → 形状匹配（训过的样子）
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    pump(200);   // 20261111 ZJH 进方案
+    expect(!strSrc.isEmpty() && !strShape.isEmpty(), "two tools inserted", strWhy);   // 20261111 ZJH 两个都插进来了
+    if (strSrc.isEmpty() || strShape.isEmpty()) return g_nFails;   // 20261111 ZJH 没插进来：做不下去
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);   // 20261111 ZJH 参考图（相对 recipes）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;   // 20261111 ZJH 绝对路径
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());   // 20261111 ZJH 建资产目录
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());   // 20261111 ZJH 写参考图（有参考图 = 训练过）
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+    const QVariantMap roiModel{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};   // 20261111 ZJH 模型框
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelRoi"), roiModel, pRig->registry, &strWhy), "modelRoi set", strWhy);
+    // 20261111 ZJH 搜索框（⑤ 用）：只在框里找，框比模型框大一圈
+    const QVariantMap roiSearch{{QStringLiteral("r1"), 40.0}, {QStringLiteral("c1"), 40.0}, {QStringLiteral("r2"), 400.0}, {QStringLiteral("c2"), 520.0}};
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("searchMode"), QStringLiteral("roi"), pRig->registry, &strWhy), "searchMode set", strWhy);
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("searchRoi"), roiSearch, pRig->registry, &strWhy), "searchRoi set", strWhy);
+    TemplatePageHooks h;   // 20261111 ZJH 钩子同 tplcols（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261111 ZJH 没有生产图
+    h.fnCurrentFrame = [](const QString&) {   // 20261111 ZJH 当前帧：灰度 80 的一张
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };                  // 20261111 ZJH 有权限
+    h.fnUser = [] { return QStringLiteral("uichild"); };   // 20261111 ZJH 操作人
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };   // 20261111 ZJH 假评估器
+    h.strRecipesDir = quartz::foundation::Paths::recipes();   // 20261111 ZJH recipes 目录（临时根下）
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261111 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261111 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);                                      // 20261111 ZJH 挂进运行画面
+    auto* pSession = new UndoSession(pRig->sol);   // 20261111 ZJH 故意不释放
+    pRig->pEditor->setUndoSession(pSession);       // 20261111 ZJH 编辑器
+    pRig->pWin->setUndoSession(pSession);          // 20261111 ZJH 运行画面
+    pCtl->setUndoSession(pSession, [] { return true; });   // 20261111 ZJH 模板页的写入也进这一个栈
+    pump(150);   // 20261111 ZJH 摆好
+    ToolFlowView* pFlow = pRig->pEditor->toolFlowView();   // 20261111 ZJH 工具流程（点它选工具，同用户）
+    expect(pFlow != nullptr, "tool flow exists");
+    if (!pFlow) return g_nFails;
+    pFlow->clickNode(strSrc);     // 20261111 ZJH 先点图像源（刚插的形状匹配本来就选着，再点它不换页）
+    pump(200);
+    pFlow->clickNode(strShape);   // 20261111 ZJH 选形状匹配：模板就地（「② 定位」那一页）
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->lastEval().bRan; }, 10000), "shape match selected: template image loaded and evaluated");
+    expect(pRig->pWin->templateEmbedded() && pPage->embedded(), "the template is in place");
+    {
+        auto* pHint = pPage->findChild<QLabel*>(QStringLiteral("tplDrawCardHint"));   // 20261111 ZJH 「画模板」卡标题旁那一句
+        expect(pHint && pHint->toolTip().contains(QStringLiteral("左键拖动平移")) && pHint->toolTip().contains(QStringLiteral("右键")),
+               "the draw card hint says how to pan on hover", pHint ? pHint->toolTip() : QString());
+    }
+    pPage->toolButton(TplTool::Box)->click();   // 20261111 ZJH 模型框工具：挂手柄
+    pump(200);
+    HalconView* pView = pPage->strip()->view();   // 20261111 ZJH 本页的大图
+    expect(pView->isVisible() && pView->roiEditing() && !pView->roiDrawing(), "the model box hangs its handles (ROI edit)",
+           QStringLiteral("visible=%1 editing=%2 drawing=%3").arg(pView->isVisible()).arg(pView->roiEditing()).arg(pView->roiDrawing()));
+    if (!pView->roiEditing()) return g_nFails;   // 20261111 ZJH 不在编辑态：场景无意义
+    QSignalSpy spyClick(pView, &HalconView::viewClicked);     // 20261111 ZJH 点空白处
+    QSignalSpy spyPixel(pView, &HalconView::pixelClicked);    // 20261111 ZJH 点图上一点
+    // 20261111 ZJH 图像点 → 控件点（逻辑像素；同视图自己的换算）
+    const auto fnAt = [pView](double dRow, double dCol) {
+        double dX = 0.0, dY = 0.0;   // 20261111 ZJH 控件坐标
+        imageToWidget(pView->partForTest(), pView->width(), pView->height(), dRow, dCol, &dX, &dY);
+        return QPointF(dX, dY);
+    };
+    // 20261111 ZJH 控件点在不在控件里（离开边 2 px）
+    const auto fnInView = [pView](const QPointF& pt) { return pt.x() >= 2.0 && pt.y() >= 2.0 && pt.x() <= pView->width() - 2.0 && pt.y() <= pView->height() - 2.0; };
+    // 20261111 ZJH 以图像点为锚滚 nNotches 格放大（先适配：每段从同一倍率起步）
+    const auto fnZoomAt = [&](double dRow, double dCol, int nNotches) {
+        pView->fitToWindow();
+        pump(50);
+        for (int i = 0; i < nNotches; ++i) {   // 20261111 ZJH 一格一格滚（锚点每格重算）
+            const QPointF pt = fnAt(dRow, dCol);
+            QWheelEvent ev(pt, pView->mapToGlobal(pt), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(pView, &ev);
+        }
+        pump(50);
+    };
+    // 20261111 ZJH 两个视野算不算没挪：比左上角，差不到半个图像像素（拖动时读数标签换字会让控件高差一两个像素、视野按中心重算一点点；
+    // 真平移 40 px 在这个倍率下是十几个图像像素）
+    const auto fnSamePart = [](const ViewRect& a, const ViewRect& b) { return std::abs(a.dRow1 - b.dRow1) < 0.5 && std::abs(a.dCol1 - b.dCol1) < 0.5; };
+    const auto fnPartText = [](const ViewRect& a) { return QStringLiteral("(%1,%2)-(%3,%4)").arg(a.dRow1).arg(a.dCol1).arg(a.dRow2).arg(a.dCol2); };
+    // 20261111 ZJH 节点里的模型框参数
+    const auto fnNodeBox = [&] { return pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("modelRoi")).toMap(); };
+    QVariantMap roiHandle0;   // 20261111 ZJH 手柄此刻框着哪里（评估可能把框挪到找到的地方：下面的点都按它取）
+    // 20261111 ZJH 形状匹配的模型框规格是旋转矩形（老四键配进来按同一个框、转角 0）：手柄读出来是 row / col / phi / len1 / len2
+    expect(pView->currentRoi(&roiHandle0) && roiHandle0.contains(QStringLiteral("len1")) && std::abs(roiHandle0.value(QStringLiteral("phi")).toDouble()) < 1e-6,
+           "the handles are readable (a rotated box at angle 0)", QStringList(roiHandle0.keys()).join(QLatin1Char(',')));
+    const QVariantMap roiNode0 = fnNodeBox();   // 20261111 ZJH 节点参数此刻
+    const double dBoxRow = roiHandle0.value(QStringLiteral("row")).toDouble(), dBoxCol = roiHandle0.value(QStringLiteral("col")).toDouble();   // 20261111 ZJH 框中心
+    const double dLen1 = roiHandle0.value(QStringLiteral("len1")).toDouble(), dLen2 = roiHandle0.value(QStringLiteral("len2")).toDouble();     // 20261111 ZJH 半长（转角 0：len1 沿列、len2 沿行）
+    const double dBoxR1 = dBoxRow - dLen2, dBoxC1 = dBoxCol - dLen1;   // 20261111 ZJH 框左上
+    const double dBoxR2 = dBoxRow + dLen2, dBoxC2 = dBoxCol + dLen1;   // 20261111 ZJH 框右下
+    std::printf("info model box handles (%g,%g)-(%g,%g)\n", dBoxR1, dBoxC1, dBoxR2, dBoxC2);
+    // ---- 放大：以模型框右下角外一点为锚，看得见框角、框里、框外空白
+    const ViewRect partFit = pView->partForTest();   // 20261111 ZJH 适配时的视野
+    fnZoomAt(dBoxR2 + 30.0, dBoxC2 + 30.0, 2);
+    const ViewRect partZoom = pView->partForTest();  // 20261111 ZJH 放大后的视野
+    std::printf("info view %dx%d fit %s zoom %s\n", pView->width(), pView->height(), qPrintable(fnPartText(partFit)), qPrintable(fnPartText(partZoom)));
+    expect(partZoom.width() < 640.0 * 0.75 && partZoom.height() < 480.0 * 0.75, "zoomed in: only part of the image is visible", fnPartText(partZoom));
+    // ---- ① 空白处左键按住拖：平移，方向像抓着图拖（往右下拖 → 视野往左上挪）
+    {
+        const QPointF ptEmpty = fnAt(dBoxR2 + 80.0, dBoxC2 + 100.0);   // 20261111 ZJH 模型框右下角外 80 行 / 100 列：空白
+        expect(fnInView(ptEmpty), "the empty spot is on screen", QStringLiteral("%1,%2").arg(ptEmpty.x()).arg(ptEmpty.y()));
+        const ViewRect part0 = pView->partForTest();   // 20261111 ZJH 拖之前
+        const QPointF ptTo = ptEmpty + QPointF(40.0, 30.0);   // 20261111 ZJH 往右下拖 40 / 30 px
+        viewMouse(pView, QEvent::MouseButtonPress, ptEmpty, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 3; ++i) viewMouse(pView, QEvent::MouseMove, ptEmpty + (ptTo - ptEmpty) * (i / 3.0), Qt::NoButton, Qt::LeftButton);
+        const bool bArmed = pView->dragArmed();   // 20261111 ZJH 拖着的时候：不该进「待判点击」
+        viewMouse(pView, QEvent::MouseButtonRelease, ptTo, Qt::LeftButton, Qt::NoButton);
+        pump(150);   // 20261111 ZJH 松手后的停住读一拍也走完
+        const ViewRect part1 = pView->partForTest();   // 20261111 ZJH 拖之后
+        const double dPerPx = part0.width() / pView->width();   // 20261111 ZJH 每个逻辑像素多少图像像素
+        const bool bDir = part1.dCol1 < part0.dCol1 - 1.0 && part1.dRow1 < part0.dRow1 - 1.0;   // 20261111 ZJH 视野往左上挪
+        // 20261111 ZJH 挪的量约等于拖的量：每一小步按整屏幕像素吸格（panStep → snapRect）、合成事件坐标取整，会少几个屏幕像素——放宽到六成到一倍二
+        const double dMovedC = part0.dCol1 - part1.dCol1, dMovedR = part0.dRow1 - part1.dRow1;   // 20261111 ZJH 实际挪的列、行
+        const bool bAmount = dMovedC >= 0.6 * 40.0 * dPerPx && dMovedC <= 1.2 * 40.0 * dPerPx && dMovedR >= 0.6 * 30.0 * dPerPx && dMovedR <= 1.2 * 30.0 * dPerPx;
+        expect(bDir && bAmount, "1: a left drag on empty space pans like grabbing the image", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(part1));
+        QVariantMap roiHandle1;   // 20261111 ZJH 拖之后手柄框着哪里
+        expect(pView->currentRoi(&roiHandle1) && roiHandle1 == roiHandle0, "1: the box handles did not move");
+        expect(fnNodeBox() == roiNode0, "1: the model box parameter did not change");
+        expect(spyClick.count() == 0 && spyPixel.count() == 0, "1: releasing after the pan sends no click", QStringLiteral("%1/%2").arg(spyClick.count()).arg(spyPixel.count()));
+        expect(!bArmed && !pView->dragArmed(), "1: the edit pan never arms the click judgement");
+        expect(pView->roiEditing(), "1: the handles stay on after the pan");
+    }
+    // ---- ①b 评审 M1：模型框正下方 / 正上方、余量之外不远处的空白（转角 0 的 rect2 框 300×200：老口径用半对角线 180 当半径画方形，
+    // 上下各约 80 个图像像素的空白被当成「里面」，放大后可见区往往就在这一带，按住拖不动）。框 = 宽 300、高 200：len1 = 150、len2 = 100
+    for (int nSide = 0; nSide < 2; ++nSide) {   // 20261111 ZJH 0 = 正下方、1 = 正上方
+        const bool bBelow = nSide == 0;   // 20261111 ZJH 这一轮看哪边
+        const double dAnchorRow = bBelow ? dBoxR2 + 25.0 : dBoxR1 - 25.0;   // 20261111 ZJH 放大锚点：框边外 25（它在屏幕上不动）
+        fnZoomAt(dAnchorRow, dBoxCol, 2);   // 20261111 ZJH 每轮从适配起步，锚在框边外正中
+        const QPointF ptGap = fnAt(bBelow ? dBoxR2 + 45.0 : dBoxR1 - 45.0, dBoxCol);   // 20261111 ZJH 框边外 45 行、列在框正中：空白（离边 45 个图像像素，远大于手柄余量）
+        const QByteArray baName = QByteArray(bBelow ? "1b-below" : "1b-above");   // 20261111 ZJH 断言名前缀
+        expect(fnInView(ptGap), (baName + ": the gap spot is on screen").constData(), QStringLiteral("%1,%2").arg(ptGap.x()).arg(ptGap.y()));
+        const ViewRect part0 = pView->partForTest();   // 20261111 ZJH 拖之前
+        const QPointF ptTo = ptGap + QPointF(30.0, 20.0);   // 20261111 ZJH 往右下拖 30 / 20 px
+        viewMouse(pView, QEvent::MouseButtonPress, ptGap, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 3; ++i) viewMouse(pView, QEvent::MouseMove, ptGap + (ptTo - ptGap) * (i / 3.0), Qt::NoButton, Qt::LeftButton);
+        viewMouse(pView, QEvent::MouseButtonRelease, ptTo, Qt::LeftButton, Qt::NoButton);
+        pump(150);   // 20261111 ZJH 松手后的停住读一拍也走完
+        const ViewRect part1 = pView->partForTest();   // 20261111 ZJH 拖之后
+        expect(part1.dCol1 < part0.dCol1 - 1.0 && part1.dRow1 < part0.dRow1 - 1.0, (baName + ": a left drag in the gap right above / below the box pans").constData(),
+               fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(part1));
+        QVariantMap roiHandleB;   // 20261111 ZJH 拖之后手柄框着哪里
+        expect(pView->currentRoi(&roiHandleB) && roiHandleB == roiHandle0 && fnNodeBox() == roiNode0, (baName + ": the box did not move").constData());
+        expect(spyClick.count() == 0 && spyPixel.count() == 0 && !pView->dragArmed(), (baName + ": no click, no click judgement").constData());
+    }
+    fnZoomAt(dBoxR2 + 30.0, dBoxC2 + 30.0, 2);   // 20261111 ZJH 视野回到 ① 之前的放大（后面 ② 起的点都按框右下角一带取）
+    // ---- ② 按在框里、框角手柄附近（外扩余量之内）左键拖：不平移（交给 HALCON）
+    {
+        const ViewRect part0 = pView->partForTest();   // 20261111 ZJH 拖之前
+        const QPointF ptIn = fnAt(dBoxR2 - 50.0, dBoxC2 - 50.0);   // 20261111 ZJH 框里（右下角往里 50）
+        const QPointF ptCorner = fnAt(dBoxR2, dBoxC2) + QPointF(8.0, 8.0);   // 20261111 ZJH 右下角手柄外 8 px（余量之内）
+        const QPointF ptEdge = fnAt(dBoxR2 - 30.0, dBoxC2) + QPointF(10.0, 0.0);    // 20261111 ZJH 右边手柄外 10 px（余量之内）
+        expect(fnInView(ptIn) && fnInView(ptCorner) && fnInView(ptEdge), "2: the in-box and near-handle spots are on screen");
+        viewDrag(pView, ptIn, ptIn + QPointF(40.0, 30.0));
+        const ViewRect partA = pView->partForTest();   // 20261111 ZJH 框里拖之后
+        viewDrag(pView, ptCorner, ptCorner + QPointF(40.0, 30.0));
+        const ViewRect partB = pView->partForTest();   // 20261111 ZJH 角手柄附近拖之后
+        viewDrag(pView, ptEdge, ptEdge + QPointF(40.0, 30.0));
+        pump(150);
+        const ViewRect partC = pView->partForTest();   // 20261111 ZJH 边手柄附近拖之后
+        expect(fnSamePart(part0, partA), "2: a left drag inside the box does not pan", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(partA));
+        expect(fnSamePart(part0, partB), "2: a left drag next to the corner handle does not pan", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(partB));
+        expect(fnSamePart(part0, partC), "2: a left drag next to the edge handle does not pan", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(partC));
+        expect(spyClick.count() == 0 && spyPixel.count() == 0, "2: no click while the handles are on", QStringLiteral("%1/%2").arg(spyClick.count()).arg(spyPixel.count()));
+    }
+    // ---- ③ 右键、中键按住拖：都平移（按在框上也是），框不动
+    {
+        const ViewRect part0 = pView->partForTest();   // 20261111 ZJH 拖之前
+        const QPointF ptIn = fnAt(dBoxR2 - 50.0, dBoxC2 - 50.0);   // 20261111 ZJH 框里（右键不归手柄）
+        viewDrag(pView, ptIn, ptIn + QPointF(-40.0, -30.0), Qt::RightButton);   // 20261111 ZJH 往左上拖 → 视野往右下挪
+        pump(100);
+        const ViewRect part1 = pView->partForTest();   // 20261111 ZJH 右键拖之后
+        expect(part1.dCol1 > part0.dCol1 + 1.0 && part1.dRow1 > part0.dRow1 + 1.0, "3: a right drag pans", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(part1));
+        const QPointF ptMid = fnAt(dBoxR2 - 50.0, dBoxC2 - 50.0);   // 20261111 ZJH 平移后重取
+        viewDrag(pView, ptMid, ptMid + QPointF(40.0, 30.0), Qt::MiddleButton);   // 20261111 ZJH 往右下拖 → 视野往左上挪
+        pump(100);
+        const ViewRect part2 = pView->partForTest();   // 20261111 ZJH 中键拖之后
+        expect(part2.dCol1 < part1.dCol1 - 1.0 && part2.dRow1 < part1.dRow1 - 1.0, "3: a middle drag pans", fnPartText(part1) + QStringLiteral(" -> ") + fnPartText(part2));
+        QVariantMap roiHandle1;   // 20261111 ZJH 拖之后手柄框着哪里
+        expect(pView->currentRoi(&roiHandle1) && roiHandle1 == roiHandle0 && fnNodeBox() == roiNode0, "3: the box did not move");
+        expect(spyClick.count() == 0 && spyPixel.count() == 0, "3: right / middle drags send no click");
+    }
+    // ---- ⑤ 搜索框挂手柄：框外空白处左键拖平移；框里、框角附近不平移
+    {
+        QPushButton* pBtnSearch = pPage->toolButton(TplTool::Search);   // 20261111 ZJH 「搜索框」工具
+        expect(pBtnSearch && pBtnSearch->isVisible() && pBtnSearch->isEnabled(), "5: the search box tool is shown");
+        if (pBtnSearch) pBtnSearch->click();
+        pump(200);
+        QVariantMap roiS;   // 20261111 ZJH 手柄此刻框着哪里
+        expect(pCtl->tool() == TplTool::Search && pView->roiEditing() && pView->currentRoi(&roiS) && roiS.value(QStringLiteral("c2")).toDouble() == 520.0,
+               "5: the search box hangs its handles", QStringLiteral("tool=%1 editing=%2 c2=%3").arg(static_cast<int>(pCtl->tool())).arg(pView->roiEditing()).arg(roiS.value(QStringLiteral("c2")).toDouble()));
+        const QVariantMap roiSearchNode0 = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("searchRoi")).toMap();   // 20261111 ZJH 节点参数此刻
+        fnZoomAt(430.0, 560.0, 2);   // 20261111 ZJH 放大到搜索框右下角一带（框很大，框外空白只在边上）
+        const QPointF ptEmpty = fnAt(450.0, 590.0);    // 20261111 ZJH 搜索框右下角外 50 行 / 70 列
+        const QPointF ptIn = fnAt(380.0, 500.0);       // 20261111 ZJH 搜索框里
+        const QPointF ptCorner = fnAt(400.0, 520.0) + QPointF(8.0, 8.0);   // 20261111 ZJH 右下角手柄外 8 px
+        expect(fnInView(ptEmpty) && fnInView(ptIn) && fnInView(ptCorner), "5: the spots are on screen");
+        const ViewRect part0 = pView->partForTest();   // 20261111 ZJH 拖之前
+        viewDrag(pView, ptIn, ptIn + QPointF(40.0, 30.0));
+        viewDrag(pView, ptCorner, ptCorner + QPointF(40.0, 30.0));
+        pump(100);
+        const ViewRect partA = pView->partForTest();   // 20261111 ZJH 框里 / 角附近拖之后
+        expect(fnSamePart(part0, partA), "5: left drags inside the search box or next to its corner do not pan", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(partA));
+        viewDrag(pView, ptEmpty, ptEmpty + QPointF(40.0, 30.0));
+        pump(150);
+        const ViewRect partB = pView->partForTest();   // 20261111 ZJH 框外空白拖之后
+        expect(partB.dCol1 < part0.dCol1 - 1.0 && partB.dRow1 < part0.dRow1 - 1.0, "5: a left drag outside the search box pans", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(partB));
+        QVariantMap roiS1;   // 20261111 ZJH 拖之后
+        expect(pView->currentRoi(&roiS1) && roiS1 == roiS
+                   && pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("searchRoi")).toMap() == roiSearchNode0,
+               "5: the search box and its parameter did not move");
+        expect(spyClick.count() == 0 && spyPixel.count() == 0 && !pView->dragArmed(), "5: no click, no click judgement");
+    }
+    // ---- ⑥ 评审 S4：编辑态空白处平移按下后手柄被外部收掉（endRoiEdit，如换工具 / 换条目）：之后再动 / 松手不平移、不发点击；
+    // 此后在非编辑态的一次普通左键按下 - 松手照常判成点击（不残留平移标记）
+    {
+        fnZoomAt(430.0, 560.0, 2);   // 20261111 ZJH 放大到搜索框右下角一带（同 ⑤）
+        const QPointF ptEmpty = fnAt(450.0, 590.0);   // 20261111 ZJH 搜索框右下角外 50 行 / 70 列：空白
+        expect(fnInView(ptEmpty) && pView->roiEditing(), "6: the empty spot is on screen and the search box handles are on");
+        const ViewRect part0 = pView->partForTest();   // 20261111 ZJH 按下之前
+        const int nClick0 = static_cast<int>(spyClick.count());   // 20261111 ZJH 此刻已发的点击数（⑤ 之前都是 0，这里按增量算）
+        viewMouse(pView, QEvent::MouseButtonPress, ptEmpty, Qt::LeftButton, Qt::LeftButton);                      // 20261111 ZJH 空白处按下：编辑态平移开始
+        viewMouse(pView, QEvent::MouseMove, ptEmpty + QPointF(10.0, 8.0), Qt::NoButton, Qt::LeftButton);         // 20261111 ZJH 先挪一点：确认平移真在进行
+        const ViewRect partMid = pView->partForTest();   // 20261111 ZJH 挪了一点之后
+        expect(partMid.dCol1 < part0.dCol1 - 0.5 && partMid.dRow1 < part0.dRow1 - 0.5, "6: the edit pan is running before the handles go", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(partMid));
+        pView->endRoiEdit(false);   // 20261111 ZJH 外部收手柄（按钮仍按着）
+        pump(50);
+        const ViewRect partAfterEnd = pView->partForTest();   // 20261111 ZJH 收手柄之后
+        viewMouse(pView, QEvent::MouseMove, ptEmpty + QPointF(40.0, 30.0), Qt::NoButton, Qt::LeftButton);        // 20261111 ZJH 按钮仍按着、再往右下拖
+        viewMouse(pView, QEvent::MouseMove, ptEmpty + QPointF(60.0, 40.0), Qt::NoButton, Qt::LeftButton);
+        viewMouse(pView, QEvent::MouseButtonRelease, ptEmpty + QPointF(60.0, 40.0), Qt::LeftButton, Qt::NoButton);   // 20261111 ZJH 松手
+        pump(100);
+        const ViewRect partEnd = pView->partForTest();   // 20261111 ZJH 松手之后
+        expect(fnSamePart(partAfterEnd, partEnd), "6: after the handles are gone the old edit pan does not go on", fnPartText(partAfterEnd) + QStringLiteral(" -> ") + fnPartText(partEnd));
+        expect(static_cast<int>(spyClick.count()) == nClick0 && spyPixel.count() == 0 && !pView->dragArmed(), "6: that release sends no click and arms no click judgement",
+               QStringLiteral("click=%1 pixel=%2 armed=%3").arg(spyClick.count() - nClick0).arg(spyPixel.count()).arg(pView->dragArmed()));
+        if (!pView->roiEditing()) {   // 20261111 ZJH 宿主没把手柄又挂上：普通非编辑态，一次按下 - 松手 = 点击
+            viewMouse(pView, QEvent::MouseButtonPress, ptEmpty, Qt::LeftButton, Qt::LeftButton);
+            const bool bArmedDown = pView->dragArmed();   // 20261111 ZJH 按下时进待判点击（普通态的行为）
+            viewMouse(pView, QEvent::MouseButtonRelease, ptEmpty, Qt::LeftButton, Qt::NoButton);
+            pump(100);
+            expect(bArmedDown && !pView->dragArmed() && static_cast<int>(spyClick.count()) == nClick0 + 1, "6: a plain left press / release afterwards is a normal click again",
+                   QStringLiteral("armedDown=%1 armedNow=%2 click=%3").arg(bArmedDown).arg(pView->dragArmed()).arg(spyClick.count() - nClick0));
+        }
+    }
+    // ---- ④ 画的工具态：左键归画、不平移；右键照旧平移
+    {
+        pCtl->setLiveRetrain(false);   // 20261111 ZJH 只核平移（常数灰图训不出模型，别让重训改写状态）
+        pPage->toolButton(TplTool::Mask)->click();   // 20261111 ZJH 涂掩模：画笔装着
+        pump(200);
+        expect(pPage->regionSessionActive() && pPage->maskMode() == TemplatePage::MaskMode::Brush && pView->roiEditing(), "4: the mask brush is armed");
+        fnZoomAt(dBoxR2 + 30.0, dBoxC2 + 30.0, 2);
+        const QPointF ptEmpty = fnAt(dBoxR2 + 80.0, dBoxC2 + 100.0);   // 20261111 ZJH 同 ① 的空白处
+        const ViewRect part0 = pView->partForTest();  // 20261111 ZJH 拖之前
+        viewDrag(pView, ptEmpty, ptEmpty + QPointF(40.0, 30.0));
+        pump(200);
+        const ViewRect partA = pView->partForTest();  // 20261111 ZJH 画笔拖之后
+        expect(fnSamePart(part0, partA), "4: a left drag with the brush paints, it does not pan", fnPartText(part0) + QStringLiteral(" -> ") + fnPartText(partA));
+        viewDrag(pView, ptEmpty, ptEmpty + QPointF(40.0, 30.0), Qt::RightButton);
+        pump(100);
+        const ViewRect partB = pView->partForTest();  // 20261111 ZJH 右键拖之后
+        expect(partB.dCol1 < partA.dCol1 - 1.0 && partB.dRow1 < partA.dRow1 - 1.0, "4: a right drag pans while painting", fnPartText(partA) + QStringLiteral(" -> ") + fnPartText(partB));
+        // 20261111 ZJH 重新框：拖出一个新的模型框（左键归拖框）
+        pPage->toolButton(TplTool::Box)->click();
+        pump(200);
+        pPage->redrawButton()->click();
+        pump(100);
+        expect(pView->roiDrawing(), "4: redraw drags a new box");
+        const QPointF ptFree = fnAt(dBoxR2 + 80.0, dBoxC2 + 100.0);   // 20261111 ZJH 平移后重取
+        const ViewRect partC = pView->partForTest();  // 20261111 ZJH 拖之前
+        viewDrag(pView, ptFree, ptFree + QPointF(40.0, 30.0));
+        pump(200);
+        const ViewRect partD = pView->partForTest();  // 20261111 ZJH 拖框之后
+        expect(fnSamePart(partC, partD), "4: a left drag while redrawing draws the box, it does not pan", fnPartText(partC) + QStringLiteral(" -> ") + fnPartText(partD));
+    }
+    HalconView::setBufferWindowForTest(false);   // 20261111 ZJH 还回去
+    if (g_nFails == 0) std::printf("PASS tplpan\n");   // 20261111 ZJH 全过
+    return g_nFails;   // 20261111 ZJH 失败数（0 = 全过）
+}
+
+// 20261111 ZJH 场景 tplthemeswap / tplthemeswapl（用户 11-11 实机报：模板就地、模板区交到整页右栏时切主题有残留——
+// 暗 → 亮后上半「参数 · 轮廓匹配」仍是深色底、字看不见；暗色下最下面参数面板一段是亮底）。
+// 起始主题 eStart（像 main.cpp 那样建窗口之前就 apply），走到「调机态 + 选中形状匹配 + 模板就地 + 模板区交到整页右栏」，
+// 然后来回切三次主题；每次切完整窗抓图：模板区（交出去的容器、名字标签）、参数面板（整块、名字标签）的底是不是当前主题的面、字看不看得清。
+// 再去整页做（模板区收回本页自己的滚动区）切一次、回工作台（又交出去）切一次——两种排法都要跟
+int scenarioTplThemeSwap(ThemeKind eStart, const char* szPass) {   // 20261111 ZJH 起始主题、全过时打印的 PASS 名
+    Theme::instance().apply(eStart);   // 20261111 ZJH 同组合根：建窗口之前就套好主题（设置作用域已在子进程入口换到临时处）
+    pump(50);                          // 20261111 ZJH 样式表、调色板落定
+    auto* pRig = new AsmUiRig();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261111 ZJH 台架搭成
+    if (!pRig->bOk) return g_nFails;  // 20261111 ZJH 台架没搭成：做不下去
+    pRig->selectStation(kPlain);      // 20261111 ZJH 检测工位
+    pRig->enterSetup();               // 20261111 ZJH 调机态
+    QString strWhy;                   // 20261111 ZJH 插入 / 写参数失败的原因
+    // 20261111 ZJH 图像源 → 形状匹配（训过的样子，同 tplcols）
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261111 ZJH 插图像源
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);   // 20261111 ZJH 接形状匹配
+    pump(300);   // 20261111 ZJH 进方案
+    expect(!strSrc.isEmpty() && !strShape.isEmpty(), "two tools inserted", strWhy);   // 20261111 ZJH 都插进来了
+    if (strSrc.isEmpty() || strShape.isEmpty()) return g_nFails;   // 20261111 ZJH 没插进来：做不下去
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);   // 20261111 ZJH 参考图（相对 recipes）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;   // 20261111 ZJH 绝对路径
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());   // 20261111 ZJH 建资产目录
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());   // 20261111 ZJH 写参考图（有参考图 = 训练过）
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);   // 20261111 ZJH 写参考图参数
+    const QVariantMap roi{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};   // 20261111 ZJH 模型框
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "modelRoi set", strWhy);   // 20261111 ZJH 写模型框
+    TemplatePageHooks h;   // 20261111 ZJH 钩子同 tplcols（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261111 ZJH 没有生产图
+    // 20261111 ZJH 当前帧：灰度 80 的一张
+    h.fnCurrentFrame = [](const QString&) {   // 20261111 ZJH 当前帧钩子
+        auto p = std::make_shared<quartz::abi::Frame>();   // 20261111 ZJH 一帧
+        p->hoImage = tplGrayImage(80);                      // 20261111 ZJH 灰度 80
+        return p;                                           // 20261111 ZJH 交回
+    };
+    h.fnPermitEdit = [] { return true; };                  // 20261111 ZJH 有权限
+    h.fnUser = [] { return QStringLiteral("uichild"); };   // 20261111 ZJH 操作人
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };   // 20261111 ZJH 假评估器
+    h.strRecipesDir = quartz::foundation::Paths::recipes();   // 20261111 ZJH recipes 目录（临时根下）
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261111 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261111 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);                                      // 20261111 ZJH 挂进运行画面
+    auto* pSession = new UndoSession(pRig->sol);   // 20261111 ZJH 故意不释放（同 tplcols：活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);       // 20261111 ZJH 编辑器
+    pRig->pWin->setUndoSession(pSession);          // 20261111 ZJH 运行画面
+    pCtl->setUndoSession(pSession, [] { return true; });   // 20261111 ZJH 模板页的写入也进这一个栈
+    pump(150);   // 20261111 ZJH 摆好
+    SetupSideColumn* pCol = pRig->pWin->setupSideColumn();   // 20261111 ZJH 整页右栏
+    ToolFlowView* pFlow = pRig->pEditor->toolFlowView();     // 20261111 ZJH 工具流程（点它选工具，同用户）
+    expect(pCol && pFlow && pPage->sidePanel(), "side column, tool flow and the template side exist");   // 20261111 ZJH 三样都在
+    if (!pCol || !pFlow || !pPage->sidePanel()) return g_nFails;   // 20261111 ZJH 缺一样做不下去
+    pFlow->clickNode(strSrc);     // 20261111 ZJH 先点图像源（插入后选中的就是形状匹配，直接点它不算换选中）
+    pump(200);   // 20261111 ZJH 推事件循环、落定
+    pFlow->clickNode(strShape);   // 20261111 ZJH 选形状匹配：模板就地、模板区交到整页右栏
+    expect(pumpUntil([&] { return pCtl->lastEval().bRan && pPage->liveEditor(QStringLiteral("minScore")) != nullptr; }, 10000),   // 20261111 ZJH 等评估跑完、右栏建好
+           "shape match selected: evaluated, side built");   // 20261111 ZJH 断言名
+    pump(300);   // 20261111 ZJH 右栏下一拍重建、摆好
+    QWidget* pSide = pPage->sidePanel();   // 20261111 ZJH 模板区（交出去的容器）
+    expect(pPage->sideHandedOut() && pCol->templatePanel() == pSide && pSide->isVisible(), "the template side is handed to the side column");   // 20261111 ZJH 已交到整页右栏
+    QWidget* pWin = pRig->pWin.get();   // 20261111 ZJH 顶层窗口（整窗抓图）
+    // 20261111 ZJH 探一次：模板区容器 / 名字标签、参数面板整块 / 名字标签的底与字对当前主题；不过时打出祖先链诊断。
+    // 名字标签先滚进视口再抓（右栏上块高度有上限，下面几行可能滚在外面）
+    auto fnProbe = [&](const QString& strStage, bool bHandedOut) {   // 20261111 ZJH 探测一次（阶段名、此刻交没交出去）
+        pump(300);   // 20261111 ZJH 切完主题、换完行：落定
+        const quartz::ui::ThemeTokens& t = Theme::instance().tokens();   // 20261111 ZJH 当前令牌
+        const QByteArray baStage = strStage.toUtf8();                    // 20261111 ZJH 阶段名（拼断言名用）
+        QWidget* pTplName = pSide->findChild<QLabel*>(QStringLiteral("tplName:minScore"));   // 20261111 ZJH 模板区「最低分数」名字
+        quartz::test::scrollIntoView(pTplName);   // 20261111 ZJH 滚进视口
+        pump(50);   // 20261111 ZJH 推事件循环、落定
+        const QImage img = quartz::test::grabWindowImage(pWin);   // 20261111 ZJH 整窗抓一次
+        // 20261111 ZJH ① 模板区容器（露出来的那一块）：底是当前主题的面
+        const auto rHost = quartz::test::probeSurface(img, pWin, pSide, t);   // 20261111 ZJH 模板区容器
+        expect(rHost.bOk, (baStage + " template side surface follows the theme").constData(), rHost.strDetail);   // 20261111 ZJH 断言①
+        // 20261111 ZJH ② 模板区名字：底对、字看得清
+        const auto rTplName = quartz::test::probeText(img, pWin, pTplName, t);   // 20261111 ZJH 模板区名字
+        expect(pTplName && rTplName.bOk, (baStage + " template side name label is readable").constData(), rTplName.strDetail);   // 20261111 ZJH 断言②
+        if (!rHost.bOk || !rTplName.bOk) std::printf("info chain (template name -> window):\n%s", qPrintable(quartz::test::describeThemeChain(pTplName ? pTplName : pSide, pWin)));   // 20261111 ZJH 不过时打祖先链诊断
+        if (!bHandedOut) return;   // 20261111 ZJH 没交出去（整页做）：参数面板不露，只看模板区
+        SideParamPanel* pPanel = pCol->paramPanel();   // 20261111 ZJH 参数面板
+        QWidget* pPanelName = pPanel ? pPanel->findChild<QLabel*>(QStringLiteral("sideName:countMin")) : nullptr;   // 20261111 ZJH 「个数下限」名字
+        quartz::test::scrollIntoView(pPanelName);   // 20261111 ZJH 滚进视口
+        pump(50);   // 20261111 ZJH 推事件循环、落定
+        const QImage img2 = quartz::test::grabWindowImage(pWin);   // 20261111 ZJH 滚过之后再抓
+        // 20261111 ZJH ③ 参数面板（露出来的那一块）：底是当前主题的面
+        const auto rPanel = quartz::test::probeSurface(img2, pWin, pPanel, t);   // 20261111 ZJH 参数面板
+        expect(pPanel && rPanel.bOk, (baStage + " param panel surface follows the theme").constData(), rPanel.strDetail);   // 20261111 ZJH 断言③
+        // 20261111 ZJH ④ 参数面板名字：底对、字看得清
+        const auto rPanelName = quartz::test::probeText(img2, pWin, pPanelName, t);   // 20261111 ZJH 参数面板名字
+        expect(pPanelName && rPanelName.bOk, (baStage + " param panel name label is readable").constData(), rPanelName.strDetail);   // 20261111 ZJH 断言④
+        if (!rPanel.bOk || !rPanelName.bOk) std::printf("info chain (panel name -> window):\n%s", qPrintable(quartz::test::describeThemeChain(pPanelName ? pPanelName : pPanel, pWin)));   // 20261111 ZJH 不过时打祖先链诊断
+    };
+    const ThemeKind eOther = eStart == ThemeKind::Dark ? ThemeKind::Light : ThemeKind::Dark;   // 20261111 ZJH 另一套
+    fnProbe(QStringLiteral("start"), true);           // 20261111 ZJH 起始主题
+    Theme::instance().apply(eOther);                   // 20261111 ZJH 切到另一套
+    fnProbe(QStringLiteral("swap1"), true);   // 20261111 ZJH 探测
+    Theme::instance().apply(eStart);                   // 20261111 ZJH 切回来
+    fnProbe(QStringLiteral("swap2"), true);   // 20261111 ZJH 探测
+    Theme::instance().apply(eOther);                   // 20261111 ZJH 再切一次
+    fnProbe(QStringLiteral("swap3"), true);   // 20261111 ZJH 探测
+    // 20261111 ZJH 整页做：模板区收回本页自己的滚动区（独立排法），切一次主题照样要跟
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));    // 20261111 ZJH 子页那一段（藏着，程序化点）
+    QPushButton* pBtnWork = topButton(pRig->pWin.get(), QStringLiteral("工作台"));     // 20261111 ZJH 工作台那一段
+    expect(pBtnTpl && pBtnWork, "top bar segments found");   // 20261111 ZJH 两段按钮都在
+    if (!pBtnTpl || !pBtnWork) return g_nFails;   // 20261111 ZJH 没有就做不下去
+    pBtnTpl->click();   // 20261111 ZJH 整页
+    pump(300);   // 20261111 ZJH 推事件循环、落定
+    expect(!pPage->sideHandedOut() && pPage->isAncestorOf(pSide) && pSide->isVisible(), "full page: the template side is home");   // 20261111 ZJH 整页：模板区回本页
+    fnProbe(QStringLiteral("fullpage"), false);        // 20261111 ZJH 收回后、还没切
+    Theme::instance().apply(eStart);                   // 20261111 ZJH 在本页时切
+    fnProbe(QStringLiteral("fullpage-swap"), false);   // 20261111 ZJH 探测
+    pBtnWork->click();   // 20261111 ZJH 回工作台：又交出去
+    pump(300);   // 20261111 ZJH 推事件循环、落定
+    expect(pPage->sideHandedOut() && pCol->templatePanel() == pSide, "back on the workbench: handed out again");   // 20261111 ZJH 回工作台：又交出去
+    fnProbe(QStringLiteral("back"), true);             // 20261111 ZJH 交出去后、还没切
+    Theme::instance().apply(eOther);                   // 20261111 ZJH 交出去后再切
+    fnProbe(QStringLiteral("back-swap"), true);   // 20261111 ZJH 探测
+    Theme::instance().apply(ThemeKind::Dark);          // 20261111 ZJH 收尾还原成深色（设置在临时处，只为口径一致）
+    if (g_nFails == 0) std::printf("PASS %s\n", szPass);   // 20261111 ZJH 全过
+    return g_nFails;   // 20261111 ZJH 失败数（0 = 全过）
+}
+
+// 20261111 ZJH 场景 themepanels：运行画面主要面板切主题都跟——生产态的顶栏、工位格、装配看板；调机态检测工位的顶栏、整页右栏、工具流程、
+// 工具工作区（卡片）；调机态装配工位的阶段板。每一处都「深 → 浅 → 深」切两次，每次整窗抓图、逐控件扫残留（主色是另一套主题的面）
+// 与字看不看得清（quartz::test::scanStale）。图像视图 / 波形图这类画内容的区域不扫。模板页另见场景 tplthemeswap
+int scenarioThemePanels() {   // 20261111 ZJH 返回失败数
+    Theme::instance().apply(ThemeKind::Dark);   // 20261111 ZJH 同组合根：建窗口之前就套好主题
+    pump(50);                                   // 20261111 ZJH 落定
+    auto* pRig = new AsmUiRig();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261111 ZJH 台架搭成
+    if (!pRig->bOk) return g_nFails;  // 20261111 ZJH 没搭成：做不下去
+    QWidget* pWin = pRig->pWin.get();   // 20261111 ZJH 顶层窗口
+    // 20261111 ZJH 画内容的区域（图像视图、图像格视口、波形图、画布本体）连同子孙不扫：它们画的是图，不是主题的面
+    auto fnSkip = [](QWidget* w) {   // 20261111 ZJH 不扫的控件
+        const QByteArray baClass(w->metaObject()->className());   // 20261111 ZJH 类名
+        return baClass.contains("HalconView") || baClass.contains("ImageViewPort") || baClass.contains("CaliperWaveChart") || baClass.contains("QGraphicsView");   // 20261111 ZJH 图像视图 / 图像格 / 波形图 / 图形视图
+    };
+    // 20261111 ZJH 扫一组面板（每个都要露着）：每块一条断言
+    auto fnScan = [&](const QString& strStage, const QList<QPair<const char*, QWidget*>>& lstPanels) {   // 20261111 ZJH 扫一组面板
+        pump(300);   // 20261111 ZJH 切完主题、各处重画：落定
+        const quartz::ui::ThemeTokens& tCur = Theme::instance().tokens();   // 20261111 ZJH 当前令牌
+        const quartz::ui::ThemeTokens tOther = tCur.kind == ThemeKind::Dark ? lightTokens() : darkTokens();   // 20261111 ZJH 另一套
+        const QImage img = quartz::test::grabWindowImage(pWin);   // 20261111 ZJH 整窗抓一次
+        // 20261111 ZJH 逐块扫
+        for (const auto& pr : lstPanels) {   // 20261111 ZJH 每块面板
+            const QByteArray baWhat = (strStage + QLatin1Char(' ') + QString::fromLatin1(pr.first) + QStringLiteral(" follows the theme")).toUtf8();   // 20261111 ZJH 断言名
+            const auto r = pr.second ? quartz::test::scanStale(img, pWin, pr.second, tCur, tOther, fnSkip) : quartz::test::ThemeProbeResult{false, QStringLiteral("missing")};   // 20261111 ZJH 扫这一块（没有 = 不过）
+            expect(r.bOk, baWhat.constData(), r.strDetail);   // 20261111 ZJH 一块一条
+            if (r.bOk) std::printf("info %s: %s\n", baWhat.constData(), qPrintable(r.strDetail));   // 20261111 ZJH 过了也打扫了几个（防「什么都没扫」的假绿）
+        }
+    };
+    // 20261111 ZJH 深 → 浅 → 深各扫一次
+    auto fnSwapScan = [&](const QString& strStage, const std::function<QList<QPair<const char*, QWidget*>>()>& fnPanels) {   // 20261111 ZJH 深浅深各扫一次
+        fnScan(strStage + QStringLiteral("/dark"), fnPanels());   // 20261111 ZJH 扫
+        Theme::instance().apply(ThemeKind::Light);   // 20261111 ZJH 切浅
+        fnScan(strStage + QStringLiteral("/light"), fnPanels());   // 20261111 ZJH 扫
+        Theme::instance().apply(ThemeKind::Dark);    // 20261111 ZJH 切回深
+        fnScan(strStage + QStringLiteral("/dark2"), fnPanels());   // 20261111 ZJH 扫
+    };
+    // 20261111 ZJH ① 生产态：顶栏、露着的工位格
+    pRig->selectStation(kPlain);   // 20261111 ZJH 检测工位
+    fnSwapScan(QStringLiteral("run"), [&] {   // 20261111 ZJH 这一态来回切
+        QList<QPair<const char*, QWidget*>> lst;   // 20261111 ZJH 这一态要扫的面板
+        lst << qMakePair("top bar", static_cast<QWidget*>(pWin->findChild<TopBar*>()));   // 20261111 ZJH 顶栏
+        int nTiles = 0;   // 20261111 ZJH 露着的工位格数
+        // 20261111 ZJH 每个露着的工位格
+        for (StationTile* p : pWin->findChildren<StationTile*>()) {   // 20261111 ZJH 每个工位格
+            if (p->isVisible()) { lst << qMakePair("station tile", static_cast<QWidget*>(p)); ++nTiles; }   // 20261111 ZJH 露着才扫
+        }
+        expect(nTiles > 0, "run mode shows station tiles");   // 20261111 ZJH 至少一格（防假绿）
+        AsmDashboard* pDash = pRig->pWin->asmDashboard();     // 20261111 ZJH 装配看板（方案里有装配工位：生产态出厂布局摆着它）
+        expect(pDash && pDash->isVisible(), "run mode shows the assembly dashboard");   // 20261111 ZJH 看板露着（防假绿）
+        lst << qMakePair("assembly dashboard", static_cast<QWidget*>(pDash));   // 20261111 ZJH 看板
+        return lst;   // 20261111 ZJH 交回
+    });
+    // 20261111 ZJH ② 调机态检测工位：插图像源 → 形状匹配 → 卡尺，选卡尺（工具工作区露卡片、整页右栏露参数面板）
+    pRig->enterSetup();   // 20261111 ZJH 调机态
+    QString strWhy;       // 20261111 ZJH 插入失败的原因
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261111 ZJH 插图像源
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);   // 20261111 ZJH 接形状匹配
+    const QString strCal = pRig->pEditor->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strShape, &strWhy);   // 20261111 ZJH 接卡尺
+    pump(300);   // 20261111 ZJH 进方案
+    expect(!strSrc.isEmpty() && !strShape.isEmpty() && !strCal.isEmpty(), "three tools inserted", strWhy);   // 20261111 ZJH 都插进来了
+    if (ToolFlowView* pFlow = pRig->pEditor->toolFlowView()) {   // 20261111 ZJH 点形状匹配再点卡尺（同用户；选中真换过一次）
+        pFlow->clickNode(strShape);   // 20261111 ZJH 点形状匹配
+        pump(200);   // 20261111 ZJH 推事件循环、落定
+        pFlow->clickNode(strCal);   // 20261111 ZJH 点卡尺
+        pump(300);   // 20261111 ZJH 推事件循环、落定
+    }
+    fnSwapScan(QStringLiteral("setup"), [&] {   // 20261111 ZJH 这一态来回切
+        QList<QPair<const char*, QWidget*>> lst;   // 20261111 ZJH 这一态要扫的面板
+        lst << qMakePair("top bar", static_cast<QWidget*>(pWin->findChild<TopBar*>()));                          // 20261111 ZJH 顶栏
+        lst << qMakePair("side column", static_cast<QWidget*>(pRig->pWin->setupSideColumn()));                   // 20261111 ZJH 整页右栏
+        lst << qMakePair("tool flow", static_cast<QWidget*>(pRig->pEditor->toolFlowView()));                     // 20261111 ZJH 工具流程（卡片清单）
+        lst << qMakePair("tool workspace", pRig->pEditor->workspaceWidget());                                    // 20261111 ZJH 工具工作区（工具卡）
+        return lst;   // 20261111 ZJH 交回
+    });
+    // 20261111 ZJH ③ 调机态装配工位：阶段板
+    pRig->selectStation(kAsm);   // 20261111 ZJH 装配工位
+    pump(300);   // 20261111 ZJH 推事件循环、落定
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();   // 20261111 ZJH 阶段板
+    expect(pBoard && pBoard->isVisible(), "assembly station in setup shows the stage board");   // 20261111 ZJH 阶段板露着
+    fnSwapScan(QStringLiteral("asm"), [&] {   // 20261111 ZJH 这一态来回切
+        QList<QPair<const char*, QWidget*>> lst;   // 20261111 ZJH 这一态要扫的面板
+        lst << qMakePair("stage board", static_cast<QWidget*>(pBoard));   // 20261111 ZJH 阶段板
+        return lst;   // 20261111 ZJH 交回
+    });
+    if (g_nFails == 0) std::printf("PASS themepanels\n");   // 20261111 ZJH 全过
+    return g_nFails;   // 20261111 ZJH 失败数（0 = 全过）
+}
+
+// 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」（图上 7 个一样的圆想一次找多个）的假评估器：图上固定四个实例
+// （分数 0.97 / 0.95 / 0.93 / 0.45，门限 0.7），按「覆盖或节点的查找个数、最低分数」像 HALCON 那样返回——分数 ≥ 查找下限的按分数从高到低取前 N 个
+// （N = 0 取全部）；nCollectInstances > 0 时把它们收进 vecInstances；找到与否按门限判
+// 20261111 ZJH 评审 S2：假评估器最近一次收到的 nCollectInstances（评估在作业线程上跑，原子量）；场景 ⑥ 用它核「0 = 全部」的收集上限取工具规格的上界
+std::atomic_int g_nTplNumLastCollect{0};
+class TplNumFakeEvaluator : public ITemplateEvaluator {
+public:
+    EvalOutcome evaluate(const EvalTarget& t, const HalconCpp::HImage&) override {
+        g_nTplNumLastCollect = t.nCollectInstances;   // 20261111 ZJH 评审 S2：记下收集上限
+        const qv::FlowNode* pNode = t.flow.node(t.strNode);   // 20261111 ZJH 目标节点（取没被覆盖的参数）
+        // 20261111 ZJH 取一个参数：覆盖里有取覆盖，否则取节点的，都没有取缺省
+        const auto fnVal = [&](const char* szKey, const QVariant& varDef) {
+            const QString strKey = QString::fromLatin1(szKey);
+            if (t.overrides.contains(strKey)) return t.overrides.value(strKey);
+            return pNode ? pNode->params.value(strKey, varDef) : varDef;
+        };
+        const int nNum = fnVal("numMatches", 1).toInt();             // 20261111 ZJH 查找个数（0 = 全部）
+        const double dFloor = fnVal("minScore", 0.5).toDouble();     // 20261111 ZJH 查找下限（评估时被压低）
+        const EvalOutcome::Instance all[] = {{150.0, 150.0, 0.97}, {150.0, 350.0, 0.95}, {350.0, 150.0, 0.93}, {350.0, 350.0, 0.45}};   // 20261111 ZJH 图上四处（已按分数降序）
+        QVector<EvalOutcome::Instance> vecGot;   // 20261111 ZJH 这一次「找到」的（过查找下限、取前 N 个）
+        for (const EvalOutcome::Instance& in : all) {
+            if (in.dScore < dFloor) continue;                         // 20261111 ZJH 低于查找下限：HALCON 不报
+            if (nNum > 0 && vecGot.size() >= nNum) break;             // 20261111 ZJH 够个数了
+            vecGot.push_back(in);                                     // 20261111 ZJH 收下
+        }
+        EvalOutcome o;                                                // 20261111 ZJH 结果
+        o.bRan = true;                                                // 20261111 ZJH 跑成了
+        o.dScore = vecGot.isEmpty() ? 0.0 : vecGot.first().dScore;    // 20261111 ZJH 分数 = 最高那个
+        o.dThreshold = t.dThreshold;                                  // 20261111 ZJH 门限照抄
+        o.bFound = o.dScore >= t.dThreshold;                          // 20261111 ZJH 与门限比
+        o.nCount = static_cast<int>(vecGot.size());                   // 20261111 ZJH 找到几个（插件口径：过查找下限的个数）
+        if (t.nCollectInstances > 0) {                                // 20261111 ZJH 要收实例：按个数上限截
+            for (const EvalOutcome::Instance& in : vecGot) {
+                if (o.vecInstances.size() < t.nCollectInstances) o.vecInstances.push_back(in);
+            }
+        }
+        return o;                                                     // 20261111 ZJH 交回
+    }
+};
+
+// 20261111 ZJH 场景 tplnummatches（用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」）：调机态选中形状匹配、模板就地、右栏交到整页右栏——
+// ① 右栏「参数」里有「查找个数」（整数框、缺省 1）；此时找到 1 个、图上没有「找到」标记、没有提示行，多找一次照旧（别处也能匹配 2 处）
+// ② 改成 3（回车）：写进方案、找到 3 个、图上补 3 处标记、效果条说「找到 3 个」；提示行（下游只量排第 1 的）与「打开逐个检测」按钮出现；
+//    改成 5：图上其实有 4 处过了查找下限，但只有 3 处过门限——找到仍是 3 个、标记 3 处（没过门限的不算找到）
+// ③ 点「打开逐个检测」：节点逐个检测 = 开、提示收起；撤销一步回到关、提示回来；重做又开；在下面参数面板里把逐个检测关 / 开，提示跟着出现 / 收起
+// ④ 点「测试」：提示行说「测试：找到 3 个…」；⑤ 改回 1：找到 1 个、标记没了、提示收起、别处也能匹配的多找一次照旧
+// ⑥ 灰度匹配：查找个数下限 0，0 显示成「全部」，写 0 后找到 3 个（0 = 全部，收集上限取规格上界：灰度匹配 1000）
+int scenarioTplNumMatches() {
+    auto* pRig = new AsmUiRig();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261111 ZJH 台架搭成
+    if (!pRig->bOk) return 1;         // 20261111 ZJH 台架没搭成：做不下去
+    pRig->selectStation(kPlain);      // 20261111 ZJH 检测工位
+    pRig->enterSetup();               // 20261111 ZJH 调机态
+    QString strWhy;                   // 20261111 ZJH 插入 / 写参数失败的原因
+    // 20261111 ZJH 图像源 → 形状匹配 → 灰度匹配（训过的样子，同 tplcols）
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261111 ZJH 插图像源
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);   // 20261111 ZJH 接形状匹配
+    const QString strNcc = pRig->pEditor->insertTool(QStringLiteral("NccMatch"), QStringLiteral("灰度匹配"), strShape, &strWhy);    // 20261111 ZJH 再接灰度匹配
+    pump(300);   // 20261111 ZJH 进方案
+    expect(!strSrc.isEmpty() && !strShape.isEmpty() && !strNcc.isEmpty(), "three tools inserted", strWhy);   // 20261111 ZJH 都插进来了
+    if (strSrc.isEmpty() || strShape.isEmpty() || strNcc.isEmpty()) return g_nFails;   // 20261111 ZJH 没插进来：做不下去
+    const QVariantMap roi{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};   // 20261111 ZJH 模型框
+    for (const QString& strNode : {strShape, strNcc}) {   // 20261111 ZJH 两个匹配各写一张参考图与模型框（有参考图 = 训练过）
+        const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strNode);   // 20261111 ZJH 参考图（相对 recipes）
+        const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;   // 20261111 ZJH 绝对路径
+        QDir().mkpath(QFileInfo(strAbs).absolutePath());   // 20261111 ZJH 建资产目录
+        tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());   // 20261111 ZJH 写参考图
+        expect(pRig->sol.setParam(kPlain, strNode, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);   // 20261111 ZJH 写参考图参数
+        expect(pRig->sol.setParam(kPlain, strNode, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "modelRoi set", strWhy);      // 20261111 ZJH 写模型框
+    }
+    TemplatePageHooks h;   // 20261111 ZJH 钩子同 tplcols（评估器换成按个数返回的假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261111 ZJH 没有生产图
+    h.fnCurrentFrame = [](const QString&) {   // 20261111 ZJH 当前帧：灰度 80 的一张
+        auto p = std::make_shared<quartz::abi::Frame>();   // 20261111 ZJH 一帧
+        p->hoImage = tplGrayImage(80);                      // 20261111 ZJH 灰度 80
+        return p;                                           // 20261111 ZJH 交回
+    };
+    h.fnPermitEdit = [] { return true; };                  // 20261111 ZJH 有权限
+    h.fnUser = [] { return QStringLiteral("uichild"); };   // 20261111 ZJH 操作人
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplNumFakeEvaluator>()); };   // 20261111 ZJH 按个数返回的假评估器
+    h.strRecipesDir = quartz::foundation::Paths::recipes();   // 20261111 ZJH recipes 目录（临时根下）
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261111 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261111 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);                                      // 20261111 ZJH 挂进运行画面
+    auto* pSession = new UndoSession(pRig->sol);   // 20261111 ZJH 故意不释放（同 tplcols：活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);       // 20261111 ZJH 编辑器
+    pRig->pWin->setUndoSession(pSession);          // 20261111 ZJH 运行画面（撤销走它）
+    pCtl->setUndoSession(pSession, [] { return true; });   // 20261111 ZJH 模板页的写入也进这一个栈
+    pump(150);   // 20261111 ZJH 摆好
+    SetupSideColumn* pCol = pRig->pWin->setupSideColumn();   // 20261111 ZJH 整页右栏
+    ToolFlowView* pFlow = pRig->pEditor->toolFlowView();     // 20261111 ZJH 工具流程（点它选工具，同用户）
+    expect(pCol && pFlow && pPage->sidePanel(), "side column, tool flow and the template side exist");   // 20261111 ZJH 三样都在
+    if (!pCol || !pFlow || !pPage->sidePanel()) return g_nFails;   // 20261111 ZJH 缺一样做不下去
+    // 20261111 ZJH 节点此刻的参数
+    const auto fnNodeVal = [&](const QString& strNode, const char* szKey) {
+        const qv::StationDef* pSt = pRig->sol.station(kPlain);                         // 20261111 ZJH 工位
+        const qv::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;           // 20261111 ZJH 节点
+        return pNode ? pNode->params.value(QString::fromLatin1(szKey)) : QVariant();   // 20261111 ZJH 读参数（没有节点 = 无效值）
+    };
+    // 20261111 ZJH 模板区里露着的某个对象名的部件（旧右栏推迟删时可能还留着一份藏起的：只认露着的）
+    const auto fnShownChild = [&](const char* szName) -> QWidget* {
+        for (QWidget* p : pPage->sidePanel()->findChildren<QWidget*>(QString::fromLatin1(szName))) {
+            if (p->isVisible()) return p;   // 20261111 ZJH 露着的那一份
+        }
+        return nullptr;   // 20261111 ZJH 没有露着的
+    };
+    // 20261111 ZJH 在右栏的整数框里填 nValue、回车（同人操作）
+    const auto fnType = [&](int nValue) {
+        auto* pSpin = qobject_cast<QSpinBox*>(pPage->liveEditor(QStringLiteral("numMatches")));   // 20261111 ZJH 查找个数框
+        if (!pSpin) return false;   // 20261111 ZJH 没有框
+        pSpin->setFocus();          // 20261111 ZJH 同人点进去
+        pSpin->setValue(nValue);    // 20261111 ZJH 填新值
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);   // 20261111 ZJH 回车
+        QCoreApplication::sendEvent(pSpin, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(pSpin, &release);
+        return true;   // 20261111 ZJH 填了
+    };
+    pFlow->clickNode(strSrc);     // 20261111 ZJH 先点图像源（插入后选中的是灰度匹配，直接点形状匹配不算换选中）
+    pump(200);                    // 20261111 ZJH 落定
+    pFlow->clickNode(strShape);   // 20261111 ZJH 选形状匹配：模板就地、模板区交到整页右栏
+    expect(pumpUntil([&] { return pCtl->lastEval().bRan && !pCtl->lastEval().bMultiPending && !pCtl->lastEval().vecOthers.isEmpty()
+                                  && pPage->liveEditor(QStringLiteral("numMatches")) != nullptr; }, 10000),
+           "shape match selected: evaluated, the one-off multi check came back, side built");   // 20261111 ZJH 等评估与多找一次回来、右栏建好
+    pump(300);   // 20261111 ZJH 右栏下一拍重建、摆好
+    // 20261111 ZJH ① 右栏有「查找个数」：整数框、缺省 1、下限 1；找到 1 个，没有「找到」标记，没有提示行
+    {
+        auto* pSpin = qobject_cast<QSpinBox*>(pPage->liveEditor(QStringLiteral("numMatches")));   // 20261111 ZJH 查找个数框
+        expect(pSpin != nullptr, "①: the side has a numMatches integer editor");   // 20261111 ZJH 有框
+        if (!pSpin) return g_nFails;   // 20261111 ZJH 没有框：做不下去
+        expect(pSpin->value() == 1 && pSpin->minimum() == 1, "①: it starts at 1 with the minimum 1", QString::number(pSpin->value()) + QLatin1Char('/') + QString::number(pSpin->minimum()));
+        expect(pCtl->foundCount() == 1 && pPage->foundMarkCount() == 0, "①: one found, no 'found' marks", QString::number(pCtl->foundCount()) + QLatin1Char('/') + QString::number(pPage->foundMarkCount()));
+        expect(fnShownChild("tplNumMatchesHint") == nullptr && fnShownChild("tplPerInstanceOn") == nullptr, "①: no per-instance hint at 1");
+        expect(pCtl->lastEval().vecOthers.size() == 2, "①: the multi check still warns about the other two", QString::number(pCtl->lastEval().vecOthers.size()));
+    }
+    // 20261111 ZJH ② 改成 3：写进方案、找到 3 个、图上补 3 处标记、效果条说找到 3 个；提示行与按钮出现
+    expect(fnType(3), "②: type 3 into the numMatches editor");   // 20261111 ZJH 填 3
+    expect(pumpUntil([&] { return fnNodeVal(strShape, "numMatches").toInt() == 3 && pCtl->lastEval().nCount == 3 && pCtl->foundCount() == 3
+                                  && !pCtl->lastEval().bMultiPending; }, 10000),
+           "②: the node numMatches is 3 and the re-evaluation found 3", QStringLiteral("num=%1 count=%2 found=%3").arg(fnNodeVal(strShape, "numMatches").toInt()).arg(pCtl->lastEval().nCount).arg(pCtl->foundCount()));
+    pump(300);   // 20261111 ZJH 页面跟上
+    expect(pPage->foundMarkCount() == 3, "②: three 'found' marks on the image", QString::number(pPage->foundMarkCount()));   // 20261111 ZJH 三处标记
+    expect(pCtl->lastEval().vecOthers.isEmpty(), "②: no 'also matches elsewhere' warning when several are wanted");   // 20261111 ZJH 要多个时不再警告
+    expect(pCtl->currentEffect().strVerdict.contains(QStringLiteral("找到 3 个")), "②: the effect bar says 3 found", pCtl->currentEffect().strVerdict);   // 20261111 ZJH 效果条
+    auto* pHint = qobject_cast<QLabel*>(fnShownChild("tplNumMatchesHint"));        // 20261111 ZJH 提示行
+    auto* pOnBtn = qobject_cast<QPushButton*>(fnShownChild("tplPerInstanceOn"));   // 20261111 ZJH 「打开逐个检测」
+    expect(pHint != nullptr && pOnBtn != nullptr, "②: the per-instance hint row and its button show at 3");   // 20261111 ZJH 两个露着
+    expect(pHint && pHint->text().contains(QStringLiteral("逐个检测")) && pOnBtn && pOnBtn->text() == QStringLiteral("打开逐个检测"), "②: the hint names the per-instance switch",
+           pHint ? pHint->text() : QString());   // 20261111 ZJH 说得出名字
+    // 20261111 ZJH 改成 5：图上 4 处过了查找下限，只有 3 处过门限——找到仍是 3、标记 3 处
+    expect(fnType(5), "②: type 5 into the numMatches editor");   // 20261111 ZJH 填 5
+    expect(pumpUntil([&] { return fnNodeVal(strShape, "numMatches").toInt() == 5 && pCtl->lastEval().nCount == 4; }, 10000),
+           "②: at 5 the evaluator returned all four candidates", QString::number(pCtl->lastEval().nCount));   // 20261111 ZJH 候选四个回来了
+    pump(300);   // 20261111 ZJH 页面跟上
+    expect(pCtl->foundCount() == 3 && pPage->foundMarkCount() == 3, "②: only the three above the pass line count as found at 5", QString::number(pCtl->foundCount()) + QLatin1Char('/') + QString::number(pPage->foundMarkCount()));
+    // 20261111 ZJH ③ 点「打开逐个检测」：开、提示收起；撤销回到关、提示回来；重做又开
+    pOnBtn = qobject_cast<QPushButton*>(fnShownChild("tplPerInstanceOn"));   // 20261111 ZJH 重取（右栏可能重摆过）
+    expect(pOnBtn != nullptr, "③: the button is still there at 5");   // 20261111 ZJH 还在
+    if (!pOnBtn) return g_nFails;   // 20261111 ZJH 没有按钮：做不下去
+    expect(fnNodeVal(strShape, "perInstance").toBool() == false, "③: per-instance starts off");   // 20261111 ZJH 起始为关
+    pOnBtn->click();   // 20261111 ZJH 点「打开逐个检测」
+    pump(300);         // 20261111 ZJH 写方案、右栏原地刷
+    expect(fnNodeVal(strShape, "perInstance").toBool() == true, "③: the button turns per-instance on in the node");   // 20261111 ZJH 节点开了
+    expect(fnShownChild("tplNumMatchesHint") == nullptr && fnShownChild("tplPerInstanceOn") == nullptr, "③: the hint row hides once per-instance is on");   // 20261111 ZJH 提示收起
+    {
+        bool bOk = false;   // 20261111 ZJH 撤销成没成
+        const QString strMsg = pRig->pWin->undoRedo(true, &bOk);   // 20261111 ZJH 窗口撤销（同 Ctrl+Z）
+        pump(400);
+        expect(bOk && fnNodeVal(strShape, "perInstance").toBool() == false && fnNodeVal(strShape, "numMatches").toInt() == 5, "③: one undo turns per-instance off, numMatches stays", strMsg);   // 20261111 ZJH 一步撤销
+        expect(fnShownChild("tplNumMatchesHint") != nullptr && fnShownChild("tplPerInstanceOn") != nullptr, "③: the hint row comes back after the undo");   // 20261111 ZJH 提示回来
+        bOk = false;
+        const QString strMsg2 = pRig->pWin->undoRedo(false, &bOk);   // 20261111 ZJH 重做
+        pump(400);
+        expect(bOk && fnNodeVal(strShape, "perInstance").toBool() == true, "③: redo turns per-instance on again", strMsg2);   // 20261111 ZJH 重做又开
+        expect(fnShownChild("tplNumMatchesHint") == nullptr, "③: the hint row hides again after the redo");   // 20261111 ZJH 提示又收起
+    }
+    // 20261111 ZJH ③ 在下面参数面板里改逐个检测：提示跟着出现 / 收起
+    {
+        SideParamPanel* pPanel = pCol->paramPanel();   // 20261111 ZJH 参数面板
+        expect(pPanel && pPanel->rowKeys().contains(QStringLiteral("perInstance")), "③: the param panel below lists the per-instance row", pPanel ? pPanel->rowKeys().join(QLatin1Char(',')) : QString());   // 20261111 ZJH 面板有这一行
+        expect(pPanel && !pPanel->rowKeys().contains(QStringLiteral("numMatches")), "③: the param panel does not list numMatches again");   // 20261111 ZJH 不重复列查找个数
+        if (pPanel && pPanel->rowKeys().contains(QStringLiteral("perInstance"))) {
+            expect(pPanel->editRow(QStringLiteral("perInstance"), false), "③: switch per-instance off in the panel");   // 20261111 ZJH 面板里关
+            pump(400);
+            expect(fnNodeVal(strShape, "perInstance").toBool() == false && fnShownChild("tplNumMatchesHint") != nullptr, "③: the hint row follows an edit made in the panel (off)");   // 20261111 ZJH 提示出现
+            expect(pPanel->editRow(QStringLiteral("perInstance"), true), "③: switch per-instance on in the panel");   // 20261111 ZJH 面板里开
+            pump(400);
+            expect(fnNodeVal(strShape, "perInstance").toBool() == true && fnShownChild("tplNumMatchesHint") == nullptr, "③: the hint row follows an edit made in the panel (on)");   // 20261111 ZJH 提示收起
+            expect(pPanel->editRow(QStringLiteral("perInstance"), false), "③: switch per-instance off again");   // 20261111 ZJH 关回去：后面看测试时提示在
+            pump(400);
+        }
+    }
+    // 20261111 ZJH ④ 点「测试」：提示行说找到几个
+    {
+        auto* pTest = pPage->findChild<QPushButton*>(QStringLiteral("tplTest"));   // 20261111 ZJH 测试按钮
+        expect(pTest && pTest->isVisible() && pTest->isEnabled(), "④: the test button is ready");   // 20261111 ZJH 能点
+        if (pTest) {
+            pTest->click();   // 20261111 ZJH 点「测试」
+            expect(pumpUntil([&] { return pPage->hintShown().startsWith(QStringLiteral("测试：")); }, 10000), "④: the test reports on the hint line", pPage->hintShown());   // 20261111 ZJH 说结果
+            expect(pPage->hintShown().contains(QStringLiteral("找到 3 个")), "④: the test says how many it found", pPage->hintShown());   // 20261111 ZJH 说个数
+            // 20261111 ZJH 评审 S7：找多个时也带上排第 1 的实例位置（假评估器第 1 个在 (150,150)）
+            expect(pPage->hintShown().contains(QStringLiteral("位置 (行 150.00, 列 150.00)")), "④: the test also says where the first one is", pPage->hintShown());
+            pump(300);
+            expect(pCtl->foundCount() == 3, "④: still 3 found after the test", QString::number(pCtl->foundCount()));   // 20261111 ZJH 仍是 3
+        }
+    }
+    // 20261111 ZJH ⑤ 改回 1：找到 1 个、标记没了、提示收起、别处也能匹配的多找一次照旧
+    expect(fnType(1), "⑤: type 1 into the numMatches editor");   // 20261111 ZJH 填 1
+    expect(pumpUntil([&] { return fnNodeVal(strShape, "numMatches").toInt() == 1 && pCtl->lastEval().nCount == 1 && !pCtl->lastEval().bMultiPending
+                                  && !pCtl->lastEval().vecOthers.isEmpty(); }, 10000),
+           "⑤: back at 1 the multi check warns about the others again", QStringLiteral("num=%1 count=%2 others=%3").arg(fnNodeVal(strShape, "numMatches").toInt()).arg(pCtl->lastEval().nCount).arg(pCtl->lastEval().vecOthers.size()));
+    pump(300);   // 20261111 ZJH 页面跟上
+    expect(pCtl->foundCount() == 1 && pPage->foundMarkCount() == 0 && fnShownChild("tplNumMatchesHint") == nullptr, "⑤: one found, no marks, no hint", QString::number(pCtl->foundCount()) + QLatin1Char('/') + QString::number(pPage->foundMarkCount()));   // 20261111 ZJH 回到起点
+    // 20261111 ZJH ⑥ 灰度匹配：下限 0、0 显示成「全部」、写 0 后找到 3 个
+    pFlow->clickNode(strNcc);   // 20261111 ZJH 选灰度匹配
+    expect(pumpUntil([&] {
+               auto* p = qobject_cast<QSpinBox*>(pPage->liveEditor(QStringLiteral("numMatches")));   // 20261111 ZJH 此刻的查找个数框
+               return pCtl->current() && pCtl->current()->strNode == strNcc && p && p->minimum() == 0 && pCtl->lastEval().bRan && !pCtl->lastEval().bMultiPending;
+           }, 10000),
+           "⑥: NccMatch selected: its numMatches editor allows 0");   // 20261111 ZJH 灰度匹配的框下限是 0
+    if (fnType(0)) {   // 20261111 ZJH 填 0（= 全部）
+        expect(pumpUntil([&] { return fnNodeVal(strNcc, "numMatches").toInt() == 0 && pCtl->lastEval().nCount == 4 && pCtl->foundCount() == 3; }, 10000),
+               "⑥: 0 (= all) is written, the evaluator returned all four candidates and 3 of them pass the line", QStringLiteral("num=%1 count=%2 found=%3").arg(fnNodeVal(strNcc, "numMatches").toInt()).arg(pCtl->lastEval().nCount).arg(pCtl->foundCount()));   // 20261111 ZJH 写进方案、找到 3
+        pump(300);
+        // 20261111 ZJH 评审 S2：0 = 全部时的收集上限取该工具「查找个数」规格的上界（灰度匹配 1000），不写死 100
+        expect(g_nTplNumLastCollect.load() == 1000, "⑥: 0 (= all) collects up to the spec's upper bound (1000 for NccMatch)", QString::number(g_nTplNumLastCollect.load()));
+        auto* pSpin = qobject_cast<QSpinBox*>(pPage->liveEditor(QStringLiteral("numMatches")));   // 20261111 ZJH 重取
+        expect(pSpin && pSpin->value() == 0 && pSpin->text() == QStringLiteral("全部"), "⑥: the editor shows 0 as 全部", pSpin ? pSpin->text() : QString());   // 20261111 ZJH 显示「全部」
+        expect(pPage->foundMarkCount() == 3 && fnShownChild("tplNumMatchesHint") != nullptr, "⑥: 3 marks and the hint (0 is not 1)", QString::number(pPage->foundMarkCount()));   // 20261111 ZJH 0 ≠ 1：标记与提示
+        pump(600);   // 20261111 ZJH 多给一会儿：要是（错地）发了多找一次，它的结果也该回来了
+        expect(!pCtl->lastEval().bMultiPending && pCtl->lastEval().vecOthers.isEmpty() && pCtl->foundCount() == 3, "⑥: 0 = all is not mistaken for 1: no extra multi check, no 'also matches elsewhere' warning",
+               QStringLiteral("pending=%1 others=%2").arg(pCtl->lastEval().bMultiPending).arg(pCtl->lastEval().vecOthers.size()));   // 20261111 ZJH 0 不被当成 1：不多找、不警告
+    } else {
+        expect(false, "⑥: the NccMatch numMatches editor exists");   // 20261111 ZJH 没有框
+    }
+    if (g_nFails == 0) std::printf("PASS tplnummatches\n");   // 20261111 ZJH 全过
+    return g_nFails;   // 20261111 ZJH 失败数（0 = 全过）
+}
+
 
 // 20261104 ZJH P3c：一份阈值档的卡尺波形（键同 CaliperTool 的 waveThreshold：框长 80、两端各外延 10 个样本，第 40 px 处一条暗→亮的边）
 QVariantMap p3cSyntheticWave() {
@@ -16684,6 +17431,11 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
     else if (strScenario == QStringLiteral("tplcols")) nRc = scenarioTplCols();       // 20261104 ZJH P3b 模板就地中 6 / 右 3、模板区进整页右栏、画模板卡
+    else if (strScenario == QStringLiteral("tplpan")) nRc = scenarioTplPan();         // 20261111 ZJH 模板页手柄挂着时空白处左键拖平移
+    else if (strScenario == QStringLiteral("tplthemeswap")) nRc = scenarioTplThemeSwap(ThemeKind::Dark, "tplthemeswap");     // 20261111 ZJH 深色起步来回切主题：模板区 / 参数面板跟
+    else if (strScenario == QStringLiteral("tplthemeswapl")) nRc = scenarioTplThemeSwap(ThemeKind::Light, "tplthemeswapl");  // 20261111 ZJH 浅色起步来回切主题：同上
+    else if (strScenario == QStringLiteral("themepanels")) nRc = scenarioThemePanels();   // 20261111 ZJH 运行画面主要面板切主题都跟
+    else if (strScenario == QStringLiteral("tplnummatches")) nRc = scenarioTplNumMatches();   // 20261111 ZJH 模板页右栏「查找个数」：找多个标出来、提示并就地开逐个检测
     else if (strScenario == QStringLiteral("wavesplit")) nRc = scenarioWaveSplit();   // 20261104 ZJH P3c 卡尺波形与大图 1:2 分高
     else if (strScenario == QStringLiteral("tpltouch")) nRc = scenarioTplTouch();     // 20261021 ZJH Q16b-P3 模板页匹配取样
     else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
@@ -17097,6 +17849,51 @@ TEST_CASE("P3b template in place: the middle cell narrows to 6 columns and the s
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplcols")));
+}
+
+// 20261111 ZJH 用户 11-11 实测：模板页图放大后只看得到一部分、拖不动图——手柄挂着时空白处左键拖平移，按在框 / 手柄上不抢
+TEST_CASE("TemplatePagePanInRoiEdit: with the model box or search box handles on, a left drag on empty space pans the zoomed image without moving the box or sending a click; drags on the box or near its handles do not pan; right and middle drags pan; brush and redraw keep the left button") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplpan"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);   // 20261111 ZJH 失败数 0
+    CHECK(strOut.contains(QStringLiteral("PASS tplpan")));   // 20261111 ZJH 跑到了最后
+}
+
+// 20261111 ZJH 用户 11-11 实机报：模板区交到整页右栏时切主题有残留（深色底不跟、参数面板亮底）——深色起步来回切
+TEST_CASE("ThemeSwapTemplateSideDarkStart: template side handed to the side column and the param panel follow every theme swap, also when the side is home on the full page") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplthemeswap"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);   // 20261111 ZJH 失败数 0
+    CHECK(strOut.contains(QStringLiteral("PASS tplthemeswap")));   // 20261111 ZJH 跑到了最后
+}
+
+// 20261111 ZJH 同上，浅色起步（残留取决于控件建 / 挪的那一刻是哪套主题）
+TEST_CASE("ThemeSwapTemplateSideLightStart: same as the dark start, starting from the light theme") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplthemeswapl"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);   // 20261111 ZJH 失败数 0
+    CHECK(strOut.contains(QStringLiteral("PASS tplthemeswapl")));   // 20261111 ZJH 跑到了最后
+}
+
+// 20261111 ZJH 运行画面主要面板（顶栏、工位格、装配看板、整页右栏、工具流程、工具工作区、阶段板）深浅来回切都跟，没有上一套主题的残留底色 / 行内颜色
+TEST_CASE("ThemeSwapMainPanels: top bar, station tiles, assembly dashboard, side column, tool flow, tool workspace and the stage board follow dark-light-dark swaps") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("themepanels"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);   // 20261111 ZJH 失败数 0
+    CHECK(strOut.contains(QStringLiteral("PASS themepanels")));   // 20261111 ZJH 跑到了最后
+}
+
+// 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：模板页右栏有「查找个数」，找多个时图上标出每个找到的、提示并就地打开「逐个检测」
+TEST_CASE("TemplateSideNumMatches: the template side has a numMatches editor, several found are marked and counted, the per-instance hint opens the switch in one undo step, 0 shows as all for the NCC tool") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplnummatches"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);   // 20261111 ZJH 失败数 0
+    CHECK(strOut.contains(QStringLiteral("PASS tplnummatches")));   // 20261111 ZJH 跑到了最后
 }
 
 // 20261104 ZJH P3c（设计 §4 P3「卡尺」）：真运行画面里的波形分高

@@ -8,11 +8,29 @@
 - **修改内容**: 用户 11-11 定：图像源读图片 / 文件夹时的「相机」行只在本工位有两台及以上相机时显示。单相机工位没有「哪台」可选，不露；多相机工位照旧露（要指明这些图是哪台相机拍的，才能按那台的标定换算毫米）。卡片、右栏、属性面板三处同一口径，在摆行这一层按工位相机数过滤，工具的参数规格没动。运行时口径不变：多相机工位读盘没指明相机仍报不能换算。新增界面场景 idlecam（单相机读盘无相机行、改成两台后出现、相机来源照旧），srccards 场景补单相机与两台相机两种核对
 - **关联功能**: 图像源页、多相机工位、标定
 
+### 17:10 - 编辑态空白处拖图
+- **修改文件**: `src/09界面/运行画面/HalconView.h/.cpp`、`ViewGeometry.h/.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestViewGeometry.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-11 报模板页图放大后不能拖动图像。根因：`HalconView::mousePressEvent` 的左键平移把 ROI 编辑态整个排除，而模型框 / 搜索框常驻编辑态。新增三态命中 `roiHitAt`（rect2 按框自己的方向逐轴判、ellipse 用转后的外接框，其余取外接框；读不出一律「说不清」）与 `HalconView::roiHitAtWidget`：编辑态下左键按在图形外扩 16 逻辑像素之外才平移（单独标志 `m_bEditPan`，松手不发点击；按下 / `endRoiEdit` / `clear` 统一复位），里面或说不清照旧交给 HALCON；`chainDrawAt` 改用同一判定（余量仍 12，新认圆环）。画笔 / 拖框 / 逐点 / 接着画时左键仍是画，平移用右键 / 中键；提示行悬停说明怎么挪图。场景 `tplpan`、用例 `RoiHitAtShapes`。离屏下合成事件到不了 HALCON 原生窗口，「按在框上拖框跟着动」「真机右键不被吞」待实机确认
+- **关联功能**: 模板页、检测工位大图（同一视图）
+
+### 17:05 - 模板页可设查找个数
+- **修改文件**: `src/09界面/模板制作/TrainKinds.cpp`、`TemplateAccess.h/.cpp`、`TemplateEffect.h/.cpp`、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/07适配层/BacktestJudge.h`、`src/09界面/运行画面/RunWindow.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTrainKinds.cpp`、`TestTemplatePageController.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-11 报匹配工具只能判个数、不能设查找个数。三种匹配的查找期键加 `numMatches`（右栏出数值框，下限为 0 的把 0 显示成「全部」）；查找个数 ≠ 1 时评估按个数收实例（0 取规格上限），过门限的记入 `EvalOutcome::vecFound`，图上逐个画 OK 色圈与「找到 #序号 分数」，效果条与「测试」说个数与第 1 个的位置，涂抹预览同样带；「别处也能匹配」的多找只在个数 = 1 时做。个数 ≠ 1 而没开逐个检测时行下出提示与「打开逐个检测」按钮（`setPerInstance` / `writeEntryPerInstance`，可撤销）；别处改查找期键 / 搜索框时模板页重评（训练在途只欠着）。场景 `tplnummatches`，控制器用例 `NumMatches controller*` 等。遗留：形变匹配描述符模式 0 只找 1 个（`DeformableMatchTool.cpp` 的 `max(1, …)`），未改
+- **关联功能**: 模板页右栏、匹配工具
+
 ### 15:45 - 每相机标定评审修复
 - **修改文件**: `src/01视觉内核/CalibSet.h/.cpp`、`Station.h/.cpp`、`Solution.cpp`、`StationRunner.cpp`、`src/06检测工具/01图像源/ImageSourceParams.cpp`、`src/07适配层/LocalFlowRunner.h/.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.cpp`、`运行画面/RunWindow.cpp`、`src/10应用/CalibHost.h/.cpp`（新增）、`CMakeLists.txt`、`StationEdit.cpp`、`StationRename.*`、`main.cpp`、`src/tests/TestCalibP4Fix.cpp`（新增）、`TestCalibPerCamera.cpp`、`TestCalibWizardLogic.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`、`src/06检测工具/README.md`
 - **修改类型**: 修改
 - **修改内容**: 评审查出严重 2、重要 4，全部修掉。① 标定归属按相机名不按位置：移除 / 替换 / 重排第一台相机后各台标定跟着名字走，不再白拿别人的。② 产线的「节点 → 相机」绑定跟着引擎重算引用的时机同步重算（热改输入图、图像源相机、换型、PLC 会话覆盖）。③ 来源解析改用内核现成的引用解析，隐藏槽与缺省输入图不再误判。④ 多相机工位的读盘图像源要指明相机，没指明就报不能换算，不借主相机。⑤ 试跑的标定缓存每个文件只留最新一份。⑥ 向导底图来源不明时明说。相机改名按换了一台新相机处理；单相机工位接在几何校正后的毫米读数由原来的重复去畸变变为正确值，按旧值定的上下限要复核。宿主的向导接线抽成 CalibHost 并补了界面用例
 - **关联功能**: 标定向导、多相机工位、像素转物理
+
+### 14:52 - 修切主题残留
+- **修改文件**: `src/09界面/主题/Theme.cpp`、`src/09界面/装配/AsmDashboard.cpp`、`src/09界面/装配/AsmStageBoard.cpp`、`src/tests/ThemeProbe.h`（新增）、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-11 报明暗切换后调机态右栏上半留着深色底、暗色下最下面一段是亮底。根因：`Theme::apply` 先设样式表后设调色板——套了应用样式表的子控件收不到调色板变更，只在样式表重新 polish 时按当时的应用调色板取一次，取到的是上一套主题；滚动区视口不吃样式表、按调色板 Window 填底，于是一直画上一套主题的页面色。改成先 `setPalette` 后 `setStyleSheet`。同类：装配看板表头 / 脚注 / 金标结论的字色、阶段板提示行字色原来只设一次，改用 `bindThemedStyle` 随主题重设。新增测试工具 `ThemeProbe.h`（切主题后抓像素对令牌、逐控件扫残留）与场景 `tplthemeswap` / `tplthemeswapl` / `themepanels`（顶栏、工位格、看板、整页右栏、工具流程、工作区、阶段板、模板页）。相关用例 TestAsmUi 120 例、界面设计器 / 工具流程 / 主题 140 例全绿；全量待合并后跑
+- **关联功能**: 主题切换、调机态右栏
 
 ### 14:00 - 检测工位标定：分层、分相机、手填当量
 - **修改文件**: `src/01视觉内核/CalibTable.h/.cpp`、`CalibSolver.h/.cpp`、`CalibSet.h/.cpp`（新增）、`Station.h/.cpp`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`abi/ICalibView.h`、`abi/RunContext.h`、`abi/ToolPluginAbi.h`、`src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`、`22几何校正/RectifyTool.cpp`、`13几何运算/GeoCalcTool.cpp`、`README.md`、`src/07适配层/LocalFlowRunner.*`、`BatchRunner.*`、`TemplateEval.*`、`AsmTuneJob.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.*`、`SourceCameraPanel.*`、`SourceCameraEdit.h`、`模板制作/TemplatePageController.cpp`、`节点设置/NodeSetupWindow.cpp`、`运行画面/RunWindow.*`、`src/10应用/main.cpp`、`PrecisionWiring.*`、`StationEdit.cpp`、`StationRename.*`、`src/tests/TestCalibLayers.cpp`（新增）、`TestCalibPerCamera.cpp`（新增）、`TestCalibTable.cpp`、`TestCalibWizardLogic.cpp`、`TestPixelToPhysical.cpp`、`TestLocalFlowRunner.cpp`、`TestPrecisionWiring.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`TestAbi.cpp`、`TestSourceRules.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`（新增）

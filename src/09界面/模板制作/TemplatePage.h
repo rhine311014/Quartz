@@ -105,6 +105,7 @@ public:
     QPushButton* eraseButton() const { return m_pBtnErase; }   // 20261026 ZJH P2-t5
     TemplateEffectBar* effectBar() const { return m_pEffect; }   // 20261026 ZJH P2-t2：图下沿效果条（用例看结论）
     bool referenceContoursShown() const { return m_bRefContoursShown; }   // 20261026 ZJH P2-t2：此刻画着「没找到」的红色参考轮廓
+    int  foundMarkCount() const { return m_nFoundMarks; }   // 20261111 ZJH 用例读：此刻图上补了几处「找到」的标记（查找个数 ≠ 1 时过门限的实例各一处）
     QString sideTitle() const;                       // 右栏标题
     QWidget* liveEditor(const QString& strKey) const;   // 20261011 ZJH Q2c 评审 F2：右栏某个查找期参数的编辑器（没有空）
     QString sideText() const;                        // 20261011 ZJH Q2c 评审 F23：右栏全部文字（用例核键值）
@@ -164,6 +165,7 @@ private:
     // 只是值变了不重建，原地把编辑器刷成新值（正在敲的那个不动）
     void scheduleRefresh();
     void syncLiveEditors();      // 20261031 ZJH 把右栏查找期参数编辑器原地刷成当前值
+    void syncNumMatchesHint();   // 20261111 ZJH 「查找个数」下面那行提示（下游只量排第 1 的 + 「打开逐个检测」）按此刻的个数与逐个检测显隐
     // 20261026 ZJH P2-t1：右栏「建模参数」的一行（名称 | 值或自动值 | ☑自动）摆进网格第 nRow 行；bEditable = 能进草稿
     // 20261104 ZJH P3b：与键值、查找期参数同一张网格（名称一列定宽、「自动」一列对齐）；pvecAdded 非空时收下这一行摆进去的部件（「高级」开合用）
     void addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy, QVector<QWidget*>* pvecAdded = nullptr);
@@ -269,6 +271,7 @@ private:
     PreviewStrip* m_pStrip = nullptr;      // 自己的预览条（原生 HALCON 窗口，只建一次、不换父）
     TemplateEffectBar* m_pEffect = nullptr;   // 20261026 ZJH P2-t2：图下沿效果条
     bool          m_bRefContoursShown = false;   // 20261026 ZJH P2-t2：画着红色参考轮廓
+    int           m_nFoundMarks = 0;             // 20261111 ZJH 图上补的「找到」标记个数（用例读）
     QLabel*       m_pStatus = nullptr;     // 状态行
     QLabel*       m_pHint = nullptr;       // 提示（控制器的 message）
     std::function<QString()> m_fnContextStation;   // 20261106 ZJH 现场简化 P1a：工作台此刻的工位（空 = 不限），训练前比对
@@ -282,6 +285,7 @@ private:
     QPointer<QWidget> m_pSide;             // 右栏内容（按签名重建；20261104 ZJH P3b：住在 m_pSideHost 里，改守卫指针）
     QLabel*       m_pSideTitle = nullptr;  // 20261031 ZJH 右栏标题（选中条目的名字）
     int           m_nVersionRows = 0;                     // 20261031 ZJH 右栏版本表的行数（用例读）
+    QPointer<QWidget> m_pNumMatchesRow;   // 20261111 ZJH 「查找个数」下面的提示行（提示 + 按钮；没有这一行时为空；随右栏重建）
     QHash<QString, QPointer<QWidget>> m_mapLiveEditors;   // 20261011 ZJH Q2c 评审 F2：查找期参数的编辑器（值变了原地刷）
     bool          m_bAdvancedOpen = false;    // 20261026 ZJH P2-t1：建模参数的「高级」展开着（重建右栏时保持）
     bool          m_bRefreshQueued = false;   // 20261011 ZJH Q2c 评审 F2：下一轮重建已排上

@@ -60,6 +60,9 @@ bool writeEntryModel(vision::Solution* pSol, const vision::ToolRegistry& registr
 // 20261011 ZJH 写一个查找期键（改了就生效、逐键审计）
 bool writeEntryLive(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e,
                     const QString& strKey, const QVariant& value, QString* pErr);
+// 20261111 ZJH 用户 11-11：写节点的「逐个检测」（专家档开关）。模板页右栏只给「就地打开」的小按钮、不列这一行（整页右栏下面的参数面板有），
+// 所以它不进查找期键表；只放行查找期键里有「查找个数」（三种匹配）且规格里有这个键的节点
+bool writeEntryPerInstance(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, bool bOn, QString* pErr);
 // 20261011 ZJH 多模板那一份在建模快照里用的键（与 TemplateItem 字段一一对应）
 QStringList templateItemModelKeys();
 // 20261011 ZJH Q2c 评审 F6：离线评估写模型的临时目录（按进程分开；控制器析构时删）

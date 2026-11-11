@@ -95,6 +95,29 @@ bool readRegionRel(const QString& strRecipesDir, const QString& strRel, HalconCp
         return false;   // 20261011 ZJH 读坏了：当没有
     }
 }
+// 20261111 ZJH 评审 S2：节点查找个数 ≠ 1 时评估要收几个实例。nNum > 0 取要的个数；0（= 全部）取该工具「查找个数」规格的上界（形状 / 形变 100、灰度 1000），
+// 规格里取不到上界再退 100
+int collectCountFor(const vision::ToolRegistry& registry, const QString& strToolType, int nNum) {
+    if (nNum > 0) return nNum;   // 20261111 ZJH 要几个收几个
+    int nCap = 100;              // 20261111 ZJH 规格取不到上界时的退路
+    for (const abi::ParamSpec& s : registry.paramSpecs(strToolType)) {   // 20261111 ZJH 逐条找「查找个数」规格
+        if (s.strKey != QLatin1String("numMatches")) continue;           // 20261111 ZJH 不是它
+        bool bOk = false;                                                // 20261111 ZJH 上界转数成没成
+        const int nMax = s.varMax.toInt(&bOk);                           // 20261111 ZJH 规格上界（无效 = 不限）
+        if (bOk && nMax > 0) nCap = nMax;                                // 20261111 ZJH 有上界就取上界
+        break;                                                           // 20261111 ZJH 找到了就不再看
+    }
+    return nCap;   // 20261111 ZJH 「全部」的收集上限
+}
+// 20261111 ZJH 评审 S5：节点要找多个（nNum ≠ 1）且这次跑成了：把各实例里过门限的收进 vecFound（含最高那个；已按分数从高到低）；其余情况清空。
+// 最新那次评估与涂抹预览那次评估共用这一个口径
+void fillFoundInstances(EvalOutcome* pOut, int nNum, double dThreshold) {
+    pOut->vecFound.clear();                      // 20261111 ZJH 先清（只找 1 个时一直为空）
+    if (nNum == 1 || !pOut->bRan) return;        // 20261111 ZJH 只找 1 个 / 没跑成：不收
+    for (const EvalOutcome::Instance& in : pOut->vecInstances) {   // 20261111 ZJH 逐个实例（已按分数从高到低）
+        if (in.dScore >= dThreshold) pOut->vecFound.push_back(in);   // 20261111 ZJH 过门限的收下
+    }
+}
 
 }   // namespace
 
@@ -592,6 +615,7 @@ void TemplatePageController::startEvalCurrent() {
         m_pLastEvalTarget.reset();       // 20261105 ZJH 没有全角度再找那一说
         m_nWideToken = 0;
         m_bWideWanted = false;
+        m_nEvalNum = 1;                  // 20261111 ZJH 几何定位没有查找个数
         m_pJob->startEval(t, m_hoImage, ++m_nEvalToken);   // 20261105 ZJH 发评估，请求号加一
         return;
     }
@@ -620,7 +644,15 @@ void TemplatePageController::startEvalCurrent() {
     m_bWideWanted = false;            // 20261102 ZJH 第 1 刀 A5：欠着的全角度也作废
     m_nMultiToken = 0;                // 20261106 ZJH 现场简化 P1b：之前在跑的多找一次作废（同全角度）
     m_bMultiWanted = false;           // 20261106 ZJH 现场简化 P1b：欠着的多找一次也作废
-    if (m_bTestReport) t.nCollectInstances = 1;   // 20261106 ZJH 现场简化 P4：「测试」要说位置——收最高那一件的行列
+    // 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：节点要找多个（个数 ≠ 1；0 = 全部）时把各实例收回来——页面据此数「找到几个」、在图上标每一个
+    const int nNumNew = nodeNumMatches(*pE);   // 20261111 ZJH 评审 S1：此刻节点的查找个数
+    if (nNumNew != m_nEvalNum) m_lastEval.vecFound.clear();   // 20261111 ZJH 评审 S1：个数变了——旧的「找到」列表是按旧个数收的，不挂到新评估上（免得效果条拼出「找到 3 个（查找个数 1）」）
+    m_nEvalNum = nNumNew;               // 20261111 ZJH 记下这次评估发出时节点的查找个数（回来时按它判，期间用户改了也不串）
+    if (m_nEvalNum != 1) {              // 20261111 ZJH 要找多个
+        t.nCollectInstances = collectCountFor(m_registry, pE->strToolType, m_nEvalNum);   // 20261111 ZJH 评审 S2：0 = 全部取规格上界（灰度匹配 1000），否则取要的个数
+    } else if (m_bTestReport) {         // 20261111 ZJH 只找 1 个：照旧
+        t.nCollectInstances = 1;        // 20261106 ZJH 现场简化 P4：「测试」要说位置——收最高那一件的行列
+    }
     m_pJob->startEval(t, m_hoImage, ++m_nEvalToken);  // 20261031 ZJH 发评估，请求号加一
 }
 
@@ -722,6 +754,12 @@ void TemplatePageController::reportTest(const EvalOutcome& o) {
     }
     const QString strAngle = std::isnan(o.dAngleDeg) ? QString()
                                                      : QCoreApplication::translate("quartz::ui::TemplatePageController", "，角度 %1°").arg(o.dAngleDeg, 0, 'f', 2);
+    if (!o.vecFound.isEmpty()) {   // 20261111 ZJH 节点要找多个：说找到几个（要几个）、最高分；评审 S7：后面接上排第 1 的实例位置与角度（与只找 1 个时同一拼法）
+        const QString strWant = m_nEvalNum <= 0 ? QCoreApplication::translate("quartz::ui::TemplatePageController", "全部") : QString::number(m_nEvalNum);   // 20261111 ZJH 查找个数的说法
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "测试：找到 %1 个（查找个数 %2），最高分 %3")
+                         .arg(o.vecFound.size()).arg(strWant).arg(o.dScore, 0, 'f', 2) + strPos + strAngle, 1);   // 20261111 ZJH 成功级提示
+        return;
+    }
     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "测试：找到了，分数 %1%2%3").arg(o.dScore, 0, 'f', 2).arg(strPos, strAngle), 1);
 }
 
@@ -765,7 +803,8 @@ bool TemplatePageController::wantsMultiCheck(const EvalOutcome& o) const {
     if (strType != QLatin1String("ShapeMatch") && strType != QLatin1String("NccMatch") && strType != QLatin1String("DeformableMatch")) return false;
     const vision::StationDef* pSt = m_solution.station(pE->strStation);                 // 20261106 ZJH 条目所在工位
     const vision::FlowNode* pNode = pSt ? pSt->flow.node(pE->strNode) : nullptr;        // 20261106 ZJH 节点
-    return pNode && pNode->params.value(QStringLiteral("numMatches"), 1).toInt() <= 1;  // 20261106 ZJH 节点只找 1 个才多找
+    // 20261106 ZJH 节点只找 1 个才多找；20261111 ZJH 改成恰好 1：0 = 全部、≥ 2 的本来就要多个，不是「别处也能匹配」的警告
+    return pNode && pNode->params.value(QStringLiteral("numMatches"), 1).toInt() == 1;
 }
 
 // 20261106 ZJH 现场简化 P1b：按上一次的目标、查找个数放宽到 4 再评一次并收集实例；作业忙就作罢（只是诊断，不挤人点的训练）。覆盖只在评估的流程拷贝里
@@ -801,6 +840,8 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
             discardCandidate(m_previewBuild, m_hooks.strRecipesDir);   // 20261104 ZJH 上一份预览的临时文件删掉
             m_previewBuild = build;                                    // 20261104 ZJH 画着的换成这份
             m_lastEval = o;                                            // 20261104 ZJH 画到图上（效果条、分数跟着）
+            // 20261111 ZJH 评审 S5：预览那次也按节点查找个数收「找到」的实例（发预览评估时 startPreviewEval 已记下 m_nEvalNum 并收了实例），不然涂一笔就把标记冲掉
+            fillFoundInstances(&m_lastEval, m_nEvalNum, current() ? passThreshold(m_solution, m_registry, *current()) : 0.0);
             m_bPreviewShown = true;                                    // 20261104 ZJH 记下画的是预览
             emit imageReady();                                         // 20261104 ZJH 通知页面重画
         } else {
@@ -831,6 +872,10 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
             if (bWas != bNow || (bNow && std::hypot(dR1 - dR0, dC1 - dC0) > 0.25)) ++m_nLocBaseSerial;
         }
         m_lastEval = o;   // 20261011 ZJH 最新那次：画到图上（更早的请求回来就丢）
+        // 20261111 ZJH 节点要找多个时，过门限（≥ 发出去那份目标的门限）的实例记成「预期内的多个结果」（含最高那个）——与 vecOthers 的警告语义不同；
+        // 过不了门限的不算找到（图上不给它标「找到」）
+        if (m_pLastEvalTarget) fillFoundInstances(&m_lastEval, m_nEvalNum, m_pLastEvalTarget->dThreshold);   // 20261111 ZJH 评审 S5：收集口径抽成 fillFoundInstances（与涂抹预览那次共用）
+        else m_lastEval.vecFound.clear();   // 20261111 ZJH 没有可照的目标：不收
         // 20261110 ZJH Mark 工具链走查：几何定位条目记下这一跑看到的输入基准（没跑成的那次不带基准：留着上一份，拖到一半不退回原样写）
         if (o.bRan && current() && current()->eKind == TrainKind::Locator) {
             // 20261110 ZJH 逐个比（NaN 当相等：上游一直没定到时不反复换代）
@@ -844,7 +889,7 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
                 ++m_nLocBaseSerial;
             }
         }
-        if (m_bTestReport) reportTest(o);   // 20261106 ZJH 现场简化 P4：「测试」发的那次：提示行说结果
+        if (m_bTestReport) reportTest(m_lastEval);   // 20261106 ZJH 现场简化 P4：「测试」发的那次：提示行说结果（20261111 ZJH 用带「找到的实例」的那份，好说个数）
         m_bPreviewShown = false;   // 20261104 ZJH P5-6b 线上那份的评估：不再是预览
         m_bWideWanted = wantsWideRetry(o);             // 20261102 ZJH 第 1 刀 A5：没找到、范围不满一圈：要补一次全角度
         m_lastEval.bWidePending = m_bWideWanted;       // 20261102 ZJH 效果条先写「正在全角度再找一次」
@@ -1303,6 +1348,12 @@ void TemplatePageController::startPreviewEval(const EvalTarget& t, const Candida
     m_nWideToken = 0;                            // 20261104 ZJH 全角度诊断作废（预览不补）
     m_bWideWanted = false;
     m_lastEval.bWidePending = false;             // 20261104 ZJH 评审 4：效果条别一直说「正在全角度再找」
+    // 20261111 ZJH 评审 S5：预览评估也是「最新一次」：记下这次发出时节点的查找个数（回来时按它收「找到」；个数变了旧列表不留，同 startEvalCurrent）
+    if (const TemplateEntry* pCur = current()) {
+        const int nNumNew = nodeNumMatches(*pCur);
+        if (nNumNew != m_nEvalNum) m_lastEval.vecFound.clear();
+        m_nEvalNum = nNumNew;
+    }
     m_nPreviewToken = ++m_nEvalToken;            // 20261104 ZJH 请求号
     if (!m_pJob->startEval(t, m_hoImage, m_nPreviewToken)) {   // 20261104 ZJH 发不出：删掉、不预览
         discardCandidate(build, m_hooks.strRecipesDir);
@@ -1353,6 +1404,9 @@ EvalTarget TemplatePageController::evalTargetFor(const TemplateEntry& e, const Q
     t.strScoreKey = keys.strScore.isEmpty() ? QStringLiteral("score") : keys.strScore;        // 20261104 ZJH 分数字段
     t.strScoresKey = keys.strScores;                               // 20261104 ZJH 多实例分数字段
     t.dThreshold = dT;                                             // 20261104 ZJH 判过没过用的门限
+    // 20261111 ZJH 评审 S5：节点要找多个（查找个数 ≠ 1）时预览那次评估也收各实例（同 startEvalCurrent；0 = 全部取规格上界），不然涂一笔就把图上「找到」的标记与个数冲掉
+    const int nNum = nodeNumMatches(e);
+    if (nNum != 1) t.nCollectInstances = collectCountFor(m_registry, e.strToolType, nNum);
     return t;
 }
 
@@ -2422,6 +2476,84 @@ bool TemplatePageController::setSearchBox(const QVariantMap& roi) {
     return true;
 }
 
+// 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：节点此刻的查找个数——三种匹配读节点的 numMatches（0 = 全部），别的条目一律 1
+int TemplatePageController::nodeNumMatches(const TemplateEntry& e) const {
+    if (e.eKind != TrainKind::Template) return 1;   // 20261111 ZJH 只有模板类有查找个数
+    const QString& strType = e.strToolType;         // 20261111 ZJH 只看三种匹配
+    if (strType != QLatin1String("ShapeMatch") && strType != QLatin1String("NccMatch") && strType != QLatin1String("DeformableMatch")) return 1;
+    const vision::StationDef* pSt = m_solution.station(e.strStation);                  // 20261111 ZJH 条目所在工位
+    const vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;         // 20261111 ZJH 节点
+    return pNode ? pNode->params.value(QStringLiteral("numMatches"), 1).toInt() : 1;   // 20261111 ZJH 没写按缺省 1（同 wantsMultiCheck 的读法）
+}
+
+// 20261111 ZJH 这一帧「找到几个」：查找个数 ≠ 1 时是过门限的实例数（vecFound），= 1 时找到算 1 个
+int TemplatePageController::foundCount() const {
+    if (!m_lastEval.bRan || !m_lastEval.bFound) return 0;   // 20261111 ZJH 没跑成 / 最高分没过门限：0 个
+    if (!m_lastEval.vecFound.isEmpty()) return static_cast<int>(m_lastEval.vecFound.size());   // 20261111 ZJH 找多个：过门限的那几个
+    return 1;   // 20261111 ZJH 只找 1 个（或这一轮没收实例）：找到就是 1 个
+}
+
+// 20261111 ZJH 要不要在右栏「查找个数」那行下面提示「下游只量排第 1 的」并给「打开逐个检测」：个数 ≠ 1、规格里有逐个检测、节点还没开
+bool TemplatePageController::numMatchesHintDue() const {
+    const TemplateEntry* pE = current();   // 20261111 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Template) return false;   // 20261111 ZJH 只有模板类
+    if (nodeNumMatches(*pE) == 1 || !currentKeys().lstLive.contains(QStringLiteral("numMatches"))) return false;   // 20261111 ZJH 个数 = 1 / 不是能找多个的匹配类：不提示
+    const abi::ParamSpec spec = specOf(QStringLiteral("perInstance"));   // 20261111 ZJH 逐个检测的规格（没有 = 空规格）
+    if (spec.strKey.isEmpty() || spec.type != abi::ParamType::Bool) return false;   // 20261111 ZJH 这个工具没有逐个检测：不提示
+    const vision::StationDef* pSt = m_solution.station(pE->strStation);                  // 20261111 ZJH 条目所在工位
+    const vision::FlowNode* pNode = pSt ? pSt->flow.node(pE->strNode) : nullptr;         // 20261111 ZJH 节点
+    return pNode && !pNode->params.value(QStringLiteral("perInstance"), false).toBool();   // 20261111 ZJH 还没开才提示
+}
+
+// 20261111 ZJH 就地打开 / 关掉节点的「逐个检测」：走与 setLive 同一条链——写方案（记审计）、进撤销栈、paramsWritten、重读、重评、通知页面
+bool TemplatePageController::setPerInstance(bool bOn, QString* pErr) {
+    const TemplateEntry* pE = current();   // 20261111 ZJH 选中的条目
+    if (!pE) {   // 20261111 ZJH 没选中：不改
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplatePageController", "先在左边选一条模板");
+        return false;
+    }
+    const TemplateEntry e = *pE;   // 20261111 ZJH 框前拷一份（同 setLive：框里可能重列清单）
+    if (!permitFor(e)) return false;   // 20261111 ZJH 没权限或框关了这条已不在：不改（permitFor 自己提示）
+    const bool bRecord = !undoBegin().isEmpty();   // 20261111 ZJH 先核栈外写入，取改前快照（同 setLive：事后登记）
+    QString strErr;   // 20261111 ZJH 写不进时的原因
+    const bool bOk = writeEntryPerInstance(&m_solution, m_registry, e, bOn, &strErr);   // 20261111 ZJH 写进方案（只放行能找多个的匹配类）
+    if (bRecord) {   // 20261111 ZJH 事后登记一步（写失败也登记：方案没变不压，同 setLive）
+        m_pUndoSession->recordApplied(QCoreApplication::translate("quartz::ui::TemplatePageController", "改「%1」的%2").arg(entryTitle(e), specLabel(QStringLiteral("perInstance"))),
+                                      QStringLiteral("tpl/") + e.key() + QStringLiteral("/perInstance"), false);   // 20261111 ZJH 合并键另起，不与查找个数混
+    }
+    if (!bOk) {   // 20261111 ZJH 没写成
+        if (pErr) *pErr = strErr;                  // 20261111 ZJH 交回原因
+        emit message(strErr, 3);                   // 20261111 ZJH 错误级提示原因
+        return false;
+    }
+    emit paramsWritten(e.strStation, e.strNode);   // 20261111 ZJH 别的参数视图跟上（同 setLive）
+    loadSelection();      // 20261111 ZJH 重读选中条目的线上参数
+    startEvalCurrent();   // 20261111 ZJH 重评（开了逐个检测，插件在单个实例上也标 #k）
+    emit changed();       // 20261111 ZJH 通知页面刷新（提示行跟着收起）
+    return true;          // 20261111 ZJH 改成了
+}
+
+// 20261111 ZJH 别处（整页右栏下面的参数面板、编辑器属性表）提交了某节点的参数：选中的正是它就让页面跟上；
+// 评审 S3：改的是查找期键（查找个数、最低分数、角度窗等）或搜索框键、或整体刷新（键给空）时，页面结果要重评、跟着新（图上标记、个数、效果条）；
+// 训练 / 回测在途（作业忙）时不读盘、不抢作业：只欠着一次评估（m_bEvalPending），作业空了由 startQueued 补，结果是新的。与查找无关的键（建模键等）不重评
+void TemplatePageController::onNodeParamsElsewhere(const QString& strStation, const QString& strNode, const QString& strKey) {
+    const TemplateEntry* pE = current();   // 20261111 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Template || pE->strStation != strStation || pE->strNode != strNode) return;   // 20261111 ZJH 不是选中的这个节点：不管
+    const TrainKeys keys = currentKeys();   // 20261111 ZJH 选中条目的键集（查找期键在 lstLive 里）
+    // 20261111 ZJH 要不要重评：整体刷新（键给空）、查找个数、查找期键、搜索框的两个键（searchMode / searchRoi 不在 lstLive 里，单列）
+    const bool bRefind = strKey.isEmpty() || strKey == QLatin1String("numMatches") || keys.lstLive.contains(strKey)
+                         || (keys.bSearchBox && (strKey == QLatin1String("searchMode") || strKey == QLatin1String("searchRoi")));
+    if (bRefind) {
+        if (busy()) {                  // 20261111 ZJH 训练 / 回测在途：不抢、不读盘，欠着一次评估，作业空了再补（同 startEvalCurrent 忙时的做法）
+            m_bEvalPending = true;     // 20261111 ZJH 欠着
+        } else {                       // 20261111 ZJH 作业空着：重读线上参数、重评
+            loadSelection();
+            startEvalCurrent();
+        }
+    }
+    emit changed();   // 20261111 ZJH 页面跟上（右栏编辑器刷值、提示行显隐）
+}
+
 // ---------------------------------------------------------------- 多模板 / 训练集
 
 // 20261031 ZJH 形状匹配加一份停用的空模板，选中新的那份，返回是否选中
@@ -2856,6 +2988,8 @@ TemplateEffect TemplatePageController::currentEffect() const {
     QVector<double> vecOtherScores;   // 20261106 ZJH 别处的分数
     for (const EvalOutcome::Instance& in : m_lastEval.vecOthers) vecOtherScores << in.dScore;
     markEffectMulti(&e, vecOtherScores);
+    // 20261111 ZJH 用户 11-11：要找多个时结论说「找到 N 个」；评审 S1：「查找个数」取发评估那一刻的 m_nEvalNum（与 vecFound 同一刻），不取此刻节点上的（改了、重评没回来时两边对不上）
+    markEffectFound(&e, static_cast<int>(m_lastEval.vecFound.size()), m_nEvalNum);
     return e;  // 20261031 ZJH 交回效果条
 }
 

@@ -849,6 +849,7 @@ private:
     QPointer<FlowEditController>         m_pFlowEditor;              // 逻辑主人（两者都是 main() 的栈对象，用 QPointer）
     QPointer<SolutionGate>               m_pSolutionGate;            // 20261011 ZJH Q2c-T11 方案保护的界面闸（组合根持有）
     QPointer<TemplatePage>               m_pTemplatePage;            // 20261011 ZJH Q2c-T9：模板制作页（组合根建、本窗口只摆）
+    QMetaObject::Connection              m_connTplParamSync;         // 20261111 ZJH 编辑器提交参数 → 模板页跟上（setFlowEditor 里接；再接一次先断这一条，不碰组合根接的别的 paramCommitted）
     QPointer<AsmWizardPage>              m_pAsmWizard;               // 20261011 ZJH Q2e-T6：新建装配工位向导（组合根建、本窗口只摆）；20261103 ZJH P5 六步页
     QPointer<AsmTrunkRail>               m_pAsmRail;                 // 20261103 ZJH P5 左栏对位主干（接六步页时本窗口建、认中央区作父，交给六步页驱动）
     QPointer<PrecisionCheckPage>         m_pPrecisionPage;           // 20261012 ZJH Q6-T7：精度体检页（组合根建、本窗口只摆）；第 3 号子页

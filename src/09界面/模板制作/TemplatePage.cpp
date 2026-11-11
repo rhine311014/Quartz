@@ -108,6 +108,37 @@ QVector<abi::OverlayItem> otherMatchMarks(const QVector<EvalOutcome::Instance>& 
     return vec;   // 20261106 ZJH 交回
 }
 
+// 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：节点要找多个时，过门限的每个实例画一圈正常色（OK 色）的圈，圈上写「找到 #序号 分数」。
+// 与 otherMatchMarks（只找 1 个时「别处也能匹配」的红色警告）语义相反：这几处就是要的结果。半径同样取模型框的半个长边，取不到按 40 px
+QVector<abi::OverlayItem> foundMatchMarks(const QVector<EvalOutcome::Instance>& vecFound, const QVariantMap& roi, const QString& strNode) {
+    double dRadius = 40.0;   // 20261111 ZJH 缺省半径
+    const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };   // 20261111 ZJH 取模型框的一个数
+    if (roi.contains(QStringLiteral("r1"))) dRadius = 0.5 * std::max(std::abs(v("r2") - v("r1")), std::abs(v("c2") - v("c1")));   // 20261111 ZJH 轴对齐框
+    else if (roi.contains(QStringLiteral("len1"))) dRadius = std::max(v("len1"), v("len2"));                                       // 20261111 ZJH 旋转框
+    else if (roi.contains(QStringLiteral("radius"))) dRadius = v("radius");                                                        // 20261111 ZJH 圆
+    if (!(dRadius > 1.0)) dRadius = 40.0;   // 20261111 ZJH 框退化：按缺省
+    QVector<abi::OverlayItem> vec;           // 20261111 ZJH 交回的图元
+    for (qsizetype i = 0; i < vecFound.size(); ++i) {   // 20261111 ZJH 逐个找到的实例（已按分数从高到低）
+        const EvalOutcome::Instance& in = vecFound.at(i);   // 20261111 ZJH 这一个
+        abi::OverlayItem circ;               // 20261111 ZJH 圈
+        circ.strNode = strNode;              // 20261111 ZJH 预览条按节点过滤图元
+        circ.kind = abi::OverlayKind::Circle;
+        circ.color = abi::OverlayColor::Ok;  // 20261111 ZJH 正常色：这是要的结果
+        circ.dRow = in.dRow;
+        circ.dCol = in.dCol;
+        circ.dRadius = dRadius;
+        vec.push_back(circ);
+        abi::OverlayItem txt;                // 20261111 ZJH 圈上方写序号与分数
+        txt.strNode = strNode;
+        txt.kind = abi::OverlayKind::Text;
+        txt.color = abi::OverlayColor::Ok;
+        txt.pts = {QPointF(in.dCol - dRadius, in.dRow - dRadius)};   // 20261111 ZJH 锚点：圈的左上（列 = x、行 = y）
+        txt.strText = QCoreApplication::translate("quartz::ui::TemplatePage", "找到 #%1 %2").arg(i + 1).arg(in.dScore, 0, 'f', 2);
+        vec.push_back(txt);
+    }
+    return vec;   // 20261111 ZJH 交回
+}
+
 QVector<abi::OverlayItem> modelBoxOutline(const QVariantMap& roi, const QString& strNode) {
     QVector<QPointF> pts;   // 20261104 ZJH 四个角，回到起点闭合
     const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };
@@ -860,6 +891,13 @@ void TemplatePage::syncLiveEditors() {
             pCb->setCurrentIndex(std::max(0, pCb->findData(v)));  // 20261031 ZJH 选中值对应的项，找不到选第一项
         }
     }
+    syncNumMatchesHint();   // 20261111 ZJH 查找个数 / 逐个检测变了（本页改、撤销 / 重做、下面参数面板改）：提示行跟着显隐
+}
+
+// 20261111 ZJH 「查找个数」下面那行提示按此刻的个数与逐个检测开关显隐（没有这一行 = 不动）
+void TemplatePage::syncNumMatchesHint() {
+    if (!m_pCtl || !m_pNumMatchesRow) return;   // 20261111 ZJH 没有控制器 / 这一份右栏没有提示行
+    m_pNumMatchesRow->setVisible(m_pCtl->numMatchesHintDue());   // 20261111 ZJH 个数 ≠ 1 且逐个检测没开才露
 }
 
 // 20261031 ZJH 「删除模板」撤掉待确认：字与样式回到平时，作废还在等的 3 秒定时器
@@ -944,6 +982,7 @@ void TemplatePage::syncCenter() {
     m_pBtnRedraw->setToolTip(bLoc ? tr("在图上按住拖出一个新的搜索框") : tr("在图上按住拖出一个新的模型框"));
     if (m_pDrawTitle) m_pDrawTitle->setText(bLoc ? tr("调定位") : tr("画模板"));
     if (m_pDrawHint) m_pDrawHint->setText(bLoc ? tr("拖搜索框、改右边参数，改了就生效") : tr("在图上画；画好点「训练」"));
+    if (m_pDrawHint) m_pDrawHint->setToolTip(tr("滚轮缩放；框外空白处按住左键拖动平移图像；画框、涂掩模时用右键或中键拖动平移"));   // 20261111 ZJH 用户 11-11「不能拖动图像」：悬停说清怎么挪图
     {
         const QStringList lstRois = m_pCtl->locatorRois();   // 20261105 ZJH 露着的框
         QStringList lstHave;                                 // 20261105 ZJH 下拉里此刻的项
@@ -1135,6 +1174,7 @@ void TemplatePage::rebuildSide() {
         fnKv(QStringLiteral("@origin"), tr("定位点"), d.bOrigin ? tr("(%1, %2) px（未训练）").arg(d.dOriginCol, 0, 'f', 1).arg(d.dOriginRow, 0, 'f', 1) : tr("—"));
     }
     m_mapLiveEditors.clear();   // 20261031 ZJH 编辑器表重来（旧编辑器随旧右栏删）（20261104 ZJH P3b：挪到这里——训练集 / 交付包条目也清）
+    m_pNumMatchesRow.clear();   // 20261111 ZJH 旧右栏的提示行随旧右栏删，这一份下面重新建
 
     // 20261102 ZJH 模板类：告警、参数、建模参数（20261104 ZJH P3b：同一张网格；回测、版本在网格下面）
     // 20261105 ZJH P6-2 几何定位也走这一段：只有「参数（改了就生效）」（告警、建模参数都是模板类才有，这里交回空）
@@ -1171,6 +1211,7 @@ void TemplatePage::rebuildSide() {
                 auto* pSpin = new QSpinBox(m_pSide);  // 20261031 ZJH 整数框
                 // 20261031 ZJH 范围取规格的上下界，没写按正负一百万
                 pSpin->setRange(s.varMin.isValid() ? s.varMin.toInt() : -1000000, s.varMax.isValid() ? s.varMax.toInt() : 1000000);
+                if (strKey == QLatin1String("numMatches") && pSpin->minimum() == 0) pSpin->setSpecialValueText(tr("全部"));   // 20261111 ZJH 查找个数下限为 0（灰度 / 形变）：0 = 找全部，框里显示「全部」
                 pSpin->setValue(varNow.toInt());  // 20261031 ZJH 填上此刻的值
                 // 20261031 ZJH 编辑完（回车或失焦）：值变了才写
                 connect(pSpin, &QSpinBox::editingFinished, this, [this, strKey, pSpin] {
@@ -1233,6 +1274,31 @@ void TemplatePage::rebuildSide() {
                 }
             }
             ++nGridRow;   // 20261104 ZJH P3b：下一行
+            // 20261111 ZJH 用户 11-11：「查找个数」这一行下面接提示行——找多个时下游工具只量排第 1 的，要每个都量得打开「逐个检测」（专家参数，在整页右栏下面的参数面板里）；
+            // 这里给一颗「打开逐个检测」就地打开（走控制器、进撤销栈）。行总是建（工具规格里有逐个检测才建），显隐由 syncNumMatchesHint 按个数与开关定
+            if (strKey == QLatin1String("numMatches") && !m_pCtl->specOf(QStringLiteral("perInstance")).strKey.isEmpty()) {
+                auto* pRow = new QWidget(m_pSide);   // 20261111 ZJH 提示行容器（对象名给用例找）
+                pRow->setObjectName(QStringLiteral("tplNumMatchesRow"));
+                auto* pRowLay = new QVBoxLayout(pRow);   // 20261111 ZJH 竖排：提示字、按钮
+                pRowLay->setContentsMargins(0, 0, 0, 0);
+                pRowLay->setSpacing(uiTokens().nSpace1);
+                QLabel* pHintLab = valueLabel(tr("找到多个时，下游工具只量排第 1 的那个；要每个都量，打开「逐个检测」"), pRow);   // 20261111 ZJH 提示字（折行）
+                pHintLab->setObjectName(QStringLiteral("tplNumMatchesHint"));
+                pHintLab->setToolTip(m_pCtl->specOf(QStringLiteral("perInstance")).strTip);   // 20261111 ZJH 悬停取逐个检测的规格说明（代价与注意事项）
+                pRowLay->addWidget(pHintLab);
+                auto* pOn = new QPushButton(tr("打开逐个检测"), pRow);   // 20261111 ZJH 就地打开的按钮
+                pOn->setObjectName(QStringLiteral("tplPerInstanceOn"));
+                pOn->setEnabled(!bBusy);   // 20261111 ZJH 忙时灰（同右栏别的编辑器）
+                // 20261111 ZJH 点了：交控制器写（权限不够 / 写不进时控制器自己提示；成了提示行随 changed 收起）
+                connect(pOn, &QPushButton::clicked, this, [this] {
+                    QString strErr;   // 20261111 ZJH 写不进的原因（控制器已提示，这里不用）
+                    m_pCtl->setPerInstance(true, &strErr);
+                });
+                pRowLay->addWidget(pOn, 0, Qt::AlignLeft);
+                pGrid->addWidget(pRow, nGridRow++, 0, 1, 3);   // 20261111 ZJH 通栏摆在查找个数这一行下面
+                m_pNumMatchesRow = pRow;   // 20261111 ZJH 记下（值变了原地显隐）
+                pRow->setVisible(m_pCtl->numMatchesHintDue());   // 20261111 ZJH 建好当场按此刻的个数与开关显隐
+            }
         }
 
         // ---- 20261011 ZJH Q2c 评审 F23（规格 §7）：建模参数；灰度匹配的角度窗是建模输入，在这里改进草稿、训练生效才写 ----
@@ -1477,6 +1543,7 @@ void TemplatePage::showImage() {
         pView->clear();               // 20261031 ZJH 清掉画面
         m_pEffect->setEffect(TemplateEffect());   // 20261026 ZJH P2-t2：没图不画效果
         m_bRefContoursShown = false;              // 20261031 ZJH 没画参考轮廓
+        m_nFoundMarks = 0;                        // 20261111 ZJH 没画「找到」标记
         return;                       // 20261031 ZJH 没东西可画
     }
     RecordView v = m_pCtl->lastEval().view;        // 20261031 ZJH 先拿线上版本在这张图上的评估结果
@@ -1506,6 +1573,15 @@ void TemplatePage::showImage() {
         auto pPack = v.pDisplay ? std::make_shared<vision::DisplayPack>(*v.pDisplay) : std::make_shared<vision::DisplayPack>();   // 20261106 ZJH 拷一份再补
         pPack->overlays += vecMarks;
         v.pDisplay = pPack;
+    }
+    // 20261111 ZJH 用户 11-11：节点要找多个时，过门限的每个实例补一圈正常色的圈与「找到 #序号 分数」（预期内的结果；与上面的红圈警告相反）
+    m_nFoundMarks = 0;   // 20261111 ZJH 先清（用例读）
+    if (!m_pCtl->lastEval().vecFound.isEmpty()) {
+        const QVector<abi::OverlayItem> vecFoundMarks = foundMatchMarks(m_pCtl->lastEval().vecFound, m_pCtl->displayRoi(), pE->strNode);
+        auto pPack = v.pDisplay ? std::make_shared<vision::DisplayPack>(*v.pDisplay) : std::make_shared<vision::DisplayPack>();   // 20261111 ZJH 拷一份再补（评估结果那份不动）
+        pPack->overlays += vecFoundMarks;   // 20261111 ZJH 标记追加到叠加项末尾
+        v.pDisplay = pPack;                 // 20261111 ZJH 显示数据换成补过的这份
+        m_nFoundMarks = static_cast<int>(m_pCtl->lastEval().vecFound.size());   // 20261111 ZJH 记下补了几处（用例读）
     }
     // 20261104 ZJH P5-6 涂掩模时补上模型框一圈（框手柄这时收着；框外的掩模不起作用，要看得见模型在哪）
     if (m_bPainting) {

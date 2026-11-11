@@ -311,6 +311,12 @@ private:
     void panStep(const QPoint& ptNow);         // 20261104 ZJH 从上一点平移到 ptNow（左键平移与右键平移共用）
     void drawPaintPreviews();                  // 20261104 ZJH 多边形橡皮线与粘贴预览框（redraw 末尾画）
     bool chainDrawAt(const QPoint& ptWidget);  // 20261104 ZJH 手柄外按下：收手柄、接着画；按在手柄上交回假
+    // 20261111 ZJH 按下点相对正在编辑的图形落在哪（三态，口径见 ViewGeometry.h 的 roiHitAt）。dMarginLogical = 手柄余量（逻辑像素，按屏幕缩放与当前倍率换成图像像素）；
+    // bClamp 真 = 按下点先钳到图内（chainDrawAt 原口径）；pPtImage 非空时交出按下点的图像坐标（x = 行、y = 列）。
+    // 不在编辑态 / 画笔态 / 没图 / 读不出手柄 = 说不清
+    RoiHit roiHitAtWidget(const QPoint& ptWidget, double dMarginLogical, bool bClamp, QPointF* pPtImage) const;
+    // 20261111 ZJH 手柄挂着时在空白处左键按着在平移（用户 11-11「模板页图放大后不能拖动图像」）。不借 m_bDragging：编辑态松手照旧不发点击
+    bool                                       m_bEditPan = false;
     // 20261104 ZJH 视野是「整图适配」来的、之后没人缩放 / 平移过：控件改尺寸时重新适配（整图照旧放得下）；缩放 / 平移过的保住倍率
     bool                                       m_bFitted = false;
     // 20261012 ZJH Q5 取样模式
