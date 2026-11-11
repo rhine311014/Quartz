@@ -108,10 +108,12 @@ QVector<abi::OverlayItem> otherMatchMarks(const QVector<EvalOutcome::Instance>& 
     return vec;   // 20261106 ZJH 交回
 }
 
-// 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：节点要找多个时，过门限的每个实例画一圈正常色（OK 色）的圈，圈上写「找到 #序号 分数」。
-// 与 otherMatchMarks（只找 1 个时「别处也能匹配」的红色警告）语义相反：这几处就是要的结果。半径同样取模型框的半个长边，取不到按 40 px
+// 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：节点要找多个时，过门限的每个实例写一行正常色（OK 色）的「找到 #序号 分数」。
+// 与 otherMatchMarks（只找 1 个时「别处也能匹配」的红色警告）语义相反：这几处就是要的结果。
+// 20261111 ZJH 用户 11-11 看图后「外面这个圆是怎么来的」→「去掉」：原先每个实例还套一个模型框大小的圆，实例挨得近时圈互相压、和模型轮廓叠着也多余——只留文字。
+// 文字仍放在实例的左上（偏移 = 模型框的半个长边，取不到按 40 px），不压在模型轮廓上
 QVector<abi::OverlayItem> foundMatchMarks(const QVector<EvalOutcome::Instance>& vecFound, const QVariantMap& roi, const QString& strNode) {
-    double dRadius = 40.0;   // 20261111 ZJH 缺省半径
+    double dRadius = 40.0;   // 20261111 ZJH 文字离实例中心的缺省偏移
     const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };   // 20261111 ZJH 取模型框的一个数
     if (roi.contains(QStringLiteral("r1"))) dRadius = 0.5 * std::max(std::abs(v("r2") - v("r1")), std::abs(v("c2") - v("c1")));   // 20261111 ZJH 轴对齐框
     else if (roi.contains(QStringLiteral("len1"))) dRadius = std::max(v("len1"), v("len2"));                                       // 20261111 ZJH 旋转框
@@ -120,19 +122,11 @@ QVector<abi::OverlayItem> foundMatchMarks(const QVector<EvalOutcome::Instance>& 
     QVector<abi::OverlayItem> vec;           // 20261111 ZJH 交回的图元
     for (qsizetype i = 0; i < vecFound.size(); ++i) {   // 20261111 ZJH 逐个找到的实例（已按分数从高到低）
         const EvalOutcome::Instance& in = vecFound.at(i);   // 20261111 ZJH 这一个
-        abi::OverlayItem circ;               // 20261111 ZJH 圈
-        circ.strNode = strNode;              // 20261111 ZJH 预览条按节点过滤图元
-        circ.kind = abi::OverlayKind::Circle;
-        circ.color = abi::OverlayColor::Ok;  // 20261111 ZJH 正常色：这是要的结果
-        circ.dRow = in.dRow;
-        circ.dCol = in.dCol;
-        circ.dRadius = dRadius;
-        vec.push_back(circ);
-        abi::OverlayItem txt;                // 20261111 ZJH 圈上方写序号与分数
-        txt.strNode = strNode;
+        abi::OverlayItem txt;                // 20261111 ZJH 实例左上方写序号与分数（不再套圆）
+        txt.strNode = strNode;               // 20261111 ZJH 预览条按节点过滤图元
         txt.kind = abi::OverlayKind::Text;
-        txt.color = abi::OverlayColor::Ok;
-        txt.pts = {QPointF(in.dCol - dRadius, in.dRow - dRadius)};   // 20261111 ZJH 锚点：圈的左上（列 = x、行 = y）
+        txt.color = abi::OverlayColor::Ok;   // 20261111 ZJH 正常色：这是要的结果
+        txt.pts = {QPointF(in.dCol - dRadius, in.dRow - dRadius)};   // 20261111 ZJH 锚点：模型框的左上（列 = x、行 = y）
         txt.strText = QCoreApplication::translate("quartz::ui::TemplatePage", "找到 #%1 %2").arg(i + 1).arg(in.dScore, 0, 'f', 2);
         vec.push_back(txt);
     }
@@ -1544,6 +1538,7 @@ void TemplatePage::showImage() {
         m_pEffect->setEffect(TemplateEffect());   // 20261026 ZJH P2-t2：没图不画效果
         m_bRefContoursShown = false;              // 20261031 ZJH 没画参考轮廓
         m_nFoundMarks = 0;                        // 20261111 ZJH 没画「找到」标记
+        m_nFoundCircles = 0;                      // 20261111 ZJH 也就没有圆
         return;                       // 20261031 ZJH 没东西可画
     }
     RecordView v = m_pCtl->lastEval().view;        // 20261031 ZJH 先拿线上版本在这张图上的评估结果
@@ -1574,10 +1569,12 @@ void TemplatePage::showImage() {
         pPack->overlays += vecMarks;
         v.pDisplay = pPack;
     }
-    // 20261111 ZJH 用户 11-11：节点要找多个时，过门限的每个实例补一圈正常色的圈与「找到 #序号 分数」（预期内的结果；与上面的红圈警告相反）
+    // 20261111 ZJH 用户 11-11：节点要找多个时，过门限的每个实例补一行正常色的「找到 #序号 分数」（预期内的结果；与上面的红圈警告相反；圆已按用户要求去掉）
     m_nFoundMarks = 0;   // 20261111 ZJH 先清（用例读）
+    m_nFoundCircles = 0; // 20261111 ZJH 先清（用例读）
     if (!m_pCtl->lastEval().vecFound.isEmpty()) {
         const QVector<abi::OverlayItem> vecFoundMarks = foundMatchMarks(m_pCtl->lastEval().vecFound, m_pCtl->displayRoi(), pE->strNode);
+        for (const abi::OverlayItem& it : vecFoundMarks) if (it.kind == abi::OverlayKind::Circle) ++m_nFoundCircles;   // 20261111 ZJH 数一数标记里的圆（用例读）
         auto pPack = v.pDisplay ? std::make_shared<vision::DisplayPack>(*v.pDisplay) : std::make_shared<vision::DisplayPack>();   // 20261111 ZJH 拷一份再补（评估结果那份不动）
         pPack->overlays += vecFoundMarks;   // 20261111 ZJH 标记追加到叠加项末尾
         v.pDisplay = pPack;                 // 20261111 ZJH 显示数据换成补过的这份
