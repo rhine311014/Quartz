@@ -27,6 +27,7 @@
 #include "TemplateEffect.h"     // 20261026 ZJH P2-t2：图下沿效果条
 #include "TemplateAuto.h"       // 20261026 ZJH P2-t3：查找期自动按实拍定、告警
 #include "TemplateVersions.h"   // vision::TemplateVersion
+#include "TrialComm.h"          // 20261111 ZJH S2：穴位会话试跑的通信安排（TrialDryRunFn）
 
 #include <HalconCpp.h>
 #include <QHash>
@@ -49,6 +50,7 @@ namespace quartz::ui {
 class UndoSession;   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 class ITemplateEvaluator;  // 20261031 ZJH 前置声明：评估器接口（作业线程上跑）
 class TemplateBacktestJob;  // 20261031 ZJH 前置声明：回测作业
+class CavitySession;         // 20261111 ZJH S2：模板页的穴位会话（模板制作/CavitySession.h；示教 / 补新穴 / 归位 / 核对 / 增删改写回）
 struct BacktestInputs;      // 20261031 ZJH 前置声明：一次回测回来的输入与结果
 struct BacktestRequest;     // 20261031 ZJH 前置声明：一次回测请求
 struct EvalTarget;          // 20261031 ZJH 前置声明：一次评估目标
@@ -87,6 +89,9 @@ struct TemplatePageHooks {
     // **不钉成调机图、不动平台**；在界面线程上经 fnDone 交回（拍不到交空帧、strMsg 说原因）。交回假 = 拍不了（*pErr 说原因：读盘来源 / 没相机 / 相机占着），
     // 页上退回用眼前这张图找。没给（老用例 / 无头）同拍不了
     std::function<bool(const QString& strStation, std::function<void(const abi::FramePtr& pFrame, const QString& strMsg)> fnDone, QString* pErr)> fnGrabFrame;
+    // 20261111 ZJH S2（节点设置窗口退役：穴位搬进模板页）：穴位示教 / 核对那一轮本地试跑的通信安排——写 / 发按产线口径校验后一律拦下（同窗口 m_fnTrialDryRun）。
+    // 没给（老用例 / 无头）：不注入通信（流程里没有通信节点时与原来一样）
+    TrialDryRunFn fnTrialDryRun;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -104,6 +109,8 @@ class TemplatePageController : public QObject {
 public:
     TemplatePageController(vision::Solution& solution, const vision::ToolRegistry& registry, TemplatePageHooks hooks, QObject* pParent = nullptr);  // 20261031 ZJH 构造：绑定方案与注册表，接上注入的服务
     ~TemplatePageController() override;              // 20261031 ZJH 析构：作废在写的候选、停 IO 线程与回测作业，删掉没生效的候选文件
+    // 20261111 ZJH S2：穴位会话（模板页的「穴位」区：示教 / 补新穴 / 归位 / 核对 / 增删改 / 重新编号 / 容差；写参数走本控制器的撤销登记）
+    CavitySession* cavity() const { return m_pCavity.get(); }
 
     // ---- 清单与选中 ----
     void refresh();                                  // 重列清单（方案变了 / 换型后调）；选中按键保留
@@ -302,6 +309,7 @@ signals:
     void draftRestoredByUndo();                      // 20261025 ZJH P2-b4b2：撤 / 重做换回了某条草稿（方案没动：只模板页跟上——手柄重挂、掩模 / 原点重画）
 
 private:
+    friend class CavitySession;   // 20261111 ZJH S2：穴位会话借用选中条目、钩子、权限与撤销登记（同一套写入口，不另开一条）
     // 20261015 ZJH Q12c-T5 一次写候选（界面线程与 IO 线程共用，定义在 .cpp）：谁后到谁删候选文件
     struct CandidateWrite;
     // 20261011 ZJH 一次在途的训练
@@ -484,6 +492,7 @@ private:
     int                                  m_nTestWriteDelayMs = 0;   // 20261015 ZJH 用例：写的那一段多睡
     bool                                 m_bTestWriteDelayIgnoresCancel = false;   // 20261015 ZJH 用例：多睡时不看取消
     TestWriteFault                       m_eTestWriteFault = TestWriteFault::None;  // 20261015 ZJH 用例：写候选失败 / 抛异常
+    std::unique_ptr<CavitySession>       m_pCavity;              // 20261111 ZJH S2：穴位会话（构造里建；析构时执行器等工作线程收尾）
     BackgroundIo                         m_io;                   // 20261015 ZJH Q12c-T5 写候选 / 存图的 IO 线程（最后声明 = 最先析构；析构里也先显式停）
 };
 

@@ -37,6 +37,7 @@ class QVBoxLayout;      // 20261031 ZJH 前置声明：竖排布局
 
 namespace quartz::ui {
 
+class CavityPage;          // 20261111 ZJH S2：穴位部件（节点设置/CavityPage.h，模板页右栏的「穴位」区直接用它）
 class ElidedChip;          // 20261031 ZJH 前置声明：会省略的文字条（图的来历、精简态标题）
 class PreviewStrip;        // 20261031 ZJH 前置声明：中栏自己的预览条（内含 HALCON 视图）
 class TemplateEffectBar;   // 20261026 ZJH P2-t2
@@ -87,6 +88,7 @@ public:
     QPushButton* toolButton(TplTool eTool) const;              // 20261104 ZJH P3b 用例：某个图上工具的按钮（没有 = 空）
     QPushButton* redrawButton() const { return m_pBtnRedraw; }   // 20261104 ZJH P3b 用例：「重新框」
     QComboBox* locatorRoiCombo() const { return m_pLocRoi; }    // 20261105 ZJH P6-2 用例：几何定位改哪个框
+    CavityPage* cavityPage() const { return m_pCavityPage; }    // 20261111 ZJH S2 用例：右栏的穴位部件（只三个匹配的条目露出）
     // 20261104 ZJH P3b：右栏此刻列着 / 管着的参数键（查找期、建模、框 / 掩模 / 负区域 / 原点 / 模板表）——交到整页右栏时宿主让参数面板别再列这些
     QStringList sideKeys() const;
 
@@ -173,6 +175,9 @@ private:
     void syncPosStrip();          // 20261106 ZJH 现场简化 P3：位置条按选中条目的组摆（条目集合变了才重建按钮，否则只改选中与状态字）
     void pickPosition(const QString& strKey);   // 20261106 ZJH 现场简化 P3：换到组里这一条（接了宿主发 positionPicked，没接自己选中）
     void syncSideWidth();         // 20261104 ZJH P5-6：右栏在本页时最窄 = 内容最窄 + 竖滚动条（参数行不折行，内容被裁 / 横着滚走）
+    // 20261111 ZJH S2：右栏的「穴位」区（容器常驻在右栏容器里、排在按签名重建的那份内容后面，重建不动它）
+    void syncCavity();            // 按选中条目露 / 藏，喂穴位部件（内容、忙态、结果行），核对叠加变了就重画大图
+    void scheduleCavitySync();    // 推到下一轮再同步（穴位会话的 changed 可能正是穴位部件自己的信号：不在它里面重摆表格）
     void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
     void syncEmbedRow();         // 20261103 ZJH U4：页顶那一行按选中条目刷新（标题、几份模板的下拉；签名不变不重灌）
     void showImage();            // 图 + 线上评估的叠加 + 草稿（掩模、原点）
@@ -280,6 +285,12 @@ private:
     bool          m_bSideOut = false;      // 20261104 ZJH P3b：右栏交给宿主了
     int           m_nNameWidth = 0;        // 20261104 ZJH P3b：参数名一列的定宽（按字宽算一次，同整页右栏参数行）
     QPointer<QWidget> m_pSide;             // 右栏内容（按签名重建；20261104 ZJH P3b：住在 m_pSideHost 里，改守卫指针）
+    QWidget*      m_pCavityBox = nullptr;       // 20261111 ZJH S2：穴位区容器（开关 + 穴位部件；不是三个匹配时整块藏）
+    QPushButton*  m_pCavityToggle = nullptr;    // 20261111 ZJH S2：穴位区的开合开关（字里带穴数）
+    CavityPage*   m_pCavityPage = nullptr;      // 20261111 ZJH S2：穴位部件（示教 / 补 / 归位 / 核对 / 表格 / 编号 / 容差；信号转给控制器的穴位会话）
+    bool          m_bCavityOpen = true;         // 20261111 ZJH S2：穴位区展开着（重建右栏时保持）
+    bool          m_bCavitySyncQueued = false;  // 20261111 ZJH S2：下一轮同步已排上（合并多次 changed）
+    quint64       m_nCavityDrawSig = 0;         // 20261111 ZJH S2：大图上最近画的核对叠加的签名（没变不重画）
     QLabel*       m_pSideTitle = nullptr;  // 20261031 ZJH 右栏标题（选中条目的名字）
     int           m_nVersionRows = 0;                     // 20261031 ZJH 右栏版本表的行数（用例读）
     QHash<QString, QPointer<QWidget>> m_mapLiveEditors;   // 20261011 ZJH Q2c 评审 F2：查找期参数的编辑器（值变了原地刷）

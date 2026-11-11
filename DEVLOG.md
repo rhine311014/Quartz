@@ -2,6 +2,18 @@
 
 ## [2026-11-11]
 
+### 14:26 - 分穴搬进模板页
+- **修改文件**: `src/09界面/模板制作/CavitySession.h/.cpp`（新增）、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/节点设置/CavityPage.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCavityTemplateUi.cpp`（新增）、`TestMain.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 节点设置窗口退役 S2：模板页右栏加可开合的「穴位」区（复用 CavityPage 部件，只对形状 / 灰度 / 形变匹配露），新增穴位会话承接窗口里的示教（参考图 / 当前图）、补新穴、归位、核对、表格增删改、重新编号、容差，写入各记一步撤销，试跑通信只拦截不真发。本条是初版，评审提出的叠加重复、多图像源钉图、被拒不退回等问题在下一条提交里修
+- **关联功能**: 节点设置窗口退役、模板页、分穴
+
+### 14:24 - 计算规则表进主界面
+- **修改文件**: `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/节点设置/RulesPage.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCalcRulesPanelUi.cpp`（新增）、`TestMain.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 节点设置窗口退役 S1：工作区新增按工具类型挂专用面板（setTypePanel），选中计算工具时规则表（复用 RulesPage：逐行语法检查、插入字段、试算值与判定、原文模式、整表写对才写回）占图像位；写回走 setParamValue（可撤销、写完重跑），生产态 / 没权限 / 参数锁定时只读并说原因；「改了就跑」的门槛改按「预览条或规则面板露着」判，试算栏按结果来历判新旧；换选中前先把开着的编辑器交到旧节点
+- **关联功能**: 节点设置窗口退役、计算工具、工具面板
+
 ### 00:46 - 评审修复与全量
 - **修改文件**: `src/09界面/工具流程/ToolConnect.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/编辑器/NodeImageViews.cpp/.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestGeoCalc.cpp`、`TestAsmUi.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 修改

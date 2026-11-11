@@ -106,6 +106,8 @@ class PropertyPanel;          // 20261031 ZJH 前置声明：右栏属性面板
 class ToolBox;        // 20261031 ZJH 前置声明：左侧工具箱
 class ToolFlowView;   // 20261011 ZJH Q2b-T4：工具流程视图
 class ToolWorkspace;  // 20261011 ZJH Q2b-T5：工具工作区
+class RulesPage;      // 20261111 ZJH S1：计算工具的规则表（节点设置窗口退役，搬进工作区）
+struct FieldCand;    // 20261111 ZJH S1：规则表「插入字段…」的候选（rulesPickCandidates 的返回元素）
 class SideParamPanel; // 20261104 ZJH P2a：整页右栏上块的参数面板
 class ExposePage;     // 20261015 ZJH Q13c-T4：「配方参数和结果」页
 
@@ -274,6 +276,8 @@ public:
     ToolFlowView* toolFlowView() const;   // 20261011 ZJH 用例（20261104 ZJH P3a：成员改成守卫指针，定义挪进 .cpp：这里 ToolFlowView 只有前置声明）
     QWidget* workspaceWidget() const;                    // 20261011 ZJH Q2b-T5：工具工作区（检测工位调机态的中间那块，预览条住在它里面）
     ToolWorkspace* toolWorkspace() const;   // 20261011 ZJH 用例（20261104 ZJH P3 评审第 5 条：宿主先没了 = 空；定义在 .cpp）
+    RulesPage* rulesPage() const;           // 20261111 ZJH S1：用例看 / 接钩子：工作区里计算工具的规则表（没建 = 空）
+    QVector<FieldCand> rulesPickCandidates() const;   // 20261111 ZJH S1：规则表此刻对着的计算节点「插入字段…」的候选（与节点设置窗口同一口径：数 / 文字 / 真假或它们的列表）
     ExposePage* exposePage() const;   // 20261015 ZJH Q13c-T4：用例（20261103 ZJH S1b：运行画面也用它——换父进「输出」步骤页；20261104 ZJH P3 评审第 5 条：守卫指针，宿主先没了 = 空，定义在 .cpp）
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
@@ -820,6 +824,22 @@ private:
     // 20261104 ZJH P2a：整页右栏上块的参数面板（宿主换父摆走；没宿主时认本对象作父、藏着）。20261104 ZJH P3 评审第 5 条：守卫指针（同工作区）
     QPointer<SideParamPanel> m_pSideParams;
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
+    // 20261111 ZJH S1：计算工具的规则表（占工作区图像位）。refreshRulesPanel 在 refreshWorkspace 里按此刻选中的节点重喂：
+    // 不是计算节点 = 清空对着的节点；方案里的规则没变且表里有没写对的行 = 不重喂（别冲掉用户正在改的）；写回途中（m_bRulesSaving）不重喂（写回在表自己的信号里）
+    void refreshRulesPanel(const vision::Flow& flowEff, const QString& strNode);
+    // 20261111 ZJH S1 评审 I1：「调机画面露着」的判据不能只看预览条（选中计算工具时预览条给规则表让位、是藏着的）：预览条或规则面板任一露着就算。
+    // 返回那个露着的部件（都没露 = 空）；生产态 / 无头两者都不露，口径不放宽
+    QWidget* setupScreenWidget() const;
+    // 20261111 ZJH S1 评审 I2：换选中之前，焦点还在规则面板里（单元格编辑器 / 表达式框）就先让它失焦提交——提交按规则表此刻对着的旧节点写、绝不发生在工作区重建中途
+    void commitRulesEditor();
+    // 20261111 ZJH S1 评审 建议 2：规则表的只读态（生产态 / 没「改参数」权限 / 参数锁定）与原因，照图像源卡片的 bEditParams / strNoParamsWhy 先例
+    void syncRulesReadOnly(const vision::FlowNode* pNode);
+    QHash<QString, QVariantList> freshTrialScalars(const QString& strNode);   // 20261111 ZJH S1 评审 I1：喂试算栏的标量表（旧来历 = 空表）
+    QPointer<RulesPage> m_pRulesPage;         // 20261111 ZJH S1：规则表（挂在 m_pRulesHost 里；宿主先没了 = 空）
+    QPointer<QWidget> m_pRulesHost;           // 20261111 ZJH S1：装规则表的滚动区（交给工作区当 Calc 的专用面板）
+    QString m_strRulesNode;                   // 20261111 ZJH S1：规则表此刻对着的计算节点（草稿名；空 = 没对着）
+    QString m_strRulesPlan;                   // 20261111 ZJH S1：最近一次喂给规则表的方案里的规则原文（判断方案有没有被别处改过）
+    bool m_bRulesSaving = false;              // 20261111 ZJH S1：正在经规则表的写回函数写方案（refreshWorkspace 此时不重喂表）
     int m_nWsRefreshDepth = 0;                // 20261104 ZJH P3a：正在 refreshWorkspace 里几层（图像源页从别处刷新时才另排一次工作区刷新：右栏「图像源读」的选项跟上）
     void refreshWorkspaceCalib();             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
     // 20261104 ZJH P3a（P2a 报的相邻问题）：图像源页的三个指针改成守卫指针——页换父进了参数面板、面板又被宿主（运行画面）摆走，宿主先于编辑器销毁时它们自动清空；用到处一律判空

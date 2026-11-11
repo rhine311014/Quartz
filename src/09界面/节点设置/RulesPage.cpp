@@ -31,6 +31,11 @@ QString defaultHint() {
     return QCoreApplication::translate("quartz::ui::RulesPage", "每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。"
                           "级别「提示」越限只提示、不判 NG。整张表写对了才写进方案；运行到此之后试算栏给出每条的值与判定。");
 }
+// 20261111 ZJH S1：主界面说法的缺省说明（没有「运行到此」这个动作，试算栏在试跑 / 自动重跑之后更新）
+QString defaultHintTrial() {
+    return QCoreApplication::translate("quartz::ui::RulesPage", "每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。"
+                          "级别「提示」越限只提示、不判 NG。整张表写对了才写进方案；试跑之后试算栏给出每条的值与判定。");
+}
 }   // namespace
 
 // 20261031 ZJH 构造：顶上「原文…」切换钮，中间表格页 / 原文页两页叠放，底下消息行，最后接好全部信号
@@ -175,7 +180,7 @@ void RulesPage::setRules(const QString& strNode, const QString& strJson) {
     rebuildTable();                 // 20261031 ZJH 按新数据重摆表格
     const QVector<RowCheck> vecChecks = checkRows(m_vecRows);  // 20261031 ZJH 逐行检查现有规则
     paintChecks(vecChecks);   // 方案里现有的毛病照样标出来（不写回——原文就是方案里的）
-    if (allRowsOk(vecChecks)) setMessage(defaultHint(), false);  // 20261031 ZJH 全对才摆缺省说明（有毛病时消息已由标红那一步写好）
+    if (allRowsOk(vecChecks)) setMessage(idleHint(), m_bReadOnly);  // 20261031 ZJH 全对才摆缺省说明（有毛病时消息已由标红那一步写好）；20261111 ZJH S1：只读态说原因
     paintTrial();             // 20261031 ZJH 试算栏按上一轮结果刷新
     if (!m_vecRows.isEmpty() && m_pTable->currentRow() < 0) m_pTable->setCurrentCell(0, kRuleColName);  // 20261031 ZJH 有规则又没选中行时选中第一行
     syncExprEditor();         // 20261031 ZJH 表达式编辑框跟上选中行
@@ -228,6 +233,7 @@ void RulesPage::rebuildTable() {
             checkAndCommit();  // 20261031 ZJH 检查，全对就写回
         });
         m_pTable->setCellWidget(r, kRuleColLevel, pLevel);     // 20261031 ZJH 下拉作为这一格的控件
+        pLevel->setEnabled(!m_bReadOnly);                      // 20261111 ZJH S1：只读态下拉不让改
     }
     m_bLoading = false;  // 20261031 ZJH 灌完放开 itemChanged
 }
@@ -274,7 +280,7 @@ void RulesPage::checkAndCommit() {
     }
     m_bDirty = false;                   // 20261031 ZJH 写进去了，不再有没写回的改动
     // 不说「正在试算」：设置里关了「改参后自动运行到此」时不会跑，这句要两种情况都对
-    setMessage(tr("已写进方案（%1 条规则）；运行到此之后试算栏更新").arg(m_vecRows.size()), false);
+    setMessage(m_bTrialWording ? tr("已写进方案（%1 条规则）；试跑之后试算栏更新").arg(m_vecRows.size()) : tr("已写进方案（%1 条规则）；运行到此之后试算栏更新").arg(m_vecRows.size()), false);   // 20261111 ZJH S1：主界面说「试跑」
     paintTrial();                       // 20261031 ZJH 试算栏回到按上一轮结果显示
     emit rulesCommitted(strJson);       // 20261031 ZJH 通知窗口自动运行到此，并让编辑器 / 运行画面刷新
 }
@@ -344,10 +350,12 @@ void RulesPage::syncExprEditor() {
     const int nRow = m_pTable->currentRow();  // 20261031 ZJH 当前选中行
     const bool bHasRow = nRow >= 0 && nRow < m_vecRows.size();  // 20261031 ZJH 有没有选中一条有效的规则
     m_pExprEdit->setEnabled(bHasRow);         // 20261031 ZJH 没选中时编辑框不可用
-    m_pBtnPick->setEnabled(bHasRow && m_fnPick != nullptr);     // 20261031 ZJH 插入字段还要宿主注入了选字段函数
-    m_pBtnRemove->setEnabled(bHasRow);        // 20261031 ZJH 选中了才能删
-    m_pBtnUp->setEnabled(bHasRow && nRow > 0);                  // 20261031 ZJH 第一行不能再上移
-    m_pBtnDown->setEnabled(bHasRow && nRow + 1 < m_vecRows.size());  // 20261031 ZJH 最后一行不能再下移
+    m_pBtnPick->setEnabled(bHasRow && m_fnPick != nullptr && !m_bReadOnly);     // 20261031 ZJH 插入字段还要宿主注入了选字段函数；20261111 ZJH S1：只读态不可用
+    m_pBtnRemove->setEnabled(bHasRow && !m_bReadOnly);        // 20261031 ZJH 选中了才能删
+    m_pBtnUp->setEnabled(bHasRow && nRow > 0 && !m_bReadOnly);                  // 20261031 ZJH 第一行不能再上移
+    m_pBtnDown->setEnabled(bHasRow && nRow + 1 < m_vecRows.size() && !m_bReadOnly);  // 20261031 ZJH 最后一行不能再下移
+    m_pBtnAdd->setEnabled(!m_bReadOnly);      // 20261111 ZJH S1：只读态不能添加
+    m_pExprEdit->setReadOnly(m_bReadOnly);    // 20261111 ZJH S1：只读态表达式框只能看
     m_pExprEdit->setText(bHasRow ? m_vecRows[nRow].strExpr : QString());  // 20261031 ZJH 编辑框摆这一行的表达式
     paintExprEditor();   // 换了选中行：红边跟着这一行
 }
@@ -452,6 +460,35 @@ void RulesPage::onRawCommit() {
     m_vecRows = vecRows;       // 20261031 ZJH 采用原文拆出的行
     rebuildTable();     // 表格的数据跟上（切回表格时就是这一份）
     checkAndCommit();   // 走同一条写回
+}
+
+// 20261111 ZJH S1：消息行此刻的字
+QString RulesPage::messageText() const { return m_pMessage->text(); }
+
+// 20261111 ZJH S1：没有毛病、没有写回消息时摆的那句：只读态说原因，否则按宿主说法给缺省说明
+QString RulesPage::idleHint() const {
+    if (m_bReadOnly && !m_strReadOnlyWhy.isEmpty()) return m_strReadOnlyWhy;   // 20261111 ZJH S1：只读：说为什么不能改
+    return m_bTrialWording ? defaultHintTrial() : defaultHint();               // 20261111 ZJH S1：主界面 / 窗口各用各的说法
+}
+
+// 20261111 ZJH S1：按只读态刷新各控件：表格不让就地编辑、级别下拉、行操作按钮、表达式框、原文框与「写回原文」
+void RulesPage::applyReadOnly() {
+    m_pTable->setEditTriggers(m_bReadOnly ? QAbstractItemView::NoEditTriggers : QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed);   // 20261111 ZJH S1：只读态不开单元格编辑器（缺省触发方式即后一组）
+    for (int r = 0; r < m_pTable->rowCount(); ++r) {   // 20261111 ZJH S1：逐行的级别下拉
+        if (QWidget* pLevel = m_pTable->cellWidget(r, kRuleColLevel)) pLevel->setEnabled(!m_bReadOnly);   // 20261111 ZJH S1：只读态灰掉
+    }
+    m_pRawEdit->setReadOnly(m_bReadOnly);          // 20261111 ZJH S1：原文只读
+    m_pBtnRawSave->setEnabled(!m_bReadOnly);       // 20261111 ZJH S1：只读态不能写回
+    syncExprEditor();                              // 20261111 ZJH S1：行操作按钮与表达式框跟上
+}
+
+// 20261111 ZJH S1：设只读态与原因（没变不动）；消息行没被毛病占着时换成原因 / 缺省说明
+void RulesPage::setReadOnly(bool bReadOnly, const QString& strWhy) {
+    if (m_bReadOnly == bReadOnly && m_strReadOnlyWhy == strWhy) return;   // 20261111 ZJH S1：没变不动
+    m_bReadOnly = bReadOnly;        // 20261111 ZJH S1：记下新态
+    m_strReadOnlyWhy = strWhy;      // 20261111 ZJH S1：记下原因
+    applyReadOnly();                // 20261111 ZJH S1：控件跟上
+    if (allRowsOk(checkRows(m_vecRows)) && !isRawMode()) setMessage(idleHint(), m_bReadOnly);   // 20261111 ZJH S1：没有毛病占着消息行：摆原因 / 缺省说明
 }
 
 // 20261031 ZJH 写消息行：错误用 NG 字色，普通消息用暗淡字色

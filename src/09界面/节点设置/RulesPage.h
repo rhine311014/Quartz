@@ -46,6 +46,12 @@ public:
     QString currentJson() const;
     bool isRawMode() const;       // 20260929 ZJH 是不是在原文编辑
     bool hasPending() const { return m_bDirty; }   // 20260929 ZJH 有没写回的改动（有毛病没写进去）
+    // 20261111 ZJH S1：只读态（主界面里没「改参数」权限 / 参数锁定 / 生产态时）——表格、按钮、编辑框都不让改，消息行说原因；窗口不调它 = 原行为
+    void setReadOnly(bool bReadOnly, const QString& strWhy);
+    bool isReadOnly() const { return m_bReadOnly; }   // 20261111 ZJH S1：此刻是不是只读（用例看）
+    QString messageText() const;   // 20261111 ZJH S1：消息行此刻的字（用例看写回被拒的原因）
+    // 20261111 ZJH S1：宿主说法——主界面里「试跑」才更新试算栏（窗口里是「运行到此」）；真 = 提示与写回消息换成试跑说法
+    void setRunWordingTrial(bool bTrial) { m_bTrialWording = bTrial; }
 
 signals:
     // 20260929 ZJH 写回成功：窗口据此自动运行到此（试算），并发 paramCommitted 让编辑器 / 运行画面刷新
@@ -66,6 +72,8 @@ private:
     void onToggleRaw();  // 20261031 ZJH 「原文… / 表格」：两种模式来回切
     void onRawCommit();                         // 原文框「写回」：原文要拆得开才写（写不进去的原文不写回，同 P5-p）
     void setMessage(const QString& strText, bool bError);  // 20261031 ZJH 写消息行，bError 为真用错误色
+    QString idleHint() const;                   // 20261111 ZJH S1：没有毛病、没有写回消息时摆的那句（只读态说原因，主界面说试跑说法）
+    void applyReadOnly();                       // 20261111 ZJH S1：按只读态刷新各控件的可用性
 
     QStackedWidget* m_pStack = nullptr;         // 表格页 / 原文页
     QTableWidget*   m_pTable = nullptr;         // 20261031 ZJH 规则表格（名称到试算判定共八列）
@@ -88,6 +96,9 @@ private:
     PickFn           m_fnPick;                  // 20261031 ZJH 注入的选字段函数，没注入时「插入字段…」不可用
     bool             m_bLoading = false;        // 灌表时挡住 itemChanged，免得灌一半就写回
     bool             m_bDirty = false;          // 有没写回的改动
+    bool             m_bReadOnly = false;       // 20261111 ZJH S1：只读态
+    QString          m_strReadOnlyWhy;          // 20261111 ZJH S1：只读的原因（消息行说）
+    bool             m_bTrialWording = false;   // 20261111 ZJH S1：消息用「试跑」说法（主界面）
 };
 
 }

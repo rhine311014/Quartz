@@ -226,6 +226,10 @@ public:
     // 选中这一类工具、按检测排法摆时代替通用卡片行（同一位置；换父进面板一次，普通部件）；别的时候藏着。旧样子、装配模式照旧用通用页签 ----
     void setTypeCards(const QString& strType, QWidget* pCards);
     bool typeCardsShown() const;                                     // 用例看：专用卡片此刻露着没有（看自己的藏起标志）
+    // ---- 20261111 ZJH S1（节点设置窗口退役）：某一类工具的专用面板——宿主给一块部件（计算工具的规则表），选中这一类工具时占图像位
+    // （那一类工具没有图可看；预览条与空状态让位、读数留在下面），别的时候藏着；可按多类工具各给一块。检测排法与旧样子都露（「更多设置…」两种排法都有）。
+    void setTypePanel(const QString& strType, QWidget* pPanel);
+    bool typePanelShown(const QString& strType) const;               // 用例看：这一类的专用面板此刻露着没有（看自己的藏起标志）
     // ---- 20261104 ZJH P3a（设计 §4 P3「图集收成图下一条可展开的带」）：图下一条带（宿主给，摆在读数下面；露不露归宿主）----
     void setImageStrip(QWidget* pStrip);
     RegionHeader* regionHeader() const { return m_pHeader; }         // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条（用例看）
@@ -352,6 +356,8 @@ private:
     QPointer<QWidget> m_pTypeCards;         // 20261104 ZJH P3a：宿主给的专用卡片（没给 = 空；宿主先没了也不悬空）
     QString m_strTypeCardsType;             // 20261104 ZJH P3a：专用卡片归哪一类工具（类型名）
     QPointer<QWidget> m_pImageStrip;        // 20261104 ZJH P3a：图下那一条带（宿主给；没给 = 空）
+    QHash<QString, QPointer<QWidget>> m_mapTypePanels;   // 20261111 ZJH S1：类型名 → 宿主给的专用面板（占图像位；宿主先没了也不悬空）
+    bool m_bImageHiddenByPanel = false;     // 20261111 ZJH S1：预览条 / 空状态此刻是被专用面板让位藏起来的（专用面板走了才还回去）
     bool m_bCanvasMode = true;              // 20261104 ZJH P2b：左栏工具流程此刻是「画布」（缺省真）
     QHBoxLayout* m_pTrainL = nullptr;       // 20261021 ZJH Q17-P1：右上训练区（区域 / 按钮页签）
     QToolButton* m_pBtnAddParam = nullptr;  // 参数「+」

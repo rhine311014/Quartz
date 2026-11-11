@@ -870,6 +870,10 @@ add_executable(quartz_tests
     TestToolConnect.cpp
     # 20261011 ZJH Q2b 检测工位两栏编辑的界面子进程用例（--toolflow-ui-child：编辑器写入口、工具流程、工作区、版面）
     TestToolFlowUi.cpp
+    # 20261111 ZJH S1 计算（Calc）工具的规则表搬进主界面工作区（子进程 --calcrules-ui-child：露 / 藏、写回可撤销、写错不写、插入字段、试算栏、原文、外部改、各场合）
+    TestCalcRulesPanelUi.cpp
+    # 20261111 ZJH S2 分穴（穴位）搬进主界面模板页（子进程 --cavity-ui-child：三种匹配露 / 其余藏、示教两路、补新穴、归位、核对、表格增删改、重新编号、容差、外部改与换条目）
+    TestCavityTemplateUi.cpp
     # 20261019 ZJH Q14a 操作员界面设计器的界面子进程用例（--uidesign-ui-child）：生产态自由摆放、设计页
     TestUiDesignerUi.cpp
     # 20261011 ZJH Q2b-T5 工具工作区显示模型（参数 / 结果页签、前后卡片、触发卡片）

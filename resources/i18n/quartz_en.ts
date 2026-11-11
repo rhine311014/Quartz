@@ -19899,6 +19899,117 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         </message>
     </context>
     <context>
+        <name>quartz::ui::CavitySession</name>
+        <message>
+            <source>试跑进行中，等它跑完再点</source>
+            <translation>A trial run is in progress; wait for it to finish, then click again</translation>
+        </message>
+        <message>
+            <source>改「%1」的穴位容差</source>
+            <translation>Change cavity tolerance of "%1"</translation>
+        </message>
+        <message>
+            <source>容差没写进去：%1</source>
+            <translation>Tolerance not written: %1</translation>
+        </message>
+        <message>
+            <source>模板在训练 / 回测 / 撤回：等它做完再示教</source>
+            <translation>The template is training / backtesting / reverting: wait for it to finish before teaching</translation>
+        </message>
+        <message>
+            <source>节点「%1」已不在方案里，重新选一条</source>
+            <translation>Node "%1" is no longer in the solution: select another entry</translation>
+        </message>
+        <message>
+            <source>本节点在「%1」的逐个检测区里（每个件各跑一遍）：穴位只在区外的匹配上示教</source>
+            <translation>This node is inside the per-instance inspection area of "%1" (run once per part): cavities can only be taught on a match outside that area</translation>
+        </message>
+        <message>
+            <source>读不出参考图（%1）——改用当前工作图示教</source>
+            <translation>Cannot read the reference image (%1) — teaching on the current working image instead</translation>
+        </message>
+        <message>
+            <source>参考图打不成帧——改用当前工作图示教</source>
+            <translation>The reference image cannot be made into a frame — teaching on the current working image instead</translation>
+        </message>
+        <message>
+            <source>没有调机图：先「从文件打开…」选一张图，或让工位出一帧（相机来源先试跑一帧）</source>
+            <translation>No setup image: pick one with "Open from file…", or let the station produce a frame (for a camera source run one frame first)</translation>
+        </message>
+        <message>
+            <source>节点「%1」不在这个工位的流程里</source>
+            <translation>Node "%1" is not in this station's flow</translation>
+        </message>
+        <message>
+            <source>在参考图上找全部件…</source>
+            <translation>Finding all parts on the reference image…</translation>
+        </message>
+        <message>
+            <source>在当前工作图上找全部件…</source>
+            <translation>Finding all parts on the current working image…</translation>
+        </message>
+        <message>
+            <source>在当前工作图上找新件…</source>
+            <translation>Finding new parts on the current working image…</translation>
+        </message>
+        <message>
+            <source>用新模型在当前工作图上找件…</source>
+            <translation>Finding parts on the current working image with the new model…</translation>
+        </message>
+        <message>
+            <source>没跑成：%1</source>
+            <translation>Did not run: %1</translation>
+        </message>
+        <message>
+            <source>本节点这一轮没出位置——先「运行到此」看哪里不对</source>
+            <translation>This node produced no position this round — first use "Run to Here" to see what is wrong</translation>
+        </message>
+        <message>
+            <source>本节点这一轮没出位置（%1）——先「运行到此」看哪里不对</source>
+            <translation>This node produced no position this round (%1) — first use "Run to Here" to see what is wrong</translation>
+        </message>
+        <message>
+            <source>（替换了原来的 %1 个）</source>
+            <translation> (replaced the previous %1)</translation>
+        </message>
+        <message>
+            <source>只有一个穴、这次也只找到一个件，定不出间距——直接重新示教，或先把容差填上</source>
+            <translation>Only one cavity, and only one part found this time, so no spacing can be determined — teach again, or fill in the tolerance first</translation>
+        </message>
+        <message>
+            <source>这次找到的 %1 个件都在已有的穴上，没有新件可补</source>
+            <translation>All %1 parts found this time are on existing cavities; no new parts to add</translation>
+        </message>
+        <message>
+            <source>补了 %1 个新穴（%2–%3 号，已有的号不动）</source>
+            <translation>Added %1 new cavities (%2–%3; existing numbers unchanged)</translation>
+        </message>
+        <message>
+            <source>当前工作图上没找到件——换一张整盘的图再归位</source>
+            <translation>No parts found on the current working image — use a full-tray image and realign again</translation>
+        </message>
+        <message>
+            <source>找到的 %1 个件离哪个穴都超过容差——模型改动太大，重新示教吧</source>
+            <translation>All %1 parts found are farther than the tolerance from every cavity — the model changed too much; teach again</translation>
+        </message>
+        <message>
+            <source>按新模型重新归位：%1 个穴里 %2 个找到了对应的件</source>
+            <translation>Realigned with the new model: %2 of %1 cavities found a matching part</translation>
+        </message>
+        <message>
+            <source>，其余 %1 个附近没找到、位置没动——核对一下</source>
+            <translation>; the other %1 had no part nearby and did not move — check them</translation>
+        </message>
+        <message>
+            <source>「%1」的穴位：%2</source>
+            <translation>Cavities of "%1": %2</translation>
+        </message>
+        <message>
+            <source>没写进去（%1）：%2</source>
+            <translation>Not written (%1): %2</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::CavityTeach</name>
         <message>
             <source>%1 个穴 %2 个有料，%3 个穴位外</source>
@@ -23268,6 +23379,10 @@ Connections belong to the solution and are updated by the rename. Parameter valu
 Rename anyway?</translation>
         </message>
         <message>
+            <source>插入字段</source>
+            <translation>Insert Field</translation>
+        </message>
+        <message>
             <source>全部结果</source>
             <translation>All results</translation>
         </message>
@@ -25174,6 +25289,14 @@ Turn it on?</translation>
         <message>
             <source>已调优「%1」：%2</source>
             <translation>Tuned "%1": %2</translation>
+        </message>
+        <message>
+            <source>规则参数已锁定，不能改</source>
+            <translation>The rules parameter is locked and cannot be changed</translation>
+        </message>
+        <message>
+            <source>计算「%1」的规则有没写对的行，已作废（方案里仍是上一份写对的）</source>
+            <translation>Calc "%1" had rule rows that were not correct; they were discarded (the recipe still holds the last correct rules)</translation>
         </message>
     </context>
     <context>
@@ -30165,6 +30288,14 @@ Some recipes were not written; see the log</translation>
             <source>没写回：%1</source>
             <translation>Not written back: %1</translation>
         </message>
+        <message>
+            <source>已写进方案（%1 条规则）；试跑之后试算栏更新</source>
+            <translation>Written to the recipe (%1 rules); the trial columns update after a trial run</translation>
+        </message>
+        <message>
+            <source>每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。级别「提示」越限只提示、不判 NG。整张表写对了才写进方案；试跑之后试算栏给出每条的值与判定。</source>
+            <translation>Each rule computes one value: a number is judged against the limits (empty = unlimited), a true/false value passes when true. Refer to upstream results as {node.field}; for multiple values use [k] to take one, or min / max / sum / avg / count to combine them. Level "Warn" only warns when out of range and does not judge NG. The table is written to the recipe only when every row is correct; after a trial run the trial columns show each rule's value and verdict.</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::RunReadyPage</name>
@@ -34200,6 +34331,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出</source>
             <translation>Rest the mouse on a part to see a model box suggestion (light blue; red = not ideal), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click Sample again to exit</translation>
         </message>
+        <message>
+            <source>穴位</source>
+            <translation>Cavities</translation>
+        </message>
+        <message>
+            <source>穴位 · %1 个</source>
+            <translation>Cavities · %1</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplatePageController</name>
@@ -34762,6 +34901,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>工件</source>
             <translation>Part</translation>
+        </message>
+        <message>
+            <source>穴位示教 / 归位在跑：等它做完再撤销 / 重做</source>
+            <translation>Cavity teaching / relocating is running: wait for it to finish before undo / redo</translation>
         </message>
     </context>
     <context>

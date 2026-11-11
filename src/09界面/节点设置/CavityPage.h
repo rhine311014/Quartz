@@ -45,6 +45,8 @@ public:
     void setBusy(bool bBusy);
     // 20260928 ZJH 最近一次动作的结果（示教了几个 / 为什么没写 / 补了几个）；bError 真时用不合格色
     void setMessage(const QString& strText, bool bError);
+    // 20261111 ZJH S2：穴位表至少露出几行（模板页的右栏是竖滚动的：表不被挤成一两行，6~8 个穴一眼看全；缺省不设下限，窗口里表格吃剩余高度）
+    void setMinTableRows(int nRows);
     // 20260928 ZJH 当前选的编号方式（示教回来按它编号）
     CavityOrder  order() const;
     CavityCorner corner() const;  // 20261031 ZJH 当前选的起点角（从哪个角数起）

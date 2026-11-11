@@ -52,6 +52,10 @@ int runAsmUiChild(int argc, char** argv);
 int runToolFlowUiChild(int argc, char** argv);
 // 20261019 ZJH Q14a：操作员界面设计器的界面子进程入口（TestUiDesignerUi.cpp）。--uidesign-ui-child <场景> <根目录>：生产态自由摆放、设计页
 int runUiDesignUiChild(int argc, char** argv);
+// 20261111 ZJH S1：计算工具规则表搬进主界面工作区的界面子进程入口（TestCalcRulesPanelUi.cpp）。--calcrules-ui-child <场景> <根目录>
+int runCalcRulesUiChild(int argc, char** argv);
+// 20261111 ZJH S2：分穴搬进主界面模板页的界面子进程入口（TestCavityTemplateUi.cpp）。--cavity-ui-child <场景> <根目录>
+int runCavityUiChild(int argc, char** argv);
 
 // 20260902 ZJH 先起一个不跑事件循环的 QCoreApplication：Paths 要用 applicationDirPath()，
 // WorkerHost 测试要用信号槽队列投递
@@ -65,6 +69,8 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--asm-ui-child") == 0) return runAsmUiChild(argc, argv);       // 20261010 ZJH Q1-13 装配界面冒烟子进程
     if (argc >= 4 && std::strcmp(argv[1], "--toolflow-ui-child") == 0) return runToolFlowUiChild(argc, argv);   // 20261011 ZJH Q2b 检测工位两栏编辑子进程
     if (argc >= 4 && std::strcmp(argv[1], "--uidesign-ui-child") == 0) return runUiDesignUiChild(argc, argv);   // 20261019 ZJH Q14a 设计器界面子进程
+    if (argc >= 4 && std::strcmp(argv[1], "--calcrules-ui-child") == 0) return runCalcRulesUiChild(argc, argv);   // 20261111 ZJH S1 计算规则表界面子进程
+    if (argc >= 4 && std::strcmp(argv[1], "--cavity-ui-child") == 0) return runCavityUiChild(argc, argv);   // 20261111 ZJH S2 模板页穴位界面子进程
     QCoreApplication app(argc, argv);
     doctest::Context context(argc, argv);
     const int nFailed = context.run();

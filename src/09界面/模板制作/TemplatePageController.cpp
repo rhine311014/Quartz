@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2c-T8：模板制作页控制器。一条条目的生命周期见 TemplatePageController.h
 #include "TemplatePageController.h"
+#include "CavitySession.h"   // 20261111 ZJH S2：模板页的穴位会话（构造里建、reset / 撤销 / 选中时通知它）
 #include "TemplateErase.h"   // 20261026 ZJH P2-t5：点选擦边
 #include "TemplateOrigin.h"  // 20261106 ZJH 现场简化 P2：定位点放到图形中心
 #include "Station.h"         // 20261106 ZJH 现场简化 P2：assemblyOwnerOf（位置工位首训自动居中）
@@ -147,6 +148,7 @@ TemplatePageController::TemplatePageController(vision::Solution& solution, const
             emit changed();                // 20261031 ZJH 状态行带进度刷新
         });
     }
+    m_pCavity = std::make_unique<CavitySession>(this);   // 20261111 ZJH S2：穴位会话（页面的「穴位」区背后；本控制器持有）
 }
 
 // 20261031 ZJH 析构：作废在写的候选、停 IO 线程与回测作业，删掉没生效的候选与离线评估的临时模型
@@ -207,6 +209,7 @@ void TemplatePageController::refresh() {
     }
     if (!m_strSelected.isEmpty() && !current()) m_strSelected.clear();   // 20261102 ZJH 选中的那条没了（删了模板 / 节点）
     if (!m_strSelected.isEmpty()) loadSelection();                       // 20261031 ZJH 选中的还在：重读它的线上状态
+    if (m_pCavity) m_pCavity->onSelectionLoaded();                       // 20261111 ZJH S2：选中的没了 / 换了：穴位会话清旧的核对与提示
     emit changed();  // 20261031 ZJH 通知页面刷新
 }
 
@@ -249,6 +252,7 @@ void TemplatePageController::reset() {
     m_strBrowseFile.clear();          // 20261101 ZJH P1-2：清掉眼前这张来自的文件
     m_strLocalFile.clear();           // 20261101 ZJH P1-2：换了方案，上一份方案选的本地文件不再沿用
     m_lastEval = EvalOutcome();       // 20261031 ZJH 清掉评估结果
+    if (m_pCavity) m_pCavity->onSolutionReset();   // 20261111 ZJH S2：穴位会话在途的结果作废、核对与提示清空（按旧方案算的）
     refresh();              // 20261031 ZJH 按新方案重列清单
     emit solutionReset();   // 20261011 ZJH 页面收掉图上编辑（掩模会话、手柄）
     emit imageReady();      // 20261011 ZJH 页面清掉旧图（Q2c 评审 B-m10）
@@ -287,6 +291,7 @@ bool TemplatePageController::select(const QString& strKey) {
         m_eSource = TplImageSource::Train;   // 20261103 ZJH 工位还没有调机图：看训练图（不给一张空图）
         loadImage();                         // 20261103 ZJH 重取并评估
     }
+    if (m_pCavity) m_pCavity->onSelectionLoaded();   // 20261111 ZJH S2：换了条目：穴位会话清旧的核对与提示，有穴位就自动核对一遍
     emit changed();  // 20261031 ZJH 通知页面刷新
     return true;     // 20261031 ZJH 选中了
 }
@@ -2672,6 +2677,8 @@ void TemplatePageController::setUndoSession(UndoSession* pSession, std::function
 QString TemplatePageController::undoBlockReason() const {
     // 20261025 ZJH 回来的结果按撤之前的参数算、会落在撤之后的方案上。评审 8：存图不碰方案，不拦
     if (busy()) return QCoreApplication::translate("quartz::ui::TemplatePageController", "模板在训练 / 回测 / 撤回：等它做完再撤销 / 重做");
+    // 20261111 ZJH S2：穴位示教 / 补新穴 / 归位在跑——回来的位置按撤之前的参数找的，会写在撤之后的方案上（核对只读，撤销后它的结果按代号作废，不拦）
+    if (m_pCavity && m_pCavity->writeJobBusy()) return QCoreApplication::translate("quartz::ui::TemplatePageController", "穴位示教 / 归位在跑：等它做完再撤销 / 重做");
     return QString();   // 20261025 ZJH 可以
 }
 
@@ -2688,6 +2695,7 @@ void TemplatePageController::afterUndoRestored() {
     ++m_nEvalToken;   // 20261025 ZJH 撤之前开始的评估回来一律丢（那是按撤之前的模型评的）
     refresh();        // 20261025 ZJH 重列（线上版本按参数比出来；选中的条目没了就清掉）
     loadImage();      // 20261025 ZJH 训练图可能换了：重取、按此刻的线上模型重评（没有选中：清图）
+    if (m_pCavity) m_pCavity->onUndoRestored();   // 20261111 ZJH S2：穴位按撤 / 重做后的方案重读，旧核对作废、重新核对一遍
     emit restoredByUndo();   // 20261025 ZJH 模板状态重算、页面手柄重挂
     emit changed();          // 20261031 ZJH 通知页面刷新
 }

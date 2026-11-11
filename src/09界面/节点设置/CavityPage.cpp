@@ -286,6 +286,13 @@ void CavityPage::setMessage(const QString& strText, bool bError) {
     m_pMessage->setStyleSheet(bError ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name()) : QString());
 }
 
+// 20261111 ZJH S2：表格最小高度 = 表头 + nRows 行 + 边框（行高取表自己的缺省行高，随字号 / 缩放走）
+void CavityPage::setMinTableRows(int nRows) {
+    const int nHeader = m_pTable->horizontalHeader()->sizeHint().height();   // 20261111 ZJH 表头高
+    const int nRowH = m_pTable->verticalHeader()->defaultSectionSize();      // 20261111 ZJH 一行的缺省高
+    m_pTable->setMinimumHeight(nHeader + std::max(1, nRows) * nRowH + 2 * m_pTable->frameWidth());   // 20261111 ZJH 至少露出这么多行
+}
+
 // 20261031 ZJH 按当前穴位列表重摆表格，挡住程序设值引起的改格信号
 void CavityPage::rebuildTable() {
     m_bFilling = true;   // 填表期间的 cellChanged 不是用户改的

@@ -2,6 +2,8 @@
 #include "TemplatePage.h"
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 
+#include "CavityPage.h"     // 20261111 ZJH S2：穴位部件（右栏的「穴位」区）
+#include "CavitySession.h"  // 20261111 ZJH S2：穴位会话（控制器持有；部件的信号转给它）
 #include "ElidedChip.h"     // 「图：…」标签（会让路，不撑宽中栏）
 #include "IconNames.h"      // 20261028 ZJH P3-b：「高级」开合箭头的图标名
 #include "Icons.h"          // 20261028 ZJH P3-b：themedIcon
@@ -219,6 +221,30 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
     });
     // 20261025 ZJH P2-b4b2 评审 1：撤 / 重做换回了某条草稿——手柄重挂、掩模 / 负区域叠加与原点标记重画（同条目时没有新图来触发 showImage）
     connect(m_pCtl, &TemplatePageController::draftRestoredByUndo, this, &TemplatePage::reapplyToolAfterUndo);
+    // 20261111 ZJH S2（节点设置窗口退役：穴位搬进模板页）：穴位部件的七样动作转给控制器的穴位会话（点按钮那一刻把页上选的编号方式也交过去），
+    // 会话里的变化（内容 / 提示 / 忙态 / 核对叠加）推到下一轮同步回部件
+    if (CavitySession* pCav = m_pCtl->cavity()) {
+        const QPointer<TemplatePageController> pCtlWeak = m_pCtl;   // 20261111 ZJH 弱引用：控制器先没了不悬空
+        // 20261111 ZJH 点了「在参考图上示教 / 在当前工作图上示教」：先交编号方式，再派工
+        connect(m_pCavityPage, &CavityPage::teachRequested, this, [this, pCtlWeak](bool bOnReference) {
+            if (!pCtlWeak || !pCtlWeak->cavity()) return;   // 20261111 ZJH 控制器没了
+            pCtlWeak->cavity()->setNumbering(m_pCavityPage->order(), m_pCavityPage->corner());   // 20261111 ZJH 示教回来按它编号
+            pCtlWeak->cavity()->teach(bOnReference);    // 20261111 ZJH 派一轮示教
+        });
+        // 20261111 ZJH 点了「补上这次找到的新件」
+        connect(m_pCavityPage, &CavityPage::mergeRequested, this, [pCtlWeak] { if (pCtlWeak && pCtlWeak->cavity()) pCtlWeak->cavity()->merge(); });
+        // 20261111 ZJH 点了「按新模型重新归位」
+        connect(m_pCavityPage, &CavityPage::relocateRequested, this, [pCtlWeak] { if (pCtlWeak && pCtlWeak->cavity()) pCtlWeak->cavity()->relocate(); });
+        // 20261111 ZJH 点了「核对」
+        connect(m_pCavityPage, &CavityPage::verifyRequested, this, [pCtlWeak] { if (pCtlWeak && pCtlWeak->cavity()) pCtlWeak->cavity()->verify(); });
+        // 20261111 ZJH 表格改一格 / 删 / 手填加 / 重新编号 / 清空：新列表交会话写回（一步撤销）
+        connect(m_pCavityPage, &CavityPage::cavitiesEdited, this, [pCtlWeak](const QVector<CavityPt>& vec, const QString& strWhat) {
+            if (pCtlWeak && pCtlWeak->cavity()) pCtlWeak->cavity()->edit(vec, strWhat);
+        });
+        // 20261111 ZJH 容差改了
+        connect(m_pCavityPage, &CavityPage::toleranceEdited, this, [pCtlWeak](double dTol) { if (pCtlWeak && pCtlWeak->cavity()) pCtlWeak->cavity()->setTolerance(dTol); });
+        connect(pCav, &CavitySession::changed, this, &TemplatePage::scheduleCavitySync);   // 20261111 ZJH 会话变了：部件与大图推到下一轮跟上
+    }
 }
 
 // 20261031 ZJH 析构：控件都挂在本页下，随父子关系回收
@@ -516,6 +542,33 @@ void TemplatePage::buildUi() {
     pHostL->setContentsMargins(0, 0, 0, 0);        // 20261104 ZJH 在本页时贴边（交出去时 setSideHandedOut 留边，与整页右栏的参数面板对齐）
     pHostL->setSpacing(0);                         // 20261104 ZJH 不留缝
     m_pSideScroll->setWidget(m_pSideHost);         // 20261104 ZJH 装进滚动区（只此一次，之后换内容不换它）
+    // 20261111 ZJH S2：「穴位」区——常驻在右栏容器里、排在按签名重建的那份内容后面（rebuildSide 的 fnInstall 每次把它挪回最后）。
+    // 复用节点设置窗口里的 CavityPage 部件本身（不重写表格）；只三个匹配的条目露，别的条目整块藏。右栏本来就竖向滚动，表格给够 8 行的高度
+    m_pCavityBox = new QWidget(m_pSideHost);                       // 20261111 ZJH 容器
+    m_pCavityBox->setObjectName(QStringLiteral("tplCavityBox"));   // 20261111 ZJH 用例按名字找
+    auto* pCavL = new QVBoxLayout(m_pCavityBox);                   // 20261111 ZJH 竖排：开关 + 部件
+    pCavL->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261111 ZJH 左右各 4（同右栏内容），上下不留
+    pCavL->setSpacing(uiTokens().nSpace1);                         // 20261111 ZJH 开关与部件之间的缝
+    m_pCavityToggle = new QPushButton(tr("穴位"), m_pCavityBox);   // 20261111 ZJH 开合开关（像一行可点的小节标题）
+    m_pCavityToggle->setObjectName(QStringLiteral("tplCavityToggle"));   // 20261111 ZJH 对象名（用例按名找）
+    m_pCavityToggle->setFlat(true);                                 // 20261111 ZJH 扁平按钮
+    QFont fCavity = m_pCavityToggle->font();                        // 20261111 ZJH 在现有字体上改，只动粗细（同小节标题）
+    fCavity.setBold(true);
+    m_pCavityToggle->setFont(fCavity);
+    m_pCavityToggle->setIcon(themedIcon(QString::fromLatin1(icons::kChevronDown)));   // 20261111 ZJH 展开着：箭头朝下
+    m_pCavityToggle->setLayoutDirection(Qt::RightToLeft);           // 20261111 ZJH 箭头摆在字后面（同「高级」开关）
+    m_pCavityPage = new CavityPage(m_pCavityBox);                   // 20261111 ZJH 穴位部件（窗口里那个，原样）
+    m_pCavityPage->setMinTableRows(8);                              // 20261111 ZJH 表格至少露 8 行（6~8 个穴一眼看全；再多部件自己滚）
+    pCavL->addWidget(m_pCavityToggle);                              // 20261111 ZJH 开关摆在上
+    pCavL->addWidget(m_pCavityPage);                                // 20261111 ZJH 部件摆在下
+    // 20261111 ZJH 点开关：展开 / 收起，箭头跟着换（右栏重建时保持）
+    connect(m_pCavityToggle, &QPushButton::clicked, this, [this] {
+        m_bCavityOpen = !m_bCavityOpen;                             // 20261111 ZJH 切换并记住
+        m_pCavityPage->setVisible(m_bCavityOpen);                   // 20261111 ZJH 部件随之露 / 藏
+        m_pCavityToggle->setIcon(themedIcon(QString::fromLatin1(m_bCavityOpen ? icons::kChevronDown : icons::kChevronRight)));   // 20261111 ZJH 箭头
+    });
+    pHostL->addWidget(m_pCavityBox, 1);                             // 20261111 ZJH 摆进右栏容器（多出来的高度归它：表格伸长，上面那份内容不被拉出大空白）
+    m_pCavityBox->hide();                                           // 20261111 ZJH 先藏着：选中三个匹配之一才露（syncCavity）
     pRoot->addWidget(m_pSideScroll, 0);             // 20261031 ZJH 右栏不拉伸
     // 20261104 ZJH P3b：参数名一列的定宽——同整页右栏参数面板（六个字的参数名一行放得下；两边的编辑器一列对齐）
     m_nNameWidth = fontMetrics().horizontalAdvance(QStringLiteral("最小节距下限")) + uiTokens().nSpace1;   // i18n: skip（量宽：同 SideParamPanel 的参数名一列）
@@ -836,6 +889,46 @@ void TemplatePage::scheduleRefresh() {
     });
 }
 
+// 20261111 ZJH S2：穴位区推到下一轮同步（合并多次变化）——会话的 changed 可能正是穴位部件自己的信号（改格子 → 写回 → changed），
+// 当场重摆它的表格 = 在控件自己的信号里删它的格子
+void TemplatePage::scheduleCavitySync() {
+    if (m_bCavitySyncQueued) return;   // 20261111 ZJH 已排上：这一轮里多次 changed 合并成一次
+    m_bCavitySyncQueued = true;        // 20261111 ZJH 记下已排上
+    QTimer::singleShot(0, this, [this] {
+        m_bCavitySyncQueued = false;   // 20261111 ZJH 先清标记
+        syncCavity();                  // 20261111 ZJH 同步穴位区
+    });
+}
+
+// 20261111 ZJH S2：穴位区按选中条目露 / 藏并喂内容：只三个匹配（规格里有 cavities）露；生产精简态（现场改模板只留模型框）不露。
+// 内容、忙态（会话在跑 / 模板在训练）、结果行都从会话读；大图上的核对叠加变了才重画
+void TemplatePage::syncCavity() {
+    if (!m_pCtl || !m_pCavityBox || !m_pCavityPage) return;   // 20261111 ZJH 没有控制器 / 还没建好
+    CavitySession* pCav = m_pCtl->cavity();   // 20261111 ZJH 穴位会话
+    const bool bShow = pCav && pCav->capable() && !m_bProduction;   // 20261111 ZJH 露不露
+    m_pCavityBox->setVisible(bShow);          // 20261111 ZJH 露 / 藏整块
+    quint64 nSig = 0;   // 20261111 ZJH 核对叠加的签名（藏着时为 0）
+    if (bShow) {
+        const CavityView view = pCav->view();   // 20261111 ZJH 部件要显示的内容
+        m_pCavityPage->setView(view);           // 20261111 ZJH 喂内容（列表没变不重摆表格、容差没变不碰输入框）
+        m_pCavityPage->setBusy(pCav->busy() || m_pCtl->busy());   // 20261111 ZJH 会话在跑 / 模板在训练：按钮灰着
+        m_pCavityPage->setMessage(pCav->message(), pCav->messageIsError());   // 20261111 ZJH 最近一次动作的结果
+        m_pCavityToggle->setText(view.vecCavities.isEmpty() ? tr("穴位") : tr("穴位 · %1 个").arg(view.vecCavities.size()));   // 20261111 ZJH 开关上带穴数
+        m_pCavityPage->setVisible(m_bCavityOpen);   // 20261111 ZJH 展开状态跟着记住的
+        const QVector<abi::OverlayItem> vecOv = pCav->overlays();   // 20261111 ZJH 此刻该画的核对叠加
+        nSig = static_cast<quint64>(vecOv.size());   // 20261111 ZJH 个数进签名
+        for (const abi::OverlayItem& it : vecOv) {   // 20261111 ZJH 位置、颜色、种类、文字都进签名
+            const qint64 nPos = static_cast<qint64>(std::llround(it.dRow * 10.0 + it.dCol * 7.0 + static_cast<double>(it.pts.size()) * 3.0));   // 20261111 ZJH 位置的整数摘要
+            nSig = nSig * 1000003ull + static_cast<quint64>(nPos) + static_cast<quint64>(it.kind) * 31ull + static_cast<quint64>(it.color) * 17ull
+                   + static_cast<quint64>(qHash(it.strText));
+        }
+    }
+    if (nSig != m_nCavityDrawSig) {   // 20261111 ZJH 核对叠加变了
+        m_nCavityDrawSig = nSig;      // 20261111 ZJH 记下
+        showImage();                  // 20261111 ZJH 大图按新叠加重画
+    }
+}
+
 // 20261031 ZJH 右栏结构没变时：把查找期参数编辑器原地刷成当前值，可用性跟上
 void TemplatePage::syncLiveEditors() {
     if (!m_pCtl) return;  // 20261031 ZJH 没有控制器：不刷
@@ -1027,6 +1120,7 @@ void TemplatePage::syncCenter() {
 // 20261031 ZJH 重建右栏：签名没变只把编辑器刷成新值，变了整份新建再换进滚动区
 void TemplatePage::rebuildSide() {
     if (!m_pCtl) return;  // 20261031 ZJH 没有控制器：不建
+    syncCavity();         // 20261111 ZJH S2：「穴位」区按选中条目露 / 藏并喂内容（签名没变的早退也要走：撤销 / 外部改了穴位时只有它跟得上）
     const TemplateEntry* pE = m_pCtl->current();  // 20261031 ZJH 选中的条目
     // 20261011 ZJH 签名：选中、状态字、线上版本、版本数、最近一次回测、查找期参数、忙、草稿
     QStringList lstSig;
@@ -1073,6 +1167,10 @@ void TemplatePage::rebuildSide() {
             pOld->deleteLater();          // 20261104 ZJH 等回到事件循环再删
         }
         pHostL->addWidget(m_pSide);       // 20261104 ZJH 新的摆进去（换父进容器）
+        if (m_pCavityBox) {               // 20261111 ZJH S2：穴位区常驻，新内容后面接着摆（先摘再加 = 挪到最后）
+            pHostL->removeWidget(m_pCavityBox);
+            static_cast<QBoxLayout*>(pHostL)->addWidget(m_pCavityBox, 1);   // 20261111 ZJH 多出来的高度归它（同建它时；容器是竖排 QVBoxLayout）
+        }
         m_pSide->show();                  // 20261104 ZJH 当场露出（同原来 setWidget 里的 show；不等排着的显示）
         emit sideRebuilt();               // 20261104 ZJH 宿主据此重给参数面板跳过的键
     };
@@ -1528,6 +1626,15 @@ void TemplatePage::showImage() {
         }
         pPack->overlays = vecKeep;
         v.pDisplay = pPack;
+    }
+    // 20261111 ZJH S2：穴位核对的叠加（每穴一个圈 + 号码、空穴 / 穴位外的标记）——坐标是工位调机图上的，只在眼前就是那张图（来源「当前帧」）时画
+    if (m_pCtl->cavity() && m_pCtl->imageSource() == TplImageSource::Current) {
+        const QVector<abi::OverlayItem> vecCav = m_pCtl->cavity()->overlays();   // 20261111 ZJH 最近一轮核对的叠加（属于选中条目才有）
+        if (!vecCav.isEmpty()) {
+            auto pPack = v.pDisplay ? std::make_shared<vision::DisplayPack>(*v.pDisplay) : std::make_shared<vision::DisplayPack>();   // 20261111 ZJH 拷一份再补
+            pPack->overlays += vecCav;   // 20261111 ZJH 追加到叠加项末尾
+            v.pDisplay = pPack;          // 20261111 ZJH 显示数据换成补过的这份
+        }
     }
     m_pStrip->showRecord(v, pE->strNode);            // 20261031 ZJH 预览条按这个节点画图与叠加
     refreshCharts();                                 // 20261110 ZJH 大图下面的卡尺波形 / 幅值曲线跟着这一轮

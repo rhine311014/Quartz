@@ -35,6 +35,10 @@
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "RunSummary.h"    // 20260925 ZJH A6：流程清单底部的本地试跑合计
 #include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
+#include "FieldPickerDialog.h"   // 20261111 ZJH S1：规则表「插入字段…」的选字段窗（pickNodeRef）
+#include "RulesPage.h"           // 20261111 ZJH S1：计算工具的规则表（节点设置窗口退役，搬进工作区）
+#include <QScrollArea>          // 20261111 ZJH S1：规则表放在滚动区里（窄 / 矮工作区里内部滚动，不撑窗口）
+#include <QScopedValueRollback>   // 20261111 ZJH S1：写回守卫标志的作用域还原
 #include "NodeResultView.h"   // 20260925 ZJH B2：右栏「结果」页
 #include "NodeRefs.h"         // 20260926 ZJH P3 复查 R14：改名钩子换试跑表前缀用 renamedResultKey
 #include <QTabWidget>
@@ -630,6 +634,53 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pWorkspace->hide();   // 20261011 ZJH 独立窗口老排法不摆它；运行画面接管时摆
     // 20261104 ZJH P3a：图像源的专用卡片交给工作区（换父进面板这一次；选中图像源、按检测排法摆时代替通用卡片行，别的时候藏着）
     m_pWorkspace->setTypeCards(QStringLiteral("ImageSource"), m_pSourceCams);
+    // 20261111 ZJH S1（节点设置窗口退役）：计算工具的规则表交给工作区（选中计算工具时占图像位，别的时候藏着）。
+    // 表是节点设置窗口那同一个部件（RulesPage），写回 / 选字段 / 试算全靠注入——这里注入的与窗口等价：写回走 setParamValue（可撤销、写完自动重跑）、
+    // 选字段同一份候选与弹框、试算值喂最近一次试跑的标量表
+    m_pRulesPage = new RulesPage();   // 20261111 ZJH S1：规则表（下面装进滚动区）
+    m_pRulesPage->setRunWordingTrial(true);   // 20261111 ZJH S1 评审 建议 3：主界面没有「运行到此」，提示与写回消息说「试跑之后试算栏更新」
+    m_pRulesPage->setMinimumHeight(300);   // 20261111 ZJH S1：够摆 4～5 行规则 + 表达式编辑行 + 消息行；更矮时由外面的滚动区滚
+    // 20261111 ZJH S1：写回 = 整张表写对了才调到这里（RulesPage::checkAndCommit）。走 setParamValue：权限 / 锁 / 引用闸 / 撤销 / 热更新 / 审计 / 自动重跑都在里面
+    m_pRulesPage->setSaveFn([this](const QString& strJson, QString* pErr) {
+        QString strWhy;               // 20261111 ZJH S1：被拒的原因
+        // 20261111 ZJH S1 评审 建议 8：只在调机态写（生产态切过来时开着的编辑器失焦提交也走到这里，不许在生产态写进方案）
+        if (AppMode::instance().mode() != AppMode::Mode::Setup) {
+            if (pErr) *pErr = tr("改参数只在调机态");   // 20261111 ZJH S1：原因交给表的消息行
+            return false;             // 20261111 ZJH S1：不写
+        }
+        QScopedValueRollback<bool> savingGuard(m_bRulesSaving, true);   // 20261111 ZJH S1：写方案途中 refreshWorkspace 不重喂表（我们就在表自己的信号里，重喂会删掉正在触发信号的控件）；出作用域（含异常）自动还原
+        const bool bOk = setParamValue(m_strRulesNode, QStringLiteral("rules"), strJson, &strWhy);   // 20261111 ZJH S1：可撤销地写 rules
+        if (bOk) m_strRulesPlan = strJson;                 // 20261111 ZJH S1：方案里的规则现在就是这一份（下次刷新判「方案没变」用）
+        else if (pErr) *pErr = strWhy;                     // 20261111 ZJH S1：被拒：原因交给表的消息行
+        return bOk;                   // 20261111 ZJH S1：成不成
+    });
+    // 20261111 ZJH S1：「插入字段…」= 窗口同一口径：候选按计算规则的需求收（数 / 文字 / 真假或它们的列表），值列是上一次试跑的
+    m_pRulesPage->setPickFn([this](QWidget* pParent, QString* pstrNode, QString* pstrField) {
+        const vision::Flow flowEff = m_model.effectiveFlow();   // 20261111 ZJH S1：草稿拓扑加方案参数的合并视图
+        const QVector<FieldCand> vecFields = rulesPickCandidates();   // 20261111 ZJH S1：候选字段
+        QString strPicked;   // 20261111 ZJH S1：用户选中的「节点.字段」
+        // 20261111 ZJH S1：弹选字段窗，值列显示上一次试跑的结果，取消就不插入
+        if (!pickNodeRef(pParent, tr("插入字段"), static_cast<int>(vision::NodeRefFormat::FieldRef), upstreamNodes(flowEff, m_strRulesNode), vecFields,
+                         [this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); }, QString(), &strPicked)) return false;
+        const int nDot = static_cast<int>(strPicked.lastIndexOf(QLatin1Char('.')));   // 20261111 ZJH S1：切在最后一个点（节点名可含点，全仓口径）
+        if (nDot <= 0) return false;       // 20261111 ZJH S1：没有点或点在最前面：不是合法的字段引用
+        *pstrNode = strPicked.left(nDot);  // 20261111 ZJH S1：点前是节点名
+        *pstrField = strPicked.mid(nDot + 1);   // 20261111 ZJH S1：点后是字段名
+        return true;                       // 20261111 ZJH S1：选好了
+    });
+    auto* pRulesScroll = new QScrollArea();   // 20261111 ZJH S1：规则表的滚动区（矮 / 窄的工作区里内部滚动，不把整个窗口撑大）
+    pRulesScroll->setObjectName(QStringLiteral("wsRulesPanel"));   // 20261111 ZJH S1：用例 / 样式按名字找
+    pRulesScroll->setWidgetResizable(true);                        // 20261111 ZJH S1：内容随滚动区宽度伸缩
+    pRulesScroll->setFrameShape(QFrame::NoFrame);                  // 20261111 ZJH S1：不画边框
+    pRulesScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);   // 20261111 ZJH S1：窄了出横向滚动条
+    pRulesScroll->setWidget(m_pRulesPage);                         // 20261111 ZJH S1：表装进滚动区
+    pRulesScroll->viewport()->setAutoFillBackground(false);        // 20261111 ZJH S1：透明：底色跟着工作区面板走
+    m_pRulesPage->setAutoFillBackground(false);                    // 20261111 ZJH S1：同上
+    m_pRulesHost = pRulesScroll;                                   // 20261111 ZJH S1：记下
+    m_pWorkspace->setTypePanel(QStringLiteral("Calc"), pRulesScroll);   // 20261111 ZJH S1：计算工具的专用面板
+    // 20261111 ZJH S1 评审 建议 2：调机 / 生产态切换、换人登录：规则表的只读态跟上
+    connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { refreshWorkspace(); });
+    connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this] { refreshWorkspace(); });
     m_pWsResult = new NodeResultView();   // 20261021 ZJH Q17-P2：说明栏第二页「全部结果」（含多值；与右栏「结果」页同源）
     m_pWsResult->setObjectName(QStringLiteral("wsAllResults"));  // 20261031 ZJH 对象名，用例与样式按它找
     m_pWorkspace->addSidePage(m_pWsResult, tr("全部结果"));          // 20261031 ZJH 挂到工作区说明栏
@@ -1028,7 +1079,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         // 提示区：控制器的每句人话都落在编辑区顶栏
         [this](const QString& strText, bool bError) { m_pToolBar->setHint(strText, bError); });
     // 控制器弹框（极少：画模型区即训练时参考图写盘失败之类）的父窗口：预览条所在的顶层窗口，弹框跟着它在同一块屏
-    m_pSetup->setParentWidgetFn([this]() -> QWidget* { return m_pPreview->isVisible() ? m_pPreview->window() : nullptr; });
+    m_pSetup->setParentWidgetFn([this]() -> QWidget* { QWidget* pScreen = setupScreenWidget(); return pScreen ? pScreen->window() : nullptr; });   // 20261111 ZJH S1 评审 I1：选中计算工具时预览条藏着，父窗口取规则面板所在的
     // 20261031 ZJH 会话开始或结束：互斥取样、锁按钮、收尾摆画面
     connect(m_pSetup, &NodeSetupController::sessionStateChanged, this, &FlowEditController::onRoiSessionStateChanged);
     // 20261031 ZJH 控制器改过参数：面板重读
@@ -3506,7 +3557,7 @@ bool FlowEditController::autoRunReady() {
     if (m_strStation.isEmpty() || !isLocalStation(m_strStation)) return false;   // 20261102 ZJH 没有工位 / 不是本机执行
     if (!m_strStructLock.isEmpty()) return false;                                // 20261102 ZJH 装配主干：编辑区不跑（runLocal 也会拒，这里不让它每改一下都红一次）
     if (m_bLocalResult) return true;                                             // 20261102 ZJH 已经在看本地结果（老口径：先试跑过）
-    if (!m_pPreview->isVisible()) return false;                                  // 20261102 ZJH 调机画面没露着（生产态 / 无头）：不白占一个核
+    if (!setupScreenWidget()) return false;                                      // 20261102 ZJH 调机画面没露着（生产态 / 无头）：不白占一个核（20261111 ZJH S1 评审 I1：预览条或规则面板任一露着算露着）
     return ensurePinned(m_strStation).pFrame != nullptr;                         // 20261102 ZJH 有调机图才有东西可跑（相机来源还没出图时为空）
 }
 
@@ -3537,7 +3588,7 @@ void FlowEditController::runAutoNow() {
     m_eAutoRunKind = AutoRunKind::None;                              // 20261102 ZJH 做掉了
     m_bAutoRunAgain = false;                                         // 20261102 ZJH 不再补
     // 20261102 ZJH 进工位 / 选中触发的只在调机画面露着时跑（改参那一种照老口径：本地结果态下画面收着也跑）
-    if (eKind != AutoRunKind::Node && !m_pPreview->isVisible()) return;
+    if (eKind != AutoRunKind::Node && !setupScreenWidget()) return;   // 20261111 ZJH S1 评审 I1：同 autoRunReady，选中计算工具时预览条藏着
     // 20261102 ZJH 进工位 / 撤销重做：补大图上结果旧了的那部分（不换选中、通信只拦截、安静）
     if (eKind == AutoRunKind::Full) {
         const QHash<QString, QString> mapAll = currentRunSigs();     // 20261102 ZJH 此刻各节点的来历
@@ -3580,7 +3631,7 @@ void FlowEditController::maybeRunSelected() {
     const QString strSel = m_pCanvas->selectedNode();                         // 20261102 ZJH 此刻单选的工具（草稿名）
     if (strSel.isEmpty() || !m_model.flow().node(strSel)) return;            // 20261102 ZJH 没选 / 多选 / 不在草稿里
     if (!AppSettings::autoRunOnChange() || !autoRunReady()) return;          // 20261102 ZJH 开关关着 / 没有调机图：照旧手点
-    if (!m_pPreview->isVisible() || !ensurePinned(m_strStation).pFrame) return;   // 20261102 ZJH 调机画面收着 / 没有调机图（老的本地结果态也要有）：不跑
+    if (!setupScreenWidget() || !ensurePinned(m_strStation).pFrame) return;   // 20261102 ZJH 调机画面收着 / 没有调机图（老的本地结果态也要有）：不跑（20261111 ZJH S1 评审 I1：同 autoRunReady）
     if (m_bOverrideShown) return;                                            // 20261102 ZJH 大图上摆着图集那张的结果：点别的工具不自动换回调机图（改参照旧重算）
     if (m_eAutoRunKind != AutoRunKind::None || m_bAutoRunAgain || m_pendingRun.bActive) {
         // 20261102 ZJH 已经排着别的（改了的节点 / 整条 / 忙时手点的那次）：交给它，跑完回来再看（onLocalRunFinished 会再叫本函数）
@@ -4695,6 +4746,7 @@ bool FlowEditController::trialOnImage(const QString& strStation, const QString& 
 
 // 20261031 ZJH 工作区重摆：顺带核图像源页、开放项页、样本页，再按选中的工具或群组交模型、结论与更多设置按钮
 void FlowEditController::refreshWorkspace() {
+    commitRulesEditor();   // 20261111 ZJH S1 评审 I2：换选中之前先让规则面板里开着的编辑器提交到旧节点（任何重建之前）
     ++m_nWsRefreshDepth;   // 20261104 ZJH P3a：进来一层（图像源页在这里面刷新时不另排工作区刷新）
     const auto depthGuard = qScopeGuard([this] { --m_nWsRefreshDepth; });   // 20261104 ZJH 出去一层（各个提前返回都走它）
     refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：「图像源」页同一时机核一次（签名没变不动、不碰相机）
@@ -4752,6 +4804,7 @@ void FlowEditController::refreshWorkspace() {
         fnShowSide(buildSideGroupParams(strShown, lstMembers));   // 20261104 ZJH P2a：右栏写「群组没有参数」
         m_pWorkspace->setLastRun(nullptr);    // 20261031 ZJH 群组不显示上一轮结论
         m_pWorkspace->setMoreButton(false);   // 20261027 ZJH P2-h4 评审：群组没有节点设置
+        refreshRulesPanel(flowEff, QString());   // 20261111 ZJH S1：群组（工作区按群组出，规则表藏着）：规则表不对着任何节点
         return;  // 20261031 ZJH 群组到此为止
     }
     // 20261031 ZJH 按选中的单个工具建工作区模型
@@ -4768,6 +4821,7 @@ void FlowEditController::refreshWorkspace() {
     if (eLayout == WsLayout::Field) addSourceSideRows(wsModel, &side);
     fnShowModel(wsModel);   // 20261104 ZJH 交工作区
     fnShowSide(side);       // 20261104 ZJH 交右栏
+    refreshRulesPanel(flowEff, strNode);   // 20261111 ZJH S1：计算工具的规则表跟上（换选中、撤销 / 重做、别处改了 rules、限值总表改限都经这里）
     // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」——宿主有节点设置窗口、选中了一个工具、不是装配主干（主干没有节点设置）
     {
         const vision::FlowNode* pNodeMore = flowEff.node(strNode);  // 20261031 ZJH 选中的工具
@@ -5531,7 +5585,7 @@ bool FlowEditController::rebuildRuntime(bool bWarnOnFail, QString* pErr) {
         // 20261031 ZJH 产线因重装失败停了：弹框提醒
         if (bWarnOnFail) {
             // 唯一保留的弹框：产线原本在跑、自动重装失败，产线因此停了——这件事必须让人看到，顶栏一行字不够
-            QMessageBox::warning(m_pPreview->isVisible() ? m_pPreview->window() : nullptr, QStringLiteral("Quartz"),
+            QMessageBox::warning(setupScreenWidget() ? setupScreenWidget()->window() : nullptr, QStringLiteral("Quartz"),   // 20261111 ZJH S1 评审 I1：父窗口取露着的调机画面部件
                                  strMsg + QStringLiteral("\n\n") + tr("产线已停下。修好原因后点「启动」，会再按新流程重装一次。"));
         }
         return false;   // 仍欠着：下次「启动」再试
@@ -5831,6 +5885,8 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         }
     }
     m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    // 20261111 ZJH S1 评审 建议 6：这一行刷试算栏用的是刚收到的标量表，但「谁是这一轮来历」要等 m_mapRunSig 与下面的刷新跟上才对得上；
+    // 真正的显示由随后 refreshFlowList → refreshWorkspace → refreshRulesPanel（freshTrialScalars）按来历定，这里先不写，免得先画一遍旧来历的值
     // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「刚试跑一帧，上下限页还说没有可改的判定项」）：留下这一轮的检查项，
     // 运行画面的上下限总表在工位没有产线记录时用它代替；发一声让开着的总表刷新（宿主那边按 1 秒节流）
     m_pTrialDisplay = result.view.pDisplay;   // 20261102 ZJH 显示包（隐式共享，不拷检查项）
@@ -6414,6 +6470,10 @@ FlowEditController::~FlowEditController() {
     if (m_pProps) {                                                                                 // 20261007 ZJH 属性面板还在
         m_pProps->setDraftNameProbe({});                                                            // 20261007 ZJH 名字探针（捕获 this → m_model）
         m_pProps->setFieldValueProvider({});                                                        // 20261007 ZJH 试跑值（捕获 this → m_mapLastScalars）
+    }
+    if (m_pRulesPage) {   // 20261111 ZJH S1：规则表还在：写回 / 选字段钩子捕获 this，子部件析构途中（失焦提交）再回调就是释放后使用——先清
+        m_pRulesPage->setSaveFn({});   // 20261111 ZJH S1：写回钩子
+        m_pRulesPage->setPickFn({});   // 20261111 ZJH S1：选字段钩子
     }
 }
 
@@ -7244,6 +7304,89 @@ QString FlowEditController::nodeTypeOf(const QString& strNode) const {
 ToolFlowView* FlowEditController::toolFlowView() const { return m_pToolFlow.data(); }   // 20261011 ZJH 工具流程视图（宿主先没了 = 空）
 SourceCameraPanel* FlowEditController::sourceCameraPanel() const { return m_pSourceCams.data(); }   // 20261026 ZJH 图像源的相机卡片（宿主先没了 = 空）
 ToolWorkspace* FlowEditController::toolWorkspace() const { return m_pWorkspace.data(); }            // 20261104 ZJH P3 评审第 5 条：工具工作区（宿主先没了 = 空）
+RulesPage* FlowEditController::rulesPage() const { return m_pRulesPage.data(); }                   // 20261111 ZJH S1：工作区里计算工具的规则表（宿主先没了 = 空）
+
+// 20261111 ZJH S1：规则表此刻对着的计算节点「插入字段…」的候选——按计算规则的需求收（数 / 文字 / 真假或它们的列表，与引用体检同一判据），
+// 与节点设置窗口的「插入字段…」同一口径
+QVector<FieldCand> FlowEditController::rulesPickCandidates() const {
+    if (m_strRulesNode.isEmpty()) return QVector<FieldCand>();   // 20261111 ZJH S1：没对着计算节点：没有候选
+    return fieldCandidates(m_model.effectiveFlow(), m_registry, m_strRulesNode, vision::RefNeed::ScalarOrIndexed);   // 20261111 ZJH S1：上游节点产出的标量或可按下标取的列表
+}
+
+// 20261111 ZJH S1 评审 I2：换选中之前，焦点还在规则面板里就先让它失焦提交（FocusOut → 单元格编辑器 / 表达式框同步提交 → 表的写回钩子 → 写到规则表此刻对着的旧节点）。
+// 必须在 refreshWorkspace 最开头、任何模型重建之前调；写回途中（m_bRulesSaving）不重入
+void FlowEditController::commitRulesEditor() {
+    if (!m_pRulesHost || !m_pRulesPage || m_bRulesSaving || m_strRulesNode.isEmpty()) return;   // 20261111 ZJH S1：没建 / 在写回途中 / 表没对着节点：不用提交
+    if (currentNode() == m_strRulesNode) return;   // 20261111 ZJH S1：选中没变（同节点刷新）：编辑器留着，不打断输入
+    QWidget* pFocus = QApplication::focusWidget();   // 20261111 ZJH S1：此刻有焦点的控件
+    if (!pFocus || !m_pRulesHost->isAncestorOf(pFocus)) return;   // 20261111 ZJH S1：焦点不在规则面板里：没有开着的编辑器
+    pFocus->clearFocus();   // 20261111 ZJH S1：失焦触发提交（写对写回旧节点；写错按「没写对的行」处理）
+}
+
+// 20261111 ZJH S1 评审 建议 2：规则表的只读态与原因——生产态、没「改参数」权限、规则参数被锁定都只读
+void FlowEditController::syncRulesReadOnly(const vision::FlowNode* pNode) {
+    if (!m_pRulesPage) return;   // 20261111 ZJH S1：没建
+    QString strWhy;              // 20261111 ZJH S1：只读的原因（空 = 可改）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) strWhy = tr("改参数只在调机态");   // 20261111 ZJH S1：生产态
+    else if (!PermGuard::instance().can(Capability::EditParams)) strWhy = tr("当前身份不能改参数");   // 20261111 ZJH S1：没权限
+    else if (pNode && pNode->paramLocked(QStringLiteral("rules"))) strWhy = tr("规则参数已锁定，不能改");   // 20261111 ZJH S1：参数锁定
+    m_pRulesPage->setReadOnly(!strWhy.isEmpty(), strWhy);   // 20261111 ZJH S1：交给规则表
+}
+
+// 20261111 ZJH S1：预览条或规则面板任一露着 = 调机画面露着（见头文件）
+QWidget* FlowEditController::setupScreenWidget() const {
+    if (m_pPreview && m_pPreview->isVisible()) return m_pPreview;   // 20261111 ZJH S1：预览条露着
+    if (m_pRulesHost && m_pRulesHost->isVisible()) return m_pRulesHost.data();   // 20261111 ZJH S1：选中计算工具时预览条让位，规则面板露着
+    return nullptr;   // 20261111 ZJH S1：都没露（生产态 / 无头）
+}
+
+// 20261111 ZJH S1：规则表按此刻选中的节点重喂。strNode 空 / 不是计算节点 = 表不对着任何节点（工作区自己把它藏起来）
+void FlowEditController::refreshRulesPanel(const vision::Flow& flowEff, const QString& strNode) {
+    if (!m_pRulesPage) return;   // 20261111 ZJH S1：构造早期还没建
+    const vision::FlowNode* pNode = strNode.isEmpty() ? nullptr : flowEff.node(strNode);   // 20261111 ZJH S1：选中的节点（有效流程里）
+    // 20261111 ZJH S1 评审 建议 4：表里还有没写对的行（上一轮提交不了的）就要被丢掉——顶栏说一句，不静默丢
+    // pNewRules：即将喂给表的方案规则（空指针 = 离开计算节点）；表里没写对的行写进方案后（「仍然写入」）与它一致时不算丢
+    const auto fnWarnDiscard = [this](const QString* pNewRules) {
+        if (m_strRulesNode.isEmpty() || !m_pRulesPage->hasPending() || m_bRulesSaving) return;   // 20261111 ZJH S1：没有要丢的
+        if (pNewRules) {   // 20261111 ZJH S1：方案那份与表里的内容一样（比如「仍然写入」刚把它写进去）：不算丢
+            QVector<RuleRow> vecA, vecB;   // 20261111 ZJH S1：两份拆出的行
+            QString strErr;                // 20261111 ZJH S1：拆不开的原因（不用）
+            if (rowsFromJson(*pNewRules, &vecA, &strErr) && rowsFromJson(m_pRulesPage->currentJson(), &vecB, &strErr) && rowsToJson(vecA) == rowsToJson(vecB)) return;
+        }
+        {
+            m_pToolBar->setHint(tr("计算「%1」的规则有没写对的行，已作废（方案里仍是上一份写对的）").arg(m_strRulesNode), true);   // 20261111 ZJH S1：点名说
+        }
+    };
+    if (!pNode || pNode->strType != QLatin1String("Calc")) {   // 20261111 ZJH S1：没选 / 不是计算工具
+        fnWarnDiscard(nullptr);   // 20261111 ZJH S1：有没写对的行就说一句
+        m_strRulesNode.clear();   // 20261111 ZJH S1：不对着任何节点（写回钩子此后不会被误触发）
+        m_strRulesPlan.clear();   // 20261111 ZJH S1：旧的方案文本作废
+        return;                   // 20261111 ZJH S1：表由工作区按类型藏起
+    }
+    if (m_bRulesSaving) return;   // 20261111 ZJH S1：正在经表自己的写回写方案：别在它的信号里重喂（表自己知道现在的状态）
+    syncRulesReadOnly(pNode);     // 20261111 ZJH S1 评审 建议 2：只读态跟上
+    const QString strRules = pNode->params.value(QStringLiteral("rules")).toString();   // 20261111 ZJH S1：方案里这个节点的规则原文（没写 = 空 = 没有规则）
+    // 20261111 ZJH S1：同一个节点、方案里的规则没变、表里还有没写对的行 / 人正在原文模式里改：别重喂（重喂会按方案冲掉没写回的行与原文、把人踢回表格模式；
+    // 主界面的刷新比窗口频繁得多——改任何参数都会来一次）；方案被别处改了才以方案为准（同窗口）
+    const bool bSameNode = strNode == m_strRulesNode;   // 20261111 ZJH S1：是不是还是刚才那个节点
+    if (bSameNode && strRules == m_strRulesPlan && (m_pRulesPage->hasPending() || m_pRulesPage->isRawMode())) {
+        m_pRulesPage->setTrial(freshTrialScalars(strNode));   // 20261111 ZJH S1：只让试算栏跟上（脏表里它写「—」）
+        return;                                     // 20261111 ZJH S1：不动表
+    }
+    if (!bSameNode || strRules != m_strRulesPlan) fnWarnDiscard(&strRules);   // 20261111 ZJH S1 评审 建议 4：换节点 / 方案被别处改了：表里没写对的行被方案盖掉，说一句
+    m_strRulesNode = strNode;     // 20261111 ZJH S1：表对着这个节点
+    m_strRulesPlan = strRules;    // 20261111 ZJH S1：记下这一份方案里的规则
+    m_pRulesPage->setRules(strNode, strRules);      // 20261111 ZJH S1：按方案里的规则喂表（同一节点且没变时表自己不重摆）
+    m_pRulesPage->setTrial(freshTrialScalars(strNode));   // 20261111 ZJH S1：试算栏读最近一次试跑的标量表（旧来历的写「—」）
+}
+
+// 20261111 ZJH S1 评审 I1：喂给试算栏的标量表——本节点在大图上的结果不是此刻这份来历（改了规则 / 撤销了 / 上游变了、还没重跑）就给空表（试算栏写「—」），
+// 不把旧判定当成现在的显示。没有调机图（老的本地结果态，没有来历可比）时照旧给最近一次试跑的
+QHash<QString, QVariantList> FlowEditController::freshTrialScalars(const QString& strNode) {
+    const QHash<QString, QString> mapNow = currentRunSigs();   // 20261111 ZJH S1：此刻各节点的来历（没有调机图 = 空）
+    if (mapNow.isEmpty()) return m_mapLastScalars;             // 20261111 ZJH S1：没有来历可比：照旧
+    return nodeResultFresh(strNode, mapNow) ? m_mapLastScalars : QHash<QString, QVariantList>();   // 20261111 ZJH S1：新的给，旧的给空表
+}
 ToolWorkspace* FlowEditController::workspaceForTest() const { return m_pWorkspace.data(); }         // 20261104 ZJH P3 评审第 5 条：同上（用例点「更多设置…」）
 SideParamPanel* FlowEditController::sideParamPanel() const { return m_pSideParams.data(); }         // 20261104 ZJH P3 评审第 5 条：右栏参数面板（宿主先没了 = 空）
 ExposePage* FlowEditController::exposePage() const { return m_pExposePage.data(); }                // 20261104 ZJH P3 评审第 5 条：「配方参数和结果」页（宿主先没了 = 空）
