@@ -116,36 +116,7 @@ bool anchorOf(const abi::ResultTable& table, const QString& strNode, const abi::
     return false;  // 20261031 ZJH 取不到锚点
 }
 
-// 20261111 ZJH P4（防重复校正）：上游量测是在几何校正后的图上做的时，像素坐标是校正图坐标——**不能**再按原图去畸变、套映射，
-// 直接按校正节点输出的 pixelSize / originRow / originCol 换算（世界 X = (列 − originCol) × pixelSize、Y = (行 − originRow) × pixelSize，
-// 校正图的像素是正方形，长度 = 像素长度 × pixelSize，面积 = 像素面积 × pixelSize²）。用 ICalibView 的形状包起来，下面的换算代码一行不用分叉
-class RectifiedCalib final : public abi::ICalibView {
-public:
-    RectifiedCalib(double dPixelMm, double dOriginRow, double dOriginCol) : m_dPx(dPixelMm), m_dOr(dOriginRow), m_dOc(dOriginCol) {}   // 20261111 ZJH 校正图的像素尺寸与世界原点位置
-    bool   hasScale() const override { return true; }                  // 20261111 ZJH 有换算
-    double mmPerPixel() const override { return m_dPx; }               // 20261111 ZJH 校正图每像素多少毫米（行列相同）
-    HalconCpp::HHomMat2D worldFromPixel() const override {            // 20261111 ZJH 像素 (row, col) → 世界 (X, Y)：X = ps·col − ps·oc，Y = ps·row − ps·or
-        const double arr[6] = {0.0, m_dPx, -m_dPx * m_dOc, m_dPx, 0.0, -m_dPx * m_dOr};
-        return HalconCpp::HHomMat2D(HalconCpp::HTuple(arr, 6));
-    }
-    bool   nonlinear() const override { return false; }                // 20261111 ZJH 正方形像素的仿射，没有非线性
-    bool   pixelToWorldMm(double dRow, double dCol, double* pX, double* pY) const override {
-        if (pX) *pX = m_dPx * (dCol - m_dOc);   // 20261111 ZJH X 跟列
-        if (pY) *pY = m_dPx * (dRow - m_dOr);   // 20261111 ZJH Y 跟行
-        return std::isfinite(m_dPx * (dCol - m_dOc)) && std::isfinite(m_dPx * (dRow - m_dOr));
-    }
-    bool   worldMmToPixel(double dX, double dY, double* pRow, double* pCol) const override {
-        if (pRow) *pRow = dY / m_dPx + m_dOr;   // 20261111 ZJH 行 = Y / ps + or
-        if (pCol) *pCol = dX / m_dPx + m_dOc;   // 20261111 ZJH 列 = X / ps + oc
-        return true;
-    }
-    double lengthMmAt(double, double, double dLenPx, double) const override { return std::fabs(dLenPx) * m_dPx; }   // 20261111 ZJH 正方形像素：与方向无关
-    double areaMm2At(double, double, double dAreaPx2) const override { return dAreaPx2 * m_dPx * m_dPx; }            // 20261111 ZJH 像素面积 × ps²
-private:
-    double m_dPx = 0.0;   // 20261111 ZJH 校正图每像素多少毫米
-    double m_dOr = 0.0;   // 20261111 ZJH 世界原点在校正图里的行
-    double m_dOc = 0.0;   // 20261111 ZJH 世界原点在校正图里的列
-};
+// 20261111 ZJH P4：校正图的换算（RectifiedCalib）与读校正节点几何（readRectifyGeometry）挪进 ToolHelpers.h——几何运算选毫米时共用同一套
 
 }   // namespace
 
@@ -193,12 +164,8 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
     // 20261111 ZJH P4（防重复校正）：输入链上经过了几何校正，量到的是校正图上的坐标——按校正节点的 pixelSize / 原点直接换算，不再去畸变
     std::unique_ptr<RectifiedCalib> pRectCalib;   // 20261111 ZJH 校正图的换算（只在经过校正时建）
     if (!binding.strRectifyNode.isEmpty()) {
-        const auto fnScalar = [&table, &binding](const char* szField) {   // 20261111 ZJH 读校正节点的一个标量
-            const QVariantList lst = table.scalar(abi::ResultTable::keyOf(binding.strRectifyNode, QString::fromLatin1(szField)));
-            return lst.isEmpty() ? kNaN : lst.first().toDouble();
-        };
-        const double dPx = fnScalar("pixelSize"), dOr = fnScalar("originRow"), dOc = fnScalar("originCol");   // 20261111 ZJH 校正图的像素尺寸与原点
-        if (!(dPx > 0.0) || !std::isfinite(dPx) || !std::isfinite(dOr) || !std::isfinite(dOc)) {   // 20261111 ZJH 校正节点这一轮没出校正图
+        double dPx = 0.0, dOr = 0.0, dOc = 0.0;   // 20261111 ZJH 校正图的像素尺寸与原点
+        if (!readRectifyGeometry(table, binding.strRectifyNode, &dPx, &dOr, &dOc)) {   // 20261111 ZJH 校正节点这一轮没出校正图
             ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "上游量测在几何校正「%1」的校正图上做，但它这一轮没有给出像素尺寸 / 原点（校正失败或没跑）").arg(binding.strRectifyNode);
             return abi::ToolStatus::ConfigError;   // 20261111 ZJH 配置 / 上游错
         }

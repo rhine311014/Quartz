@@ -695,8 +695,8 @@ private:
     // 20261111 ZJH 第 2 路起：把盘上这张图换成选中那一路的调机图——写这一路图像源的 setupImage（走画布撤销栈，同第一路 changeSetupImage）、排一次整条跑
     bool pinFileAsRouteSetup(const QString& strFile, QString* pWhy);
     bool hasAnyPin(const QString& strStation);   // 20261111 ZJH 多图像源：第一路有调机图，或别的路有各自钉住的图（自动重算的门槛）
-    // 20261111 ZJH 几何运算（GeoCalc）的输出单位改了：该节点的度量值已在 CPK 统计里就提示去 CPK 页核对规格并清旧数据；切到毫米而这个节点不属于第一路（或工位多相机 / 多路认不准）
-    // 就提示毫米值按工位那一份标定换算、可能不可信。顶栏提示（几秒自清），不弹框、不拦写。每路各自的标定落地后第二条的条件要收窄
+    // 20261111 ZJH 几何运算（GeoCalc）的输出单位改了：该节点的度量值已在 CPK 统计里就提示去 CPK 页核对规格并清旧数据。顶栏提示（几秒自清），不弹框、不拦写。
+    // 毫米值按这一路自己的标定换算（没标定 / 跨相机运行时报错说清），不在改单位时提示「不可信」
     void noteUnitChanged(const QString& strStation, const QString& strNode);
     void applyRouteBase(HalconView* pView);      // 20261111 ZJH 大图看「底图」时的摆法：选中节点在第 2 路起时换成这一路的图（applyImageView 与画框前共用）
     void prepareRoiBase();                       // 20261111 ZJH 画 ROI / 搜索框之前：选中节点在第 2 路起时大图摆成这一路的图，并让视图开始画框时不撤它

@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 16:58 - 毫米按本路标定换算
+- **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`、`GeoCalcParams.cpp`、`src/06检测工具/00公共/ToolHelpers.h`、`05像素转物理/PixelToPhysicalTool.cpp`、`src/06检测工具/README.md`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`resources/i18n/quartz_en.ts`、`tools_en.ts`、`src/tests/TestGeoCalc.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 几何运算毫米档改按本路相机的标定换算（`pCalibs->bindingOf(本节点)`，与像素转物理同一取法）；这一路不能换算时原样用标定给的原因报错，不借别的路、不退回像素；两个输入来自不同相机的标定时报错；输入经几何校正时按校正节点的像素当量换算（RectifiedCalib / readRectifyGeometry 挪到公共头两个工具共用）；撤掉切到毫米时「多路不可信」的顶栏提示，CPK 提示保留
+- **关联功能**: 几何运算、检测工位每相机标定
+
 ### 16:08 - 存图与历史评审修复
 - **修改文件**: `src/01视觉内核/abi/PeerImageName.h`（新增）、`abi/CMakeLists.txt`、`PersistPolicy.h/.cpp`、`src/06检测工具/01图像源/ImageSourceTool.cpp`、`ImageSet.cpp`、`ImageSetPanel`、`src/09界面/模板制作/SetupImage.cpp`、`RecentImages.cpp`、`SimCamera.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/07适配层/HistoryStore.cpp`、`src/09界面/运行画面/HistoryPanel.cpp`、`RunWindow.cpp`、`src/09界面/工具流程/ToolWorkspaceRows.cpp`、`src/10应用/存储/PersistService.cpp`、`resources/i18n/quartz_en.ts` 及对应用例
 - **修改类型**: 修改

@@ -5992,8 +5992,9 @@ int scenarioRouteEmpty(const QString& strRoot) {
 
 // ============================================================================
 // 20261111 ZJH 多图像源调机图评审修正（G3 / G4）场景 routeunit：两路图片文件夹各带一个几何运算（甲在第 1 路、乙在第 2 路）
-//   ① G3：几何运算乙把输出单位切到毫米：顶栏有非阻断的提示（毫米值按工位标定换算……）；甲（第 1 路）没有
-//   ② G4：甲的度量值已加进 CPK 统计后再改单位：提示去 CPK 页核对规格并清旧数据；乙没加进去：不提 CPK
+//   ① G3（检测工位每台相机各一份标定落地后改口径）：乙（第 2 路）与甲（第 1 路）切到毫米都**不再**有「毫米值按工位标定换算、不可信」的提示——
+//      毫米值按这一路自己的标定换算，没标定 / 跨相机由运行时报错说清，不在改单位的那一下吓人
+//   ② G4：甲的度量值已加进 CPK 统计后再改单位：提示去 CPK 页核对规格并清旧数据（保留）；乙没加进去：不提 CPK
 // ============================================================================
 int scenarioRouteUnit(const QString& strRoot) {
     const QString strDir1 = strRoot + QStringLiteral("/ru1"), strDir2 = strRoot + QStringLiteral("/ru2");   // 20261111 ZJH 两路的图片文件夹
@@ -6018,17 +6019,18 @@ int scenarioRouteUnit(const QString& strRoot) {
     if (!pBar) return 1;                                                // 20261111 ZJH 没有就测不下去
     AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑
     QString strWhy;   // 20261111 ZJH 写参数失败的原因
-    const QString strWarn = QStringLiteral("毫米值按工位标定换算");   // 20261111 ZJH G3 提示里的关键句
+    const QString strWarn = QStringLiteral("毫米值按工位标定换算");   // 20261111 ZJH 旧 G3 提示里的关键句（现在任何一路都不该再出现）
+    const QString strDistrust = QStringLiteral("不可信");              // 20261111 ZJH 旧 G3 提示的另一个关键词
     const QString strCpk = QStringLiteral("已在 CPK 统计里");         // 20261111 ZJH G4 提示里的关键句
-    // 20261111 ZJH ① G3：乙在第 2 路：切毫米有提示；甲在第 1 路：没有
+    // 20261111 ZJH ① G3：乙在第 2 路、甲在第 1 路：切毫米都没有「不可信」提示（每路各用各的标定，没标定 / 跨相机运行时报错说清）
     expect(pEd->setParamValue(QStringLiteral("几何运算乙"), QStringLiteral("unit"), QStringLiteral("mm"), &strWhy), "route 2's geo calc to mm", strWhy);
     pump(50);   // 20261111 ZJH 顶栏跟上
-    expect(pBar->hintText().contains(strWarn), "mm on a route 2 tool warns that the station calibration may not fit", pBar->hintText());
+    expect(!pBar->hintText().contains(strWarn) && !pBar->hintText().contains(strDistrust), "mm on a route 2 tool no longer warns that the station calibration may not fit", pBar->hintText());
     expect(!pBar->hintText().contains(strCpk), "a value that is not in the CPK items does not mention CPK", pBar->hintText());
     pBar->setHint(QString(), false);   // 20261111 ZJH 先清掉上一句提示（几秒才自清），免得读到乙留下的
     expect(pEd->setParamValue(QStringLiteral("几何运算甲"), QStringLiteral("unit"), QStringLiteral("mm"), &strWhy), "route 1's geo calc to mm", strWhy);
     pump(50);   // 20261111 ZJH 顶栏跟上
-    expect(!pBar->hintText().contains(strWarn), "mm on a route 1 tool does not warn", pBar->hintText());
+    expect(!pBar->hintText().contains(strWarn) && !pBar->hintText().contains(strDistrust), "mm on a route 1 tool does not warn", pBar->hintText());
     // 20261111 ZJH ② G4：甲的度量值先加进 CPK 统计（回到像素档），再切毫米
     expect(pEd->setParamValue(QStringLiteral("几何运算甲"), QStringLiteral("unit"), QStringLiteral("px"), &strWhy), "route 1's geo calc back to px", strWhy);
     pump(50);   // 20261111 ZJH 顶栏跟上
@@ -6038,6 +6040,7 @@ int scenarioRouteUnit(const QString& strRoot) {
     expect(pEd->setParamValue(QStringLiteral("几何运算甲"), QStringLiteral("unit"), QStringLiteral("mm"), &strWhy), "route 1's geo calc to mm again", strWhy);
     pump(50);   // 20261111 ZJH 顶栏跟上
     expect(pBar->hintText().contains(strCpk), "changing the unit of a value already in the CPK items says so", pBar->hintText());
+    expect(!pBar->hintText().contains(strDistrust), "the CPK hint stands alone: no calibration distrust sentence is appended to it", pBar->hintText());   // 20261111 ZJH 只剩 CPK 那一句
     return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
 }
 
@@ -9729,7 +9732,7 @@ TEST_CASE("multi-source recheck: a route 2 tool whose route has no pinned pictur
     CHECK(strOut.contains(QStringLiteral("PASS routeempty")));
 }
 
-TEST_CASE("multi-source review G3/G4: switching a geo calc to mm on route 2 warns about the station calibration, and changing the unit of a value already in the CPK items says so") {
+TEST_CASE("multi-source review G3/G4: switching a geo calc to mm on any route no longer warns about the station calibration, and changing the unit of a value already in the CPK items still says so") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("routeunit"), &strOut);
     INFO(strOut.toStdString());
