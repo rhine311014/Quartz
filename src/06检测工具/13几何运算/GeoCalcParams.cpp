@@ -62,14 +62,14 @@ const QVector<abi::ParamSpec>& GeoCalcParams::specs() {
                                    "后五项是**构造**——不出量测值，出一个新的几何元素供下游引用");
         v.push_back(ms);  // 20261031 ZJH 加进规格表
         // 20261111 ZJH 输出单位：px（缺省，老配方没有这个键、行为不变）/ mm。选 mm 时先把参与运算的点（线取两端点、圆取圆心与半径）
-        // 经本工位标定换到物理坐标再运算，value 与上下限都按毫米；只管长度类度量，角度、交点与构造不受影响，所以只在长度类度量下露出
+        // 经这一路相机的标定换到物理坐标再运算，value 与上下限都按毫米；只管长度类度量，角度、交点与构造不受影响，所以只在长度类度量下露出
         abi::ParamSpec un = spec("unit", "输出单位", T::Field, "计算", P::Enum, QStringLiteral("px"));
         un.lstEnumText = {QStringLiteral("像素（px）"), QStringLiteral("毫米（mm）")};  // 20261111 ZJH 下拉框显示的文字
         un.lstEnumValue = {QStringLiteral("px"), QStringLiteral("mm")};                 // 20261111 ZJH 存进配方的取值
         // 20261111 ZJH 悬停提示：做法、适用度量、没标定时的行为
-        un.strTip = QStringLiteral("毫米：先把参与运算的点（线取两端点、圆取圆心与半径）经本工位的标定换算到物理坐标，再做几何运算——"
+        un.strTip = QStringLiteral("毫米：先把参与运算的点（线取两端点、圆取圆心与半径）经这一路相机的标定换算到物理坐标，再做几何运算——"
                                    "不是「像素距离 × 一个比例」，各向比例不同或有畸变时才算得对；下限与上限也按毫米填。"
-                                   "只对距离 / 垂距 / 同心度 / 平行度 / 垂直度有效，夹角、交点与构造不受影响。工位没标定时本节点报错，不会静默退回像素");
+                                   "只对距离 / 垂距 / 同心度 / 平行度 / 垂直度有效，夹角、交点与构造不受影响。这一路没标定（或两个输入来自不同相机）时本节点报错，不会静默退回像素");
         un.strDependKey = QStringLiteral("measure");  // 20261111 ZJH 只在长度类度量下露出
         un.lstShowWhen = {QStringLiteral("distance"), QStringLiteral("signed"), QStringLiteral("concentric"), QStringLiteral("parallel"), QStringLiteral("perpendicular")};
         v.push_back(un);  // 20261111 ZJH 加进规格表（紧跟度量之后）

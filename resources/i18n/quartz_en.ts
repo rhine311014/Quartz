@@ -8598,6 +8598,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Upstream node "%1" produced no output this round (disabled, not reached, or it failed itself - see its error)</translation>
         </message>
         <message>
+            <source>上游量测在几何校正「%1」的校正图上做，但它这一轮没有给出像素尺寸 / 原点（校正失败或没跑）</source>
+            <translation>The upstream measurement was made on the rectified image of geometric rectification "%1", but it gave no pixel size / origin this round (rectification failed or did not run)</translation>
+        </message>
+        <message>
             <source>工位未标定，无法按毫米输出：请在工位定义的 calibration 字段指一份 .calib.json，或先在标定页做一次标定；不想换算就把输出单位改回像素</source>
             <translation>The station is not calibrated, so the result cannot be output in mm: point the station definition's calibration field at a .calib.json, or calibrate once on the calibration page; to skip the conversion, set the output unit back to pixels</translation>
         </message>
@@ -24342,10 +24346,6 @@ Rename anyway?</translation>
         <message>
             <source>「%1」已在 CPK 统计里，单位变了：请到 CPK 页核对规格并清掉旧数据</source>
             <translation>"%1" is already in the CPK statistics and its unit changed: check the specification on the CPK page and clear the old data</translation>
-        </message>
-        <message>
-            <source>毫米值按工位标定换算；这一路的相机与标定用的相机不同时不可信</source>
-            <translation>Millimetre values are converted with the station's calibration; they are not reliable when this route's camera differs from the one the calibration was made with</translation>
         </message>
         <message>
             <source>相机帧</source>

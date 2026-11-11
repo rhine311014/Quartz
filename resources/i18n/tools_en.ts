@@ -4808,8 +4808,8 @@
             <translation>Millimeters (mm)</translation>
         </message>
         <message>
-            <source>毫米：先把参与运算的点（线取两端点、圆取圆心与半径）经本工位的标定换算到物理坐标，再做几何运算——不是「像素距离 × 一个比例」，各向比例不同或有畸变时才算得对；下限与上限也按毫米填。只对距离 / 垂距 / 同心度 / 平行度 / 垂直度有效，夹角、交点与构造不受影响。工位没标定时本节点报错，不会静默退回像素</source>
-            <translation>Millimeters: the points taking part (a line uses its two end points, a circle its center and radius) are first converted to physical coordinates through this station's calibration, and the geometry is computed afterwards — not "pixel distance x one scale", which is wrong when the scale differs by direction or the lens is distorted. Fill the lower and upper limits in millimeters too. Only applies to distance / signed distance / concentricity / parallelism / perpendicularity; angle, intersection and constructions are unaffected. If the station is not calibrated this node reports an error instead of silently falling back to pixels.</translation>
+            <source>毫米：先把参与运算的点（线取两端点、圆取圆心与半径）经这一路相机的标定换算到物理坐标，再做几何运算——不是「像素距离 × 一个比例」，各向比例不同或有畸变时才算得对；下限与上限也按毫米填。只对距离 / 垂距 / 同心度 / 平行度 / 垂直度有效，夹角、交点与构造不受影响。这一路没标定（或两个输入来自不同相机）时本节点报错，不会静默退回像素</source>
+            <translation>Millimeters: the points taking part (a line uses its two end points, a circle its center and radius) are first converted to physical coordinates through the calibration of this route's camera, and the geometry is computed afterwards — not "pixel distance x one scale", which is wrong when the scale differs by direction or the lens is distorted. Fill the lower and upper limits in millimeters too. Only applies to distance / signed distance / concentricity / parallelism / perpendicularity; angle, intersection and constructions are unaffected. If this route has no calibration (or the two inputs come from different cameras) this node reports an error instead of silently falling back to pixels.</translation>
         </message>
         <message>
             <source>求精时正反转的角度</source>
