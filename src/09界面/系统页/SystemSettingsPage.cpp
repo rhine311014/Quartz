@@ -53,7 +53,7 @@ GeneralSettingsPanel::GeneralSettingsPanel(QWidget* pParent) : QWidget(pParent) 
     // 20260925 ZJH A8：主窗口试跑之后改参也会自动重跑（FlowEditController::scheduleAutoRun），名字跟着改
     m_pChkAutoRun = new QCheckBox(tr("改参数后自动重跑这个节点"), this);
     // 20261028 ZJH P3-h：一行 = 勾选框 + ⓘ（说明原样）
-    pLayout->addWidget(withInfoTip(m_pChkAutoRun, tr("勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，"
+    pLayout->addWidget(withInfoTip(m_pChkAutoRun, tr("勾选：主窗口里试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，"
                                                      "图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。"), this));
     // 20260925 ZJH B6：闲置自动退回操作员。Ruling B6：缺省关——开了会误伤盯着实时画面调机的工程师；开了缺省 15 分钟
     {
@@ -68,7 +68,7 @@ GeneralSettingsPanel::GeneralSettingsPanel(QWidget* pParent) : QWidget(pParent) 
         pRowIdle->addWidget(m_pSpinIdle);               // 20261031 ZJH 分钟数紧跟其后
         // 20261028 ZJH P3-h：说明收进 ⓘ，紧跟在「闲置 N 分钟」这句话后面（勾选框的字与分钟数连起来才是这一项）
         pRowIdle->addWidget(new InfoTip(tr("勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——"
-                                           "离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。"
+                                           "退出调机态；之后每次写入都重新核权限，已生效的改动保留，可以撤销。到点前 30 秒底栏先提示，动一下即取消。"
                                            "盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。"), this), 0, Qt::AlignVCenter);
         pRowIdle->addStretch(1);  // 20261031 ZJH 余宽推到右边
         pLayout->addLayout(pRowIdle);  // 20261031 ZJH 闲置一行放进整节

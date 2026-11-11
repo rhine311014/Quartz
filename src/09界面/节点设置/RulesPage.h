@@ -50,12 +50,9 @@ public:
     void setReadOnly(bool bReadOnly, const QString& strWhy);
     bool isReadOnly() const { return m_bReadOnly; }   // 20261111 ZJH S1：此刻是不是只读（用例看）
     QString messageText() const;   // 20261111 ZJH S1：消息行此刻的字（用例看写回被拒的原因）
-    // 20261111 ZJH S1：宿主说法——主界面里「试跑」才更新试算栏（窗口里是「运行到此」）；真 = 提示与写回消息换成试跑说法
-    void setRunWordingTrial(bool bTrial) { m_bTrialWording = bTrial; }
+    // 20261111 ZJH S5 评审 S1：原来这里有 setRunWordingTrial（宿主说法：主界面「试跑」/ 窗口「运行到此」二选一），窗口撤了，只剩试跑说法，开关删除
 
-signals:
-    // 20260929 ZJH 写回成功：窗口据此自动运行到此（试算），并发 paramCommitted 让编辑器 / 运行画面刷新
-    void rulesCommitted(const QString& strJson);
+    // 20261111 ZJH S5 评审 S1：原来有 signals: rulesCommitted(strJson)（写回成功，窗口据此自动运行到此），无人连接，删除
 
 private:
     void rebuildTable();                        // 按 m_vecRows 重摆表格（灌表时挡住 itemChanged）
@@ -72,7 +69,7 @@ private:
     void onToggleRaw();  // 20261031 ZJH 「原文… / 表格」：两种模式来回切
     void onRawCommit();                         // 原文框「写回」：原文要拆得开才写（写不进去的原文不写回，同 P5-p）
     void setMessage(const QString& strText, bool bError);  // 20261031 ZJH 写消息行，bError 为真用错误色
-    QString idleHint() const;                   // 20261111 ZJH S1：没有毛病、没有写回消息时摆的那句（只读态说原因，主界面说试跑说法）
+    QString idleHint() const;                   // 20261111 ZJH S1：没有毛病、没有写回消息时摆的那句（只读态说原因，否则缺省说明）
     void applyReadOnly();                       // 20261111 ZJH S1：按只读态刷新各控件的可用性
 
     QStackedWidget* m_pStack = nullptr;         // 表格页 / 原文页
@@ -98,7 +95,6 @@ private:
     bool             m_bDirty = false;          // 有没写回的改动
     bool             m_bReadOnly = false;       // 20261111 ZJH S1：只读态
     QString          m_strReadOnlyWhy;          // 20261111 ZJH S1：只读的原因（消息行说）
-    bool             m_bTrialWording = false;   // 20261111 ZJH S1：消息用「试跑」说法（主界面）
 };
 
 }

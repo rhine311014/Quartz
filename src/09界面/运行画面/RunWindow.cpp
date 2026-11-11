@@ -1974,7 +1974,7 @@ void RunWindow::ensureRecipePage() {
         QApplication::restoreOverrideCursor();             // 20261031 ZJH 恢复光标
         const QString strCurName = QFileInfo(m_pRecipes->currentPath()).fileName();          // 20261031 ZJH 正在跑的那份的文件名
         const bool bSelf = selectedIsCurrent();            // 20261031 ZJH 比的是不是同一份
-        const QString strTitleA = tr("正在跑的 %1（内存里的值，含没点「确定」、没存盘的改动）").arg(strCurName);       // 20261031 ZJH 左栏标题
+        const QString strTitleA = tr("正在跑的 %1（内存里的值，含没存盘的改动）").arg(strCurName);       // 20261031 ZJH 左栏标题
         const QString strTitleB = bSelf ? tr("盘上的同一份 %1").arg(QFileInfo(strPath).fileName()) : QFileInfo(strPath).fileName();  // 20261031 ZJH 右栏标题
         pPage->diffPanel()->setDiff(diff, strTitleA, strTitleB);  // 20261031 ZJH 右栏摆对比表
         m_strRecipeDiffRunning = QFileInfo(m_pRecipes->currentPath()).canonicalFilePath();   // 20261027 ZJH 评审 2：对着哪份正在跑的算的
@@ -5086,7 +5086,7 @@ void RunWindow::onExposeEdited(const QString& strName, const QVariant& value) {
     if (lstFixes.isEmpty()) m_pFooter->showHint(tr("「%1」已改为 %2，下一件起生效").arg(b.item.strName, strShown), 4000);   // 20261019 ZJH 照写
     else m_pFooter->showHint(tr("「%1」已改为 %2（%3），下一件起生效").arg(b.item.strName, strShown, lstFixes.join(tr("；"))), 6000);   // 20261019 ZJH 有改正：说改成了什么
     refreshParams();   // 20261019 ZJH 本窗口的只读参数页签；连同一项的控件都跟上（R11：refreshParams 里刷开放项控件）
-    emit paramCommitted(b.item.strStation, b.item.strNode, b.item.strRef);   // 20261019 ZJH 编辑器、节点设置窗同步（同改判定限）
+    emit paramCommitted(b.item.strStation, b.item.strNode, b.item.strRef);   // 20261019 ZJH 编辑器同步（同改判定限；S5 前还有节点设置窗）
 }
 
 // 20261019 ZJH Q14b：绑定按钮「金标巡检」（见头文件）
@@ -5279,11 +5279,11 @@ void RunWindow::requestNodeSetup(QString strStation, QString strNode) {
         m_pFooter->showHint(strHint, 3000);  // 20261031 ZJH 底栏提示去哪选节点
         return;  // 20261031 ZJH 不打开
     }
-    // 20261010 ZJH 评审 C1：装配工位的主干工步没有模板设置窗口——那个窗口会就地试跑（真拍照 / 真下发 / 改引擎变量）。
+    // 20261010 ZJH 评审 C1：装配工位的主干工步没有模板设置——主干工步会真拍照 / 真下发 / 改引擎变量，不能在编辑区就地试跑（20261111 ZJH S5 评审 S3：原写「没有模板设置窗口」，窗口已撤）。
     // 参数在右栏属性面板改（改了就生效）；拍照模板走拍照位置表
     if (const vision::StationDef* pDef = m_solution.station(strStation); pDef && vision::isAssemblyStation(*pDef)) {
         m_pFooter->showHint(tr("装配主干工步没有模板设置：点阶段板上的卡片进它的面板改参数，跑用阶段板上的动作按钮"), 4000);  // 20261031 ZJH 说明装配主干工步去阶段板改
-        return;   // 20261010 ZJH 不发开窗请求
+        return;   // 20261010 ZJH 不进模板页 / 不选中（原写「不发开窗请求」，S5 窗口已撤）
     }
     // 20261027 ZJH P2-h4（设计 2026-10-27-quartz-p2h-window-flatten-design.md 裁定 h-10；D-b 节点设置窗口退役、就地做）：
     // 原来生产态在这里开节点设置窗口（记「生产态打开模板设置」）；现在一律在主窗口里调——生产态先过进调机的闸（同顶栏「调机」），
@@ -7753,7 +7753,7 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
         }
     }
     pEvent->accept();   // 20260904 ZJH 无论存没存、存没存成功，窗口都真正关闭——这里不是"是否允许关闭"的门禁
-    emit closing();     // 20260915 ZJH 让组合根把没有父子关系的编辑器/设置窗口一起关掉，否则进程留在后台
+    emit closing();     // 20260915 ZJH 让组合根把没有父子关系的编辑器 / 设备窗口一起关掉，否则进程留在后台（S5：原写「编辑器/设置窗口」）
 }
 
 // ---------------------------------------------------------------- 20261011 ZJH Q3-T5 生产 A 面

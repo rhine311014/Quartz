@@ -307,23 +307,22 @@ TEST_CASE("M9 C6c 装配层多帧采集的池块：收齐前在手的帧同时�
     };
     SimCameraConfig camTemplate;
     QString strErr;
-    // 显示出口开着时：硬需求 = 队列 4 + 正在跑 1 + 出口 2 + 采集收齐前在手 2 = 9；池块 = 显式 + 3 + 采集 2
-    // （20261111 ZJH S5 撤窗：池块公式常数项 4 → 3，节点设置窗口那一块没了，边界随之从 poolBlocks 3 挪到 4）
+    // 显示出口开着时：硬需求 = 队列 4 + 正在跑 1 + 出口 2 + 采集收齐前在手 2 = 9；池块 = 显式 + 4 + 采集 2
     {
         SolutionAssembler a(registry(), &camHost());
         a.setDisplayOutlet(true);
-        CHECK_MESSAGE(a.build(makeSol(R"({"brand": "Fake", "poolBlocks": 4})"), camTemplate, &strErr), strErr.toStdString());   // 4 + 3 + 2 = 9：刚好够
+        CHECK_MESSAGE(a.build(makeSol(R"({"brand": "Fake", "poolBlocks": 3})"), camTemplate, &strErr), strErr.toStdString());   // 3 + 4 + 2 = 9：刚好够
     }
     {
         SolutionAssembler a(registry(), &camHost());
         a.setDisplayOutlet(true);
-        CHECK_FALSE(a.build(makeSol(R"({"brand": "Fake", "poolBlocks": 3})"), camTemplate, &strErr));   // 3 + 3 + 2 = 8 < 9：差一块
+        CHECK_FALSE(a.build(makeSol(R"({"brand": "Fake", "poolBlocks": 2})"), camTemplate, &strErr));   // 8 < 9：差一块
         CHECK(strErr.contains(QStringLiteral("多帧采集")));                                             // 帧账报告点名是谁占的
     }
     {
         SolutionAssembler a(registry(), &camHost());
         a.setDisplayOutlet(true);
-        CHECK_MESSAGE(a.build(makeSol(R"({"brand": "Sim", "poolBlocks": 4, "width": 64, "height": 48})"), camTemplate, &strErr), strErr.toStdString());
+        CHECK_MESSAGE(a.build(makeSol(R"({"brand": "Sim", "poolBlocks": 3, "width": 64, "height": 48})"), camTemplate, &strErr), strErr.toStdString());
     }
     // 仿真相机整链：一次触发拍一组三帧
     GroupRecords rec;   // 回调写入目标声明在装配器之前

@@ -16,6 +16,7 @@
 //   cavprod  生产精简态不露、不起会话试跑
 //   cavtol   评估在途连拨容差不报红、最终值对、1 s 内合并成一步
 //   cavcomm  示教那一轮上游的发送结果被拦截记录、不真发
+//   cavgone  （20261111 ZJH S5 评审 S2）节点改名 / 删除之后穴位区不悬空：改名后条目与穴位表跟到新名；删除后穴位区藏起、会话不碰已没有的节点、别的条目照常示教
 #include <doctest/doctest.h>
 
 #include "AppSettings.h"         // 设置写临时目录
@@ -1107,6 +1108,65 @@ int scenarioCavComm(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// ============================================================================
+// 场景 cavgone：节点改名 / 删除之后，穴位区（页面 + 会话）不悬空
+// 20261111 ZJH S5 评审 S2：窗口时代由窗口自己的 onFlowChanged 核对「盯着的节点没了 / 改名」；搬进模板页之后这件事由控制器重列（窗口 / 编辑器改了流程后调 refresh）。
+// 这里模拟「流程被替换」：直接改方案里的流程再调 refresh（用户路径上是编辑器 applyTopology → replaceFlow → 运行画面重列模板页）
+// ============================================================================
+int scenarioCavGone(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new CavRig();   // 20261111 ZJH 故意不释放
+    expect(pRig->setUp(strRoot, Layout::Plain), "rig set up");
+    const QString strA = QStringLiteral("找件");     // 20261111 ZJH 一直留着的节点
+    const QString strB = QStringLiteral("找件B");    // 20261111 ZJH 要改名 / 删除的节点
+    const QString strC = QStringLiteral("找件C");    // 20261111 ZJH 改名后的名字
+    pRig->hoPinned = trayImage(0.0, 0.0, 3);
+    expect(pRig->selectNode(strB), "node B entry selected");
+    expect(expandCav(pRig), "cavity section expanded");
+    settle(pRig);
+    CavityPage* pCav = cavPageOf(pRig->pPage);
+    if (!pCav) return 1;
+    expect(clickButton(pCav, QStringLiteral("在当前工作图上示教")), "teach clicked on B");
+    expect(waitFor([&] { return pRig->cavities(strB).size() == 3; }), "B got 3 cavities", pRig->param(strB, QStringLiteral("cavities")));
+    settle(pRig);
+    // ---- a. 改名：B → C（节点与边一起改）；页面重列后条目跟到新名，穴位表还是那 3 行 ----
+    qv::StationDef* pSt = pRig->sol.station(QString::fromLatin1(kSt));   // 20261111 ZJH 工位
+    expect(pSt != nullptr, "station found");
+    if (!pSt) return 1;
+    for (qv::FlowNode& n : pSt->flow.nodes) if (n.strName == strB) n.strName = strC;   // 20261111 ZJH 节点改名
+    for (qv::FlowEdge& e : pSt->flow.edges) { if (e.strFrom == strB) e.strFrom = strC; if (e.strTo == strB) e.strTo = strC; }   // 20261111 ZJH 边跟着改
+    pRig->pCtl->refresh();   // 20261111 ZJH 流程变了：运行画面叫模板页重列
+    settle(pRig);
+    bool bHasB = false, bHasC = false;   // 20261111 ZJH 清单里有没有旧名 / 新名
+    for (const TemplateEntry& e : pRig->pCtl->entries().vecEntries) { if (e.strNode == strB) bHasB = true; if (e.strNode == strC) bHasC = true; }
+    expect(!bHasB && bHasC, "a: after the rename the list has the new name and not the old one");
+    expect(pRig->selectNode(strC), "a: the renamed node's entry can be selected");
+    expect(expandCav(pRig), "a: the cavity section opens on the renamed node");
+    settle(pRig);
+    pCav = cavPageOf(pRig->pPage);
+    expect(pCav != nullptr && tableIs(pCav, parseCavityJson(pRig->param(strC, QStringLiteral("cavities")))) && pRig->cavities(strC).size() == 3,
+           "a: the table shows the renamed node's 3 cavities", pRig->param(strC, QStringLiteral("cavities")));
+    // ---- b. 删除：把 C 连同它的边从流程里去掉；穴位区藏起、会话不碰没有的节点 ----
+    for (qsizetype i = pSt->flow.nodes.size() - 1; i >= 0; --i) if (pSt->flow.nodes[i].strName == strC) pSt->flow.nodes.removeAt(i);
+    for (qsizetype i = pSt->flow.edges.size() - 1; i >= 0; --i) if (pSt->flow.edges[i].strFrom == strC || pSt->flow.edges[i].strTo == strC) pSt->flow.edges.removeAt(i);
+    pRig->pCtl->refresh();
+    settle(pRig);
+    bHasC = false;
+    for (const TemplateEntry& e : pRig->pCtl->entries().vecEntries) if (e.strNode == strC) bHasC = true;
+    expect(!bHasC, "b: after the delete the list has no entry for the node");
+    const TemplateEntry* pCur = pRig->pCtl->current();   // 20261111 ZJH 此刻选中的条目（可空；不是被删的那个）
+    expect(pCur == nullptr || pCur->strNode != strC, "b: the current entry is not the deleted node", pCur ? pCur->strNode : QString());
+    expect(!pRig->pCtl->cavity()->busy(), "b: the cavity session is idle (no run on a node that is gone)");
+    // ---- c. 别的节点照常：选 A、展开、示教，3 个穴写进方案（证明会话 / 页面没挂着已删的节点）----
+    expect(pRig->selectNode(strA), "c: the other node's entry is selectable");
+    expect(expandCav(pRig), "c: its cavity section opens");
+    settle(pRig);
+    pCav = cavPageOf(pRig->pPage);
+    expect(pCav != nullptr && clickButton(pCav, QStringLiteral("在当前工作图上示教")), "c: teach clicked on A");
+    expect(waitFor([&] { return pRig->cavities(strA).size() == 3; }), "c: A got 3 cavities after the other node was renamed and deleted", pRig->param(strA, QStringLiteral("cavities")));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 失败数交回
+}
+
 }  // namespace
 
 // 20261111 ZJH 子进程入口（TestMain 见到 --cavity-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
@@ -1145,6 +1205,7 @@ int runCavityUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("cavprod")) nRc = scenarioCavProd(strRoot);
     else if (strScenario == QStringLiteral("cavtol")) nRc = scenarioCavTol(strRoot);
     else if (strScenario == QStringLiteral("cavcomm")) nRc = scenarioCavComm(strRoot);
+    else if (strScenario == QStringLiteral("cavgone")) nRc = scenarioCavGone(strRoot);   // 20261111 ZJH S5 评审 S2：节点改名 / 删除后不悬空
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261111 ZJH 打结论行、直接终止本进程
 }
@@ -1210,4 +1271,8 @@ TEST_CASE("S2 cavities in the template page: quick tolerance changes while the e
 
 TEST_CASE("S2 cavities in the template page: the send node upstream of a taught node is intercepted by the dry-run checker") {
     checkScenario("cavcomm");
+}
+
+TEST_CASE("S5 review S2 cavities in the template page: after the node is renamed the entry and the table follow the new name; after it is deleted the cavity section and the session do not touch it and another node still teaches") {
+    checkScenario("cavgone");
 }

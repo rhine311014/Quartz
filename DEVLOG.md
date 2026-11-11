@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-11-12]
+
+### 01:16 - 撤窗评审修复
+- **修改文件**: `src/01视觉内核/FramePoolPlan.h/.cpp`、`abi/ParamSet.h`、`src/10应用/SolutionAssembler.h/.cpp`、`main.cpp`（仅注释）、`src/09界面/编辑器/FlowEditController.h/.cpp`、`FieldPicker.h/.cpp`、`PreviewStrip.cpp`、`RunSummary.h/.cpp`、`src/09界面/节点设置/JudgeMath.h/.cpp`、`ModelSetup.h/.cpp`、`ModelSuggest.h`、`NodeSetupController.h/.cpp`、`PreviewStripSetupView.h/.cpp`、`RulesPage.h/.cpp`、`TemplateBundle.h`、`src/09界面/运行画面/HalconView.cpp`、`PropertyPanel.h/.cpp`、`RunWindow.h/.cpp`、`图集/ImageSetPanel.cpp`、`系统页/SystemSettingsPage.cpp`、`src/06检测工具/03卡尺/CaliperParams.cpp`、`12拟合直线/FitLineParams.cpp`、`src/07适配层/README.md`、`src/09界面/README.md`、`resources/i18n/quartz_en.ts`、`tools_en.ts`；用例 `TestAsmUi`、`TestCapture`、`TestCavityTemplateUi`、`TestEditorKeys`、`TestFieldPicker`、`TestFramePoolPlan`、`TestInstanceViewUi`、`TestJudgeMath`、`TestModelSetup`、`TestPoolBudget`、`TestRunSummary`、`TestSolutionAssembler`、`TestUiDesignerUi`
+- **修改类型**: 修改 / 删除
+- **修改内容**: 节点设置窗口退役 S5 评审修复。**更正 11-11 22:32 那条的「出货行为变化」**：帧池每台相机的块数不变（default.json 仍是 16）——窗口名下那 1 块其实一直在替判定步骤页攥着的一帧兜底，现在把这一项改名「判定页的图」记进持帧账，池块公式常数回 +4；常驻试跑执行器预留 3 → 2 保持。修一个缺陷：删掉正选中的区内工具后，预览 / 面板 / 「看第几个」下拉还按已经没有的节点摆着，现在草稿里查不到它就按没选中重摆。界面文案 8 处不再提窗口（闲置退回说明改为「已生效的改动保留，可以撤销」，不再承诺按取消回滚；图集双击 = 就地试跑；预览条、试跑真发确认框、卡尺 / 拟合直线参数提示、左栏标题）。删窗口撤后无调用者的代码与用例：ModelSetup 的建模五步与缺省框、JudgeMath::judgeRowView、RunSummary 的节点胶囊、PreviewStripSetupView 的静态图分支、RulesPage 的窗口版说法与 rulesCommitted、PropertyPanel::setHiddenTiers、FieldPicker::instanceOutputNote（abi::paramsToRollback 是导出面，留并标注）。陈旧注释按现状重写。用例：池块清单钉「判定页」一项；主题切换改钉通讯页圆点重画；调机图条按钮的图标 / 提示 / 对象名；顶栏「模板设置」改走生产态真点击；补穴位区、「看第几个」在节点改名 / 删除后不悬空两个场景
+- **关联功能**: 节点设置窗口退役
+
 ## [2026-11-11]
 
 ### 23:58 - 模板页补齐复审修复

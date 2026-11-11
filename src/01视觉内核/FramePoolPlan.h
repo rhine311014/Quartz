@@ -36,7 +36,7 @@ struct FrameHolder {
 struct FramePoolInputs {
     int  nQueueCapacity   = 4;      // 每工位帧队列容量
     int  nConsumers       = 1;      // 真正消费这台相机的工位数（文件/文件夹来源的工位不算）
-    // 20260913 ZJH 界面在跑。无头进程里根本没有节流器/运行画面/网格/编辑器预览条，（20261111 ZJH S5：设置窗口已撤）
+    // 20260913 ZJH 界面在跑。无头进程里根本没有节流器/运行画面/网格/编辑器预览条/判定页，（20261111 ZJH S5：原来写的「设置窗口」已撤、换成判定页）
     // 把它们算进去等于白占内存——HC1 的四档压测就是这个场景，池峰值只有 1 块
     bool bGuiHolders      = true;
     bool bDisplayOutlet   = false;  // HC2 显示出口是否启用

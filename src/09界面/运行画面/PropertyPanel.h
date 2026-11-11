@@ -3,7 +3,7 @@
 #include <functional>   // 20260925 ZJH B2：「选…」的提供者
 #include <QDeadlineTimer>   // 20261012 ZJH Q5-T6：高亮到期
 #include <QMap>
-#include <QSet>   // 20260914 ZJH M1-T5：m_setHiddenTiers
+#include <QSet>   // 20260914 ZJH M1-T5：QSet（20261111 ZJH S5：现用于 m_setTunedKeys）
 #include <QString>
 #include <QVariantMap>
 #include <QWidget>
@@ -69,9 +69,7 @@ public:
     // 所以这里把本面板的最小宽钉死：内容比它宽就在面板内部横向滚动，
     // 由**面板自己**消化，绝不外溢给窗口。高度不限（纵向本来就滚）
     QSize minimumSizeHint() const override;
-    // 20260914 ZJH M1-T5：不显示某些档的参数。节点设置窗口用它把 Judge 档（上下限）藏起来——
-    // 上下限从此只在「判定」页改。两处都能改同一个数，用户改了一处看另一处没变，就会以为软件坏了
-    void setHiddenTiers(const QSet<abi::ParamTier>& setTiers);
+    // 20261111 ZJH S5 评审 S1：原来这里有 setHiddenTiers（节点设置窗口用它把 Judge 档藏起来，上下限只在判定页改），窗口撤了、无调用者，删除
     bool readOnly() const { return m_bReadOnly; }  // 20261031 ZJH 当前是否只读模式
     // 20260907 ZJH ROI 编辑确定后由外层调回来：把新 ROI 提交进方案（与手改数值同一条通路）；
     // 只读模式下会被 commitFromEditor 的只读短路吞掉（不生效、不发信号），调用方理论上不该在只读面板上调这个
@@ -121,7 +119,8 @@ private:
     bool                         m_bReadOnly = false;                 // 20261031 ZJH 真 = 只读模式，只显示文字不建编辑器
     std::function<vision::Flow()>                   m_fnFlow;         // 20260925 ZJH B2：见 setFlowProvider
     std::function<QString(const QString&)>          m_fnFieldValue;   // 20260925 ZJH B2：见 setFieldValueProvider
-    QSet<abi::ParamTier>         m_setHiddenTiers;   // 20260914 ZJH M1-T5：rebuild 时跳过这些档   // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
+    // 20260907 ZJH 缺省可编辑：与旧版抽屉原行为一致，只读是显式选择
+    // （20261111 ZJH S5 评审 S1：原来这一行前面挂着 m_setHiddenTiers——节点设置窗口把「判定」档藏起来用的，窗口撤了，成员与 setHiddenTiers 一并删除）
     QTreeWidget*                 m_pTree = nullptr;          // 20261031 ZJH 参数树：第一列参数名，第二列编辑器或文字
     bool                         m_bUserSizedCol0 = false;   // 20260930 ZJH P6g：用户手动拖过参数名列（之后不再自动定宽）
     bool                         m_bAutoSizingCol0 = false;  // 20260930 ZJH P6g：程序正在改列宽（挡掉 sectionResized 的误判）

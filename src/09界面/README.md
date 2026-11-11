@@ -15,7 +15,7 @@
 
 | 运行画面组件 | 放什么 | 切片 |
 |---|---|---|
-| `RunWindow.h/.cpp` | 运行画面主窗口，五区固定布局的装配点（U1-a Task 4 由 S1-b/S2-b 落地时的浮层式窗口类改名而来）：顶栏/水平分割器（工位节点栏\|图像\|右栏）/底栏，去悬浮抽屉与浮动按钮；ROI 在图编辑与训练链已删除，迁 U1-b 流程编辑器；U1-b Task 6 新增 `onFlowChanged`/`refreshParams`/`currentStation`/`currentNode`，接组合根注入的 `FlowEditController` 联动；U1-c Task 3 起 `m_pView`（单个 `HalconView`）换成 `m_pGrid`（`StationGrid`），`onFlushed` 改三段式（全工位喂格 + 选中工位过 `StepGate` 走右栏），新增 `m_stepGate`/`m_stepTimer` 与 N/→ 两个「下一帧」快捷键；U1-d Task 6 新增信号 `nodeSetupRequested(station,node)`（顶栏「模板设置」点击时补上 `RailBar` 当前选中后发出，节点名为空则不发、底栏提示）与只读访问器 `currentFrame(station)`（取 `StationGrid::view()->currentFrame()`——**格子里那一张**，与用户眼睛看到的同源），`onStationSelected`/`onNodeSelected`/`onFlowChanged` 三处按 `!currentNode().isEmpty()` 现算「模板设置」按钮可用性；**09-30 调机界面改版**（用户效果图）：调机态左栏 判定块 / 五步 / 工具目录，中央 编辑器顶栏 / 图像（预览条）/ 节点画布，右栏属性页签「参数｜结果｜流程」通高（②④ 步换该步面板，同样通高）；编辑区顶栏换工位时左栏跟过去（`onEditorStationSwitched`） | 已落地（S1-b）；U1-a Task 4 五区重组；U1-b Task 6 接编辑器；U1-c Task 3 接网格与步进；U1-d Task 6 接节点设置窗口 |
+| `RunWindow.h/.cpp` | （20261111 ZJH S5 评审 S3订正：本行下文凡提到 `nodeSetupRequested` 信号 / 节点设置窗口 / 设置窗口的地方都是历史——信号与窗口都已删除；顶栏「模板设置」与左栏双击现走 `RunWindow::requestNodeSetup`：进调机态、把节点摆到模板页或工作台选中；`FlowEditController::previewFrame()` 现在给标定向导等取底图。）运行画面主窗口，五区固定布局的装配点（U1-a Task 4 由 S1-b/S2-b 落地时的浮层式窗口类改名而来）：顶栏/水平分割器（工位节点栏\|图像\|右栏）/底栏，去悬浮抽屉与浮动按钮；ROI 在图编辑与训练链已删除，迁 U1-b 流程编辑器；U1-b Task 6 新增 `onFlowChanged`/`refreshParams`/`currentStation`/`currentNode`，接组合根注入的 `FlowEditController` 联动；U1-c Task 3 起 `m_pView`（单个 `HalconView`）换成 `m_pGrid`（`StationGrid`），`onFlushed` 改三段式（全工位喂格 + 选中工位过 `StepGate` 走右栏），新增 `m_stepGate`/`m_stepTimer` 与 N/→ 两个「下一帧」快捷键；U1-d Task 6 新增信号 `nodeSetupRequested(station,node)`（顶栏「模板设置」点击时补上 `RailBar` 当前选中后发出，节点名为空则不发、底栏提示）与只读访问器 `currentFrame(station)`（取 `StationGrid::view()->currentFrame()`——**格子里那一张**，与用户眼睛看到的同源），`onStationSelected`/`onNodeSelected`/`onFlowChanged` 三处按 `!currentNode().isEmpty()` 现算「模板设置」按钮可用性；**09-30 调机界面改版**（用户效果图）：调机态左栏 判定块 / 五步 / 工具目录，中央 编辑器顶栏 / 图像（预览条）/ 节点画布，右栏属性页签「参数｜结果｜流程」通高（②④ 步换该步面板，同样通高）；编辑区顶栏换工位时左栏跟过去（`onEditorStationSwitched`） | 已落地（S1-b）；U1-a Task 4 五区重组；U1-b Task 6 接编辑器；U1-c Task 3 接网格与步进；U1-d Task 6 接节点设置窗口 |
 | `TriggerModeText.h` | `triggerModeText(TriggerMode)`：触发模式中文映射（连续/硬触发/软触发/通信），从 U1-a 修复波加在 `RunWindow.cpp` 里的映射抽出成头文件，供 `RunWindow` 与 `编辑器/EditorToolBar` 共用 | U1-b Task 4 抽取 |
 | `ViewGeometry.h/.cpp` | 视图几何与 ROI 换算；`overlayColorName` 按主题令牌取色 | 已落地（S1-b）；U1-a Task 4 主题接线 |
 | `HalconView.h/.cpp` | HALCON 窗口承载；图像区底色跟主题令牌 `colorImageBg`（**10-04** 浅色主题改浅灰，运行中切主题 `applyThemeBackground` 用 set_window_param 实时换色；浅色主题沿图外沿画 `colorImageEdge` 描边；画笔 / 画框预览加黑色衬边、编辑区域显示按图幅裁）；U1-c Task 2 起 `redraw()` 补 `!isVisible()` 早退（放大态隐藏的格不白画，重新可见时 `showEvent`+`paintEvent` 补齐）；**09-30 方案 G**：拖拽画框（`beginRoiDraw`）、手柄实时回报（`setRoiLiveReport` / `roiLiveChanged`）、`setCurrentRoi`、`zoomStep` / `zoomChanged`；resize 改 `resizeSnapped`（棘轮修复） | 已落地（S1-b）；U1-a Task 4 主题接线；U1-c Task 2 隐藏格优化 |
@@ -59,13 +59,13 @@
 | `ToolBox.h/.cpp` | 按 `ToolCatalog` 分类的折叠列表 + 搜索框；拖拽 MIME `application/x-quartz-tooltype`（`FlowCanvas::kMimeToolType`） | 已落地（U1-b Task 4） |
 | `EditorToolBar.h/.cpp` | 编辑器顶栏（固定高 44）：工位下拉 · 试跑一帧 · 保存 · 主题 · 提示区（「应用到运行」按钮与 `setApplyPending` 高亮 20261004 删除）；`setStationEnabled`/`setCurrentStation`/`setSolutionName` 供 `FlowEditController` 驱动，不必绕 `findChild`；U1-d Task 3 加 `setTrialRunEnabled(bool)`（本地试跑忙态时禁「试跑一帧」），修复波 I3 加三参重载 `setHint(text, bError, bSticky)`——`bSticky` 为真时停掉 5 秒自清计时器（本地试跑可能挂几十秒，提示先没了会像卡死），两参版本委托三参传 `false`，既有调用点行为逐字不变。`setStationEnabled` 在 U1-d Task 6 之后无生产调用方，按裁定保留 | 已落地（U1-b Task 4，接口补于修复轮 1）；U1-d Task 3 + 修复波 |
 | `PreviewStrip.h/.cpp` | 第二个 `HalconView` + 「确定/取消」（ROI 编辑期可见）+ 区域编辑条 + 该节点检查项一行摘要；「冻结」按钮与 `setFreezeEnabled` 已于 09-16 按用户指令删除，视图级 `setFrozen` 保留；可拖高（外层 `QSplitter`）。**U1-d 起同一个类有两个宿主**：编辑器里它退化成「只看不编」（Task 6 显式 `setRoiButtonsVisible(false)`、区域条保持缺省 Hidden）；节点设置窗口里它经 `节点设置/PreviewStripSetupView` 适配成 `ISetupView`，承担全部图上交互。本类自身 U1-d 未改一行；**09-30 框选条**（标题行与图像之间，`setRoiBarEnabled` 启用后常驻）：列节点的 Roi 参数按钮、框时出确定 / 取消、常驻「适应窗口」；标题改 ElidedChip；**09-30 方案 G**：框选条撤掉，工具并进标题行「数值框 ｜ − % + 适应 ｜ ◇ ROI ▾ ｜ 完成 取消」（照猫头鹰），数值框顶替像素读数 | 已落地（U1-b Task 4，接口补于修复轮 1） |
-| `FlowEditController.h/.cpp` | E1 版面组装点：左 `ToolBox` \| 中竖向分割器 `{FlowCanvas \| PreviewStrip}` \| 右 `PropertyPanel`（可编辑模式）；草稿（`FlowCanvasModel`）与已应用方案（`Solution::flow`）只在「应用到运行」合流（`replaceFlow` + 组合根注入的 `fnApplyTopology`）；工位切换/换工位/关窗共用同一个三选一 `askDraft()`；`m_bRebuildPending` 记「方案已改但运行未重建」，与草稿 `dirty()` 是两个不同的事实。**U1-d Task 3 加本地执行**：持 `07适配层/LocalFlowRunner`，「试跑一帧」= 本地跑整条（跑的是 `flowForApply` 合并视图 = 草稿拓扑 + 方案现行参数）、卡片 ▶／右键「运行到此」= `strStopAfter`；软触发注入 `setSoftTrigger` 连同 main.cpp 那一行一并删除；**本地结果态** `m_bLocalResult` 下 `onFlushed` 整条早退（画布与预览都不被实时记录覆盖），出口只有 `loadStation` 与「应用到运行」两处（「冻结」按钮 09-16 已删）；世代号 `m_nLocalEpoch` 让换工位/应用之后回来的陈旧结果整条丢弃；新增只读访问器 `previewFrame()`（设置窗口的初始工作图）。**U1-d Task 6 职责收窄**：训练/掩模/负区域/检视/ROI 五个图上入口改为 `emit nodeSetupRequested(station,node,action,key)` 转交节点设置窗口（`pickImage` 是系统文件框、不是图上交互，原样留下），随之删掉控制器/适配器成员、`lockEditorUiForSetup`、区域条与 ROI 的十余条连接；新增公开槽 `refreshParams()`；09-30：部件交给运行画面后流程清单装进右栏页签第三页「流程」（`flowListWidget()` 已删），顶栏工位下拉真换过去后发 `stationSwitched`；**09-30** 大图框选 ROI 回到本类：属性面板「在图上编辑」与框选条都在预览条上框（复用 NodeSetupController 的 ROI 链），不再弹节点设置窗口；方案 G「松手就生效」：选区域 → 拖出新框即写入 → 手柄 / 数值微调每次松手写入 →「完成」/「取消」退回（`m_roiLive`）；**09-30 晚** 训练 / 编辑掩模 / 编辑负区域 / 双击画布卡片也就地做（用户「点训练有弹出面板了，不用弹出了，后面都用这种模式」）：训练 = 存大图当前帧为参考图 + 提交重训 → 自动运行到此（`trainInline`）；掩模 / 负区域 = 预览条自带的编辑条接到控制器、大图铺参考图（`beginInlineRegion`，完成后镜像 + 自动运行）；双击卡片 = 选中，没建过模的模板节点直接拖模型框（`onNodeCardActivated`）；失败只在顶栏说、不弹框；多模板节点先认出改的是哪一份（`TemplateList::inlineTemplateTarget`）、改完镜像回清单（`mirrorFlatJson`）；`nodeSetupRequested` 信号删除，设置窗口只剩运行画面「模板设置」一个入口；**10-04 改了就生效**（用户「拖到节点图后直接可以编辑，删除应用到运行按钮」）：画布每次编辑后 `scheduleSync`（0 ms 合并）→ `applyTopology` 同步进方案——只挪位置走 `Solution::replaceLayout`（不记审计），结构变了 `replaceFlow`（记审计、刷新面板）；`showNodeIfApplied` 遇到刚拖进来的节点先 `flushSync`；运行跟上：产线在跑时停手 1.5 s 自动重装（`m_pRebuildTimer`），停着时等「启动」（`flushRuntimeBeforeStart`），切回生产态当场（`settleRuntimeOnLeave`），换型后 `markRuntimeRebuilt`；组合根的重装回调改成保持原运行态；引用体检确认框删除，只在已有节点被弄断引用时顶栏红字；三选一只在写不进方案时出现 | 已落地（U1-b Task 5，修复轮 1 补 3 个正式接口与双标志位）；U1-d Task 3 本地执行；U1-d Task 6 转交图上交互 |
+| `FlowEditController.h/.cpp` | （20261111 ZJH S5 评审 S3订正：本行下文凡提到 `nodeSetupRequested` 信号 / 节点设置窗口 / 设置窗口的地方都是历史——信号与窗口都已删除；顶栏「模板设置」与左栏双击现走 `RunWindow::requestNodeSetup`：进调机态、把节点摆到模板页或工作台选中；`FlowEditController::previewFrame()` 现在给标定向导等取底图。）E1 版面组装点：左 `ToolBox` \| 中竖向分割器 `{FlowCanvas \| PreviewStrip}` \| 右 `PropertyPanel`（可编辑模式）；草稿（`FlowCanvasModel`）与已应用方案（`Solution::flow`）只在「应用到运行」合流（`replaceFlow` + 组合根注入的 `fnApplyTopology`）；工位切换/换工位/关窗共用同一个三选一 `askDraft()`；`m_bRebuildPending` 记「方案已改但运行未重建」，与草稿 `dirty()` 是两个不同的事实。**U1-d Task 3 加本地执行**：持 `07适配层/LocalFlowRunner`，「试跑一帧」= 本地跑整条（跑的是 `flowForApply` 合并视图 = 草稿拓扑 + 方案现行参数）、卡片 ▶／右键「运行到此」= `strStopAfter`；软触发注入 `setSoftTrigger` 连同 main.cpp 那一行一并删除；**本地结果态** `m_bLocalResult` 下 `onFlushed` 整条早退（画布与预览都不被实时记录覆盖），出口只有 `loadStation` 与「应用到运行」两处（「冻结」按钮 09-16 已删）；世代号 `m_nLocalEpoch` 让换工位/应用之后回来的陈旧结果整条丢弃；新增只读访问器 `previewFrame()`（设置窗口的初始工作图）。**U1-d Task 6 职责收窄**：训练/掩模/负区域/检视/ROI 五个图上入口改为 `emit nodeSetupRequested(station,node,action,key)` 转交节点设置窗口（`pickImage` 是系统文件框、不是图上交互，原样留下），随之删掉控制器/适配器成员、`lockEditorUiForSetup`、区域条与 ROI 的十余条连接；新增公开槽 `refreshParams()`；09-30：部件交给运行画面后流程清单装进右栏页签第三页「流程」（`flowListWidget()` 已删），顶栏工位下拉真换过去后发 `stationSwitched`；**09-30** 大图框选 ROI 回到本类：属性面板「在图上编辑」与框选条都在预览条上框（复用 NodeSetupController 的 ROI 链），不再弹节点设置窗口；方案 G「松手就生效」：选区域 → 拖出新框即写入 → 手柄 / 数值微调每次松手写入 →「完成」/「取消」退回（`m_roiLive`）；**09-30 晚** 训练 / 编辑掩模 / 编辑负区域 / 双击画布卡片也就地做（用户「点训练有弹出面板了，不用弹出了，后面都用这种模式」）：训练 = 存大图当前帧为参考图 + 提交重训 → 自动运行到此（`trainInline`）；掩模 / 负区域 = 预览条自带的编辑条接到控制器、大图铺参考图（`beginInlineRegion`，完成后镜像 + 自动运行）；双击卡片 = 选中，没建过模的模板节点直接拖模型框（`onNodeCardActivated`）；失败只在顶栏说、不弹框；多模板节点先认出改的是哪一份（`TemplateList::inlineTemplateTarget`）、改完镜像回清单（`mirrorFlatJson`）；`nodeSetupRequested` 信号删除，设置窗口只剩运行画面「模板设置」一个入口；**10-04 改了就生效**（用户「拖到节点图后直接可以编辑，删除应用到运行按钮」）：画布每次编辑后 `scheduleSync`（0 ms 合并）→ `applyTopology` 同步进方案——只挪位置走 `Solution::replaceLayout`（不记审计），结构变了 `replaceFlow`（记审计、刷新面板）；`showNodeIfApplied` 遇到刚拖进来的节点先 `flushSync`；运行跟上：产线在跑时停手 1.5 s 自动重装（`m_pRebuildTimer`），停着时等「启动」（`flushRuntimeBeforeStart`），切回生产态当场（`settleRuntimeOnLeave`），换型后 `markRuntimeRebuilt`；组合根的重装回调改成保持原运行态；引用体检确认框删除，只在已有节点被弄断引用时顶栏红字；三选一只在写不进方案时出现 | 已落地（U1-b Task 5，修复轮 1 补 3 个正式接口与双标志位）；U1-d Task 3 本地执行；U1-d Task 6 转交图上交互 |
 
 | 节点设置组件（U1-d；20261111 S5：窗口与 `NodeSetupBar` 已删，下列控制器 / 接口仍由编辑器复用） | 放什么 | 切片 |
 |---|---|---|
 | `ISetupView.h` | 控制器看视图的窄接口（纯虚，无 Qt 部件）：`beginStaticImage`/`endStaticImage`/`setStaticOverlays`/`setEditRegion`/`clearEditRegion`/`beginRoiEdit`/`endRoiEdit`/`roiEditing`/`setRegionBarMode(int,QString)`/`setRegionInfo`/`regionShape`/`regionVertexCount`/`setRoiButtonsVisible`/`setFrozen`/`frozen`/`setFreezeEnabled`/`workingImage()`。存在的理由：控制器要能在只有 `QCoreApplication` 的测试进程里跑（假视图），也要能换宿主。**`workingImage()` 是契约方法**——返回的图必须已脱离相机池块（实现方拿相机帧时必须 `CopyImage()` 再返回），因为调用方会跨帧持有它（训练一路带到 `WriteImage`，区域会话/检视更是整场会话的底图），见 `Frame.h:30-32` | U1-d Task 4 |
 | `NodeSetupController.h/.cpp` | 从 `FlowEditController` 整段搬出的四条链（`trainCurrentNode`/`bumpTrainRequest`/`nodeParam`/`loadRefImage` 训练；`beginRegionSession`…`onRegionFinish`/`endRegionSession` 掩模与负区域会话；`beginInspect`/`endInspect` 检视；`onRoiEditRequested`/`onRoiEdited`/`onRoiEditCancelled`/`enterRoiUi`/`finishRoiUi`/`unfreezeAfterRoi` ROI 在图编辑与界面收放），`QObject` 但**不是部件**，视图依赖只走 `ISetupView`。宿主经 `setTarget(station,node)` 告知目标、经四个钩子（`LockUiFn` 锁界面 / `ApplyRoiFn(station,node,key,roi)` 提交 ROI / `HintFn` 写提示 / `ParentWidgetFn` 给弹框认爹）回调；对外发 `sessionStateChanged(bool)`（**事实通知**：`enterRoiUi` 恒发 true、`finishRoiUi` 恒发 false，不现问状态查询——现问会取决于调用栈在谁的 emit 里，那正是 Task 4 C1 的成因）与 `paramsChanged()`。硬约束：控制器与适配器的析构函数一律不得触碰视图（析构顺序里适配器先死），要收干净走宿主 `closeEvent` 的 `cancelAll()`。`TestNodeSetupController` 用假视图覆盖。**09-17「画区域即训练」**（用户对照基恩士）：`onRoiEdited` 提交 `modelRoi` 前经 `TemplateArtifacts::checkReferenceImage` 核参考图（未设 / 文件不在 / 图幅与当前工作图不同 → `saveWorkingImageAsReference` 先把当前工作图存成参考图，不递增训练计数；图幅相同不动），模板类节点按规格里有无 `refImage` 判 | U1-d Task 4（修复轮 1 补收尾信号语义/弹框父窗口/工作图深拷贝）；09-17 画区域即训练 |
-| `PreviewStripSetupView.h/.cpp` | `ISetupView` 到 `编辑器/PreviewStrip` 的薄适配器（唯一实现）。`workingImage()` 两种来源：设过静态工作图就直接返回它，未设时取预览条当前帧的 `hoImage.CopyImage()` 深拷贝（编辑器时代的行为）；`setWorkingImage(HImage)` 原是设置窗口那一路的入口（20261111 S5：窗口已撤） | U1-d Task 4（`setWorkingImage` 补于 Task 5） |
+| `PreviewStripSetupView.h/.cpp` | `ISetupView` 到 `编辑器/PreviewStrip` 的薄适配器（唯一实现）。`workingImage()` 两种来源：宿主注入的取法（`setWorkingImageFn`，编辑器给这个工位的调机图），未注入 / 取不到时取预览条当前帧的 `hoImage.CopyImage()` 深拷贝（编辑器时代的行为）；原来还有 `setWorkingImage(HImage)` 静态工作图一档（设置窗口那一路，20261111 S5 评审 S1 随窗口删除） | U1-d Task 4 |
 
 `主题/` 子目录（`Theme.h/.cpp`、`ThemeTokens.h`）是全项目唯一允许出现颜色十六进制字面量的地方（`Theme.cpp` 的两个
 `darkTokens()/lightTokens()` 函数），其余界面代码一律读 `Theme::instance().tokens()` 取色；深浅切换靠 `Theme::changed`
@@ -121,49 +121,22 @@ XXVision 的连线是端口对端口、**带数据**；我们的连线只定执�
 （逐家出处与对照表在 `docs/竞品对比与缺口存档-2026-09-09.md` §9），三家的共同点归成三条，
 本切片按这三条改：**模型区与搜索区一次给**、**软件先猜人来改**、**主线可见**。
 
-### 三层
+### 三层（20261111 ZJH S5 评审 S1 按现状重写）
+
+节点设置窗口（`NodeSetupWindow`，含「建模」页 `ModelPage`）整窗退役后，这一节原来的「五步主线 + 默认框按图幅现算 + 完成建模」一整套
+（`ModelSetup` 的 `modelSteps` / `canCommitModel` / `centeredRoi` / `fullRoi` / `roiIsUntouched` 与它们的 `TestModelSetup` 用例）无人调用，已删除；
+主界面的建模主线在模板页里做（先拖框、训练出版本）。现在这一节还活着的只有：
 
 | 层 | 文件 | 职责 |
 |---|---|---|
-| 纯逻辑 | `节点设置/ModelSetup.h/.cpp` | 五步主线各自做完没有、为什么、能不能收尾；默认框按图幅现算。不含 QWidget，`TestModelSetup.cpp` 离屏钉住 |
-| 纯逻辑 | `节点设置/ModelSuggest.h/.cpp` | 自动建议：大津法 + 最大连通域猜一个框，**两个极性都试**。`TestModelSuggest.cpp` 用合成图钉住 |
-
-（20261111 S5：原来这里还有一层「部件 `ModelPage`」与窗口侧的接线 `NodeSetupWindow`（`refreshModelPage()` / `onModelStep()` / `onModelSuggest()` /
-`beginRoiEditWith()`），窗口撤了，建模主线在主界面模板页里做；本表只剩被复用的两个纯逻辑模块——其中 `ModelSetup` 的五步主线部分（`modelSteps` 等）如今只有 `TestModelSetup` 在调。）
-
-### 五处值得记下来的决定
-
-1. **「建模」是右栏第一页**，且节点还没建过模时自动选中它。做模板是打开这个窗口的头号理由。
-   非模板类节点（判"规格里有没有 `refImage`"，不按类型名）整页藏掉。
-
-2. **默认框跟着图走，但只在用户从没画过时才给**。规格里的 `(0,0)-(100,100)` 在 2000 万像素图上
-   是左上角一个看不见的点；改成"图正中三分之一"（搜索区给全图）。
-   **画过的一律不动**——换一张图幅不同的工作图时把人家画好的框冲掉，是最难发现的一类错。
-   默认值**不进 `ParamSpec::varDefault`**：规格是算子的静态声明，主从两端靠它算参数签名，
-   让缺省值随图幅漂移，两台一模一样的机器会握不上手（与 09-18 `imageFrom` 下拉候选同一条理由）。
-
-3. **两个框同时可见**。正在编辑哪个，就把另一个画成静态叠加摆在图上。
-   本窗口的画面一直处在静态图模式（`setWorkingImage` 里就 `beginStaticImage` 了），
-   所以只要喂 `setStaticOverlays` 即可，不必另开静态会话。
-
-4. **全程不预先写方案**。默认框与自动建议都只是把值摆进 ROI 编辑器，用户按「确定」才落值。
-   光是打开一次窗口就把配方改脏，在生产态是会被审计记一笔的事。
-
-5. **「完成建模」就是既有的训练链**（存参考图 + 提交重训 + 自动运行到此），一颗按钮走完，
-   对标康耐视 PatMax 的那颗 OK——**没有单独的训练按钮**。
+| 纯逻辑 | `节点设置/ModelSetup.h/.cpp` | 键名（`refImage` / `modelRoi`）与规格查询（`hasSpec` / `specDefault` / `needsModeling`：判「是不是模板类节点」看 `refImage` 在不在规格里，不按类型名）。`TestModelSetup.cpp` 离屏钉住 |
+| 纯逻辑 | `节点设置/ModelSuggest.h/.cpp` | 自动建议：大津法 + 最大连通域猜一个框，**两个极性都试**。`TestModelSuggest.cpp` 用合成图钉住；模板页的「自动建议」按钮用它 |
 
 ### 自动建议的边界
 
 猜不出来时**明说猜不出来**，不返回一个凑合的框：一个错的建议比没有建议更糟，
 用户会以为软件已经替他找对了，直接按下一步，到产线上才发现模型是背景。
 三种情形判为猜不出来：前景占比 > 60%（整幅都是"前景"）、< 0.2%（只剩噪点）、图小于 32 px。
-
-### 界面文案的一条纪律
-
-`modelSteps` 产出的 `strLabel` / `strWhy` **直接显示在界面上**（原来 `ModelPage` 用 PlainText 摆；20261111 S5：窗口与该页已删，纪律照旧适用于任何显示它们的地方），
-所以文案里不许带 markdown 的 `**` 之类记号——写注释的习惯漏进来会原样显示成星号。
-同理不写具体颜色名（"橙色的那几行"）：主题一换 accent 就不是同一个颜色了。
-这两条都是 09-19 的一次性界面驱动程序截图照出来的。
 
 ## 建模页第二轮（2026-09-19 晚，用户「训练模型还是很麻烦」+ 点名看创科）
 

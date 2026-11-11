@@ -20,25 +20,8 @@ PreviewStripSetupView::PreviewStripSetupView(PreviewStrip* pStrip, QObject* pPar
     // 下面每个方法自己短路（空指针解引用会当场崩，反倒比静默什么都不做更早暴露问题）
 }
 
-// 20261031 ZJH 设静态工作图，传未初始化的图即清除
-void PreviewStripSetupView::setWorkingImage(const HalconCpp::HImage& hoImage) {
-    // 20260909 ZJH U1-d Task 5：只存句柄，不深拷贝——调用方（节点设置窗口）交过来的那张图本来就是它刚
-    // CopyImage() 出来的独立副本（帧来源）或 ReadImage 读出来的新图（文件来源），像素不坐落在相机池块上；
-    // 这里再拷一次是纯浪费（大图上是几十毫秒 + 一份内存）。HImage 自己带引用计数，两边各持一个句柄，
-    // 窗口那边换图时本适配器手里这份不受影响
-    m_hoWork = hoImage;
-}
-
-// 20261031 ZJH 取工作图：设过静态图就给它，否则深拷贝预览条当前帧
+// 20261031 ZJH 取工作图：宿主给了取法就用它（调机图），否则深拷贝预览条当前帧（20261111 ZJH S5：原来还有「设过静态工作图就给它」那一档，已随节点设置窗口删除）
 HalconCpp::HImage PreviewStripSetupView::workingImage() const {
-    // 20260909 ZJH U1-d Task 5：设过静态工作图就直接给它。IsInitialized() 是"有没有图"的唯一判据（同
-    // HalconView::setEditRegion 里对空 HRegion 的既有处理）；未初始化对象上调它本身不抛，但整段仍包 try/catch，
-    // 与本文件下面那条"不让 HALCON 异常穿过 Qt 事件循环"的既有纪律一致
-    try {
-        if (m_hoWork.IsInitialized()) return m_hoWork;  // 20261031 ZJH 有静态工作图就直接返回它
-    } catch (HalconCpp::HException&) {                  // 20261031 ZJH 判断本身抛异常时当作没有工作图
-        // 20260909 ZJH 判"有没有图"这一步自己失败：当作没有工作图，落到下面的实时帧那条路，不把异常抛出去
-    }
     // 20261102 ZJH 钉图 P2：宿主给了取法（编辑器：这个工位的调机图）就用它——预览条当前帧会跟着记录流 / 图集那张变，调机图不变
     if (m_fnWork) {
         const HalconCpp::HImage hoPinned = m_fnWork();   // 20261102 ZJH 宿主交来的那张

@@ -33,14 +33,18 @@ FramePoolPlan planFramePool(const FramePoolInputs& in, int nProvisioned) {
     addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "工位正在跑的那一轮"), nN * 1, true);  // 20261031 ZJH 每个工位正在跑的一轮各持一帧
 
     if (in.bGuiHolders) {  // 20261031 ZJH 有界面时才算界面侧的持帧方
-        // 20260913 ZJH 界面侧的持帧方（07适配层/README.md 的持帧账列全了来历）。
+        // 20260913 ZJH 界面侧的四个持帧方（07适配层/README.md 的持帧账列全了来历）。
         // 按「都开着」的最坏情形算——不然一开界面就可能开始丢帧
-        // 20261111 ZJH S5：节点设置窗口撤了，它留着「最近一帧」的那一项一并去掉（现在界面侧是节流器 / 运行画面 / 网格 / 桥 / 编辑器预览条）
+        // 20261111 ZJH S5：节点设置窗口撤了（原来记在它名下的「最近一帧」那 1 块），但这 1 块没有空出来——判定步骤页还攥着一帧，见下面「判定页的图」
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "显示节流器每工位最新一条"), nN * 1, false);
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "运行画面每工位缓存一条"), nN * 1, false);  // 20261031 ZJH 运行画面每工位缓存一帧
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "网格每工位一格"), nN * 1, false);      // 20261031 ZJH 网格每工位一格
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "桥已投递未消费"), kBridgeInFlight, false);  // 20261031 ZJH 信号桥已投递还没被界面取走的帧
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "编辑器预览条"), 1, false);                 // 20261031 ZJH 编辑器底部的预览条
+        // 20261111 ZJH S5 评审 I1：判定步骤页的图。RunWindow::refreshJudgeView 把 m_mapLatest 里带相机帧的记录交给判定页，JudgeStepPage::showRecord 用
+        // m_pLastFrame 与它的视图各攥住这一帧；调机态开过一次「④ 判定」、产线在跑，离开判定页后它不再刷新却一直攥着，运行画面缓存换下一条后这帧
+        // 就成了独立占住的一块（P3d 11-04 起就有，之前没记账，是节点设置窗口那 1 块的余量在兜底）。与工位数无关（一次只有一页）
+        addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "判定页的图"), 1, false);
     }
 
     if (in.bDisplayOutlet) {  // 20261031 ZJH 启用了显示出口

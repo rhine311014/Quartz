@@ -97,7 +97,7 @@
 // 20260909 ZJH U1-d Task 6：原本这里 include "NodeSetupController.h" 与 "PreviewStripSetupView.h"——Task 4 把
 // 训练链/掩模-负区域会话/检视/ROI 收放搬进控制器之后，编辑器仍是它的宿主。本任务把宿主换成独立的
 // NodeSetupWindow，编辑器改成只 emit nodeSetupRequested（设计 §5.3），两个头文件在本文件里再无使用点，删除。
-// 两个类本身没有被删，只是不再由本窗口构造
+// 两个类本身没有被删，只是不再由本窗口构造（20261111 ZJH S5 评审 S3：说的是 09-09 的过渡状态——09-30 起本类又持有它们，窗口已于 S5 整窗撤除；FlowEditController.h 里有现行说明）
 // 20260930 ZJH 用户 09-30「在图上编辑不再弹出这个框」：ROI 框选回到本类的预览条上，两个头文件加回来（只用 ROI 这一条链）
 #include "NodeSetupController.h"
 #include "PreviewStripSetupView.h"
@@ -106,7 +106,7 @@
 #include "EditorStationList.h"  // 20261007 ZJH P1-收尾 B7：工位下拉随方案刷新的纯逻辑
 #include "TemplateList.h"       // 20260930 ZJH 主界面改模板：多模板认目标 + 镜像回清单
 #include "RegionEditSession.h"  // 20260930 ZJH 主界面掩模 / 负区域会话的种类
-#include "PropertyModel.h"   // 20260930 ZJH 框选条要列出节点的 Roi 参数（面板不对外借模型，现建一份，同 NodeSetupWindow::runAction）
+#include "PropertyModel.h"   // 20260930 ZJH 框选条要列出节点的 Roi 参数（面板不对外借模型，现建一份；原同 NodeSetupWindow::runAction，S5 窗口已撤）
 #include "Paths.h"
 #include "PreviewStrip.h"
 #include "PropertyPanel.h"
@@ -407,6 +407,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         scheduleSync();                          // 20261004 ZJH 改了就生效：排一次同步进方案（原来是刷「应用到运行」的高亮）
         refreshFlowList();                       // 20260914 ZJH M1-T7c：列表跟着模型
         m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-R1：连线绑定 / 删节点回绑生效后撤掉「尚未设定」（有效 extra），角标跟上
+        // 20261111 ZJH S5 评审 S2：正选中的那个工具被删了——画布删节点不发「取消选中」，预览 / 面板 / 工作区 / 「看第几个」下拉还按已经没有的节点摆着（悬空）。
+        // 草稿里查不到它了就按「没选中」重摆一次（与点空白处取消选中同一条路）
+        if (!m_strPreviewNode.isEmpty() && !m_model.flow().node(m_strPreviewNode)) onNodeSelected(QString());
     });
     // 20261031 ZJH 画布拒绝了一个动作：顶栏红字说原因
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
@@ -420,7 +423,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &FlowEditController::onRunToNode);
     // 20260918 ZJH 用户 09-18「单个节点运行」：卡片 ▶ 与右键「只运行本节点」都走这条
     connect(m_pCanvas, &FlowCanvas::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
-    // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置窗口。
+    // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置窗口（20261111 ZJH S5 评审 S3：窗口已撤，下面一行 09-30 起早已改成就地做）。
     // 20260930 ZJH 用户 09-30「后面都用这种模式」：不再开窗口，改在主界面就地做（选中 + 没建过模就直接拖模型框），见 onNodeCardActivated
     connect(m_pCanvas, &FlowCanvas::nodeSetupRequested, this, &FlowEditController::onNodeCardActivated);
     // 20260918 ZJH 用户 09-18 节点勾选：勾掉/勾回一个节点之后，向导视图那一列要跟着变（下一次试跑才有新结论，
@@ -639,7 +642,6 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 表是节点设置窗口那同一个部件（RulesPage），写回 / 选字段 / 试算全靠注入——这里注入的与窗口等价：写回走 setParamValue（可撤销、写完自动重跑）、
     // 选字段同一份候选与弹框、试算值喂最近一次试跑的标量表
     m_pRulesPage = new RulesPage();   // 20261111 ZJH S1：规则表（下面装进滚动区）
-    m_pRulesPage->setRunWordingTrial(true);   // 20261111 ZJH S1 评审 建议 3：主界面没有「运行到此」，提示与写回消息说「试跑之后试算栏更新」
     m_pRulesPage->setMinimumHeight(300);   // 20261111 ZJH S1：够摆 4～5 行规则 + 表达式编辑行 + 消息行；更矮时由外面的滚动区滚
     // 20261111 ZJH S1：写回 = 整张表写对了才调到这里（RulesPage::checkAndCommit）。走 setParamValue：权限 / 锁 / 引用闸 / 撤销 / 热更新 / 审计 / 自动重跑都在里面
     m_pRulesPage->setSaveFn([this](const QString& strJson, QString* pErr) {
@@ -961,7 +963,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
 
     // 20260909 ZJH U1-d Task 6：Task 4 在这里 new 出 PreviewStripSetupView + NodeSetupController 并给三个钩子
     // （锁界面 / ROI 提交打到属性面板 / 写提示区）的那一整段整体删除——两个对象的宿主换成了独立的
-    // NodeSetupWindow（设计 §5.3）。编辑器一次图上交互都不发起，也就不需要控制器、不需要视图适配器、
+    // NodeSetupWindow（设计 §5.3；20261111 ZJH S5 评审 S3：09-09 当时的状态，09-30 起 m_pSetupView / m_pSetup 又回到本类，窗口已撤）。编辑器一次图上交互都不发起，也就不需要控制器、不需要视图适配器、
     // 不需要那三个钩子，连带 loadStation/showNodeIfApplied 里"控制器目标与面板同步"的三处 setTarget 一并消失
 
     // 20260909 ZJH U1-d Task 6：预览条在编辑器里是纯"看一眼"的——ROI 的确定/取消按钮显式藏起来。
@@ -1023,7 +1025,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
 
     // 20260907 ZJH 属性面板三条信号：ROI 在图编辑、Button 参数（训练）、参数提交转发
     // 20260909 ZJH U1-d Task 6：第一条改为转交——「在图上编辑」不再由编辑器的预览条承接（那需要一整套图上
-    // 会话），而是请设置窗口用它那张静态工作图去编辑。形状与当前值两个参数在这里**丢掉**是有意的：设置窗口
+    // 会话），而是请设置窗口用它那张静态工作图去编辑（S5：窗口已撤，下面 09-30 的说法才是现状）。形状与当前值两个参数在这里**丢掉**是有意的：设置窗口
     // 自己会用同一份 PropertyModel 现查一遍（NodeSetupWindow::runAction 的 "roi" 分支），信号里带着一份可能
     // 已经过期的快照跨窗口传反而多一处会分叉的事实来源
     // 20260930 ZJH 用户 09-30：「在图上编辑不再弹出这个框」——改回在本类的预览条（调机态中央那张大图）上直接框，
@@ -1082,7 +1084,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20261031 ZJH 控制器改过参数：面板重读
     connect(m_pSetup, &NodeSetupController::paramsChanged, m_pProps, &PropertyPanel::refresh);
     // 20260930 ZJH 主界面就地编辑掩模 / 负区域（用户 09-30「后面都用这种模式」）：预览条自带的编辑条（新图形 / 加入 / 擦除 /
-    // 还原 / 撤销 / 清空 / 完成 / 取消）接到控制器——与模板设置窗口那份逐条相同的接法（NodeSetupWindow 构造函数）
+    // 还原 / 撤销 / 清空 / 完成 / 取消）接到控制器——与当时模板设置窗口那份逐条相同的接法（NodeSetupWindow 构造函数；S5 窗口已撤）
     connect(m_pPreview, &PreviewStrip::regionNewShape, m_pSetup, &NodeSetupController::onRegionNewShape);
     // 20261031 ZJH 编辑条「加入」：接下来的笔并进区域
     connect(m_pPreview, &PreviewStrip::regionAdd,      m_pSetup, &NodeSetupController::onRegionAdd);
@@ -1253,7 +1255,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         scheduleAutoRun(m_strPreviewNode.isEmpty() ? m_pProps->node() : m_strPreviewNode);
         refreshWorkspace();   // 20261011 ZJH Q2b-T5：面板改了参数，工作区的页签值跟上
     });
-    // 20260925 ZJH A8：改参自动重跑的去抖。300 ms 与节点设置窗口同一个数（总体计划 M1-T4）：
+    // 20260925 ZJH A8：改参自动重跑的去抖。300 ms（总体计划 M1-T4；原与节点设置窗口同一个数，S5 窗口已撤）：
     // 拖一个数字框会连发几十次提交，停手 0.3 秒才跑，手感上就是"松手即刷新"
     // 20261004 ZJH 改了就生效：画布同步（0 ms，合并同一轮事件里的几次改动）与运行跟上（产线在跑时停手 1.5 s）两个单发计时器
     m_pSyncTimer = new QTimer(this);
@@ -1306,7 +1308,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     //   ① roiAccept / roiCancel（确定/取消按钮 → endRoiEdit）——按钮已藏，本窗口也不再有 ROI 编辑可结束；
     //   ② HalconView::roiEdited / roiEditCancelled → 控制器两个槽——编辑器不再发起 ROI 编辑，这两条永不触发；
     //   ③ 区域编辑条六个动作按钮 → 控制器六个槽——区域条在编辑器里保持隐藏，同样永不触发。
-    // 三组的落点全部转移到 NodeSetupWindow（那边逐条重新接了同样的信号），编辑器留着只会是死连接
+    // 三组的落点当时全部转移到 NodeSetupWindow（那边逐条重新接了同样的信号），编辑器留着只会是死连接（20261111 ZJH S5 评审 S3：窗口已撤；09-30 起这几组连接又接回了本类，见上面 beginInlineRegion 一带）
 
     // 20260907 ZJH 工位表只装本地执行的工位（strExecutor=="local"）：从机工位不在本机跑，编辑它的拓扑之后
     // 本机既无法应用也无法试跑（同 RunWindow 给 RailBar 喂工位表的既有口径）。空方案时表为空，
@@ -1478,12 +1480,12 @@ std::shared_ptr<const vision::DisplayPack> FlowEditController::trialDisplay(cons
 
 // 20261031 ZJH 别处改过参数之后：面板、框选条、图像源页、工作区标定提示重读
 void FlowEditController::refreshParams() {
-    // 20260909 ZJH U1-d Task 6：设置窗口改过参数（面板提交 / 训练两连击 / 区域会话写盘）之后，main.cpp 把
+    // 20260909 ZJH U1-d Task 6：别处（原来是设置窗口，S5 起是模板页 / 判定总表 / 运行画面）改过参数（面板提交 / 训练两连击 / 区域会话写盘）之后，main.cpp 把
     // paramCommitted 接到这里。右栏面板是同一份方案的另一个视图，PropertyModel 不会自己感知外部写入，
     // 重读一遍即可——不比对"改的是不是我正显示的这个节点"：PropertyPanel::refresh() 自己认它 showNode() 定住
     // 的是哪一个，重读一份没变的值代价可忽略，比对反而多一处可能漏判的分支（与 RunWindow::refreshParams 同款）
     m_pProps->refresh();
-    refreshRoiTools();   // 20260930 ZJH 设置窗口若切了形状枚举，框选条的那组按钮跟着变
+    refreshRoiTools();   // 20260930 ZJH 别处若切了形状枚举，框选条的那组按钮跟着变（S5：原写「设置窗口」）
     refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：设备窗口改了相机参数 / 标定换了像素当量：「图像源」页跟上
     refreshWorkspaceCalib();   // 20261102 ZJH P3-2：标定向导写完方案后组合根调这里——工作区「未标定」提示跟上
 }
@@ -1643,7 +1645,7 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
             return;  // 20261031 ZJH 不开始
         }
         m_pProps->refresh();                                               // 面板上的形状下拉跟着变
-        emit paramCommitted(strStation, strNode, rowRoi.strDependKey);    // 运行画面 / 设置窗口的面板跟着刷新
+        emit paramCommitted(strStation, strNode, rowRoi.strDependKey);    // 运行画面的面板跟着刷新
         refreshRoiTools();                                                 // 表里的「在用 / 换形状」跟着变
         if (m_pUndoSession) m_pUndoSession->acknowledge();                 // 20261025 ZJH P2-b4a 评审 6：这一步自己的写入：认下来
     }
@@ -2077,11 +2079,11 @@ void FlowEditController::onRoiCancelClicked() {
 // ============================================================================
 // 20260930 ZJH 训练 / 编辑掩模 / 编辑负区域 / 双击卡片在主界面就地做
 // （用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」）。链条仍是 NodeSetupController 那几条
-// （与模板设置窗口共用一份实现），本类只当宿主：定目标、拦会互相顶掉的操作、做完自动运行到此把结果摆到大图上
+// （原与模板设置窗口共用一份实现，S5 窗口已撤），本类只当宿主：定目标、拦会互相顶掉的操作、做完自动运行到此把结果摆到大图上
 // ============================================================================
 
 namespace {
-// 节点参数的有效值：方案里写过就用写的，没写过是规格缺省（与 NodeSetupWindow::effParamOf 同一口径——
+// 节点参数的有效值：方案里写过就用写的，没写过是规格缺省（原与 NodeSetupWindow::effParamOf 同一口径，S5 窗口已撤——
 // 直接读 params 会把「没写过」当成空，而算子按缺省在跑）
 QVariant effectiveParam(const vision::Solution& solution, const vision::ToolRegistry& registry,
                         const QString& strStation, const QString& strNode, const QString& strKey) {
@@ -2092,7 +2094,7 @@ QVariant effectiveParam(const vision::Solution& solution, const vision::ToolRegi
     return specDefault(registry.paramSpecs(pNode->strType), strKey);           // 没写过：规格缺省
 }
 
-// 此刻的「平键」——多模板时它只是编辑缓冲，四个字段与 TemplateItem 一一对应（同 NodeSetupWindow::tplFlatNow）
+// 此刻的「平键」——多模板时它只是编辑缓冲，四个字段与 TemplateItem 一一对应（原同 NodeSetupWindow::tplFlatNow，S5 窗口已撤）
 TemplateItem flatTemplateOf(const vision::Solution& solution, const vision::ToolRegistry& registry,
                             const QString& strStation, const QString& strNode) {
     TemplateItem flat;   // 名字与勾选不在平键里，留缺省（镜像也不碰它们）
@@ -2163,7 +2165,7 @@ void FlowEditController::syncTemplateList(const QString& strStation, const QStri
         return;  // 20261031 ZJH 不往下通知
     }
     m_pProps->refresh();                                        // 面板上的清单那一行跟上
-    emit paramCommitted(strStation, strNode, keyTemplates());   // 运行画面 / 设置窗口跟上
+    emit paramCommitted(strStation, strNode, keyTemplates());   // 运行画面跟上
 }
 
 // 20261031 ZJH 主界面就地训练：存大图这一帧为参考图并提交重训，做成一步撤销，再自动运行到此看结果
@@ -2200,7 +2202,7 @@ void FlowEditController::trainInline() {
     QZ_LOGI("FlowEditController", QStringLiteral("主界面训练 %1/%2：参考图 %3").arg(strStation, strNode, strRefPath));  // 20261031 ZJH 日志记下训练与参考图
     syncTemplateList(strStation, strNode, nTpl);    // 多模板：新参考图镜像回那一份（算子只读清单）
     m_pCanvas->refreshNodeBadges();                 // 「尚未设定 / 没训练」角标跟上
-    emit paramCommitted(strStation, strNode, QString());   // 运行画面 / 设置窗口重读（训练一次写多个键，键给空）
+    emit paramCommitted(strStation, strNode, QString());   // 运行画面重读（训练一次写多个键，键给空）
     closeUndoBracket(UndoBracketKind::Train);   // 20261025 ZJH P2-b4a：写的都做完了：登记（本地试跑不写方案）
     // 自动运行到此：本地实例当场按新参考图建模，匹配结果画在大图上（冻在训练用的那一帧）。
     // 本地试跑跑的是草稿，要草稿里的名字；预览节点就是它（同 scheduleAutoRun），没有才退回面板上的方案名
@@ -2249,7 +2251,7 @@ void FlowEditController::onRegionSessionFinished(const QString& strKindLabel) {
     if (target.strNode.isEmpty()) return;          // 不是本类开的会话（兜底）
     syncTemplateList(target.strStation, target.strNode, target.nTplIndex);   // 多模板：新掩模镜像回那一份
     m_pCanvas->refreshNodeBadges();                // 20261031 ZJH 「尚未设定 / 没训练」角标跟上
-    emit paramCommitted(target.strStation, target.strNode, QString());       // 运行画面 / 设置窗口重读
+    emit paramCommitted(target.strStation, target.strNode, QString());       // 运行画面重读
     // 20261025 ZJH P2-b4a：这一步在接在控制器「完成」之后的那个槽里登记（镜像已在上面写完；所有路径都走那里）
     if (target.strStation != m_strStation) return;   // 会话期间工位下拉锁着，理论上不会；换过就不跑别的工位
     // 自动运行到此：本地实例按新掩模重训，结果画在大图上（控制器已把画面弹回会话前那张）
@@ -3555,7 +3557,7 @@ void FlowEditController::scheduleAutoRun(const QString& strNode) {
     // 20261102 ZJH 钉图 P2（用户 11-02「还是不对每次都要运行」）：上面那道「先试跑过」的门槛去掉——调机画面露着、有调机图，
     // 改参数 / 拖框松手 / 训练写回 / 粘贴 / 取样调优一律排一次去抖重算（像 VisionPro 工具编辑器的闪电模式）；老的本地结果态照旧算数
     if (strNode.isEmpty()) return;                 // 20261102 ZJH 没有节点：无从跑起
-    if (!AppSettings::autoRunOnChange()) return;   // 与节点设置窗口同一个开关（系统设置里「改参自动运行」）
+    if (!AppSettings::autoRunOnChange()) return;   // 系统设置里「改参自动运行」开关（原与节点设置窗口共用，S5 窗口已撤）
     if (!autoRunReady()) return;                   // 20261102 ZJH 没有调机图 / 不在调机画面 / 装配主干：不跑（照旧手点）
     queueAutoRun(AutoRunKind::Node, strNode);      // 20261102 ZJH 排上：停手 300 ms 后跑（连改几次只跑最后一次）
 }
@@ -3734,7 +3736,7 @@ void FlowEditController::refreshProfileChart() {
     // 20261102 ZJH 每条剖面多长（拟合直线 N 条叠画；卡尺没有这个字段 = 一条）
     const QVariantList lstLen = m_mapLastScalars.value(strNode + QStringLiteral(".profileLen"));
     const int nLen = lstLen.isEmpty() ? 0 : lstLen.first().toInt();   // 20261102 ZJH 没有按一条
-    // 20261102 ZJH 逐个检测里留的是第几个（同节点设置窗口；固定穴位的叫法那里另有来源，这里一律按「第 k 个」）
+    // 20261102 ZJH 逐个检测里留的是第几个（原同节点设置窗口，S5 窗口已撤；固定穴位的叫法在模板页穴位区另有来源，这里一律按「第 k 个」）
     const QVariantList lstInst = m_mapLastScalars.value(strNode + QLatin1Char('.') + QLatin1String(abi::kFieldPayloadInst));
     const int nInst = lstInst.isEmpty() ? -1 : lstInst.first().toInt();   // 20261102 ZJH -1 = 不是逐个的
     // 20261102 ZJH 阈值线摆在工具此刻的阈值上：草稿拓扑 + 方案参数的合并视图（与试跑同一份），没写取规格缺省
@@ -3982,7 +3984,7 @@ void FlowEditController::loadStation(const QString& strStation) {
     showPanelNode(strStation, QString());   // 20260930 ZJH 改走统一出口：框选条跟着清空
     // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
     // 控制器的作用目标跟着清掉，顺带 cancelAll 收掉跨工位的会话）。控制器已不归编辑器持有，这一句删除——
-    // 设置窗口是独立窗口，它此刻正在编辑哪个节点由用户自己决定，编辑器换工位不该替它把会话掐掉
+    // 设置窗口是独立窗口，它此刻正在编辑哪个节点由用户自己决定，编辑器换工位不该替它把会话掐掉（20261111 ZJH S5 评审 S3：窗口已撤，这是 09-09 的历史说明）
 
     // 20260907 ZJH 预览条清空，三步顺序有讲究：① 先解冻——HalconView::showRecord 冻结时第一句就 return，
     // 不解冻的话下面两步都写不进去，画面会一直停在上一个工位那一帧（同 Ruling 14「切工位解冻」的理由：
@@ -4046,7 +4048,7 @@ void FlowEditController::onStationChanged(const QString& strStation) {
     // 20260907 ZJH ROI 编辑期拒绝换工位。
     // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"下拉此刻本已被 enterRoiUi 经
     // EditorToolBar::setStationEnabled 禁用，走不到这里"——那是编辑器还自己进图上编辑时的事实，Task 6 之后
-    // 编辑器一次都不进（会话全在独立的设置窗口里，那边没有工位下拉可禁），下拉在本窗口里**从不**被禁用。
+    // 编辑器一次都不进（会话全在独立的设置窗口里，那边没有工位下拉可禁），下拉在本窗口里**从不**被禁用（20261111 ZJH S5 评审 S3：窗口已撤；09-30 起本类又有就地会话，这一支仍是纯兜底）。
     // 这一支现在是**纯兜底**：roiEditing() 是本窗口这个 HalconView 自己的事实，正常路径下恒为假；将来若有
     // 别的代码路径开了编辑态，真换了工位画布与面板都会重载，正在编辑的那个 ROI 就提交无门了，故留着
     if (m_pPreview->view()->roiEditing()) {
@@ -4275,7 +4277,7 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 20260925 ZJH P3 复查 R7：草稿名先换成**方案名**再去方案里找。按草稿名找，「卡尺」改名「左卡尺」之后新拖进来的
     // 那个「卡尺」会打开并改写方案里的老卡尺；选中「左卡尺」反倒提示「尚未应用」。空串 = 方案里没有它（新节点）
     // 20260926 ZJH D1-P2：改走 liveTargetOf，多核一道类型——同名删掉重拖成别的算子时，方案里那个是旧类型的另一个节点，
-    // 原先面板会打开它（显示、改写旧类型的参数）。与双击打开设置窗口同一口径
+    // 原先面板会打开它（显示、改写旧类型的参数）。与双击卡片就地做模板（原为打开设置窗口，S5 窗口已撤）同一口径
     QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();
     // 20261031 ZJH 草稿里有、方案里还没有：刚拖进来的
     if (strLive.isEmpty() && m_model.flow().node(strNode)) {
@@ -6065,7 +6067,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 挡住实时记录才留得住（否则下一条记录一到就被冲掉，提示里"画布已上色"就成了空话）。
     // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"退出这个态的出口对编辑态同样有效——三条
     // 编辑路径收尾都经 finishRoiUi → unfreezeAfterRoi，那里已经接上 leaveLocalResult（I3）"。那三条编辑路径
-    // 随控制器一起搬去设置窗口了，本窗口再没有 finishRoiUi 这条出口。现在**退出本地结果态只剩两个出口**：
+    // 随控制器一起搬去设置窗口了（20261111 ZJH S5 评审 S3：09-30 起又回到本类，窗口已撤），本窗口再没有 finishRoiUi 这条出口。现在**退出本地结果态只剩两个出口**：
     // ① 换工位（loadStation）；② 「应用到运行」/ 重建。20260916 冻结键已删，原来的"按冻结键取消"出口不再有。bPreviewLocked 为真（本窗口的
     // 视图仍在 ROI 编辑，正常路径下不会发生，见上面那道兜底闸）时预览没被刷新、冻结键也没被按下去，此时
     // 唯一能退出的是换工位——这条边角情形在提示里已经点明"画布已上色"，用户按冻结键同样能回实时
@@ -6225,7 +6227,7 @@ void FlowEditController::onPropButton(const QString& strKey) {
     // 20260907 ZJH SM Task 8：形状匹配又加了两个 Button——「编辑掩模」「编辑负区域」，进各自一种 Kind 的区域会话；
     // 「检视」交给 Task 9 的 beginInspect
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：四个动作（训练 / 编辑掩模 / 编辑负区域 / 检视）不再在编辑器里
-    // 执行，一律 emit nodeSetupRequested 交给独立的节点设置窗口——那边有一张静态工作图，可以反复训练、反复
+    // 执行（20261111 ZJH S5 评审 S3：这一整段是 09-09 的做法，09-30 起已改成就地做、窗口已撤，现行说法见下面 09-30 一段），一律 emit nodeSetupRequested 交给独立的节点设置窗口——那边有一张静态工作图，可以反复训练、反复
     // 画区域、反复试跑，而编辑器的预览条画的是产线实时帧，图随时会换，本就不是做模板的地方。
     // 随之删除的是 Task 4 那两道重入闸（regionOrInspectActive / roiEditing 各挡一批键）：闸门要挡的"会话
     // 撞会话"发生在**控制器那一侧**，宿主换到设置窗口之后由那边的 open()/onPropButton 各自把关（open 里
@@ -6235,7 +6237,7 @@ void FlowEditController::onPropButton(const QString& strKey) {
     // 点击是同步的，中间没有机会切换选中）。未应用的草稿节点在方案里查不到，设置窗口 open() 的第一道闸会
     // 明说一句「先点应用到运行」并且不开窗，这一层不重复判断
     // 20260930 ZJH 用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」：上面 09-09 那段的做法到此为止——
-    // 三个动作都在调机态主界面的大图上就地做（链条仍是 NodeSetupController 那几条，与模板设置窗口共用）。
+    // 三个动作都在调机态主界面的大图上就地做（链条仍是 NodeSetupController 那几条；原与模板设置窗口共用，S5 窗口已撤）。
     // 未应用的草稿节点面板本来就不显示（showNodeIfApplied），按钮点不到，不另判
     if (strKey == QStringLiteral("train")) {          // 训练：存当前画面为参考图 + 提交重训 → 自动运行到此
         trainInline();  // 20261031 ZJH 就地训练
@@ -6248,7 +6250,7 @@ void FlowEditController::onPropButton(const QString& strKey) {
     // 20260918 ZJH P2（用户 09-18 对照 XXVision）：原 pickImage 分支已删——图像源的「图片路径」现在是
     // File/Folder 型参数，属性表自带「浏览…」并按 source 切文件框/目录框，不必再在宿主里按键名做特例
     // 20260909 ZJH U1-d Task 6：原来这里是训练那一路的收尾（trainCurrentNode + 失败/成功两个弹框）。训练
-    // 已经在上面随四个动作一起转交给设置窗口，那边训练成功后还会自动做一次本地「运行到此」把结果当场摆出来
+    // 已经在上面随四个动作一起转交给设置窗口（S5：窗口已撤，下一行起是现状），那边训练成功后还会自动做一次本地「运行到此」把结果当场摆出来
     // （设计 §5.1，比这里那句"建模在下一轮由工位线程执行"更接近用户真正想知道的事）。
     // 20260930 ZJH 训练回到本类（trainInline），「成功后自动运行到此」这一条原样保留，失败不再弹框、只在顶栏说。
     // 走到这里 = 收到一个本类不认识的键名：什么都不做，不猜测语义（同本方法开头的既有约定）
@@ -6337,7 +6339,7 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
 // 返回：真 = 可以走了；假 = 用户按了取消、或应用失败，**调用方必须中止关闭**
 bool FlowEditController::requestClose() {
     // 20260909 ZJH U1-d Task 6：原来这里第一句是 m_pSetup->cancelAll()（关窗收掉进行中的一切图上交互）。
-    // 控制器已不归本窗口持有，那句删除——设置窗口有自己的 closeEvent，同样第一句就 cancelAll()，收的是它
+    // 控制器已不归本窗口持有，那句删除——设置窗口有自己的 closeEvent，同样第一句就 cancelAll()，收的是它（20261111 ZJH S5 评审 S3：09-30 起 m_pSetup 又由本类持有，窗口已撤，现状见下面 cancelAll 调用）
     // 自己那份会话；编辑器替它收既做不到也不该做（两个窗口各自独立开关）
     // 20260907 ZJH ROI 编辑中直接关窗：先按"取消"把 drawing object 收掉。窗口只是隐藏不是销毁，下次打开
     // 必须是干净的，不能留一个挂在 HALCON 窗口上的孤儿手柄。
@@ -6481,7 +6483,7 @@ void FlowEditController::onLiveToggleRequested(bool bWant) {
     const auto answer = QMessageBox::question(
         pParent, QStringLiteral("Quartz"),
         tr("打开「试跑真发」后，你手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的写 PLC、发报文，每一条都记审计。\n\n"
-                       "· 改参后自动重跑、节点设置窗口、图集批跑仍然只拦截，不发送；\n"
+                       "· 改参后自动重跑、图集批跑仍然只拦截，不发送；\n"
                        "· 只走能主动去连的主站通道，从站与监听型主站不开监听；\n"
                        "· 「运行到此」只真发所点节点及其上游，「只运行本节点」只真发这一个；同一轮顺带跑到的并行支路照跑、只拦截；\n"
                        "· 发送结果里的 {seq} 是试跑自己的序号、{partNo} 一律为 0，都不是产线值；\n"   // 20260929 ZJH ③ 修复（SEND-PARTNO）
@@ -7185,9 +7187,9 @@ bool FlowEditController::trainSettingsAllowed(QString* pWhy) const {
     return true;   // 20261027 ZJH 能改
 }
 
-// 20261031 ZJH 模型参数写进方案之后的善后：面板、运行窗口、节点设置窗口跟上，再做写参后的善后
+// 20261031 ZJH 模型参数写进方案之后的善后：面板、运行窗口跟上（S5：原来还有节点设置窗口），再做写参后的善后
 void FlowEditController::commitModelParams(const QString& strNode) {
-    // 20261027 ZJH 评审 I1：同别处写参数的尾巴——右栏面板、运行窗口、节点设置窗口跟上，再善后
+    // 20261027 ZJH 评审 I1：同别处写参数的尾巴——右栏面板、运行窗口跟上（S5：原来还有节点设置窗口），再善后
     m_pProps->refresh();  // 20261031 ZJH 右栏面板刷新
     // 20261031 ZJH 两个模型键各发一次参数已提交
     for (const QString& strKey : {QStringLiteral("modelDir"), QStringLiteral("prevModelDir")}) emit paramCommitted(m_strStation, strNode, strKey);
@@ -7428,7 +7430,7 @@ ToolWorkspace* FlowEditController::toolWorkspace() const { return m_pWorkspace.d
 RulesPage* FlowEditController::rulesPage() const { return m_pRulesPage.data(); }                   // 20261111 ZJH S1：工作区里计算工具的规则表（宿主先没了 = 空）
 
 // 20261111 ZJH S1：规则表此刻对着的计算节点「插入字段…」的候选——按计算规则的需求收（数 / 文字 / 真假或它们的列表，与引用体检同一判据），
-// 与节点设置窗口的「插入字段…」同一口径
+// 与规则表的「插入字段…」同一口径（S5：原写「节点设置窗口的」，窗口已撤）
 QVector<FieldCand> FlowEditController::rulesPickCandidates() const {
     if (m_strRulesNode.isEmpty()) return QVector<FieldCand>();   // 20261111 ZJH S1：没对着计算节点：没有候选
     return fieldCandidates(m_model.effectiveFlow(), m_registry, m_strRulesNode, vision::RefNeed::ScalarOrIndexed);   // 20261111 ZJH S1：上游节点产出的标量或可按下标取的列表

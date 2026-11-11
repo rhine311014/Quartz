@@ -37,15 +37,15 @@ TEST_CASE("快捷键表 S5: 节点设置窗口撤了，表里只剩编辑器与�
     // 20261111 ZJH S5 撤窗：原来还有一个 NodeSetup 范围（窗口底栏 F5 / F6），窗口没了它的键位一并没了；
     // 范围逐条核对——将来谁再加一个独立窗口范围，要在这里明确改一次
     int nEditor = 0, nRunScreen = 0;   // 20261111 ZJH 各范围的条数
-    for (const keys::Binding& b : keys::allBindings()) {
-        CAPTURE(b.strAction.toStdString());
+    for (const keys::Binding& b : keys::allBindings()) {   // 20261111 ZJH 逐条绑定
+        CAPTURE(b.strAction.toStdString());   // 20261111 ZJH 失败时带上动作名
         const bool bKnownScope = (b.scope == keys::Scope::Editor || b.scope == keys::Scope::RunScreen);   // 20261111 ZJH 只许这两个范围
-        CHECK(bKnownScope);
-        if (b.scope == keys::Scope::Editor) ++nEditor;
-        else ++nRunScreen;
+        CHECK(bKnownScope);   // 20261111 ZJH 每条绑定的范围只许是编辑器或运行画面
+        if (b.scope == keys::Scope::Editor) ++nEditor;   // 20261111 ZJH 编辑器范围计数
+        else ++nRunScreen;                                // 20261111 ZJH 其余（上面已核过只能是运行画面）
     }
-    CHECK(nEditor > 0);
-    CHECK(nRunScreen > 0);
+    CHECK(nEditor > 0);      // 20261111 ZJH 编辑器范围不能空（防表被清空后上面的循环空转也绿）
+    CHECK(nRunScreen > 0);   // 20261111 ZJH 运行画面范围同样不能空
 }
 
 TEST_CASE("快捷键表 A4: 每条绑定都是一个真键，不是空的 QKeySequence") {
@@ -60,15 +60,15 @@ TEST_CASE("快捷键表 A4: 每条绑定都是一个真键，不是空的 QKeySe
 TEST_CASE("快捷键表 A4: 主界面里「试跑 / 运行到此」的键就是登记的那两个，F5 / F6 手感不变") {
     // 20261111 ZJH S5：原来这条钉的是「编辑器顶栏与节点设置窗口同义同键」，窗口撤了，改钉主界面这两个动作确实登记在 Editor 范围里、键是 F5 / F6
     bool bTrial = false, bRunTo = false;   // 20261111 ZJH 表里有没有找到这两条
-    for (const keys::Binding& b : keys::allBindings()) {
+    for (const keys::Binding& b : keys::allBindings()) {   // 20261111 ZJH 逐条绑定
         if (b.scope != keys::Scope::Editor) continue;   // 20261111 ZJH 只看编辑器范围
         if (b.key == keys::trialRun() && b.strAction == QCoreApplication::translate("quartz::ui::EditorKeys", "试跑一帧")) bTrial = true;
         if (b.key == keys::runTo() && b.strAction == QCoreApplication::translate("quartz::ui::EditorKeys", "运行到此")) bRunTo = true;
     }
-    CHECK(bTrial);
-    CHECK(bRunTo);
-    CHECK(keys::trialRun() == QKeySequence(Qt::Key_F5));
-    CHECK(keys::runTo() == QKeySequence(Qt::Key_F6));
+    CHECK(bTrial);   // 20261111 ZJH 表里找到了「试跑一帧」且键是 trialRun()
+    CHECK(bRunTo);   // 20261111 ZJH 表里找到了「运行到此」且键是 runTo()
+    CHECK(keys::trialRun() == QKeySequence(Qt::Key_F5));   // 20261111 ZJH 试跑一帧仍是 F5
+    CHECK(keys::runTo() == QKeySequence(Qt::Key_F6));      // 20261111 ZJH 运行到此仍是 F6
 }
 
 TEST_CASE("快捷键表 A4: 菜单与提示文字的格式") {

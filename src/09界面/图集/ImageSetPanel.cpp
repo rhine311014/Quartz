@@ -58,7 +58,7 @@ ImageSetPanel::ImageSetPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->setShowGrid(false);  // 20261031 ZJH 不画网格线
     m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);   // 同 HistoryPanel 的教训：填完量一次
     m_pTable->horizontalHeader()->setStretchLastSection(false);                     // 20261031 ZJH 最后一列不自动撑满
-    m_pTable->setToolTip(tr("双击一行：拿这张图打开节点设置窗口（工具调整导航）"));  // 20261031 ZJH 悬停提示双击的用途
+    m_pTable->setToolTip(tr("双击一行：在编辑区选中工具，拿这张图就地试跑（调机态）"));  // 20261031 ZJH 悬停提示双击的用途
     pLayout->addWidget(m_pTable, 1);                        // 20261031 ZJH 表格占满中间剩余高度
     // 20261028 ZJH P3-g（审核 V12）：还没选图集（或目录里没有图）时，表格位摆空状态，主按钮就是「选目录…」
     m_pEmpty = new EmptyState(this);   // 20261028 ZJH P3-g：空状态（归本面板所有）
@@ -246,7 +246,7 @@ void ImageSetPanel::onFinished(const QVector<BatchItemResult>& vecResults, bool 
     QString strText = tr("%1跑了 %2 / %3 张：OK %4，NG %5").arg(bCancelled ? tr("已停止。") : QString()).arg(s.nRan).arg(s.nTotal).arg(s.nOk).arg(s.nNg);
     if (s.nFailed > 0) strText += tr("，读图/执行失败 %1").arg(s.nFailed);  // 20261031 ZJH 有失败的才补一句
     if (s.nHinted > 0) strText += tr("；带原判定 %1 张，误判 %2 张").arg(s.nHinted).arg(s.nMismatch);  // 20261031 ZJH 有原判定的才补误判数
-    strText += tr("。改一个参数再跑一遍，看误判数变不变；双击一行去设置窗口调那一张");               // 20261031 ZJH 结尾说下一步怎么用
+    strText += tr("。改一个参数再跑一遍，看误判数变不变；双击一行在编辑区拿那一张就地试跑");               // 20261031 ZJH 结尾说下一步怎么用
     m_pSummary->setText(strText);  // 20261031 ZJH 写进汇总行
     m_pTable->resizeColumnsToContents();  // 20261031 ZJH 按内容量一次列宽
     m_pTable->horizontalHeader()->setSectionResizeMode(kColFile, QHeaderView::Stretch);  // 20261031 ZJH 文件列撑满剩余宽度

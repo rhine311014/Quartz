@@ -135,6 +135,7 @@
 #include "SideParamPanel.h"     // 20261104 ZJH P2a：右栏上块的参数面板（「还没选工具」搬到这里，场景 p3gi）
 #include "ToolBox.h"            // 20261028 ZJH P3-i 被测：工具库标题条（场景 p3gi）
 #include "SpcChart.h"           // 20261028 ZJH P3-z 被测：SPC 限线标签挪到右端（场景 p3z）
+#include "PreviewStrip.h"       // 20261111 ZJH S5 评审 S2 被测：调机图条按钮的图标 / 提示 / 对象名（场景 p3z ③）
 #include "CalibWizard.h"        // 20261028 ZJH P3-z 被测：标定向导示意图按缩放比建（场景 p3z）
 #include "LineStateView.h"      // 20261028 ZJH P3-z：运行态 chip 的产线视图（场景 p3z）
 #include "ToolCatalog.h"        // 20261028 ZJH P3-z：类别色（场景 p3z）
@@ -5459,6 +5460,27 @@ int scenarioStatusColorsP3e() {
     expect(pToolDel && pToolDel->property("tone").toString() == QStringLiteral("danger"), "the expose page delete tool button carries the danger tone",
            pToolDel ? pToolDel->property("tone").toString() : QStringLiteral("(none)"));
     // 20261111 ZJH S5：原来这里钉「模板五步的状态圆点（ModelPage）切主题后按新强调色重画」——五步页是节点设置窗口的建模页，窗口撤了，随窗口消失
+    // 20261111 ZJH S5 评审 S2：烘焙圆点切主题后要按新令牌重画——原来钉在 ModelPage 的五步圆点上，页随节点设置窗口删除后改钉还在的通讯页：
+    // 内置条目「启用 · 连着」的左栏状态圆点是 dotIcon 按令牌色现画的位图（不是样式表），Theme::changed 里 refreshListStates 当场重画；
+    // 这里取圆点位图正中那一点的颜色，深色下 = 深色 OK 字色，切浅色后要 = 浅色 OK 字色（页不重画的话它还是深色那一点）
+    CommHooks hooksDot;   // 20261111 ZJH 只给一个内置条目的钩子
+    hooksDot.fnBuiltins = [] {
+        CommUiBuiltin b;                 // 20261111 ZJH 一个启用且连着的内置条目
+        b.strTitle = QStringLiteral("产线控制块");
+        b.bEnabled = true;
+        b.bLinkOk = true;
+        return QVector<CommUiBuiltin>{b};   // 20261111 ZJH 交回一条
+    };
+    auto* pCommDot = new CommPage(hooksDot);   // 20261111 ZJH 故意不释放
+    QTreeWidget* pCommList = pCommDot->findChild<QTreeWidget*>();   // 20261111 ZJH 左栏列表（页里第一棵树）
+    const auto fnCommDotPx = [pCommList]() -> QColor {   // 20261111 ZJH 第一行圆点位图正中那一点的颜色
+        if (!pCommList || pCommList->topLevelItemCount() < 1) return QColor();   // 20261111 ZJH 没有行
+        const QImage img = pCommList->topLevelItem(0)->icon(0).pixmap(QSize(16, 16)).toImage();   // 20261111 ZJH 圆点位图
+        if (img.isNull()) return QColor();   // 20261111 ZJH 没有位图
+        return img.pixelColor(img.width() / 2, img.height() / 2);   // 20261111 ZJH 实心点正中
+    };
+    expect(pCommList && pCommList->topLevelItemCount() >= 1, "the comm page list has the builtin row");
+    expect(nearColor(fnCommDotPx(), tDark.colorOkText, 12), "a connected builtin row dot is the dark OK text colour", fnCommDotPx().name());
     auto* pStrip = new LinkStatusStrip();   // 20261028 ZJH 故意不释放
     pStrip->setActive(true);
     pStrip->setPartAligned(QStringLiteral("工位1"), false, QStringLiteral("件号跳了 2"));
@@ -5501,7 +5523,8 @@ int scenarioStatusColorsP3e() {
         }
         expect(nNgPx >= 5, "the delete tool button text is drawn in the NG text colour", QString::number(nNgPx));
     }
-    expect(tl.colorAccent != tDark.colorAccent, "the two themes differ in the accent colour");   // 20261111 ZJH S5：原来这条同时看五步圆点按浅色强调色重画（ModelPage 已删），留下两套主题的强调色确实不同
+    expect(tl.colorOkText != tDark.colorOkText && nearColor(fnCommDotPx(), tl.colorOkText, 12),
+           "light theme: the connected builtin row dot is redrawn in the light OK text colour", fnCommDotPx().name());   // 20261111 ZJH S5 评审 S2：烘焙圆点切主题重画（原钉 ModelPage 五步圆点）
     Theme::instance().apply(ThemeKind::Dark);   // 20261028 ZJH 还原
     return g_nFails;
 }
@@ -7779,7 +7802,29 @@ int scenarioSpecGapsP3z() {
                "the minimum width keeps the frame, the left icon, an ellipsis and the trailing icon", QString::number(pProbe->minimumSizeHint().width()));
         pProbe->hide();
     }
-    // ---- ③ 20261111 ZJH S5：原来这里钉节点设置条（NodeSetupBar）每颗按钮的图标 / 提示 / 对象名，节点设置窗口撤了，随窗口消失 ----
+    // ---- ③ 每颗按钮有图标 + 提示 + 对象名（20261111 ZJH S5 评审 S2：原来钉节点设置条 NodeSetupBar 的七颗按钮，窗口撤了，规范轴移植到还在的调机图条）----
+    {
+        auto* pSetupStrip = new PreviewStrip();   // 20261111 ZJH 故意不释放
+        pSetupStrip->setSetupBarEnabled(true);    // 20261111 ZJH 调机图条露面
+        PreviewStrip::SetupBarState st;    // 20261111 ZJH 四颗按钮都能按（灰着时提示是原因，这里要看常态提示）
+        st.strChip = QStringLiteral("调机图：a.png");
+        st.bCanStep = true;
+        st.bCanOpen = true;
+        st.bCanLatest = true;
+        pSetupStrip->setSetupBarState(st);
+        pSetupStrip->setInstanceChoices({QStringLiteral("看 #1"), QStringLiteral("看 #2")}, 0);   // 20261111 ZJH 「看第几个」下拉露出
+        int nBtns = 0;   // 20261111 ZJH 找到几颗按钮
+        for (QToolButton* pB : pSetupStrip->findChildren<QToolButton*>()) {
+            if (!pB->objectName().startsWith(QStringLiteral("setup"))) continue;   // 20261111 ZJH 只看调机图条上的四颗
+            ++nBtns;
+            expect(!pB->icon().isNull() && !pB->text().isEmpty(), "setup bar button: icon and text", pB->objectName());
+            expect(!pB->toolTip().isEmpty(), "setup bar button: tooltip", pB->objectName());
+        }
+        expect(nBtns == 4, "the setup bar has its four buttons (prev / next / open / latest)", QString::number(nBtns));
+        QComboBox* pPick = pSetupStrip->instancePick();   // 20261111 ZJH 「看第几个」
+        expect(pPick != nullptr && pPick->objectName() == QStringLiteral("setupInstPick") && !pPick->toolTip().isEmpty() && pPick->count() == 2,
+               "the which-one drop-down has an object name, a tooltip and its choices");
+    }
     // ---- ④ SPC 限线标签在右半边 ----
     auto* pSpc = new SpcChart();   // 20261028 ZJH 故意不释放
     QVector<SpcPoint> vecPts;      // 20261028 ZJH 20 个点

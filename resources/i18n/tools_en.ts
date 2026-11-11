@@ -3324,8 +3324,8 @@
             <translation>Insufficient lighting, or the inspected surface is too dark. The other side of the same coin as clipping</translation>
         </message>
         <message>
-            <source>打开后在节点设置里画出每个量测点的灰度剖面与边候选，可拖阈值线调参；产线上关着</source>
-            <translation>When on, Node Setup plots the gray profile and edge candidates of each measure point, with a draggable threshold line for tuning; keep it off on the production line</translation>
+            <source>打开后在调机图上画出每个量测点的灰度剖面与边候选，可拖阈值线调参；产线上关着</source>
+            <translation>When on, the gray profile and edge candidates of each measure point are plotted on the setup image, with a draggable threshold line for tuning; keep it off on the production line</translation>
         </message>
         <message>
             <source>打开后在识别之外逐字与示教的字模比：**缺笔、多墨、糊字**识别查不出，这里查得出。先把分割调好，再把「示教字模计数」加一示教；字按分割顺序一一对应，字数与字模数不同直接不合格</source>
@@ -6564,8 +6564,8 @@
             <translation>Stretch output to full range</translation>
         </message>
         <message>
-            <source>输出沿量测方向的灰度剖面（profile）与全部边候选（edgePos/edgeAmp），供设置窗口画曲线、拖阈值线。产线运行时请关掉——每帧几百个数，没人看</source>
-            <translation>Outputs the gray-level profile along the measure direction and all edge candidates (edgePos/edgeAmp) so the setup window can draw the curve and drag the threshold line. Turn it off in production — hundreds of numbers per frame that nobody looks at</translation>
+            <source>输出沿量测方向的灰度剖面（profile）与全部边候选（edgePos/edgeAmp），供调机图上画曲线、拖阈值线。产线运行时请关掉——每帧几百个数，没人看</source>
+            <translation>Outputs the gray-level profile along the measure direction and all edge candidates (edgePos/edgeAmp) so the curve can be drawn on the setup image and the threshold line dragged. Turn it off in production — hundreds of numbers per frame that nobody looks at</translation>
         </message>
         <message>
             <source>输出直方图</source>

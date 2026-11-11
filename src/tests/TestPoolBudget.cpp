@@ -15,16 +15,15 @@ namespace {
 
 // 20260913 ZJH 需求公式（设计 §3.3 的逐项表）：一台相机喂 N 个工位时最坏同时被扣住的块数。
 // 每个消费工位 = 自己一条满队列(cap) + 正在跑的 1 + 显示节流器最新一条 1 + 运行画面缓存 1 + 网格那一格 1；
-// 与工位数无关的全局两项 = 桥已投递未消费 4（SignalBridge::kMaxInFlight）+ 编辑器预览 1。
-// 20261111 ZJH S5 撤窗：原来还有第三项「节点设置窗口最近一帧 1」，窗口没了它也没了（常数项 6 → 5）。
+// 与工位数无关的全局三项 = 桥已投递未消费 4（SignalBridge::kMaxInFlight）+ 编辑器预览 1 + 节点设置窗口 1。
 // 这个函数是**判据的独立表述**，不复用被测实现——两边都写成同一个式子就什么也证明不了
 int requiredBlocks(int nQueueCap, int nConsumers) {
-    return nConsumers * (nQueueCap + 4) + 5;
+    return nConsumers * (nQueueCap + 4) + 6;
 }
 
-// 20260913 ZJH 旧公式，只留在测试里当对照。20261111 ZJH S5 撤窗：常数项 +2 → +1（节点设置窗口那一块没了）
+// 20260913 ZJH 旧公式，只留在测试里当对照
 int legacyBlocks(int nBase, int nConsumers) {
-    return nBase + 2 * nConsumers + 1;
+    return nBase + 2 * nConsumers + 2;
 }
 
 ToolRegistry& loadedRegistry() {
@@ -40,7 +39,7 @@ ToolRegistry& loadedRegistry() {
 
 }
 
-TEST_CASE("池块公式 ①: N=1 时与旧公式逐字相等（撤窗前后的口径：只少节点设置窗口那一块）") {
+TEST_CASE("池块公式 ①: N=1 时与旧公式逐字相等（出货方案池块数一个不许变）") {
     // 20260913 ZJH 这条是本次改动的安全带。三个出货示例方案都是「一台相机喂一个工位」，
     // 它们的池块数必须一个数都不变，否则这次修缺陷就顺带改了出货行为
     for (int nBase : {8, 12, 16, 32}) {
@@ -48,8 +47,8 @@ TEST_CASE("池块公式 ①: N=1 时与旧公式逐字相等（撤窗前后的�
             CHECK(SolutionAssembler::poolBlocksFor(nBase, nCap, 1) == legacyBlocks(nBase, 1));
         }
     }
-    // default.json：队列容量 4、未显式写 poolBlocks ⇒ 派生基数 4×2+4=12 ⇒ 15（20261111 ZJH S5 撤窗：原 16，少节点设置窗口那一块）
-    CHECK(SolutionAssembler::poolBlocksFor(4 * 2 + 4, 4, 1) == 15);
+    // default.json：队列容量 4、未显式写 poolBlocks ⇒ 派生基数 4×2+4=12 ⇒ 16，与现行出货值一致
+    CHECK(SolutionAssembler::poolBlocksFor(4 * 2 + 4, 4, 1) == 16);
 }
 
 TEST_CASE("池块公式 ②: N>1 时必须够用") {
@@ -65,12 +64,12 @@ TEST_CASE("池块公式 ②: N>1 时必须够用") {
 }
 
 TEST_CASE("池块公式 ③: 旧公式在 N>1 时确实不够——这就是本任务要修的缺陷（U1-c 延后项 M-8）") {
-    // 20260913 ZJH 钉住「为什么要改」。队列容量 4、4 个消费工位：旧公式给 22 块，需求 38 块（20261111 ZJH S5 撤窗后各少 1：21 / 37）。
+    // 20260913 ZJH 钉住「为什么要改」。队列容量 4、4 个消费工位：旧公式给 22 块，需求 38 块。
     // 少的那 16 块不是余量问题——采集侧会真的借不到块，也就是真的丢帧
     const int nCap = 4, nConsumers = 4;
     const int nBase = nCap * 2 + 4;
-    CHECK(legacyBlocks(nBase, nConsumers) == 21);   // 20261111 ZJH S5：原 22
-    CHECK(requiredBlocks(nCap, nConsumers) == 37);  // 20261111 ZJH S5：原 38
+    CHECK(legacyBlocks(nBase, nConsumers) == 22);
+    CHECK(requiredBlocks(nCap, nConsumers) == 38);
     CHECK(legacyBlocks(nBase, nConsumers) < requiredBlocks(nCap, nConsumers));
     CHECK(SolutionAssembler::poolBlocksFor(nBase, nCap, nConsumers) >= requiredBlocks(nCap, nConsumers));
     // 两个消费工位就已经不够了，不是只有极端配置才出问题

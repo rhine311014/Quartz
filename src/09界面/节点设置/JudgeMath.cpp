@@ -220,45 +220,4 @@ LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, 
     return line;          // 20261031 ZJH 返回依据文字与严重程度
 }
 
-// 20261031 ZJH 判定页一行的显示：不是逐个的照单项显示，逐个检测的合成一行写本件范围
-JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckItemGroup& g) {
-    JudgeRowView v;                       // 20261031 ZJH 结果
-    if (g.vecIndex.isEmpty()) return v;   // 空组（不该有）：给一行空的
-    const abi::CheckItem& first = vecItems[g.vecIndex.first()];   // 组里第一项：名字、单位、限值（各个共用）
-    const QString strUnit = first.strUnit.isEmpty() ? QString() : QStringLiteral(" ") + trTool(first.strUnit);   // 20260930 ZJH P6g：上屏译
-    const double dNaN = std::numeric_limits<double>::quiet_NaN();  // 20261031 ZJH 没有值时公差基准用 NaN
-    if (!g.bPerInstance) {   // 不是逐个的：与原来判定页逐字一样
-        v.strName = trTool(first.strName);   // 20260930 ZJH P6g：上屏名（取键用 CheckItem 原文）
-        v.bMissing = std::isnan(first.dValue);                     // 20261031 ZJH 值是 NaN 就是缺值
-        v.strValue = v.bMissing ? QStringLiteral("—") : QString::number(first.dValue, 'g', 6) + strUnit;  // 20261031 ZJH 缺值显示「—」，否则写数值加单位
-        v.bOk = first.bOk && !v.bMissing;   // 缺值一律 NG
-        // 20260929 ZJH P5d（裁定 P5-o）：提示项（合格且标了提示）——结论合格、判定写「提示」；算不出的（NaN）也是：它不改结论
-        if (first.bOk && first.bWarn) {
-            v.bOk = true;                   // 20261031 ZJH 提示项结论仍算合格
-            v.bWarn = true;                 // 20261031 ZJH 判定列写「提示」
-        }
-        v.dTolBase = v.bMissing ? dNaN : first.dValue;  // 20261031 ZJH 公差基准：有值用当前值，缺值给 NaN
-        return v;  // 20261031 ZJH 单项的显示已备好
-    }
-    // 逐个的：本件范围、全部合格才 OK、「±」按中位数
-    const ItemSpread s = itemSpread(vecItems, first);
-    // 20261031 ZJH 名字后面带个数，例如「宽度（6 个）」
-    v.strName = QCoreApplication::translate("quartz::ui::JudgeMath", "%1（%2 个）").arg(trTool(first.strName)).arg(s.n);
-    v.bMissing = s.nValid == 0;  // 20261031 ZJH 一个有效值都没有就是缺值
-    if (v.bMissing) {            // 20261031 ZJH 全组都没量到
-        v.strValue = QCoreApplication::translate("quartz::ui::JudgeMath", "%1 个：都没量到").arg(s.n);  // 20261031 ZJH 写「N 个：都没量到」
-    } else if (s.dLo == s.dHi) {  // 20261031 ZJH 本件所有值都一样
-        // 20261031 ZJH 只写一个值
-        v.strValue = QCoreApplication::translate("quartz::ui::JudgeMath", "%1 个：%2%3").arg(s.n).arg(QString::number(s.dLo, 'g', 6), strUnit);
-    } else {  // 20261031 ZJH 本件值有高有低
-        // 20261031 ZJH 写本件范围「低 ~ 高」
-        v.strValue = QCoreApplication::translate("quartz::ui::JudgeMath", "%1 个：%2 ~ %3%4").arg(s.n).arg(QString::number(s.dLo, 'g', 6), QString::number(s.dHi, 'g', 6), strUnit);
-    }
-    v.bOk = g.nOk == g.vecIndex.size();  // 20261031 ZJH 全组每一个都合格才算 OK
-    v.bWarn = v.bOk && g.nWarn > 0;   // 20260929 ZJH P5d：全组合格且有提示（提示也算合格，见 groupCheckItems）
-    v.dTolBase = v.bMissing ? dNaN : s.dMedian;  // 20261031 ZJH 公差基准取本件中位数，缺值给 NaN
-    v.strTolNote = QCoreApplication::translate("quartz::ui::JudgeMath", "本件 %1 个的中位数").arg(s.n);  // 20261031 ZJH 对话框里写明基准是本件中位数
-    return v;  // 20261031 ZJH 逐个检测的一行已备好
-}
-
 }

@@ -852,7 +852,8 @@ int main(int argc, char* argv[]) {
     // 20261031 ZJH 节流后的显示刷新：编辑器
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::FlowEditController::onFlushed);
     // 20261111 ZJH S5：原来这里是同一条 flushed 的第三个落点（节点设置窗口记「最近一帧」供「抓当前帧」用）。窗口撤了：
-    // 「抓当前帧」在主界面里就是调机图取运行画面此刻那一帧（RunWindow::currentFrame / 编辑器钉图），不再需要另记一份，池块预算也已少算那一块
+    // 「抓当前帧」在主界面里就是调机图取运行画面此刻那一帧（RunWindow::currentFrame / 编辑器钉图）。20261111 ZJH S5 评审 S3：编辑器自己另记一份最近帧（m_mapLatestFrame，与运行画面同块），
+    // 不是「不再需要另记」；窗口那 1 块池块没有空出来（判定页攥着一帧顶上），预算不变，见 FramePoolPlan「判定页的图」
     // 20260905 ZJH S2-b Task 4：统计源与两个告警信号在这里接上——窗口不认识 SolutionAssembler/AlarmBridge 的
     // 具体来处，组合根（这个函数）负责把三层粘起来，同 window.setRunControl 那三个 lambda 一样的分层要求。
     // alarmBridge 声明早于 window（见上方"声明顺序即生命周期契约"注释），两个 connect 放在 window 构造之后、
@@ -1690,7 +1691,8 @@ int main(int argc, char* argv[]) {
         }
     });
     // 20261111 ZJH S5：原来这里是 20260925 A2 的「降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）」。窗口撤了，这条职责的对照：
-    //   · 「没确认的参数」只存在于窗口的「确定 / 取消」语义里；主界面是改了就生效（可撤销），降权 / 换人时没有「待确认」可退回
+    //   · 「没确认的参数」只存在于窗口的「确定 / 取消」语义里；主界面是改了就生效（可撤销）。（20261111 ZJH S5 评审 S3：主界面仍有待写状态——比如规则表里没写对的行、编辑器被引用闸拦下的提交——
+    //     只是写入那一刻现问权限、被拒就留着不写，不存在「降权时回滚已确认的改动」）
     //   · 降权时不让操作员继续改参的那一层由权限门承担：PermGuard::require(EditParams) 挡每一次写，RunWindow::enforceModeForRole 把操作员退出调机态
     //     （「身份不够就退出调机态」，换人 / 构造末尾各挂一次）
     // 20261031 ZJH 顶栏「登录 / 注销」

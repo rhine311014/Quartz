@@ -17,6 +17,8 @@
 // 20260930 ZJH **上面这段分工已被用户推翻两次**：ROI 框选、训练、掩模 / 负区域都回到了调机态主界面的大图上就地做
 // （用户 09-30「后面都用这种模式」），见下面前置声明处与类尾「大图上直接框选 / 就地训练」两段。设置窗口只剩多模板清单、
 // 判定规则、换图这些主界面还没有的东西，由运行画面顶栏「模板设置」打开。
+// 20261111 ZJH S5 评审 S3：节点设置窗口已整窗退役，上面几段里的「设置窗口」都指一个已不存在的东西；它的功能都搬进了主界面（规则表进工作区、穴位 / 模板包 / 标准形状进模板页、
+// 判定总表 ±公差、调机图条「看第几个」），顶栏「模板设置」现在是进调机态并把节点摆到模板页 / 工作台。这几段只剩历史说明。
 // 由此本类的预览条是纯"看一眼"的：ROI 确定/取消按钮不显示、区域编辑条保持隐藏、不接 HalconView 的
 // roiEdited/roiEditCancelled——预览条上唯一还活着的交互是「冻结」（看本地试跑结果 ⇄ 回实时）。
 // 左 ToolBox（拖工具）| 中竖向分割器 { FlowCanvas 画布 | PreviewStrip 预览条 } | 右 PropertyPanel（可编辑），
@@ -508,15 +510,15 @@ signals:
     // 20260930 ZJH 原来这里还有 nodeSetupRequested(工位, 节点, 动作, 键)：属性面板的训练 / 编辑掩模 / 编辑负区域与
     // 双击画布卡片都喊它去开节点设置窗口。用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」之后
     // 这几件事全在调机态主界面就地做（见 trainInline / beginInlineRegion / onNodeCardActivated），本类不再有人发它，删除。
-    // 设置窗口仍在：运行画面顶栏「模板设置」与生产态左栏双击节点照旧打开它（多模板清单、判定规则、换图在那里）
+    // 20261111 ZJH S5 评审 S3：原来这里写「设置窗口仍在：顶栏「模板设置」与生产态左栏双击节点照旧打开它」，窗口已撤——这两条手势现在由 RunWindow::requestNodeSetup 进调机态、把节点摆到模板页 / 工作台
 
 public slots:
     void onFlushed(const QString& strStation, const quartz::ui::RecordView& latest, const quartz::ui::StationCounters& counters);   // 同 RunWindow 的签名，main.cpp 把 DisplayThrottle::flushed 也连到这里
-    // 20260909 ZJH U1-d Task 6：外部（节点设置窗口）改过同一个节点的参数：重读方案刷新右栏面板。PropertyModel
-    // 不会自己感知外部对 Solution 的改动，与 RunWindow::refreshParams / NodeSetupWindow::refreshParams 同一个理由；
+    // 20260909 ZJH U1-d Task 6：外部改过同一个节点的参数（原来是节点设置窗口，S5 起是模板页 / 判定总表 / 运行画面等）：重读方案刷新右栏面板。PropertyModel
+    // 不会自己感知外部对 Solution 的改动，与 RunWindow::refreshParams 同一个理由；
     // 同样不比较"是不是同一个 station/node"——重读一份没变的值代价可忽略，比对反而多一处可能漏判的分支
     void refreshParams();
-    // 20260926 ZJH D1-A1：节点设置窗口 / 运行画面改了参数（main.cpp 带着工位、方案名、键转过来）。改的是本工位的输入图键时，
+    // 20260926 ZJH D1-A1：运行画面 / 判定总表 / 模板页改了参数（main.cpp 带着工位、方案名、键转过来；S5 前还有节点设置窗口）。改的是本工位的输入图键时，
     // 撤掉画布对它的「待应用」绑定（后写者胜）；再刷新面板、应用按钮与「尚未设定」角标。键为空串（训练等一次写多个键）
     // 不撤：那些写入不碰输入图键，撤了会误伤连线刚绑好的
     void onExternalParamCommitted(const QString& strStation, const QString& strNode, const QString& strKey);
@@ -584,7 +586,7 @@ private:
     // 改参自动重跑用缺省 Auto——Auto 任何时候都只拦截，漏传参数时站在安全一侧（bSelectTarget 不能拿来兼这个：
     // 「试跑一帧」不换选中，却是最该能真发的入口）
     // 20260930 ZJH strHintPrefix：接在这次运行结论前面的一句（训练 / 掩模完成后自动跑一次，结论要带上「已保存参考图 …；」
-    // 这类这一步真正的产物——先写一句再被「运行到「X」…」当场盖掉，用户来不及看，同 NodeSetupWindow::runLocal 修复轮 1 M3）
+    // 这类这一步真正的产物——先写一句再被「运行到「X」…」当场盖掉，用户来不及看，同已删除的 NodeSetupWindow::runLocal 修复轮 1 M3；20261111 ZJH S5 评审 S3）
     // 20261102 ZJH 钉图 P2：bQuiet 真 = 改了就重算的那一路（改参 / 拖框 / 选中 / 进工位）——不灰「试跑一帧」、300 ms 内回来不出忙态提示、
     // 结论只在有错时说（红字点名工具与原因）；执行器忙时不另排（由自动重算自己记「跑完再跑一次」）
     void runLocal(const QString& strStopAfter, const QString& strOnly = QString(),
@@ -713,7 +715,7 @@ private:
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     // 20260909 ZJH U1-d Task 6：Task 4 的 lockEditorUiForSetup(bool)（图上编辑期锁画布选中 / 禁工位下拉 /
     // 把预览拉高）连同它用的 m_lstMidSizesBeforeRoi 一并删除——那三件事只在"编辑器自己进图上编辑"时才需要，
-    // 而本任务之后编辑器一次都不进了（会话全在独立的设置窗口里，那边没有画布与工位下拉可锁）
+    // 而本任务之后编辑器一次都不进了（会话全在独立的设置窗口里，那边没有画布与工位下拉可锁）——20261111 ZJH S5 评审 S3：窗口已撤，09-30 起图上会话又回到本类（见下面 m_pSetup），这段是历史
 
     vision::Solution&           m_solution;
     const vision::ToolRegistry& m_registry;  // 20261031 ZJH 工具注册表（算子规格、输出字段），组合根持有
@@ -753,9 +755,9 @@ private:
     QString m_strPreviewNode;   // 预览条只叠加这个节点的图元；空串 = 全部节点
 
     // 20260909 ZJH U1-d Task 6：Task 4 的 m_pSetupView / m_pSetup（PreviewStrip 适配器 + 节点设置控制器）与
-    // m_lstMidSizesBeforeRoi 三个成员整体删除。两个类本身**保留**且仍在用——宿主换成了独立的
-    // NodeSetupWindow（09界面/节点设置），编辑器这一侧只负责把用户的意图 emit 出去。附带的好处：Task 4 那条
-    // "控制器与适配器的析构期一律不得触碰视图"的硬约束在本类里不再有落点（那份推导原样留在 NodeSetupWindow.h）
+    // m_lstMidSizesBeforeRoi 三个成员整体删除。两个类本身**保留**且仍在用——当时宿主换成了独立的
+    // NodeSetupWindow，编辑器这一侧只负责把用户的意图 emit 出去。20261111 ZJH S5 评审 S3：这段已不成立——09-30 起 m_pSetupView / m_pSetup 又由本类持有
+    // （见下面 1012 行附近的成员），节点设置窗口与它的 NodeSetupWindow.h 都已撤；Task 4 那条"控制器与适配器的析构期一律不得触碰视图"的约束在本类里重新有落点
 
     // 20260907 ZJH 评审修复轮 1（I5）：方案已改、运行未按它重建。与 m_model.dirty() 是两个不同的事实
     // （理由见类头注释），按钮高亮取两者的或，askDraft 只看 dirty()。关窗不清它（窗口只是隐藏，下次打开
@@ -793,7 +795,7 @@ private:
     int              m_nRenameStaleEpoch = -1;
     QSet<QString>    m_setRunNames;   // 20260926 ZJH R16：在途那次运行的节点名（runLocal 派工时记），改名只碰到它们才作废
     // 20260925 ZJH A8（阿丘「实时刷新」yxcl1.png；规格「主窗口改参即跑」）：本地结果态下改了参数，
-    // 停手 300 ms 自动只重跑这个节点（上游沿用上轮）。节点设置窗口早就这样了，主窗口原先只把信号转出去，
+    // 停手 300 ms 自动只重跑这个节点（上游沿用上轮）。（当时）节点设置窗口早就这样了（S5：窗口已撤），主窗口原先只把信号转出去，
     // 用户对着试跑结果调阈值，每改一次都要再点一次运行
     // 20260925 ZJH B2（Ruling B2）：改名前点名其它配方。组合根注入（本类不认识配方目录）；空 = 不查
     std::function<QStringList(const QString& strStation, const QString& strNode)> m_fnRecipesHoldingNode;
@@ -815,7 +817,7 @@ private:
 
     // 20260926 ZJH B5 后半（阿丘 txcz.png / gdlt.png）：编辑器预览条也能切「底图 | 输入 | 输出」——只在**本地结果态**
     // 有效（画面冻在这次试跑的那一帧上，替身铺在它上面）；退出本地结果态（换工位 / 应用 / 重建）一律扔掉，
-    // 实况帧流回来时画面上不能还挂着一张旧输出图。做法与节点设置窗口一致：只换画面（HalconView 显示替身），
+    // 实况帧流回来时画面上不能还挂着一张旧输出图。做法与（已撤的）节点设置窗口一致：只换画面（HalconView 显示替身），
     // currentFrame() 仍是底图，下一轮试跑的帧、ROI 都不受影响。图连同 view.pFrame 一起持（Frame::pKeepAlive 注释里的寿命契约）
     QHash<QString, HalconCpp::HImage> m_mapLastImages;
     abi::FramePtr m_pLastImagesKeep;                 // 20261031 ZJH 上面那些图所属的帧，钉住它让图的内存不被回收
@@ -1011,7 +1013,7 @@ private:
     // 编辑的全部讲究（冻结画面、钉住工位 / 节点防串台、确定走 PropertyPanel::applyRoi 热更新、取消不写、画模型区即训练）
     // 都在 NodeSetupController 里跑熟了，本类只当它的宿主：给画面适配器与三个钩子，不另写一套
     PreviewStripSetupView* m_pSetupView = nullptr;   // ISetupView 到本类预览条的适配器
-    NodeSetupController*   m_pSetup     = nullptr;   // ROI 链 + 20260930 起训练链与掩模 / 负区域会话（与模板设置窗口同一份实现）
+    NodeSetupController*   m_pSetup     = nullptr;   // ROI 链 + 20260930 起训练链与掩模 / 负区域会话（原与节点设置窗口同一份实现，S5 窗口已撤，现在只有本类用）
     void showPanelNode(const QString& strStation, const QString& strNode);   // 面板换节点的唯一出口：顺手刷框选条
     void refreshRoiTools();                           // 按面板此刻的节点重给框选条那组参数按钮
     void onRoiToolClicked(const QString& strKey);     // 框选条上点了某个参数：必要时先切形状，再开始框
@@ -1141,7 +1143,7 @@ private:
     void onRoiCancelClicked();                         // 「取消」：退回开始前的值
 
     // 20260930 ZJH 训练 / 编辑掩模 / 编辑负区域 / 双击卡片也在主界面就地做（用户 09-30「点训练有弹出面板了，不用弹出了，
-    // 后面都用这种模式」）。链条本身仍是 NodeSetupController 那几条（与模板设置窗口共用），本类只当宿主
+    // 后面都用这种模式」）。链条本身仍是 NodeSetupController 那几条（原与模板设置窗口共用，S5 窗口已撤），本类只当宿主
     void trainInline();                                // 属性面板「训练」：存当前画面为参考图 + 提交重训 → 自动运行到此看结果
     void beginInlineRegion(bool bClutter);             // 属性面板「编辑掩模 / 编辑负区域」：大图换参考图、出编辑条
     void onRegionSessionFinished(const QString& strKindLabel);   // 控制器：掩模 / 负区域写盘并提交重训之后

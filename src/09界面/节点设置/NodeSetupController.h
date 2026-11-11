@@ -5,7 +5,7 @@
 //   ③ 检视模式（在参考图上叠显已训练模型的轮廓/原点/掩模/负区域，只读）
 //   ④ ROI 在图编辑（PropertyPanel 的「在图上编辑」→ drawing object → 按发起时钉住的三元组提交）
 //
-// 为什么要抽出来：Task 5 的独立节点设置窗口要复用**同一份**逻辑（20261111 ZJH S5：窗口已撤，现在只有编辑器用它的 ROI 链）。四条链里全是"半成功""成对还原""钉住发起
+// 为什么要抽出来：Task 5 的独立节点设置窗口要复用**同一份**逻辑（20261111 ZJH S5：窗口已撤，现在只有编辑器用它——ROI 链、训练链 trainCurrentNode、掩模 / 负区域会话 beginRegionSession / onRegionUndo、inPlaceAssetFiles 等都还在被 FlowEditController 调）。四条链里全是"半成功""成对还原""钉住发起
 // 目标"这类踩过坑才写对的细节（见各方法内注释里点名的 Ruling / 终审条目），在两个窗口各写一份必然分叉。
 //
 // 分层：本类是 QObject 但不是部件，对画面的一切要求都经 ISetupView（编辑器给 PreviewStrip 的薄适配器，

@@ -8463,6 +8463,10 @@ This position is a calibration source: during the calibration walk the part move
             <source>%1 = 需求 %2 块（其中硬需求 %3）/ 实配 %4 块%5</source>
             <translation>%1 = %2 blocks required (%3 of them hard) / %4 blocks provisioned%5</translation>
         </message>
+        <message>
+            <source>判定页的图</source>
+            <translation>Judge page image</translation>
+        </message>
     </context>
     <context>
         <name>GeoCalcTool</name>
@@ -22715,10 +22719,6 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <source>%1%2（共 %3 个）</source>
             <translation>%1%2 (%3 in total)</translation>
         </message>
-        <message>
-            <source>逐个结果不对外发：本节点在「%1」的逐个检测区里，对外只发工位总结论（每一个的结果在界面、记录库里看）</source>
-            <translation>Per-instance results are not sent out: this node is inside the per-instance inspection area of "%1", so only the station's overall verdict is sent (see each instance's result in the UI and the record database)</translation>
-        </message>
     </context>
     <context>
         <name>quartz::ui::FieldPickerDialog</name>
@@ -24885,7 +24885,7 @@ Rename anyway?</translation>
         <message>
             <source>打开「试跑真发」后，你手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的写 PLC、发报文，每一条都记审计。
 
-· 改参后自动重跑、节点设置窗口、图集批跑仍然只拦截，不发送；
+· 改参后自动重跑、图集批跑仍然只拦截，不发送；
 · 只走能主动去连的主站通道，从站与监听型主站不开监听；
 · 「运行到此」只真发所点节点及其上游，「只运行本节点」只真发这一个；同一轮顺带跑到的并行支路照跑、只拦截；
 · 发送结果里的 {seq} 是试跑自己的序号、{partNo} 一律为 0，都不是产线值；
@@ -24894,7 +24894,7 @@ Rename anyway?</translation>
 确定打开吗？</source>
             <translation>With "Trial Live Send" on, trial runs you start by hand (Trial Run / Run to Here / Run This Node Only) really write to the PLC and send messages, and each one is audited.
 
-· Automatic re-runs after parameter changes, the node setup window and image-set batch runs still only intercept and do not send;
+· Automatic re-runs after parameter changes and image-set batch runs still only intercept and do not send;
 · Only master channels that connect out are used; slaves and listening masters do not start listening;
 · "Run to Here" really sends only for the clicked node and its upstream, "Run This Node Only" only for that node; parallel branches run in the same pass still run but only intercept;
 · In the sent results, {seq} is the trial run's own sequence number and {partNo} is always 0 — neither is a line value;
@@ -25700,8 +25700,8 @@ Connection status appears here after starting</translation>
             <translation>Re-run the node automatically after a parameter change</translation>
         </message>
         <message>
-            <source>勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。</source>
-            <translation>Checked: in the node setup window, and after a trial run in the main window, the node re-runs 0.3 s after you stop editing a parameter, so the image shows the effect at once. Unchecked: run it manually after editing (for large images or slow tools). Takes effect immediately.</translation>
+            <source>勾选：主窗口里试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。</source>
+            <translation>Checked: after a trial run in the main window, the node re-runs 0.3 s after you stop editing a parameter, so the image shows the effect at once. Unchecked: run it manually after editing (for large images or slow tools). Takes effect immediately.</translation>
         </message>
         <message>
             <source>无人操作时自动退回操作员，闲置</source>
@@ -25712,8 +25712,8 @@ Connection status appears here after starting</translation>
             <translation> min</translation>
         </message>
         <message>
-            <source>勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。</source>
-            <translation>Checked: after an engineer or administrator logs in, if the computer gets no keyboard or mouse input for this long, the session returns to Operator: setup mode is left, and changes not confirmed with "OK" in the node setup window are reverted as with "Cancel". The bottom bar warns 30 s before; any input cancels it. Leave this off, or use a longer time, where engineers watch the live view for long periods without touching the keyboard or mouse. Takes effect immediately.</translation>
+            <source>勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——退出调机态；之后每次写入都重新核权限，已生效的改动保留，可以撤销。到点前 30 秒底栏先提示，动一下即取消。盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。</source>
+            <translation>Checked: after an engineer or administrator logs in, if the computer gets no keyboard or mouse input for this long, the session returns to Operator: setup mode is left; every write after that re-checks permission, and changes already in effect are kept and can be undone. The bottom bar warns 30 s before; any input cancels it. Leave this off, or use a longer time, where engineers watch the live view for long periods without touching the keyboard or mouse. Takes effect immediately.</translation>
         </message>
         <message>
             <source>界面语言</source>
@@ -25914,8 +25914,8 @@ Connection status appears here after starting</translation>
             <translation>Change</translation>
         </message>
         <message>
-            <source>双击一行：拿这张图打开节点设置窗口（工具调整导航）</source>
-            <translation>Double-click a row: open the node setup window with that image (tool tuning)</translation>
+            <source>双击一行：在编辑区选中工具，拿这张图就地试跑（调机态）</source>
+            <translation>Double-click a row: select the tool in the editor and trial-run it on that image in place (setup mode)</translation>
         </message>
         <message>
             <source>还没有图集</source>
@@ -25978,8 +25978,8 @@ Connection status appears here after starting</translation>
             <translation>; %1 with an original verdict, %2 misjudged</translation>
         </message>
         <message>
-            <source>。改一个参数再跑一遍，看误判数变不变；双击一行去设置窗口调那一张</source>
-            <translation>. Change a parameter and run again to see whether the misjudgments change; double-click a row to tune that image in the setup window</translation>
+            <source>。改一个参数再跑一遍，看误判数变不变；双击一行在编辑区拿那一张就地试跑</source>
+            <translation>. Change a parameter and run again to see whether the misjudgments change; double-click a row to trial-run that image in place in the editor</translation>
         </message>
         <message>
             <source>停止</source>
@@ -26180,26 +26180,6 @@ Connection status appears here after starting</translation>
         <message>
             <source>（样本太少，仅供参考）</source>
             <translation> (too few samples; for reference only)</translation>
-        </message>
-        <message>
-            <source>%1（%2 个）</source>
-            <translation>%1 (%2)</translation>
-        </message>
-        <message>
-            <source>%1 个：都没量到</source>
-            <translation>%1 values: none measured</translation>
-        </message>
-        <message>
-            <source>%1 个：%2%3</source>
-            <translation>%1 values: %2%3</translation>
-        </message>
-        <message>
-            <source>%1 个：%2 ~ %3%4</source>
-            <translation>%1 values: %2 ~ %3%4</translation>
-        </message>
-        <message>
-            <source>本件 %1 个的中位数</source>
-            <translation>median of this part's %1 values</translation>
         </message>
         <message>
             <source>件</source>
@@ -27232,89 +27212,6 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>量不了：%1</source>
             <translation>Cannot measure: %1</translation>
-        </message>
-    </context>
-    <context>
-        <name>quartz::ui::ModelSetup</name>
-        <message>
-            <source>① 取一张工作图</source>
-            <translation>① Get a working image</translation>
-        </message>
-        <message>
-            <source>已有工作图</source>
-            <translation>Working image ready</translation>
-        </message>
-        <message>
-            <source>点顶栏「抓当前帧」或「换图…」</source>
-            <translation>Click "Grab Current Frame" or "Change Image…" on the top bar</translation>
-        </message>
-        <message>
-            <source>② 框出模型区</source>
-            <translation>② Draw the model region</translation>
-        </message>
-        <message>
-            <source>在图上把要找的那个特征框起来。只框特征本身，别把背景圈进去</source>
-            <translation>Draw a box around the feature you want to find on the image. Box only the feature itself; leave the background out</translation>
-        </message>
-        <message>
-            <source>已框 %1×%2 px</source>
-            <translation>Drawn %1×%2 px</translation>
-        </message>
-        <message>
-            <source>③ 定搜索范围</source>
-            <translation>③ Set the search range</translation>
-        </message>
-        <message>
-            <source>本算子整幅图找，没有这一步</source>
-            <translation>This tool searches the whole image; no step here</translation>
-        </message>
-        <message>
-            <source>整幅图找。件的位置固定时改成「只在框里找」能快不少</source>
-            <translation>Searches the whole image. When the part position is fixed, switching to "Search only in region" is much faster</translation>
-        </message>
-        <message>
-            <source>已选「只在框里找」，但框还没画——先把范围框出来</source>
-            <translation>"Search only in region" is selected but the region is not drawn yet — draw the range first</translation>
-        </message>
-        <message>
-            <source>只在框里找</source>
-            <translation>Search only in region</translation>
-        </message>
-        <message>
-            <source>④ 挡掉不要的地方（可选）</source>
-            <translation>④ Mask out unwanted areas (optional)</translation>
-        </message>
-        <message>
-            <source>已设掩模与负区域</source>
-            <translation>Mask and clutter region set</translation>
-        </message>
-        <message>
-            <source>已设掩模</source>
-            <translation>Mask set</translation>
-        </message>
-        <message>
-            <source>已设负区域</source>
-            <translation>Clutter region set</translation>
-        </message>
-        <message>
-            <source>模型区里有会变的地方（喷码、反光）就用掩模挡掉</source>
-            <translation>Use a mask to cover parts of the model region that change (print codes, glare)</translation>
-        </message>
-        <message>
-            <source>⑤ 模型</source>
-            <translation>⑤ Model</translation>
-        </message>
-        <message>
-            <source>框完模型区按「确定」，模型就建好了——不用再找训练按钮</source>
-            <translation>After drawing the model region, click "OK" and the model is built — no separate train button to look for</translation>
-        </message>
-        <message>
-            <source>参考图不在了：%1。重新框一次模型区即可</source>
-            <translation>The reference image is missing: %1. Just draw the model region again</translation>
-        </message>
-        <message>
-            <source>已建好，参考图 %1</source>
-            <translation>Built; reference image %1</translation>
         </message>
     </context>
     <context>
@@ -28632,8 +28529,8 @@ Reference warning: %1</translation>
             <translation>Base image 5472×3648 · x 5471 y 3647 · gray 255</translation>
         </message>
         <message>
-            <source>鼠标所在像素。读的是画面上这张底图——节点设置窗口里它是源图，不一定是这个节点实际读的那张（例如经过预处理之后的）</source>
-            <translation>The pixel under the mouse. It reads the base image shown — in the node setup window that is the source image, not necessarily the one this node actually reads (e.g. after preprocessing)</translation>
+            <source>鼠标所在像素。读的是画面上这张底图——调机图是源图，不一定是这个节点实际读的那张（例如经过预处理之后的）</source>
+            <translation>The pixel under the mouse. It reads the base image shown — the setup image is the source image, not necessarily the one this node actually reads (e.g. after preprocessing)</translation>
         </message>
         <message>
             <source>确定</source>
@@ -29586,10 +29483,6 @@ Some recipes were not written; see the log</translation>
             <translation>Verdict</translation>
         </message>
         <message>
-            <source>每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。级别「提示」越限只提示、不判 NG。整张表写对了才写进方案；运行到此之后试算栏给出每条的值与判定。</source>
-            <translation>Each rule computes one value: a number is judged against the limits (empty = unlimited), a true/false value passes when true. Refer to upstream results as {node.field}; for multiple values use [k] to take one, or min / max / sum / avg / count to combine them. Level "Warn" only warns when out of range and does not judge NG. The table is written to the recipe only when every row is correct; after "Run to Here" the trial columns show each rule's value and verdict.</translation>
-        </message>
-        <message>
             <source>原文…</source>
             <translation>Text…</translation>
         </message>
@@ -29656,10 +29549,6 @@ Some recipes were not written; see the log</translation>
         <message>
             <source>没写进方案：%1</source>
             <translation>Not written to the recipe: %1</translation>
-        </message>
-        <message>
-            <source>已写进方案（%1 条规则）；运行到此之后试算栏更新</source>
-            <translation>Written to the recipe (%1 rules); the trial columns update after "Run to Here"</translation>
         </message>
         <message>
             <source>有 %1 条规则没写对，改好了才写进方案（产线仍用上一份）：%2</source>
@@ -29730,40 +29619,6 @@ Some recipes were not written; see the log</translation>
         <message>
             <source>（上游沿用上轮）</source>
             <translation> (upstream kept from the last round)</translation>
-        </message>
-        <message>
-            <source>本节点 出错</source>
-            <translation>This node: error</translation>
-        </message>
-        <message>
-            <source>本节点 已停用</source>
-            <translation>This node: disabled</translation>
-        </message>
-        <message>
-            <source>已停用：试跑时整个跳过——到流程里把它勾上才会跑</source>
-            <translation>Disabled: skipped entirely in trial runs — check it in the flow to run it</translation>
-        </message>
-        <message>
-            <source>本节点 未运行</source>
-            <translation>This node: not run</translation>
-        </message>
-        <message>
-            <source>本节点 </source>
-            <translation>This node: </translation>
-        </message>
-        <message>
-            <source> ｜ 到此 </source>
-            <translation> | to here </translation>
-        </message>
-        <message>
-            <source> ｜ 整条 </source>
-            <translation> | whole flow </translation>
-        </message>
-        <message>
-            <source>
-原因：</source>
-            <translation>
-Reason: </translation>
         </message>
         <message>
             <source>看 </source>
@@ -30153,8 +30008,8 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>    number conflict: the file says number %1; using a temporary number (the PLC cannot prepare it)</translation>
         </message>
         <message>
-            <source>正在跑的 %1（内存里的值，含没点「确定」、没存盘的改动）</source>
-            <translation>Running %1 (in-memory values, including changes not confirmed with "OK" and not saved)</translation>
+            <source>正在跑的 %1（内存里的值，含没存盘的改动）</source>
+            <translation>Running %1 (in-memory values, including changes not yet saved)</translation>
         </message>
         <message>
             <source>盘上的同一份 %1</source>

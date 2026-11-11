@@ -303,7 +303,7 @@ public:
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
     void setUserText(const QString& strName, const QString& strRole, bool bLoggedIn);   // 20260915 ZJH M8-T1：顶栏用户 chip
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
-    // 由本窗口从 m_solution 取；双击一行（20261027 ZJH P2-h4 起）由本窗口就地在编辑区选中工具、按这张图试跑
+    // 由本窗口从 m_solution 取；双击一行原来交组合根开节点设置窗口，20261027 ZJH P2-h4 起由本窗口就地在编辑区选中工具、按这张图试跑
     void setImageSetSupport(BatchRunner* pRunner);
     // 20260925 ZJH B8：一批图集跑完的统计（组合根在 BatchRunner::finished 里算好交来；20261111 ZJH S5：原来节点设置窗口判定页也吃同一份，窗口已撤）。
     // 按工位存；「④ 判定」总表的实测列优先用它（新型号上线时只有它）
@@ -338,9 +338,9 @@ public:
     QString currentStation() const;
     QString currentNode() const;  // 20261031 ZJH 左栏此刻选中的节点名（没有 = 空）
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：某个工位那一格此刻显示的那一帧（可空）。原来给节点设置窗口当
-    // "初始工作图"用（20261111 ZJH S5：窗口已撤，现在只剩读取口，用例与别处按需取）。经 StationGrid::view(strStation)->currentFrame()
+    // "初始工作图"用（20261111 ZJH S5：窗口已撤，现在编辑器的调机图 / 标定向导取底图等处用它）。经 StationGrid::view(strStation)->currentFrame()
     // 转调，工位不在网格里（超过 9 个被截掉的那些、或名字对不上）时返回空。
-    // 只读访问器，不改任何状态；帧是 shared_ptr，取出来的这一份会多钉住一块池块一会儿（设置窗口深拷贝后即释放）
+    // 只读访问器，不改任何状态；帧是 shared_ptr，取出来的这一份会多钉住一块池块一会儿（原为设置窗口深拷贝后即释放；S5 窗口已撤，取的人各自拷贝或用完即放）
     abi::FramePtr currentFrame(const QString& strStation) const;
     SpcStore* spcStore() { return m_pSpcStore; }   // 20260913 ZJH main.cpp 用它把桥的 recordReady 接过来
     // ---- 20261109 ZJH CPK 统计 P1（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md）----

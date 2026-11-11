@@ -26,13 +26,9 @@ QStringList headerTexts() {
             QCoreApplication::translate("quartz::ui::RulesPage", "级别"), QCoreApplication::translate("quartz::ui::RulesPage", "单位"), QCoreApplication::translate("quartz::ui::RulesPage", "试算值"), QCoreApplication::translate("quartz::ui::RulesPage", "判定")};
 }
 // 20260929 ZJH 页面的缺省说明（没有毛病、没有写回消息时摆这一句）
+// 20261111 ZJH S5 评审 S1：原来有两套说法（节点设置窗口「运行到此之后试算栏…」/ 主界面「试跑之后…」），窗口那套随窗口删除，只剩主界面说法（原 defaultHintTrial 改名）
+// 20261111 ZJH S1：缺省说明（主界面没有「运行到此」这个动作，试算栏在试跑 / 自动重跑之后更新）
 QString defaultHint() {
-    // 20261031 ZJH 返回缺省说明（按当前语言现译）
-    return QCoreApplication::translate("quartz::ui::RulesPage", "每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。"
-                          "级别「提示」越限只提示、不判 NG。整张表写对了才写进方案；运行到此之后试算栏给出每条的值与判定。");
-}
-// 20261111 ZJH S1：主界面说法的缺省说明（没有「运行到此」这个动作，试算栏在试跑 / 自动重跑之后更新）
-QString defaultHintTrial() {
     return QCoreApplication::translate("quartz::ui::RulesPage", "每条规则算一个值：结果是数按上下限判（空 = 不限），是真假按真判。引用上游写 {节点.字段}，多值用 [k] 取第几个或 min / max / sum / avg / count 汇总。"
                           "级别「提示」越限只提示、不判 NG。整张表写对了才写进方案；试跑之后试算栏给出每条的值与判定。");
 }
@@ -280,9 +276,9 @@ void RulesPage::checkAndCommit() {
     }
     m_bDirty = false;                   // 20261031 ZJH 写进去了，不再有没写回的改动
     // 不说「正在试算」：设置里关了「改参后自动运行到此」时不会跑，这句要两种情况都对
-    setMessage(m_bTrialWording ? tr("已写进方案（%1 条规则）；试跑之后试算栏更新").arg(m_vecRows.size()) : tr("已写进方案（%1 条规则）；运行到此之后试算栏更新").arg(m_vecRows.size()), false);   // 20261111 ZJH S1：主界面说「试跑」
+    setMessage(tr("已写进方案（%1 条规则）；试跑之后试算栏更新").arg(m_vecRows.size()), false);   // 20261111 ZJH S1：主界面说「试跑」（S5 评审 S1：窗口说「运行到此」的那一支已删）
     paintTrial();                       // 20261031 ZJH 试算栏回到按上一轮结果显示
-    emit rulesCommitted(strJson);       // 20261031 ZJH 通知窗口自动运行到此，并让编辑器 / 运行画面刷新
+    // 20261111 ZJH S5 评审 S1：原来这里发 rulesCommitted（通知窗口自动运行到此），无人连接，信号删除；写回后的重跑 / 刷新由宿主注入的写回函数（setParamValue）自己做
 }
 
 // 20261031 ZJH 按检查结果给名称到单位几栏标红底并挂提示，再把第一处毛病写进消息行
@@ -468,7 +464,7 @@ QString RulesPage::messageText() const { return m_pMessage->text(); }
 // 20261111 ZJH S1：没有毛病、没有写回消息时摆的那句：只读态说原因，否则按宿主说法给缺省说明
 QString RulesPage::idleHint() const {
     if (m_bReadOnly && !m_strReadOnlyWhy.isEmpty()) return m_strReadOnlyWhy;   // 20261111 ZJH S1：只读：说为什么不能改
-    return m_bTrialWording ? defaultHintTrial() : defaultHint();               // 20261111 ZJH S1：主界面 / 窗口各用各的说法
+    return defaultHint();   // 20261111 ZJH S1：缺省说明（S5 评审 S1：只剩主界面说法）
 }
 
 // 20261111 ZJH S1：按只读态刷新各控件：表格不让就地编辑、级别下拉、行操作按钮、表达式框、原文框与「写回原文」

@@ -182,59 +182,8 @@ TEST_CASE("A7 改限: 依据行——把「预填一边被连带写入」那种�
     CHECK_FALSE(each.strText.contains(QStringLiteral("件")));
 }
 
-namespace {
-// 20260928 ZJH ⑤b P3d：判定页的检查项（逐个的带序号；节点「卡尺」、来源「卡尺.value」、限 11 ~ 13 mm）
-abi::CheckItem judgeItem(const char* szName, double dValue, bool bOk, int nInst) {
-    abi::CheckItem ci;
-    ci.strNode = QStringLiteral("卡尺");
-    ci.strName = QString::fromUtf8(szName);
-    ci.strSource = QStringLiteral("卡尺.value");
-    ci.dValue = dValue;
-    ci.dMin = 11.0;
-    ci.dMax = 13.0;
-    ci.strUnit = QStringLiteral("mm");
-    ci.bOk = bOk;
-    ci.nInstance = nInst;
-    return ci;
-}
-}   // namespace
-
-TEST_CASE("⑤b P3d 判定页一行：逐个的同一项合成一行「宽度（3 个）」「3 个：10.5 ~ 13.5 mm」、任一个不合格判 NG、「±」按本件中位数；不是逐个的照旧") {
-    const QVector<abi::CheckItem> vec{judgeItem("宽度", 12.0, true, 0), judgeItem("宽度", 13.5, false, 1), judgeItem("宽度", 10.5, false, 2)};
-    const QVector<CheckItemGroup> groups = groupCheckItems(vec, QString());
-    REQUIRE(groups.size() == 1);
-    const JudgeRowView v = judgeRowView(vec, groups[0]);
-    CHECK(v.strName == QStringLiteral("宽度（3 个）"));
-    CHECK(v.strValue == QStringLiteral("3 个：10.5 ~ 13.5 mm"));
-    CHECK_FALSE(v.bOk);
-    CHECK_FALSE(v.bMissing);
-    CHECK(v.dTolBase == 12.0);
-    CHECK(v.strTolNote == QStringLiteral("本件 3 个的中位数"));
-    const QVector<abi::CheckItem> vecOk{judgeItem("宽度", 12.0, true, 0), judgeItem("宽度", 12.4, true, 1)};
-    CHECK(judgeRowView(vecOk, groupCheckItems(vecOk, QString())[0]).bOk);
-    const QVector<abi::CheckItem> vecSame{judgeItem("宽度", 12.0, true, 0), judgeItem("宽度", 12.0, true, 1)};
-    CHECK(judgeRowView(vecSame, groupCheckItems(vecSame, QString())[0]).strValue == QStringLiteral("2 个：12 mm"));   // 都一样：只写一个数
-    const double kNaN = std::nan("");
-    const QVector<abi::CheckItem> vecMiss{judgeItem("宽度", kNaN, false, 0), judgeItem("宽度", kNaN, false, 1)};
-    const JudgeRowView vMiss = judgeRowView(vecMiss, groupCheckItems(vecMiss, QString())[0]);
-    CHECK(vMiss.strValue == QStringLiteral("2 个：都没量到"));
-    CHECK(vMiss.bMissing);
-    CHECK(std::isnan(vMiss.dTolBase));
-    // 不是逐个的：与原来一样
-    const QVector<abi::CheckItem> vecPlain{judgeItem("外径", 12.5, true, -1), judgeItem("孔径", kNaN, false, -1)};
-    const QVector<CheckItemGroup> gPlain = groupCheckItems(vecPlain, QString());
-    REQUIRE(gPlain.size() == 2);
-    const JudgeRowView vPlain = judgeRowView(vecPlain, gPlain[0]);
-    CHECK(vPlain.strName == QStringLiteral("外径"));
-    CHECK(vPlain.strValue == QStringLiteral("12.5 mm"));
-    CHECK(vPlain.bOk);
-    CHECK(vPlain.dTolBase == 12.5);
-    CHECK(vPlain.strTolNote.isEmpty());
-    const JudgeRowView vPlainMiss = judgeRowView(vecPlain, gPlain[1]);
-    CHECK(vPlainMiss.strValue == QStringLiteral("—"));
-    CHECK(vPlainMiss.bMissing);
-    CHECK(std::isnan(vPlainMiss.dTolBase));
-}
+// 20261111 ZJH S5 评审 S1：原来这里有「判定页一行」两条用例（逐个合成一行 / P5d 提示项）与它们的 judgeItem 造数据帮手，钉的是 judgeRowView——
+// 节点设置窗口判定页的一行显示，窗口撤了、函数无调用者，随之删除（(c)；主界面判定总表 / 检查项表的对应显示由 TestLimitSheet、TestCheckItemRows 钉着）。
 
 // 20260928 ZJH ⑤b P7c（R12 / R13 + Ruling ⑤b-aa）：给了记录号就数件——样本来自几件、NG 的涉及几件；依据行补「（N 件）」「涉及 M 件」「K 个穴位合计」
 TEST_CASE("⑤b P7c 改限: 按记录号数件——最近 N 次（M 件）、多 K 次涉及几件、几个穴位合计；不给记录号与原来一样") {
@@ -274,41 +223,6 @@ TEST_CASE("⑤b P7c 改限: 按记录号数件——最近 N 次（M 件）、�
     CHECK(plain.strText.contains(QStringLiteral("（多 1 件）")));
 }
 
-// 20260929 ZJH P5d-3（表达式判定 裁定 P5-o，先红后绿）：判定页一行的「提示」——合格且标了提示：结论合格、判定写「提示」（算不出的 NaN 也是，不写 NG）；
-// NG 压过提示；逐个的全组合格且有提示
-TEST_CASE("P5d 判定页一行：提示项结论合格且标提示（算不出的也是）；NG 压过提示；逐个的全组合格且有提示") {
-    abi::CheckItem warn = judgeItem("偏移", 0.8, true, -1);
-    warn.bWarn = true;
-    abi::CheckItem nan = judgeItem("算不出", std::nan(""), true, -1);
-    nan.bWarn = true;
-    abi::CheckItem both = judgeItem("两者", 0.8, false, -1);
-    both.bWarn = true;
-    const QVector<abi::CheckItem> vec{warn, nan, both, judgeItem("间距", 12.0, true, -1)};
-    const QVector<CheckItemGroup> g = groupCheckItems(vec, QString());
-    REQUIRE(g.size() == 4);
-    const JudgeRowView v0 = judgeRowView(vec, g[0]);
-    CHECK(v0.bOk);
-    CHECK(v0.bWarn);
-    const JudgeRowView v1 = judgeRowView(vec, g[1]);
-    CHECK(v1.bOk);                // 算不出的提示：结论合格
-    CHECK(v1.bWarn);
-    CHECK(v1.bMissing);           // 值照旧写破折号、没有「±」基准
-    CHECK(v1.strValue == QStringLiteral("—"));
-    const JudgeRowView v2 = judgeRowView(vec, g[2]);
-    CHECK_FALSE(v2.bOk);
-    CHECK_FALSE(v2.bWarn);        // NG 压过提示
-    CHECK_FALSE(judgeRowView(vec, g[3]).bWarn);
-    abi::CheckItem iw = judgeItem("宽度", 13.4, true, 1);
-    iw.bWarn = true;
-    const QVector<abi::CheckItem> vecInst{judgeItem("宽度", 12.0, true, 0), iw};
-    const JudgeRowView vi = judgeRowView(vecInst, groupCheckItems(vecInst, QString())[0]);
-    CHECK(vi.bOk);
-    CHECK(vi.bWarn);
-    const QVector<abi::CheckItem> vecInstNg{judgeItem("宽度", 13.6, false, 0), iw};
-    const JudgeRowView vn = judgeRowView(vecInstNg, groupCheckItems(vecInstNg, QString())[0]);
-    CHECK_FALSE(vn.bOk);
-    CHECK_FALSE(vn.bWarn);
-}
 
 // 20260929 ZJH P5e-4（表达式判定，先红后绿）：计算节点的检查项改限——上下限在 rules 原文那一条（按检查项名），两边都能改；
 // 写回只写一次 rules（改过那一条的新原文）。别的算子照旧按判定档的键、改哪边写哪边

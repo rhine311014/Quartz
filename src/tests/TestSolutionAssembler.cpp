@@ -180,7 +180,7 @@ TEST_CASE("SolutionAssembler: 插件相机池块数规则与 Sim 分支统一（
     ICamera* pCam = assembler.camera(QStringLiteral("Cam1"));
     REQUIRE(pCam != nullptr);
     REQUIRE(pCam->pool() != nullptr);   // 20260905 ZJH open() 已在 build() 内部成功执行，池此刻已经建好
-    CHECK(pCam->pool()->stats().nTotal == 7);   // 20261111 ZJH S5 撤窗：4（显式）+ 2×1（格+节流器）+ 1（编辑器预览；原来还有节点设置窗口那一块，共 8）
+    CHECK(pCam->pool()->stats().nTotal == 8);   // 20260909 ZJH U1-d Task 6：4（显式）+ 2×1（格+节流器）+ 2（编辑器预览 + 节点设置窗口）
 }
 
 // 20260907 ZJH U1-c Task 4：新增用例——两个工位共用同一台插件相机时，加数按「消费工位数」走，不是常量。
@@ -224,9 +224,8 @@ TEST_CASE("SolutionAssembler: 插件相机池块数规则——两个工位共�
     REQUIRE(pCam != nullptr);
     REQUIRE(pCam->pool() != nullptr);   // 20260907 ZJH open() 已在 build() 内部成功执行，池此刻已经建好
     // 20260913 ZJH HC1-T4：4（显式基数，含第一个消费工位那一份）+ 1×(4+4)（第二个消费工位：自己那条满队列 4
-    // + 正在跑 1 + 节流器 1 + 运行画面 1 + 网格一格 1）+ 3（桥在途 4 与编辑器 1，折进常数项）= 15
-    // 20261111 ZJH S5 撤窗：原来常数项 4 含节点设置窗口那一块、共 16；窗口没了，15
-    CHECK(pCam->pool()->stats().nTotal == 15);
+    // + 正在跑 1 + 节流器 1 + 运行画面 1 + 网格一格 1）+ 4（桥在途 4 与编辑器/设置窗口各 1，折进常数项）= 16
+    CHECK(pCam->pool()->stats().nTotal == 16);
 }
 
 

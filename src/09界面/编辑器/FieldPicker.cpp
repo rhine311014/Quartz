@@ -315,10 +315,4 @@ QVector<abi::FieldDesc> outsideViewFields(const vision::Flow& flow, const vision
     return vision::readerFieldsOf(regions, QString(), strNode, vecDeclared);                // 读者名空 = 区外的人（结果页 / 输出页 / 上位机）
 }
 
-// 20261031 ZJH 输出页整页置灰时提示行与悬停写的那句话
-QString instanceOutputNote(const QString& strRegion) {
-    // 20261031 ZJH 带上所在区的源名
-    return QCoreApplication::translate("quartz::ui::FieldPicker", "逐个结果不对外发：本节点在「%1」的逐个检测区里，对外只发工位总结论（每一个的结果在界面、记录库里看）").arg(strRegion);
-}
-
 }

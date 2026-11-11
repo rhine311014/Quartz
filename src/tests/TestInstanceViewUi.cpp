@@ -7,6 +7,7 @@
 // 场景：
 //   instview   区内工具选中且试跑后下拉露出（个数、缺省 = 第一个不合格的、选项文字同窗口）；区外工具不露；选第 k 个 → 预览图是第 k 个的图、请求 nOnlyInstance == k；
 //              改参数自动重跑只跑选中那一个、结果回来仍看着它；「只运行本节点」同；「试跑一帧」全跑并更新选项；个数变少越界退回缺省；换工具再回来重来；换工位收起
+//   instgone   （20261111 ZJH S5 评审 S2）区内工具改名 / 删除之后「看第几个」不悬空：改名后下拉收起、再试跑在新名下露出；删除后收起、不再记着「正看哪一个」
 //   instplaces 检测排法 / 旧样子（工作区里预览条）下下拉都可用；对位位置工位（非装配主干）里同样可用；装配主干在编辑区不试跑（结构锁、试跑交阶段板），没有逐个试跑结果可看
 #include <doctest/doctest.h>
 
@@ -17,6 +18,7 @@
 #include "BuiltinTools.h"        // 20261111 ZJH 内置流程工具（与组合根同口径）
 #include "CheckItem.h"           // 20261111 ZJH instanceTagText
 #include "EditorToolBar.h"       // 20261111 ZJH 顶栏：点「试跑一帧」
+#include "FlowCanvas.h"          // 20261111 ZJH 场景 instgone：画布改名（renameNodeInteractive）
 #include "FlowEditController.h"  // 20261111 ZJH 被测：编辑器
 #include "HalconView.h"          // 20261111 ZJH 预览条里的大图视图（读显示替身）
 #include "LimitSheet.h"          // 20261111 ZJH 评审 I3：用同一份检查项建总表行、核 ± 基准
@@ -39,6 +41,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QInputDialog>   // 20261111 ZJH 场景 instgone：改名弹框
+#include <QTimer>
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QSettings>
@@ -666,6 +670,57 @@ int scenarioInstCavity(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// ============================================================================
+// 场景 instgone：区内工具改名 / 删除之后，「看第几个」不悬空
+// ============================================================================
+int scenarioInstGone(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new InstRig();   // 20261111 ZJH 故意不释放
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();
+    if (!pStrip || !pRunner || !pStrip->instancePick()) return 1;
+    QComboBox* pPick = pStrip->instancePick();   // 20261111 ZJH 「看第几个」
+    AppSettings::setAutoRunOnChange(false);      // 20261111 ZJH 关「改了就跑」：下面各步自己点
+    showStrip(pStrip);
+    pEd->focusNode(QString::fromLatin1(kSt), kMeas);
+    pump(100);
+    expect(trialAndWait(pRig, pRunner), "the trial run came back");
+    expect(!pPick->isHidden() && pPick->count() == 3 && pEd->instanceViewedForTest() >= 0, "before: the drop-down shows 3 entries and a viewed one", QString::number(pPick->count()));   // 20261111 ZJH 前置状态
+    // ---- a. 改名：区内工具 卡尺 → 卡尺新（与 F2 / 右键「重命名」同一条路）----
+    const QString strNew = QStringLiteral("卡尺新");
+    auto* pCanvas = qobject_cast<FlowCanvas*>(pEd->canvasWidget());   // 20261111 ZJH 画布
+    expect(pCanvas != nullptr, "canvas found");
+    QTimer::singleShot(300, [strNew] {   // 20261111 ZJH 改名弹框开着时填新名、点确定
+        if (auto* pInput = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) { pInput->setTextValue(strNew); pInput->accept(); }
+    });
+    if (pCanvas) pCanvas->renameNodeInteractive(kMeas);
+    pump(300);
+    expect(pRig->sol.station(QString::fromLatin1(kSt))->flow.node(strNew) != nullptr || pEd->draftModel().flow().node(strNew) != nullptr, "a: the node was renamed");
+    pEd->focusNode(QString::fromLatin1(kSt), strNew);
+    pump(200);
+    // 20261111 ZJH 改名后下拉跟着节点走（结果键随名字迁移） → 下拉收起（不指着旧名里的实例、也不崩）；再试跑一轮后在新名下露出
+    expect(!pPick->isHidden() && pPick->count() == 3, "a: after the rename the drop-down follows the node: still 3 entries (the result keys moved with the name)", QString::number(pPick->count()));
+    expect(trialAndWait(pRig, pRunner), "a: the trial run after the rename came back");
+    pEd->focusNode(QString::fromLatin1(kSt), strNew);
+    pump(200);
+    expect(!pPick->isHidden() && pPick->count() == 3, "a: after a run under the new name the drop-down shows again with 3 entries", QString::number(pPick->count()));
+    // ---- b. 删除：把区内工具删掉；下拉收起、不再记着正看哪一个 ----
+    QString strWhy;
+    expect(pEd->deleteNodes({strNew}, &strWhy), "b: delete the tool", strWhy);
+    pump(250);
+    expect(pPick->isHidden(), "b: after the delete the drop-down is hidden");
+    expect(pEd->instanceViewedForTest() < 0 || pEd->instanceSourceForTest().isEmpty(), "b: nothing is remembered as the viewed instance of a node that is gone",
+           QStringLiteral("viewed=%1 source=%2").arg(pEd->instanceViewedForTest()).arg(pEd->instanceSourceForTest()));
+    // ---- c. 删完再试跑一轮：不崩；源仍是逐个检测的源，但没有区内工具了 → 下拉不露 ----
+    pEd->focusNode(QString::fromLatin1(kSt), kMatch);
+    pump(100);
+    expect(trialAndWait(pRig, pRunner), "c: the trial run after the delete came back");
+    expect(pPick->isHidden(), "c: the source itself is outside the region and the region has no tool left: the drop-down stays hidden");
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 失败数交回
+}
+
 }  // namespace
 
 // 20261111 ZJH 子进程入口（TestMain 见到 --instview-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
@@ -696,6 +751,7 @@ int runInstViewUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("instplaces")) nRc = scenarioInstPlaces(strRoot);
     else if (strScenario == QStringLiteral("instfix")) nRc = scenarioInstFix(strRoot);   // 20261111 ZJH S4 评审修复：竞态与状态
     else if (strScenario == QStringLiteral("instcavity")) nRc = scenarioInstCavity(strRoot);   // 20261111 ZJH S4 评审修复：固定穴位模式
+    else if (strScenario == QStringLiteral("instgone")) nRc = scenarioInstGone(strRoot);   // 20261111 ZJH S5 评审 S2：改名 / 删除后不悬空
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261111 ZJH 打结论行、直接终止本进程
 }
@@ -737,4 +793,12 @@ TEST_CASE("S4fix instcavity: in fixed-cavity mode the labels say view k cavity, 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS instcavity")));
+}
+
+TEST_CASE("S5 review S2 instgone: after the tool inside a per-instance region is renamed the drop-down does not point at the old name and shows again after a run; after it is deleted the drop-down hides and nothing stale is kept") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runInstViewChildProcess(QStringLiteral("instgone"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS instgone")));   // 20261111 ZJH 结论行
 }

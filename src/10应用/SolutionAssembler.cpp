@@ -123,12 +123,10 @@ int SolutionAssembler::poolBlocksFor(int nBase, int nQueueCap, int nConsumers, i
     // 20260913 ZJH HC1-T4：第一个消费工位的那一份已经含在 nBase 里（派生值 nQueueCap×2+4 就是按一条
     // 队列加余量算的），所以只为**第二个起**的每个消费工位各补一份「自己那条满队列 + 正在跑 1 +
     // 节流器 1 + 运行画面 1 + 网格一格 1」。常数 +4 与旧式的 2×1+2 逐字相等，保住 N=1 的既有取值。
-    // 20261111 ZJH S5 撤窗：节点设置窗口留着「最近一帧」的那 1 块没了（旧式 2×1+2 的第二个 +2 里就有它），
-    // 常数 +4 → +3，N=1 的取值随之比 HC1 时少 1 块（default.json 16 → 15，需求 14 → 13，余量仍是 2）。
     // 详细推导与三档对照见头文件里本函数的声明处
     const int nExtraStations = nConsumers > 1 ? nConsumers - 1 : 0;
     // 20260927 ZJH ① 结果落库：落盘出口按相机限在途 K，这 K 块是硬需求，原样加上（K=0 时逐字是旧值）
-    return nBase + nExtraStations * (nQueueCap + 4) + 3 + (nPersistInFlight > 0 ? nPersistInFlight : 0);   // 20261111 ZJH S5：常数项 4 → 3（少了节点设置窗口那一块）
+    return nBase + nExtraStations * (nQueueCap + 4) + 4 + (nPersistInFlight > 0 ? nPersistInFlight : 0);
 }
 
 // 20261031 ZJH 内存闸门的缺省上限：环境变量优先，否则物理内存的 60%
@@ -469,10 +467,13 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 // （StationTile 隐藏/放大时也不释放，不算在节流器那份里）。两者叠加是每工位 ×2；另外编辑器预览
                 // 条固定占 1 帧、与工位数无关，只需一次性 +1。加数因此从 nConsumers 改成 2×nConsumers+1
                 // （设计 §2.3），下方两个分支各改各的公式，日志文案同步
-                // 20260909 ZJH U1-d Task 6：常数项由 +1 改成 +2（设计 §5.3）——多出来的这一块是**节点设置窗口**：
+                // 20260909 ZJH U1-d Task 6：常数项由 +1 改成 +2（设计 §5.3）——多出来的这一块当时是**节点设置窗口**：
                 // 它可见时把同工位的最近一帧记在 m_pLastLive 里（供「抓当前帧」用），那是一块实打实钉住的池块。
-                // 20261111 ZJH S5 撤窗：节点设置窗口整窗退役，这一块也没了，常数项退回 +1（公式见 poolBlocksFor）；
-                // 下面各处写「+2」的旧批注是历史推导，现行常数以 poolBlocksFor 为准
+                // 20261111 ZJH S5：节点设置窗口整窗退役，但这一块没有空出来——判定步骤页（JudgeStepPage::showRecord）攥着一帧，同样与工位数无关，
+                // FramePoolPlan 里那一项改名「判定页的图」；常数仍是 +2（公式不变，出货池块数不变）。下面各处的「窗口」推导按这条读
+                // 与编辑器预览那一块同款，与工位数无关（一次只可能开着一个设置窗口、盯着一个工位），所以是
+                // 常数项 +1 而不是 nConsumers 再乘一遍。窗口关掉时它自己 reset() 把块还回去（NodeSetupWindow::
+                // closeEvent），但池块预算要按"三方都开着"的最坏情形算——不然一开设置窗口就可能开始丢帧
                 int nConsumers = 0, nQueueCap = 0;
                 int nCaptureHold = 0;   // 20260929 ZJH M9 C6c：各多帧采集工位收齐前在手的 N−1 帧之和（池块与帧账都要加）
                 // 20261031 ZJH 数真正消费这台相机的工位与最深的队列容量
@@ -516,7 +517,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 一格常驻持 1 帧」这一份（StationTile 隐藏/放大时也不释放，见设计 §2.3），加上编辑器预览
                     // 条固定占 1 帧——三项来源合起来是 2×N（格+节流器，每工位各一帧）+1（编辑器预览，与工位数无关）
                     // 20260909 ZJH U1-d Task 6：常数项 +1 → +2，第四项是节点设置窗口可见时钉住的那一帧
-                    // （NodeSetupWindow::m_pLastLive，供「抓当前帧」用），同样与工位数无关。理由见上方计数处
+                    // （NodeSetupWindow::m_pLastLive，供「抓当前帧」用；20261111 S5 起这一块是判定页的图），同样与工位数无关。理由见上方计数处
                     // 20260913 ZJH HC1-T4：改调 poolBlocksFor（U1-c 延后项 M-8）。N=1 时取值与旧式逐字相同，
                     // N>1 时每多一个消费工位补齐它自己那条满队列与三份显示驻留，推导见头文件声明处
                     // 20260927 ZJH ① 结果落库：再加落盘出口的在途 K（没注入出口时 0，池块数逐字不变）
@@ -555,7 +556,7 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                     // 所以这里另外问一次 camJson 本身有没有这个键（camJson 是上面已经解析出 spec 的同一段 JSON）
                     // 20260907 ZJH U1-c Task 4：加数由 +nConsumers 改为 +2×nConsumers+1，理由与上面 Sim 分支同一
                     // 处批注——网格每工位一格各持一帧 + 节流器每工位一槽 + 编辑器预览一帧（设计 §2.3）
-                    // 20260909 ZJH U1-d Task 6：常数项 +1 → +2（第四项：节点设置窗口的最近一帧），同 Sim 分支
+                    // 20260909 ZJH U1-d Task 6：常数项 +1 → +2（第四项：节点设置窗口的最近一帧；20261111 S5 起是判定页的图），同 Sim 分支
                     const bool bExplicitPoolBlocks = camJson.contains(QStringLiteral("poolBlocks"));
                     const int nDerivedPoolBlocks = nQueueCap * 2 + 4;  // 20261031 ZJH 派生基数：队列容量乘 2 加 4
                     // 20260913 ZJH HC1-T4：与 Sim 分支同一条规则、同一个纯函数（U1-c 延后项 M-8）

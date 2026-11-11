@@ -109,7 +109,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     // 20261031 ZJH 最小宽度按一句典型读数的字宽定
     m_pReadout->setMinimumWidth(m_pReadout->fontMetrics().horizontalAdvance(tr("底图 5472×3648 · x 5471 y 3647 · 灰度 255")));
     // 20261031 ZJH 悬停说明读数读的是哪张图
-    m_pReadout->setToolTip(tr("鼠标所在像素。读的是画面上这张底图——节点设置窗口里它是源图，"
+    m_pReadout->setToolTip(tr("鼠标所在像素。读的是画面上这张底图——调机图是源图，"
                                           "不一定是这个节点实际读的那张（例如经过预处理之后的）"));
     pTopLayout->addWidget(m_pReadout, 0, Qt::AlignVCenter);  // 20261031 ZJH 读数排进标题行
 

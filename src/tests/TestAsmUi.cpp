@@ -4952,15 +4952,41 @@ int scenarioTplEntry() {
         expect(pWs != nullptr && !hasMoreSettingsEntry(pWs), "S5: the workspace has no More settings entry for a tool");
         expect(fnSelect(strSrc), "image source selected");
         expect(pWs != nullptr && !hasMoreSettingsEntry(pWs), "S5: and none on the image source either");
-        expect(fnSelect(strA), "A selected again for the top bar gesture");
+        // 20261111 ZJH S5 评审 S2：顶栏「模板设置」用户走得到的路径是生产态（按钮在生产态露面、调机态藏着）：先回生产态、在左栏点中节点 A（与用户单击同一条信号），
+        // 点之前先钉「此刻还不是这个状态」——生产态、模板页没摆在工作台上；点了之后才应是调机态 + 模板页对准 A
+        AppMode::instance().setMode(AppMode::Mode::Run);
+        pump(300);
+        RailBar* pRail12 = pRig->pWin->findChild<RailBar*>();   // 20261111 ZJH 左栏
+        expect(pRail12 != nullptr, "rail found for the top bar gesture");
+        if (pRail12) {
+            QStringList lstNames;   // 20261111 ZJH 方案里这个工位的节点名（生产运行时由记录流 / 流程变更喂给左栏；用例里直接喂）
+            if (const qv::StationDef* pDefRail = pRig->sol.station(kPlain)) for (const qv::FlowNode& nd : pDefRail->flow.nodes) lstNames << nd.strName;
+            pRail12->selectStation(kPlain);            // 20261111 ZJH 选中工位（清空节点列表，等播种）
+            pRail12->setNodeNames(kPlain, lstNames);   // 20261111 ZJH 给左栏摆上节点行（顺序不能反：选工位会清掉节点列表）
+        }
+        pump(200);
+        bool bPicked = false;   // 20261111 ZJH 左栏里点中了 A
+        if (pRail12) {
+            for (QListWidget* pList : pRail12->findChildren<QListWidget*>()) {
+                for (int nRow = 0; nRow < pList->count() && !bPicked; ++nRow) {
+                    if (pList->item(nRow)->data(Qt::UserRole).toString() != strA) continue;   // 20261111 ZJH 行里存的原始名不是 A
+                    pList->setCurrentRow(nRow);   // 20261111 ZJH 与用户单击同一条信号（发 currentRowChanged → nodeSelected）
+                    bPicked = true;
+                }
+            }
+        }
+        pump(200);
+        expect(bPicked && pRail12 && pRail12->currentNode() == strA, "node A picked in the left rail", pRail12 ? pRail12->currentNode() : QString());
         QPushButton* pBtnTplSet = topButton(pRig->pWin.get(), QStringLiteral("模板设置"));   // 20261111 ZJH S5：顶栏「模板设置」
-        expect(pBtnTplSet != nullptr, "S5: the top bar template setup button is still there (it goes to the in-place template, not a window)");
-        if (pBtnTplSet) {
-            pBtnTplSet->setEnabled(true);   // 20261111 ZJH 与按钮亮着时用户点一下同一条路（调机态里它是藏着的，click 照样走）
-            pBtnTplSet->click();
+        expect(pBtnTplSet != nullptr && !pBtnTplSet->isHidden() && pBtnTplSet->isEnabled(), "S5: in run mode the top bar template setup button is shown and enabled once a node is picked");
+        // 20261111 ZJH 点之前的状态：生产态、模板页没摆出来（点完要变成另一个状态，断言才不是「不点也成立」）
+        expect(AppMode::instance().mode() == AppMode::Mode::Run && !pRig->pWin->templateEmbedded(), "S5: before the click we are in run mode with no template in place",
+               QStringLiteral("embedded=%1").arg(pRig->pWin->templateEmbedded()));
+        if (pBtnTplSet && !pBtnTplSet->isHidden() && pBtnTplSet->isEnabled()) {
+            pBtnTplSet->click();   // 20261111 ZJH 用户点的就是它（不强行 setEnabled）
             pump(500);
             expect(AppMode::instance().mode() == AppMode::Mode::Setup && pRig->pWin->setupPage() == 0 && pRig->pWin->templateEmbedded() && pCtl->current() && pCtl->current()->strNode == strA,
-                   "S5: the top bar template setup button puts the selected node's template in place, no window",
+                   "S5: the top bar template setup button enters setup and puts the picked node's template in place, no window",
                    QStringLiteral("page=%1 embedded=%2").arg(pRig->pWin->setupPage()).arg(pRig->pWin->templateEmbedded()));
         }
     }
