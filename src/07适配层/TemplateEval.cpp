@@ -93,6 +93,12 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
             if (!lst.isEmpty()) o.mapChart.insert(QLatin1String(pszKey), lst);
         }
     }
+    {   // 20261111 ZJH S2 修：穴位结果（只收核对要读的两项；不是穴位模式这两项为空，不存）
+        for (const char* pszKey : {"cavityFilled", "outside"}) {
+            const QVariantList lst = res.scalars.value(target.strNode + QLatin1Char('.') + QLatin1String(pszKey));
+            if (!lst.isEmpty()) o.mapCavity.insert(QLatin1String(pszKey), lst);
+        }
+    }
     o.lstInputBase = res.report.inputBases.value(target.strNode);   // 20261110 ZJH Mark 工具链走查：目标节点看到的输入基准（执行器试跑时记）
     bool bStatusOk = false;   // 20261105 ZJH P6-2 目标节点状态是 Ok（几何定位判找到要它）
     for (const vision::NodeReport& nr : res.report.nodes) {  // 20261031 ZJH 再过一遍报告，取目标节点的耗时

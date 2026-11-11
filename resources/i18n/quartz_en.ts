@@ -19901,8 +19901,48 @@ Reload the station after saving for it to take effect (calibration is not hot-up
     <context>
         <name>quartz::ui::CavitySession</name>
         <message>
+            <source>没接上评估：核对不了</source>
+            <translation>No evaluator attached: cannot check</translation>
+        </message>
+        <message>
+            <source>眼前没有图：核对不了——先选一张图</source>
+            <translation>No image in view: cannot check - pick an image first</translation>
+        </message>
+        <message>
+            <source>核对中…</source>
+            <translation>Checking…</translation>
+        </message>
+        <message>
+            <source>还没按现在的穴位核对：点「核对」</source>
+            <translation>Not checked against the current cavities yet: press "Check"</translation>
+        </message>
+        <message>
+            <source>核对没跑成：%1</source>
+            <translation>The check did not run: %1</translation>
+        </message>
+        <message>
+            <source>这一轮节点没按穴位算——点「核对」再试一次</source>
+            <translation>The node did not run in cavity mode this round - press "Check" to try again</translation>
+        </message>
+        <message>
+            <source>在「%1」上：%2</source>
+            <translation>On "%1": %2</translation>
+        </message>
+        <message>
+            <source>核对没发出去：模板还没训练、或眼前没有图</source>
+            <translation>The check was not started: the template is not trained yet, or there is no image in view</translation>
+        </message>
+        <message>
             <source>试跑进行中，等它跑完再点</source>
             <translation>A trial run is in progress; wait for it to finish, then click again</translation>
+        </message>
+        <message>
+            <source>没有改参数的权限：容差没有改</source>
+            <translation>No permission to edit parameters: the tolerance is unchanged</translation>
+        </message>
+        <message>
+            <source>节点「%1」已不在方案里，重新选一条</source>
+            <translation>Node "%1" is no longer in the solution: select another entry</translation>
         </message>
         <message>
             <source>改「%1」的穴位容差</source>
@@ -19917,8 +19957,12 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>The template is training / backtesting / reverting: wait for it to finish before teaching</translation>
         </message>
         <message>
-            <source>节点「%1」已不在方案里，重新选一条</source>
-            <translation>Node "%1" is no longer in the solution: select another entry</translation>
+            <source>没有改参数的权限：穴位没有动</source>
+            <translation>No permission to edit parameters: the cavities are unchanged</translation>
+        </message>
+        <message>
+            <source>选中的条目换了：这次没做</source>
+            <translation>The selected entry changed: nothing was done</translation>
         </message>
         <message>
             <source>本节点在「%1」的逐个检测区里（每个件各跑一遍）：穴位只在区外的匹配上示教</source>
@@ -19933,8 +19977,12 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>The reference image cannot be made into a frame — teaching on the current working image instead</translation>
         </message>
         <message>
-            <source>没有调机图：先「从文件打开…」选一张图，或让工位出一帧（相机来源先试跑一帧）</source>
-            <translation>No setup image: pick one with "Open from file…", or let the station produce a frame (for a camera source run one frame first)</translation>
+            <source>示教 / 补新穴 / 归位在眼前的调机图上做：先把「图像来源」切到「当前帧」</source>
+            <translation>Teaching / adding new cavities / relocating works on the setup image in view: switch "Image source" to "Current frame" first</translation>
+        </message>
+        <message>
+            <source>眼前没有图：先选一张图，或让工位出一帧（相机来源先试跑一帧）</source>
+            <translation>No image in view: pick one, or let the station produce a frame (for a camera source run one frame first)</translation>
         </message>
         <message>
             <source>节点「%1」不在这个工位的流程里</source>
@@ -19955,6 +20003,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>用新模型在当前工作图上找件…</source>
             <translation>Finding parts on the current working image with the new model…</translation>
+        </message>
+        <message>
+            <source>示教期间模型改过，位置是按旧模型找的——重新示教</source>
+            <translation>The model changed during teaching; the positions were found with the old model - teach again</translation>
         </message>
         <message>
             <source>没跑成：%1</source>
@@ -19999,6 +20051,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>，其余 %1 个附近没找到、位置没动——核对一下</source>
             <translation>; the other %1 had no part nearby and did not move — check them</translation>
+        </message>
+        <message>
+            <source>没有选中的条目：穴位没有动</source>
+            <translation>No entry selected: the cavities are unchanged</translation>
         </message>
         <message>
             <source>「%1」的穴位：%2</source>
@@ -34338,6 +34394,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>穴位 · %1 个</source>
             <translation>Cavities · %1</translation>
+        </message>
+        <message>
+            <source>穴位（还没示教）</source>
+            <translation>Cavities (not taught yet)</translation>
         </message>
     </context>
     <context>

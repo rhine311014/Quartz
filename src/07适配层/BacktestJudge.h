@@ -12,6 +12,7 @@
 #include "RecordView.h"   // RecordView（评估那一轮的显示数据）
 
 #include <HalconCpp.h>
+#include <QHash>   // 20261111 ZJH S2 修：EvalOutcome::mapCavity
 #include <QJsonObject>
 #include <limits>   // 20261026 ZJH P2-t2：角度缺省 NaN
 #include <QString>
@@ -55,6 +56,9 @@ struct EvalOutcome {
     // 20261110 ZJH 用户 11-10「没有卡尺曲线图，检测工位是有的」：目标节点这一跑的曲线数据（没有 = 空）——
     // wave（卡尺波形，一张表）/ profile、profileLen、edgePos、edgeAmp（拟合直线等的幅值曲线，各一列数），键同结果表字段
     QVariantMap mapChart;
+    // 20261111 ZJH S2 修（评审重要 1）：目标节点这一跑的穴位结果（键同结果表字段：cavityFilled = 各穴有料、outside = 穴位外的件数；不是穴位模式 = 空）——
+    // 模板页的「穴位」区据此出核对结论（文案仍出自 cavityVerifyText），大图上的穴位圈本来就在 view 的叠加里
+    QHash<QString, QVariantList> mapCavity;
 };
 
 // 20261011 ZJH 一张样本在线上 / 候选两个版本下的结果

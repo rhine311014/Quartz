@@ -244,6 +244,12 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         // 20261111 ZJH 容差改了
         connect(m_pCavityPage, &CavityPage::toleranceEdited, this, [pCtlWeak](double dTol) { if (pCtlWeak && pCtlWeak->cavity()) pCtlWeak->cavity()->setTolerance(dTol); });
         connect(pCav, &CavitySession::changed, this, &TemplatePage::scheduleCavitySync);   // 20261111 ZJH 会话变了：部件与大图推到下一轮跟上
+        // 20261111 ZJH S2 修（评审重要 3）：页里改的格子 / 容差没写进去（没权限、在忙、写失败）：下一拍把格子与容差框退回方案里的值
+        // （不当场退：这个信号可能正是单元格自己的信号里发出来的）
+        connect(pCav, &CavitySession::editRejected, this, [this] {
+            const QPointer<CavityPage> pPage = m_pCavityPage;   // 20261111 ZJH 守卫：下一拍部件可能已没了
+            QTimer::singleShot(0, this, [pPage] { if (pPage) pPage->revertTable(); });
+        });
     }
 }
 
@@ -552,9 +558,9 @@ void TemplatePage::buildUi() {
     m_pCavityToggle = new QPushButton(tr("穴位"), m_pCavityBox);   // 20261111 ZJH 开合开关（像一行可点的小节标题）
     m_pCavityToggle->setObjectName(QStringLiteral("tplCavityToggle"));   // 20261111 ZJH 对象名（用例按名找）
     m_pCavityToggle->setFlat(true);                                 // 20261111 ZJH 扁平按钮
-    QFont fCavity = m_pCavityToggle->font();                        // 20261111 ZJH 在现有字体上改，只动粗细（同小节标题）
-    fCavity.setBold(true);
-    m_pCavityToggle->setFont(fCavity);
+    QFont fontCavity = m_pCavityToggle->font();                     // 20261111 ZJH 开关现有的字体：在它上面改，只动粗细（同小节标题）
+    fontCavity.setBold(true);                                       // 20261111 ZJH 小节标题用粗体，和下面的部件分开
+    m_pCavityToggle->setFont(fontCavity);                           // 20261111 ZJH 粗体字体设回开关才生效
     m_pCavityToggle->setIcon(themedIcon(QString::fromLatin1(icons::kChevronDown)));   // 20261111 ZJH 展开着：箭头朝下
     m_pCavityToggle->setLayoutDirection(Qt::RightToLeft);           // 20261111 ZJH 箭头摆在字后面（同「高级」开关）
     m_pCavityPage = new CavityPage(m_pCavityBox);                   // 20261111 ZJH 穴位部件（窗口里那个，原样）
@@ -563,9 +569,10 @@ void TemplatePage::buildUi() {
     pCavL->addWidget(m_pCavityPage);                                // 20261111 ZJH 部件摆在下
     // 20261111 ZJH 点开关：展开 / 收起，箭头跟着换（右栏重建时保持）
     connect(m_pCavityToggle, &QPushButton::clicked, this, [this] {
-        m_bCavityOpen = !m_bCavityOpen;                             // 20261111 ZJH 切换并记住
-        m_pCavityPage->setVisible(m_bCavityOpen);                   // 20261111 ZJH 部件随之露 / 藏
-        m_pCavityToggle->setIcon(themedIcon(QString::fromLatin1(m_bCavityOpen ? icons::kChevronDown : icons::kChevronRight)));   // 20261111 ZJH 箭头
+        if (!m_pCavityPage || m_strCavityNode.isEmpty()) return;    // 20261111 ZJH 部件没了 / 没对着节点
+        const bool bOpenNow = m_pCavityPage->isVisibleTo(m_pCavityBox);   // 20261111 ZJH 此刻展开着没有
+        m_mapCavityOpen.insert(m_strCavityNode, !bOpenNow);         // 20261111 ZJH 切换并记在这个节点上（换条目再回来还是这样）
+        syncCavity();                                               // 20261111 ZJH 部件与箭头随之跟上
     });
     pHostL->addWidget(m_pCavityBox, 1);                             // 20261111 ZJH 摆进右栏容器（多出来的高度归它：表格伸长，上面那份内容不被拉出大空白）
     m_pCavityBox->hide();                                           // 20261111 ZJH 先藏着：选中三个匹配之一才露（syncCavity）
@@ -903,30 +910,28 @@ void TemplatePage::scheduleCavitySync() {
 // 20261111 ZJH S2：穴位区按选中条目露 / 藏并喂内容：只三个匹配（规格里有 cavities）露；生产精简态（现场改模板只留模型框）不露。
 // 内容、忙态（会话在跑 / 模板在训练）、结果行都从会话读；大图上的核对叠加变了才重画
 void TemplatePage::syncCavity() {
-    if (!m_pCtl || !m_pCavityBox || !m_pCavityPage) return;   // 20261111 ZJH 没有控制器 / 还没建好
+    if (!m_pCtl || !m_pCavityBox || !m_pCavityPage || !m_pCavityToggle) return;   // 20261111 ZJH 没有控制器 / 还没建好 / 宿主先销毁了
     CavitySession* pCav = m_pCtl->cavity();   // 20261111 ZJH 穴位会话
     const bool bShow = pCav && pCav->capable() && !m_bProduction;   // 20261111 ZJH 露不露
     m_pCavityBox->setVisible(bShow);          // 20261111 ZJH 露 / 藏整块
-    quint64 nSig = 0;   // 20261111 ZJH 核对叠加的签名（藏着时为 0）
-    if (bShow) {
-        const CavityView view = pCav->view();   // 20261111 ZJH 部件要显示的内容
-        m_pCavityPage->setView(view);           // 20261111 ZJH 喂内容（列表没变不重摆表格、容差没变不碰输入框）
-        m_pCavityPage->setBusy(pCav->busy() || m_pCtl->busy());   // 20261111 ZJH 会话在跑 / 模板在训练：按钮灰着
-        m_pCavityPage->setMessage(pCav->message(), pCav->messageIsError());   // 20261111 ZJH 最近一次动作的结果
-        m_pCavityToggle->setText(view.vecCavities.isEmpty() ? tr("穴位") : tr("穴位 · %1 个").arg(view.vecCavities.size()));   // 20261111 ZJH 开关上带穴数
-        m_pCavityPage->setVisible(m_bCavityOpen);   // 20261111 ZJH 展开状态跟着记住的
-        const QVector<abi::OverlayItem> vecOv = pCav->overlays();   // 20261111 ZJH 此刻该画的核对叠加
-        nSig = static_cast<quint64>(vecOv.size());   // 20261111 ZJH 个数进签名
-        for (const abi::OverlayItem& it : vecOv) {   // 20261111 ZJH 位置、颜色、种类、文字都进签名
-            const qint64 nPos = static_cast<qint64>(std::llround(it.dRow * 10.0 + it.dCol * 7.0 + static_cast<double>(it.pts.size()) * 3.0));   // 20261111 ZJH 位置的整数摘要
-            nSig = nSig * 1000003ull + static_cast<quint64>(nPos) + static_cast<quint64>(it.kind) * 31ull + static_cast<quint64>(it.color) * 17ull
-                   + static_cast<quint64>(qHash(it.strText));
-        }
+    if (!bShow) {   // 20261111 ZJH 藏着：部件也喂空（换方案 / 选中清掉后表格与结果行跟着清，再露出来不带旧内容）
+        m_strCavityNode.clear();
+        m_pCavityPage->setView(CavityView{});
+        m_pCavityPage->setMessage(QString(), false);
+        return;
     }
-    if (nSig != m_nCavityDrawSig) {   // 20261111 ZJH 核对叠加变了
-        m_nCavityDrawSig = nSig;      // 20261111 ZJH 记下
-        showImage();                  // 20261111 ZJH 大图按新叠加重画
-    }
+    const TemplateEntry* pE = m_pCtl->current();   // 20261111 ZJH 选中的条目（capable 为真必有）
+    m_strCavityNode = pE ? pE->strStation + QLatin1Char('/') + pE->strNode : QString();   // 20261111 ZJH 开关点的是它
+    const CavityView view = pCav->view();   // 20261111 ZJH 部件要显示的内容
+    m_pCavityPage->setView(view);           // 20261111 ZJH 喂内容（列表没变不重摆表格、容差没变不碰输入框）
+    m_pCavityPage->setBusy(pCav->busy() || m_pCtl->busy());   // 20261111 ZJH 写类作业在跑 / 模板在训练：按钮灰着（评估在途不灰）
+    m_pCavityPage->setMessage(pCav->message(), pCav->messageIsError());   // 20261111 ZJH 最近一次动作的结果
+    // 20261111 ZJH 开关上带穴数；还没示教说「还没示教」
+    m_pCavityToggle->setText(view.vecCavities.isEmpty() ? tr("穴位（还没示教）") : tr("穴位 · %1 个").arg(view.vecCavities.size()));
+    // 20261111 ZJH 展开与否：用户点过的按记的；没点过的有穴位展开、没穴位收起
+    const bool bOpen = m_mapCavityOpen.value(m_strCavityNode, !view.vecCavities.isEmpty());
+    m_pCavityPage->setVisible(bOpen);   // 20261111 ZJH 部件随之露 / 藏
+    m_pCavityToggle->setIcon(themedIcon(QString::fromLatin1(bOpen ? icons::kChevronDown : icons::kChevronRight)));   // 20261111 ZJH 箭头
 }
 
 // 20261031 ZJH 右栏结构没变时：把查找期参数编辑器原地刷成当前值，可用性跟上
@@ -1627,15 +1632,7 @@ void TemplatePage::showImage() {
         pPack->overlays = vecKeep;
         v.pDisplay = pPack;
     }
-    // 20261111 ZJH S2：穴位核对的叠加（每穴一个圈 + 号码、空穴 / 穴位外的标记）——坐标是工位调机图上的，只在眼前就是那张图（来源「当前帧」）时画
-    if (m_pCtl->cavity() && m_pCtl->imageSource() == TplImageSource::Current) {
-        const QVector<abi::OverlayItem> vecCav = m_pCtl->cavity()->overlays();   // 20261111 ZJH 最近一轮核对的叠加（属于选中条目才有）
-        if (!vecCav.isEmpty()) {
-            auto pPack = v.pDisplay ? std::make_shared<vision::DisplayPack>(*v.pDisplay) : std::make_shared<vision::DisplayPack>();   // 20261111 ZJH 拷一份再补
-            pPack->overlays += vecCav;   // 20261111 ZJH 追加到叠加项末尾
-            v.pDisplay = pPack;          // 20261111 ZJH 显示数据换成补过的这份
-        }
-    }
+    // 20261111 ZJH S2 修（评审重要 1）：穴位圈 / 号码 / 空穴 / 穴位外标记就在上面评估结果的叠加里（评估跑的是真实参数、眼前这张图），不再另补一份
     m_pStrip->showRecord(v, pE->strNode);            // 20261031 ZJH 预览条按这个节点画图与叠加
     refreshCharts();                                 // 20261110 ZJH 大图下面的卡尺波形 / 幅值曲线跟着这一轮
     m_pEffect->setEffect(m_pCtl->currentEffect());   // 20261026 ZJH P2-t2：效果条跟着这一轮
@@ -2387,6 +2384,7 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
     endRoiUi();            // 20261011 ZJH 图上编辑收起（换了清单 / 来源）
     endRegionSession();    // 20261031 ZJH 掩模 / 负区域会话也收掉（不提交）
     m_bProduction = bOn;   // 20261031 ZJH 记下进出精简态
+    if (m_pCtl->cavity()) m_pCtl->cavity()->setSuspended(bOn);   // 20261111 ZJH S2 修（评审重要 6）：精简态下穴位会话不起任何试跑、也不写（穴位区同时藏起）
     m_strProdStation = bOn ? strStation : QString();  // 20261031 ZJH 精简态记下工位，退出时清空
     m_pCtl->setGateWorse(bOn);   // 20261026 ZJH P2-t3（裁定 P2t-5）：生产态现场改模板留着回测门（变差不生效）
     m_pCtl->setLiveRetrain(!bOn);  // 20261026 ZJH P2-t4：生产态不自动重训（留「用当前帧重训」）

@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 15:18 - 分穴评审修复
+- **修改文件**: `src/07适配层/BacktestJudge.h`、`TemplateEval.cpp`、`src/09界面/模板制作/CavitySession.h/.cpp`、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/节点设置/CavityPage.h/.cpp`、`src/09界面/编辑器/FlowEditController.h`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCavityTemplateUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 节点设置窗口退役 S2 评审修复：去掉穴位会话自己的叠加层与核对试跑，写回后由模板页评估在眼前这张图上重跑、圈与核对结论都由评估出（EvalOutcome 带 mapCavity，结论按穴位签名判新旧）；示教 / 补 / 归位只在图像来源是当前帧时允许，帧取眼前这张，多图像源经 fnPinFrames 钉各路的图；控制器开窄口 writeNodeParams 统一写 / 撤销登记 / 重评，去掉 friend；编辑被拒后格子退回；权限框后重查节点；示教期间模型改过则丢弃结果；生产精简态会话挂起；容差 1 s 内合并一步；没有穴位时穴位区默认收起；有穴位的节点评估不再压低匹配门限（按产线门限核对）。用例扩到 12 个场景
+- **关联功能**: 节点设置窗口退役、模板页、分穴
+
 ### 14:26 - 分穴搬进模板页
 - **修改文件**: `src/09界面/模板制作/CavitySession.h/.cpp`（新增）、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/节点设置/CavityPage.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCavityTemplateUi.cpp`（新增）、`TestMain.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

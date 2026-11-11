@@ -13,6 +13,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTimer>   // 20261111 ZJH S2 修：在单元格信号里被要求重摆表格时推迟到下一拍
 #include <QStringList>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -293,8 +294,21 @@ void CavityPage::setMinTableRows(int nRows) {
     m_pTable->setMinimumHeight(nHeader + std::max(1, nRows) * nRowH + 2 * m_pTable->frameWidth());   // 20261111 ZJH 至少露出这么多行
 }
 
+// 20261111 ZJH S2 修：表格与容差框强制退回此刻的值（见头文件）
+void CavityPage::revertTable() {
+    rebuildTable();   // 20261111 ZJH 表格按 m_view 重摆（在单元格信号里调时 rebuildTable 自己会推迟）
+    const QSignalBlocker blocker(m_pTol);   // 20261111 ZJH 程序设值不回发 toleranceEdited
+    m_pTol->setValue(std::max(0.0, m_view.dTol));   // 20261111 ZJH 容差框退回
+}
+
 // 20261031 ZJH 按当前穴位列表重摆表格，挡住程序设值引起的改格信号
 void CavityPage::rebuildTable() {
+    // 20261111 ZJH S2 修（评审未证实 1）：正在处理某格的 cellChanged 时不当场重摆——重摆会删掉那一格本身（它自己的信号还没返回）；推迟到下一拍再做
+    if (m_bInCellSignal) {
+        ++m_nDeferredRebuilds;   // 20261111 ZJH 记一次（用例读：正常的改格路径不该走到这里）
+        QTimer::singleShot(0, this, [this] { rebuildTable(); });   // 20261111 ZJH 下一拍再摆
+        return;
+    }
     m_bFilling = true;   // 填表期间的 cellChanged 不是用户改的
     const QSignalBlocker blocker(m_pTable);  // 20261031 ZJH 填表期间挡住表格信号
     m_pTable->setRowCount(static_cast<int>(m_view.vecCavities.size()));  // 20261031 ZJH 行数等于穴数
@@ -314,6 +328,11 @@ void CavityPage::rebuildTable() {
 void CavityPage::onCellChanged(int nRow, int nCol) {
     if (m_bFilling || nRow < 0 || nRow >= m_view.vecCavities.size()) return;   // 程序填表 / 越界：不是用户改的
     if (nCol != kColRow && nCol != kColCol) return;  // 20261031 ZJH 只认行、列两列
+    struct CellSignalGuard {   // 20261111 ZJH S2 修：本函数里（含它发出的 cavitiesEdited 被宿主同步处理时）不许当场重摆表格
+        bool& b;
+        explicit CellSignalGuard(bool& r) : b(r) { b = true; }
+        ~CellSignalGuard() { b = false; }
+    } guard(m_bInCellSignal);
     const QTableWidgetItem* pItem = m_pTable->item(nRow, nCol);                // 20261031 ZJH 被改的那一格
     bool bOk = false;  // 20261031 ZJH 能否转成数
     const double dValue = pItem ? pItem->text().trimmed().toDouble(&bOk) : 0.0;  // 20261031 ZJH 读出格子里的数

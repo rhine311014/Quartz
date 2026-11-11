@@ -1,5 +1,6 @@
 // 20261111 ZJH S2：模板页的穴位会话（见 CavitySession.h 头注）。语义逐项照 NodeSetupWindow 的穴位那一块搬：
 // runCavityJob → runJob、finishCavityJob → finishTeachLike、applyCavities → writeCavities、refreshCavityPage → view / capable。
+// 20261111 ZJH S2 评审修：核对与大图上的圈不再由本类另跑——写回后控制器按真实参数重评眼前这张图，圈与结论都由评估出。
 #include "CavitySession.h"
 #include "TemplatePageController.h"
 
@@ -8,12 +9,11 @@
 #include "LocalRunHint.h"       // firstAbnormalText：本节点没出位置时点名异常节点（与窗口同一句）
 #include "Logger.h"             // 打包帧失败的日志
 #include "ModelSetup.h"         // hasSpec：规格里有没有 cavities 键
-#include "Solution.h"           // 读方案、写参数
+#include "Solution.h"           // 读方案
 #include "TemplateArtifacts.h"  // loadNodeRefImage：参考图
 #include "TrialComm.h"          // makeTrialPlan：试跑的通信安排
 
 #include <QPair>
-#include <QTimer>
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -34,6 +34,12 @@ abi::FramePtr frameOf(const HalconCpp::HImage& hoImage) {
         return abi::FramePtr();            // 20261111 ZJH 交回空帧
     }
 }
+
+// 20261111 ZJH 方案里某工位某节点（没有 = 空指针）
+const vision::FlowNode* nodeOf(const vision::Solution& sol, const TemplateEntry& e) {
+    const vision::StationDef* pDef = sol.station(e.strStation);   // 20261111 ZJH 工位
+    return pDef ? pDef->flow.node(e.strNode) : nullptr;           // 20261111 ZJH 节点，工位不在时为空
+}
 }   // namespace
 
 // 20261111 ZJH 构造：只记持有者；执行器第一次派工才建（起一条线程，不用就不起）
@@ -42,146 +48,164 @@ CavitySession::CavitySession(TemplatePageController* pCtl) : QObject(nullptr), m
 // 20261111 ZJH 析构：执行器（unique_ptr）随之收尾——它的析构等工作线程退出
 CavitySession::~CavitySession() = default;
 
+// 20261111 ZJH 「工位/节点」：穴位是节点级的（多模板的各份共用一个节点）
+QString CavitySession::nodeKeyOf(const TemplateEntry& e) const { return e.strStation + QLatin1Char('/') + e.strNode; }
+
 // ---------------------------------------------------------------- 页面读
 
 // 20261111 ZJH 只三个匹配有：按规格里有没有 cavities 键判（与原窗口同一个判据，新加的匹配自动就认）
 bool CavitySession::capable() const {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
     if (!pE) return false;   // 20261111 ZJH 没选中：没有穴位区
-    const vision::StationDef* pDef = m_pCtl->m_solution.station(pE->strStation);   // 20261111 ZJH 条目所在工位
-    const vision::FlowNode* pNode = pDef ? pDef->flow.node(pE->strNode) : nullptr;   // 20261111 ZJH 节点，工位不在时为空
-    // 20261111 ZJH 节点在、且规格里有 cavities 键
-    return pNode && hasSpec(m_pCtl->m_registry.paramSpecs(pNode->strType), QStringLiteral("cavities"));
+    const vision::FlowNode* pNode = nodeOf(m_pCtl->solution(), *pE);   // 20261111 ZJH 节点
+    return pNode && hasSpec(m_pCtl->registry().paramSpecs(pNode->strType), QStringLiteral("cavities"));   // 20261111 ZJH 节点在、且规格里有 cavities 键
 }
 
-// 20261111 ZJH 部件要显示的内容：方案里的穴位、容差、指纹对不对得上、有没有参考图、最近一轮核对的话
+// 20261111 ZJH 选中条目的节点示教过穴位（cavities 非空）
+bool CavitySession::hasCavities() const {
+    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
+    const vision::FlowNode* pNode = pE ? nodeOf(m_pCtl->solution(), *pE) : nullptr;   // 20261111 ZJH 节点
+    return pNode && !parseCavityJson(pNode->params.value(QStringLiteral("cavities")).toString()).isEmpty();
+}
+
+// 20261111 ZJH 部件要显示的内容：方案里的穴位、容差、指纹对不对得上、有没有参考图、核对结论
 CavityView CavitySession::view() const {
     CavityView v;   // 20261111 ZJH 要交回的内容
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
     if (!pE) return v;   // 20261111 ZJH 没选中：空视图
-    const vision::StationDef* pDef = m_pCtl->m_solution.station(pE->strStation);   // 20261111 ZJH 工位
-    const vision::FlowNode* pNode = pDef ? pDef->flow.node(pE->strNode) : nullptr;   // 20261111 ZJH 节点
+    const vision::FlowNode* pNode = nodeOf(m_pCtl->solution(), *pE);   // 20261111 ZJH 节点
     if (!pNode) return v;   // 20261111 ZJH 节点不在：空视图
     v.vecCavities = parseCavityJson(pNode->params.value(QStringLiteral("cavities")).toString());   // 20261111 ZJH 已示教的穴位
     v.dTol = pNode->params.value(QStringLiteral("cavityTol")).toDouble();   // 20261111 ZJH 穴位容差（0 = 自动）
     // 20261111 ZJH 模型改过：与体检同一判据（示教了、存了指纹、指纹与现在的对不上）
     const QString strFp = pNode->params.value(QStringLiteral("cavityFp")).toString();
     v.bStale = !v.vecCavities.isEmpty() && !strFp.isEmpty()
-               && !vision::cavityFingerprintMatches(strFp, pNode->strType, pNode->params, &m_pCtl->m_registry);
+               && !vision::cavityFingerprintMatches(strFp, pNode->strType, pNode->params, &m_pCtl->registry());
     v.bHasRefImage = !pNode->params.value(QStringLiteral("refImage")).toString().isEmpty();   // 20261111 ZJH 有参考图才能在参考图上示教
-    v.strVerify = m_strVerify;   // 20261111 ZJH 最近一轮的核对结论
-    return v;                    // 20261111 ZJH 交回
+    v.strVerify = verifyText();   // 20261111 ZJH 核对结论：评估结果带出的（没结果说为什么）
+    return v;                     // 20261111 ZJH 交回
 }
 
-// 20261111 ZJH 有一轮在跑，或下一拍的自动核对排着（期间部件的按钮也灰着，免得点下去撞上）
-bool CavitySession::busy() const {
-    return m_job != Job::None || m_bVerifyQueued;
-}
-
-// 20261111 ZJH 会写方案的一轮在跑（示教 / 补 / 归位）；核对只读不算
-bool CavitySession::writeJobBusy() const {
-    return m_job == Job::TeachRef || m_job == Job::TeachWork || m_job == Job::Merge || m_job == Job::Relocate;
-}
-
-// 20261111 ZJH 核对叠加：只在它属于现在选中的条目时交回（换条目后旧的不画到别的图上）
-QVector<abi::OverlayItem> CavitySession::overlays() const {
+// 20261111 ZJH 核对结论：由眼前这份评估结果带出，文案仍出自 cavityVerifyText；没有结果时说为什么，不拿旧结论冒充
+QString CavitySession::verifyText() const {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
-    if (!pE || pE->key() != m_strOverlayKey) return {};               // 20261111 ZJH 不是这一条的：不给
-    return m_vecOverlays;   // 20261111 ZJH 交回
+    if (!pE || !hasCavities() || m_bSuspended) return QString();      // 20261111 ZJH 没有穴位：部件自己写「还没示教穴位」
+    if (!m_pCtl->evaluatorReady()) return tr("没接上评估：核对不了");   // 20261111 ZJH 没有评估器
+    if (!m_pCtl->image().IsInitialized()) return tr("眼前没有图：核对不了——先选一张图");   // 20261111 ZJH 没图
+    const EvalOutcome& o = m_pCtl->lastEval();   // 20261111 ZJH 眼前这张图上的最近一次评估
+    // 20261111 ZJH 这份结果按现在的穴位评的才算数（写完参数、撤销之后评估还在路上时，旧结果不能冒充新结论）
+    const bool bFresh = m_pCtl->lastEvalCavitySig() == m_pCtl->cavitySigOf(*pE) && (o.bRan || !o.strError.isEmpty());
+    if (!bFresh) return m_pCtl->evalInFlight() ? tr("核对中…") : tr("还没按现在的穴位核对：点「核对」");
+    if (!o.bRan) return tr("核对没跑成：%1").arg(o.strError);   // 20261111 ZJH 评估没跑成
+    // 20261111 ZJH cavityVerifyOf 读「节点.字段」键：把评估带出的两项补上节点前缀
+    QHash<QString, QVariantList> mapScalars;
+    for (auto it = o.mapCavity.cbegin(); it != o.mapCavity.cend(); ++it) mapScalars.insert(pE->strNode + QLatin1Char('.') + it.key(), it.value());
+    QString strText = cavityVerifyOf(mapScalars, pE->strNode);   // 20261111 ZJH 本节点这一轮是穴位模式就给核对的话
+    if (strText.isEmpty()) strText = tr("这一轮节点没按穴位算——点「核对」再试一次");   // 20261111 ZJH 不是穴位模式（节点停用 / 没跑到）
+    // 20261111 ZJH 眼前不是调机图（训练图 / NG 图 / 本地文件）：结论是在那张图上的，写明
+    if (m_pCtl->imageSource() != TplImageSource::Current) strText = tr("在「%1」上：%2").arg(m_pCtl->imageLabel(), strText);
+    return strText;   // 20261111 ZJH 交回
+}
+
+// 20261111 ZJH 生产精简态：进去时在途结果作废（代号加一）、之后不起试跑也不写
+void CavitySession::setSuspended(bool bOn) {
+    if (bOn == m_bSuspended) return;   // 20261111 ZJH 没变
+    m_bSuspended = bOn;                // 20261111 ZJH 记下
+    if (bOn) ++m_nGeneration;          // 20261111 ZJH 在途的一轮回来对不上，整条丢弃
+    emit changed();                    // 20261111 ZJH 部件重读
 }
 
 // ---------------------------------------------------------------- 页面写（动作入口）
 
-// 20261111 ZJH 示教：参考图上 / 调机图上
-void CavitySession::teach(bool bOnReference) { runJob(bOnReference ? Job::TeachRef : Job::TeachWork, false); }
+// 20261111 ZJH 示教：参考图上 / 眼前的调机图上
+void CavitySession::teach(bool bOnReference) { runJob(bOnReference ? Job::TeachRef : Job::TeachWork); }
 // 20261111 ZJH 补上这次找到的新件
-void CavitySession::merge() { runJob(Job::Merge, false); }
+void CavitySession::merge() { runJob(Job::Merge); }
 // 20261111 ZJH 按新模型重新归位
-void CavitySession::relocate() { runJob(Job::Relocate, false); }
-// 20261111 ZJH 核对（手点）
-void CavitySession::verify() { runJob(Job::Verify, false); }
+void CavitySession::relocate() { runJob(Job::Relocate); }
 
-// 20261111 ZJH 列表在页里改好了：写回（部件忙时按钮本来就灰，这里是正式闸门）
-void CavitySession::edit(const QVector<CavityPt>& vec, const QString& strWhat) {
-    if (busy()) {   // 20261111 ZJH 一轮在跑：跑的那一轮回来要按派工时的列表写，这时不能改
-        say(tr("试跑进行中，等它跑完再点"), true);   // 20261111 ZJH 说正在忙
-        emit changed();   // 20261111 ZJH 部件把用户改的格子退回方案里的值
-        return;           // 20261111 ZJH 不写
-    }
-    if (!writeCavities(vec, strWhat)) emit changed();   // 20261111 ZJH 没写成：部件按方案现值重摆（改错的格子退回去）
+// 20261111 ZJH 核对：在眼前这张图上按真实参数重评一次（图上的圈与结论都由这一次评估出）；发不出去就说为什么
+void CavitySession::verify() {
+    if (m_bSuspended || !capable()) return;   // 20261111 ZJH 生产态 / 不是匹配：不起
+    m_pCtl->reevaluate();   // 20261111 ZJH 重评当前图（作业忙就欠着，回来照出）
+    if (!m_pCtl->evalInFlight()) say(tr("核对没发出去：模板还没训练、或眼前没有图"), true);   // 20261111 ZJH 没发出去（没训练 / 没图 / 没接评估）
+    else emit changed();   // 20261111 ZJH 结论行换成「核对中…」
 }
 
-// 20261111 ZJH 容差改了：写 cavityTol，一步撤销；成败都按方案现值重摆（失败时容差框退回原值）
+// 20261111 ZJH 列表在页里改好了：写回。被拒（生产态、写类作业在跑、没权限、写失败）都说一句并让部件把格子退回方案里的值
+void CavitySession::edit(const QVector<CavityPt>& vec, const QString& strWhat) {
+    if (m_bSuspended) { emit editRejected(); return; }   // 20261111 ZJH 生产态不改
+    if (busy()) {   // 20261111 ZJH 写类作业在跑：跑的那一轮回来要按派工时的列表写，这时不能改
+        say(tr("试跑进行中，等它跑完再点"), true);   // 20261111 ZJH 说正在忙
+        emit editRejected();   // 20261111 ZJH 格子退回
+        return;                // 20261111 ZJH 不写
+    }
+    if (!writeCavities(vec, strWhat)) emit editRejected();   // 20261111 ZJH 没写成：格子退回
+}
+
+// 20261111 ZJH 容差改了：写 cavityTol（连点箭头 1 s 内合成一步，照 setLive）；写不成都说一句、框退回
 void CavitySession::setTolerance(double dTol) {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
-    if (!pE) return;   // 20261111 ZJH 没选中
-    if (busy()) {      // 20261111 ZJH 一轮在跑
+    if (!pE || m_bSuspended) { emit editRejected(); return; }          // 20261111 ZJH 没选中 / 生产态：框退回
+    if (busy()) {   // 20261111 ZJH 写类作业在跑
         say(tr("试跑进行中，等它跑完再点"), true);   // 20261111 ZJH 说正在忙
-        emit changed();   // 20261111 ZJH 容差框退回原值
-        return;           // 20261111 ZJH 不写
+        emit editRejected();   // 20261111 ZJH 框退回
+        return;                // 20261111 ZJH 不写
     }
     const TemplateEntry e = *pE;   // 20261111 ZJH 框前拷一份（权限框里可能重列清单）
-    if (!m_pCtl->permitFor(e)) { emit changed(); return; }   // 20261111 ZJH 没权限：容差框退回原值
-    const QByteArray baBefore = m_pCtl->undoBegin();   // 20261111 ZJH 撤销登记第一步：改前快照（不登记时为空）
-    QString strErr;        // 20261111 ZJH 写不进的原因
-    QStringList lstFixes;  // 20261111 ZJH 钳位修正说明，这里不用
-    const bool bOk = m_pCtl->m_solution.setParam(e.strStation, e.strNode, QStringLiteral("cavityTol"), dTol, m_pCtl->m_registry, &strErr, &lstFixes);   // 20261111 ZJH 走正规写参入口
-    m_pCtl->undoCommit(tr("改「%1」的穴位容差").arg(m_pCtl->entryTitle(e)), baBefore);   // 20261111 ZJH 撤销登记第二步（方案没变不压）
+    if (!m_pCtl->permitEntry(e)) {   // 20261111 ZJH 没权限（或框关了这条已不在）
+        say(tr("没有改参数的权限：容差没有改"), true);   // 20261111 ZJH 说一句
+        emit editRejected();   // 20261111 ZJH 框退回
+        return;                // 20261111 ZJH 不写
+    }
+    const TemplateEntry* pNow = m_pCtl->current();   // 20261111 ZJH 权限框期间可能换了条目
+    if (!pNow || pNow->key() != e.key() || !nodeOf(m_pCtl->solution(), e)) {   // 20261111 ZJH 条目换了 / 节点没了
+        say(tr("节点「%1」已不在方案里，重新选一条").arg(e.strNode), true);   // 20261111 ZJH 说节点没了
+        emit editRejected();
+        return;
+    }
+    QString strErr;   // 20261111 ZJH 写不进的原因
+    // 20261111 ZJH 同条目同键 1 s 内连点合成一步（合并键同 setLive 的 tpl/<条目键>/<参数键>）
+    const bool bOk = m_pCtl->writeNodeParams(e, {{QStringLiteral("cavityTol"), dTol}}, tr("改「%1」的穴位容差").arg(m_pCtl->entryTitleOf(e)),
+                                             QStringLiteral("tpl/") + e.key() + QStringLiteral("/cavityTol"), &strErr);
     if (!bOk) {   // 20261111 ZJH 没写成
         say(tr("容差没写进去：%1").arg(strErr), true);   // 20261111 ZJH 说原因
-        emit changed();   // 20261111 ZJH 按方案现值重摆
-        return;           // 20261111 ZJH 不往下
+        emit editRejected();   // 20261111 ZJH 框退回
+        return;                // 20261111 ZJH 不往下
     }
-    m_strMessage.clear();        // 20261111 ZJH 清掉旧的结果行（同窗口）
-    m_bMessageError = false;     // 20261111 ZJH 不是错误
-    m_strVerify.clear();         // 20261111 ZJH 旧核对按旧容差算的
-    m_vecOverlays.clear();       // 20261111 ZJH 旧叠加的圈半径是旧容差
-    emit m_pCtl->paramsWritten(e.strStation, e.strNode);   // 20261111 ZJH 别的参数视图跟上
-    m_pCtl->loadSelection();     // 20261111 ZJH 重读选中条目的线上参数
-    emit m_pCtl->changed();      // 20261111 ZJH 通知页面刷新
-    emit changed();              // 20261111 ZJH 部件重读
-    scheduleVerify();            // 20261111 ZJH 改了当场重算：按新容差核对一遍
+    m_strMessage.clear();      // 20261111 ZJH 清掉旧的结果行（同窗口）
+    m_bMessageError = false;   // 20261111 ZJH 不是错误
+    emit changed();            // 20261111 ZJH 部件重读（评估已由 writeNodeParams 重排，结论行会说「核对中…」）
 }
 
 // ---------------------------------------------------------------- 控制器通知
 
-// 20261111 ZJH 控制器读完选中条目：换了条目就清旧的结果行 / 核对 / 叠加（上一个条目的话不带过来），有穴位就自动核对一遍
+// 20261111 ZJH 控制器读完选中条目：换了节点就清旧的结果行（上一个节点的话不带过来）；同节点的不同模板不清
 void CavitySession::onSelectionLoaded() {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
-    const QString strKey = pE ? pE->key() : QString();                // 20261111 ZJH 它的键
-    if (strKey == m_strKey) return;   // 20261111 ZJH 还是这一条（重读线上状态而已）：不动
+    const QString strKey = pE ? nodeKeyOf(*pE) : QString();           // 20261111 ZJH 它的节点键
+    if (strKey == m_strKey) return;   // 20261111 ZJH 还是这个节点（重读线上状态 / 同节点换了模板）：不动
     m_strKey = strKey;            // 20261111 ZJH 记下新的
-    m_strMessage.clear();         // 20261111 ZJH 上一个条目的结果行不带过来
+    m_strMessage.clear();         // 20261111 ZJH 上一个节点的结果行不带过来
     m_bMessageError = false;      // 20261111 ZJH 不是错误
-    m_strVerify.clear();          // 20261111 ZJH 上一个条目的核对不带过来
-    m_vecOverlays.clear();        // 20261111 ZJH 上一个条目的叠加不带过来
-    m_strOverlayKey.clear();      // 20261111 ZJH 叠加不属于任何条目
     emit changed();               // 20261111 ZJH 部件重读
-    scheduleVerify();             // 20261111 ZJH 有穴位：在调机图上核对一遍（图上画出穴位圈）
 }
 
-// 20261111 ZJH 换方案：在途结果按旧方案算的，代号加一让它回来被丢；核对 / 提示 / 叠加全清
+// 20261111 ZJH 换方案：在途结果按旧方案算的，代号加一让它回来被丢；提示全清
 void CavitySession::onSolutionReset() {
     ++m_nGeneration;              // 20261111 ZJH 在途的一轮回来对不上，整条丢弃
-    m_bVerifyQueued = false;      // 20261111 ZJH 排着的自动核对不跑了
-    m_strKey.clear();             // 20261111 ZJH 下一次选中当成新条目
+    m_strKey.clear();             // 20261111 ZJH 下一次选中当成新节点
     m_strMessage.clear();         // 20261111 ZJH 清结果行
     m_bMessageError = false;      // 20261111 ZJH 不是错误
-    m_strVerify.clear();          // 20261111 ZJH 清核对
-    m_vecOverlays.clear();        // 20261111 ZJH 清叠加
-    m_strOverlayKey.clear();      // 20261111 ZJH 叠加不属于任何条目
     emit changed();               // 20261111 ZJH 部件重读
 }
 
-// 20261111 ZJH 撤销 / 重做把方案换回去：在途的一轮按撤之前的参数算的，丢；旧核对作废；按换回去的穴位重新核对
+// 20261111 ZJH 撤销 / 重做把方案换回去：在途的一轮按撤之前的参数算的，丢；旧提示清掉。评估随控制器的 afterUndoRestored 重跑，结论与圈跟上
 void CavitySession::onUndoRestored() {
     ++m_nGeneration;              // 20261111 ZJH 在途的一轮回来对不上，整条丢弃
     m_strMessage.clear();         // 20261111 ZJH 「示教了 N 个」这类话对不上换回去的穴位了
     m_bMessageError = false;      // 20261111 ZJH 不是错误
-    m_strVerify.clear();          // 20261111 ZJH 旧核对作废
-    m_vecOverlays.clear();        // 20261111 ZJH 旧叠加作废
     emit changed();               // 20261111 ZJH 部件重读
-    scheduleVerify();             // 20261111 ZJH 按换回去的穴位核对一遍
 }
 
 // ---------------------------------------------------------------- 派工
@@ -189,40 +213,38 @@ void CavitySession::onUndoRestored() {
 // 20261111 ZJH 本地执行器：第一次用才建，回来的结果接到 onRunFinished
 LocalFlowRunner* CavitySession::runner() {
     if (!m_pRunner) {   // 20261111 ZJH 还没建
-        m_pRunner = std::make_unique<LocalFlowRunner>(m_pCtl->m_registry);   // 20261111 ZJH 建（起工作线程）
+        m_pRunner = std::make_unique<LocalFlowRunner>(m_pCtl->registry());   // 20261111 ZJH 建（起工作线程）
         connect(m_pRunner.get(), &LocalFlowRunner::finished, this, &CavitySession::onRunFinished);   // 20261111 ZJH 回来在界面线程
     }
     return m_pRunner.get();   // 20261111 ZJH 交回
 }
 
-// 20261111 ZJH 工位的调机图（钉住的那张）打成帧：问组合根的钩子，没接就退回老的「当前帧」钩子
-abi::FramePtr CavitySession::pinnedFrame() const {
+// 20261111 ZJH 派一轮写类作业：参考图走临时流程，其余走真流程（跑到本节点为止），帧取眼前这张图。每条失败路径都说一句
+void CavitySession::runJob(Job eJob) {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
-    if (!pE) return abi::FramePtr();   // 20261111 ZJH 没选中
-    abi::FramePtr pSrc;   // 20261111 ZJH 钩子给的帧
-    if (m_pCtl->m_hooks.fnSetupImage) pSrc = m_pCtl->m_hooks.fnSetupImage(pE->strStation).pFrame;   // 20261111 ZJH 调机图
-    else if (m_pCtl->m_hooks.fnCurrentFrame) pSrc = m_pCtl->m_hooks.fnCurrentFrame(pE->strStation);   // 20261111 ZJH 老钩子：当前帧
-    if (!pSrc) return abi::FramePtr();   // 20261111 ZJH 没有图
-    return frameOf(pSrc->hoImage);       // 20261111 ZJH 深拷贝成这一轮自己的帧
-}
-
-// 20261111 ZJH 派一轮：参考图走临时流程，其余走真流程（跑到本节点为止）。bAuto = 写完自动核对（没图 / 忙都不出声）
-void CavitySession::runJob(Job job, bool bAuto) {
-    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
-    if (job == Job::None || !pE || !capable()) return;   // 20261111 ZJH 没有事、没选中、不是匹配：不派
-    const bool bWrites = job != Job::Verify;   // 20261111 ZJH 示教 / 补 / 归位回来要写方案，核对只读
-    // 20261111 ZJH 忙态闸门：按钮此刻已置灰，这里是正式闸门（同窗口 runLocal）
-    if (m_job != Job::None || (m_pRunner && m_pRunner->busy())) {
-        if (!bAuto) say(tr("试跑进行中，等它跑完再点"), true);   // 20261111 ZJH 手点才说
+    if (eJob == Job::None || m_bSuspended || !pE || !capable()) return;   // 20261111 ZJH 没有事、生产态、没选中、不是匹配：不派（生产态不出声）
+    if (busy() || (m_pRunner && m_pRunner->busy())) {   // 20261111 ZJH 忙态闸门：按钮此刻已置灰，这里是正式闸门（同窗口 runLocal）
+        say(tr("试跑进行中，等它跑完再点"), true);   // 20261111 ZJH 说正在忙
         return;   // 20261111 ZJH 不派
     }
-    // 20261111 ZJH 模板在训练 / 回测 / 撤回：它会写同一个节点的参数，示教 / 补 / 归位等它做完（核对只读，不拦）
-    if (bWrites && m_pCtl->busy()) {
+    // 20261111 ZJH 模板在训练 / 回测 / 撤回：它会写同一个节点的参数，示教 / 补 / 归位等它做完
+    if (m_pCtl->busy()) {
         say(tr("模板在训练 / 回测 / 撤回：等它做完再示教"), true);   // 20261111 ZJH 说为什么
         return;   // 20261111 ZJH 不派
     }
-    const TemplateEntry e = *pE;   // 20261111 ZJH 拷一份（下面会重列 / 说话，条目引用可能失效）
-    const vision::StationDef* pDef = m_pCtl->m_solution.station(e.strStation);   // 20261111 ZJH 找工位
+    const TemplateEntry e = *pE;   // 20261111 ZJH 拷一份（权限框里会重列清单，引用会失效）
+    // 20261111 ZJH 派工前先过一次权限（评审重要 8：别等试跑几十秒回来写回时才问、问不过白跑）；回来写回时那一次保留
+    if (!m_pCtl->permitEntry(e)) {
+        say(tr("没有改参数的权限：穴位没有动"), true);   // 20261111 ZJH 说一句，结果行不停在「正在找…」
+        return;   // 20261111 ZJH 不派
+    }
+    // 20261111 ZJH 权限框是嵌套事件循环：期间条目可能换了、方案可能变了——框后重新取节点，不拿框前的指针
+    const TemplateEntry* pNow = m_pCtl->current();   // 20261111 ZJH 此刻选中的条目
+    if (!pNow || pNow->key() != e.key()) {   // 20261111 ZJH 条目换了
+        say(tr("选中的条目换了：这次没做"), true);   // 20261111 ZJH 说一句
+        return;   // 20261111 ZJH 不派
+    }
+    const vision::StationDef* pDef = m_pCtl->solution().station(e.strStation);   // 20261111 ZJH 找工位
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(e.strNode) : nullptr;   // 20261111 ZJH 找节点，工位不在时为空
     if (!pNode) {   // 20261111 ZJH 节点已不在
         say(tr("节点「%1」已不在方案里，重新选一条").arg(e.strNode), true);   // 20261111 ZJH 说节点没了
@@ -230,24 +252,22 @@ void CavitySession::runJob(Job job, bool bAuto) {
     }
     // 20261111 ZJH Ruling ⑤b-aj：本节点在别的源的逐个检测区里（每个件各跑一遍）时不示教——逐个跑的个不记输入基准，
     // 找到的位置换不回参考系；区里的穴位语义（件上再分穴）本期也没定义
-    if (bWrites) {
-        QString strRegion;   // 20261111 ZJH 所在区的源名（空 = 不在区里）
-        outsideViewFields(pDef->flow, m_pCtl->m_registry, e.strNode, &strRegion);   // 20261111 ZJH 与输出页同一个判据
-        if (!strRegion.isEmpty()) {   // 20261111 ZJH 在逐个检测区里
-            say(tr("本节点在「%1」的逐个检测区里（每个件各跑一遍）：穴位只在区外的匹配上示教").arg(strRegion), true);   // 20261111 ZJH 说明为什么不示教
-            return;   // 20261111 ZJH 不派
-        }
+    QString strRegion;   // 20261111 ZJH 所在区的源名（空 = 不在区里）
+    outsideViewFields(pDef->flow, m_pCtl->registry(), e.strNode, &strRegion);   // 20261111 ZJH 与输出页同一个判据
+    if (!strRegion.isEmpty()) {   // 20261111 ZJH 在逐个检测区里
+        say(tr("本节点在「%1」的逐个检测区里（每个件各跑一遍）：穴位只在区外的匹配上示教").arg(strRegion), true);   // 20261111 ZJH 说明为什么不示教
+        return;   // 20261111 ZJH 不派
     }
-    const QVector<abi::ParamSpec>& vecSpecs = m_pCtl->m_registry.paramSpecs(pNode->strType);   // 20261111 ZJH 这个算子的参数规格
+    const QVector<abi::ParamSpec>& vecSpecs = m_pCtl->registry().paramSpecs(pNode->strType);   // 20261111 ZJH 这个算子的参数规格
     LocalRunRequest req;   // 20261111 ZJH 本地运行请求
     req.strStation     = e.strStation;           // 20261111 ZJH 跑哪个工位
     req.strCalibration = pDef->strCalibration;   // 20261111 ZJH 与试跑同口径：本工位标定
-    req.comm = makeTrialPlan(TrialOrigin::Auto, m_pCtl->m_hooks.fnTrialDryRun, nullptr, nullptr, false, false, QString());   // 20261111 ZJH 通信一律只拦截
+    req.comm = makeTrialPlan(TrialOrigin::Auto, m_pCtl->hooks().fnTrialDryRun, nullptr, nullptr, false, false, QString());   // 20261111 ZJH 通信一律只拦截
     req.nBudgetMs = 0;   // 20261111 ZJH 不设截止：整盘找全部比产线一件慢得多，工位预算会把示教截断
-    if (job == Job::TeachRef) {   // 20261111 ZJH 在参考图上示教
-        HalconCpp::HImage hoRef;  // 20261111 ZJH 参考图
-        QString strErr;           // 20261111 ZJH 读参考图失败的原因
-        if (!loadNodeRefImage(m_pCtl->m_solution, e.strStation, e.strNode, &hoRef, &strErr)) {   // 20261111 ZJH 读参考图作为这一轮的帧
+    if (eJob == Job::TeachRef) {   // 20261111 ZJH 在参考图上示教
+        HalconCpp::HImage hoRef;   // 20261111 ZJH 参考图
+        QString strErr;            // 20261111 ZJH 读参考图失败的原因
+        if (!loadNodeRefImage(m_pCtl->solution(), e.strStation, e.strNode, &hoRef, &strErr)) {   // 20261111 ZJH 读参考图作为这一轮的帧
             say(tr("读不出参考图（%1）——改用当前工作图示教").arg(strErr), true);   // 20261111 ZJH 说读不出
             return;   // 20261111 ZJH 不派
         }
@@ -258,80 +278,75 @@ void CavitySession::runJob(Job job, bool bAuto) {
             say(tr("参考图打不成帧——改用当前工作图示教"), true);   // 20261111 ZJH 说打不成帧
             return;   // 20261111 ZJH 不派
         }
-    } else {   // 20261111 ZJH 在调机图上示教 / 补新穴 / 重新归位 / 核对
-        // 20261111 ZJH 真流程跑到本节点：上游定位照跑，本节点看到的输入基准就是这一刻的，回来按它反投影
-        req.flow = pDef->flow;   // 20261111 ZJH 方案里这个工位的流程（含现行参数）
-        if (bWrites) {   // 20261111 ZJH 示教 / 补 / 归位：本节点这一轮清穴位、放开查找个数
-            if (vision::FlowNode* pMine = req.flow.node(e.strNode)) {   // 20261111 ZJH 请求里本节点的拷贝
-                prepareTeachParams(&pMine->params, vecSpecs);   // 20261111 ZJH 清穴位、查找个数放开（只改请求里这份拷贝，不动方案）
-                pMine->bEnabled = true;                         // 20261111 ZJH 停用的节点也要能示教（引擎跳过停用的）
-            }
-        }
-        req.strStopAfter = e.strNode;   // 20261111 ZJH 跑到本节点为止
-        req.pFrame = pinnedFrame();     // 20261111 ZJH 帧用工位的调机图（钉住的那张，等价于原窗口的工作图）
-        if (!req.pFrame) {   // 20261111 ZJH 没有调机图
-            if (!bAuto) say(tr("没有调机图：先「从文件打开…」选一张图，或让工位出一帧（相机来源先试跑一帧）"), true);   // 20261111 ZJH 手点才说
+    } else {   // 20261111 ZJH 在眼前的调机图上示教 / 补新穴 / 重新归位
+        // 20261111 ZJH 帧 = 模板页眼前这张图（评审重要 2：别再另问钩子——那可能是另一张）；眼前不是调机图（训练图 / NG 图 / 本地文件）时拒绝
+        if (m_pCtl->imageSource() != TplImageSource::Current) {
+            say(tr("示教 / 补新穴 / 归位在眼前的调机图上做：先把「图像来源」切到「当前帧」"), true);   // 20261111 ZJH 说怎么办
             return;   // 20261111 ZJH 不派
         }
-        req.bPinFrame = true;   // 20261111 ZJH 文件 / 文件夹来源的图像源也吃这张（所见即所跑，不从盘上读别的图）
+        req.pFrame = frameOf(m_pCtl->image());   // 20261111 ZJH 眼前这张图（深拷贝）
+        if (!req.pFrame) {   // 20261111 ZJH 没有图
+            say(tr("眼前没有图：先选一张图，或让工位出一帧（相机来源先试跑一帧）"), true);   // 20261111 ZJH 说怎么办
+            return;   // 20261111 ZJH 不派
+        }
+        // 20261111 ZJH 真流程跑到本节点：上游定位照跑，本节点看到的输入基准就是这一刻的，回来按它反投影
+        req.flow = pDef->flow;   // 20261111 ZJH 方案里这个工位的流程（含现行参数）
+        if (vision::FlowNode* pMine = req.flow.node(e.strNode)) {   // 20261111 ZJH 请求里本节点的拷贝
+            prepareTeachParams(&pMine->params, vecSpecs);   // 20261111 ZJH 清穴位、查找个数放开（只改请求里这份拷贝，不动方案）
+            pMine->bEnabled = true;                         // 20261111 ZJH 停用的节点也要能示教（引擎跳过停用的）
+        }
+        req.strStopAfter = e.strNode;   // 20261111 ZJH 跑到本节点为止
+        req.bPinFrame = true;           // 20261111 ZJH 文件 / 文件夹来源的图像源也吃这张（所见即所跑，不从盘上读别的图）
+        // 20261111 ZJH 多图像源：第二个起的文件 / 文件夹来源各吃自己那一路钉的图（同编辑器试跑），不冒用第一路的调机图
+        if (m_pCtl->hooks().fnPinFrames) req.mapPinFrames = m_pCtl->hooks().fnPinFrames(e.strStation, req.flow);
     }
     if (req.flow.nodes.isEmpty()) {   // 20261111 ZJH 临时流程造不出来（节点不在流程里）
         say(tr("节点「%1」不在这个工位的流程里").arg(e.strNode), true);   // 20261111 ZJH 说原因
         return;   // 20261111 ZJH 不派
     }
-    m_job = job;                          // 20261111 ZJH 回来按它处理
-    m_strJobKey = e.key();                // 20261111 ZJH 派工时选中的条目（回来对不上就丢）
-    m_nJobGeneration = m_nGeneration;     // 20261111 ZJH 派工时的方案代号
-    QString strRunning;                   // 20261111 ZJH 跑着时的说明
-    switch (job) {   // 20261111 ZJH 按事选说明
+    m_eJob = eJob;                                     // 20261111 ZJH 回来按它处理
+    m_strJobKey = nodeKeyOf(e);                        // 20261111 ZJH 派工时的节点（回来对不上就丢）
+    m_nJobGeneration = m_nGeneration;                  // 20261111 ZJH 派工时的方案代号
+    // 20261111 ZJH 派工时的模型指纹：回来比一下，示教期间模型被改（训练 / 拖框 / 属性面板）位置就是按旧模型找的，不写
+    m_strJobFp = vision::cavityModelFingerprint(pNode->strType, pNode->params, &m_pCtl->registry());
+    QString strRunning;   // 20261111 ZJH 跑着时的说明
+    switch (eJob) {   // 20261111 ZJH 按事选说明
     case Job::TeachRef:  strRunning = tr("在参考图上找全部件…"); break;       // 20261111 ZJH 在参考图上示教
     case Job::TeachWork: strRunning = tr("在当前工作图上找全部件…"); break;   // 20261111 ZJH 在调机图上示教
     case Job::Merge:     strRunning = tr("在当前工作图上找新件…"); break;     // 20261111 ZJH 补新穴
     case Job::Relocate:  strRunning = tr("用新模型在当前工作图上找件…"); break;   // 20261111 ZJH 重新归位
-    case Job::Verify:    break;           // 20261111 ZJH 核对不覆盖结果行（示教的话要留着）
     case Job::None:      break;           // 20261111 ZJH 不会走到
     }
-    if (!strRunning.isEmpty()) say(strRunning, false);   // 20261111 ZJH 部件上与提示行都说正在做什么（say 里会发 changed，部件置灰）
-    else emit changed();                                  // 20261111 ZJH 核对：只让部件置灰
-    runner()->start(req);   // 20261111 ZJH 交执行器在后台跑，结果回到 onRunFinished
+    say(strRunning, false);   // 20261111 ZJH 部件上与提示行都说正在做什么（say 里会发 changed，部件置灰）
+    runner()->start(req);     // 20261111 ZJH 交执行器在后台跑，结果回到 onRunFinished
 }
 
-// 20261111 ZJH 执行器回来：丢弃陈旧结果；核对出结论与叠加，其余按事写回
+// 20261111 ZJH 执行器回来：丢弃陈旧结果；模型被改过的不写；其余按事写回
 void CavitySession::onRunFinished(const LocalRunResult& result) {
-    const Job job = std::exchange(m_job, Job::None);   // 20261111 ZJH 取走在途的事（无论结果用不用都先清零，不留给下一轮）
-    const TemplateEntry* pE = m_pCtl->current();       // 20261111 ZJH 此刻选中的条目
-    // 20261111 ZJH 陈旧结果整条丢弃：派工到回来之间换了方案 / 撤销了 / 选了别的条目，这次结果描述的是另一个目标，用了就是假信息
-    const bool bStale = m_nJobGeneration != m_nGeneration || !pE || pE->key() != m_strJobKey;
-    if (!bStale) {   // 20261111 ZJH 结果还对得上
-        if (job == Job::Verify) finishVerify(result);   // 20261111 ZJH 核对：结论与叠加
-        else finishTeachLike(job, result);              // 20261111 ZJH 示教 / 补 / 归位：取位置、写回
+    const Job eJob = std::exchange(m_eJob, Job::None);   // 20261111 ZJH 取走在途的事（无论结果用不用都先清零，不留给下一轮）
+    const TemplateEntry* pE = m_pCtl->current();         // 20261111 ZJH 此刻选中的条目
+    // 20261111 ZJH 陈旧结果整条丢弃：派工到回来之间换了方案 / 撤销了 / 进了生产态 / 选了别的节点，这次结果描述的是另一个目标，用了就是假信息
+    const bool bStale = m_bSuspended || m_nJobGeneration != m_nGeneration || !pE || nodeKeyOf(*pE) != m_strJobKey;
+    if (bStale) {   // 20261111 ZJH 作废
+        // 20261111 ZJH 还停在同一个节点上（只是撤销 / 换方案 / 生产态）时结果行不能留着「正在找…」
+        if (pE && nodeKeyOf(*pE) == m_strJobKey && !m_bSuspended) { m_strMessage.clear(); m_bMessageError = false; }
+    } else {
+        const vision::FlowNode* pNode = nodeOf(m_pCtl->solution(), *pE);   // 20261111 ZJH 节点此刻的样子
+        const QString strFpNow = pNode ? vision::cavityModelFingerprint(pNode->strType, pNode->params, &m_pCtl->registry()) : QString();
+        if (!pNode) {   // 20261111 ZJH 节点没了
+            say(tr("节点「%1」已不在方案里，重新选一条").arg(pE->strNode), true);   // 20261111 ZJH 说节点没了
+        } else if (strFpNow != m_strJobFp) {   // 20261111 ZJH 示教期间模型改过
+            say(tr("示教期间模型改过，位置是按旧模型找的——重新示教"), true);   // 20261111 ZJH 说原因，不写
+        } else {
+            finishTeachLike(eJob, result);   // 20261111 ZJH 示教 / 补 / 归位：取位置、写回
+        }
     }
     emit changed();       // 20261111 ZJH 忙态解除、部件重读
     emit jobFinished();   // 20261111 ZJH 用例等它
 }
 
-// 20261111 ZJH 核对回来：本节点这一轮是穴位模式就更新结论，叠加取本节点的那几项
-void CavitySession::finishVerify(const LocalRunResult& result) {
-    const TemplateEntry* pE = m_pCtl->current();   // 20261111 ZJH 选中的条目（onRunFinished 已核过没换）
-    if (!pE) return;   // 20261111 ZJH 没有（不会走到）
-    if (!result.bOk) {   // 20261111 ZJH 没跑成（相机来源没图、上游报错……）
-        m_strVerify.clear();     // 20261111 ZJH 旧结论作废
-        m_vecOverlays.clear();   // 20261111 ZJH 旧叠加作废
-        say(tr("没跑成：%1").arg(result.strError), true);   // 20261111 ZJH 说原因
-        return;                  // 20261111 ZJH 不往下
-    }
-    m_strVerify = cavityVerifyOf(result.scalars, pE->strNode);   // 20261111 ZJH 本节点这一轮是穴位模式就给核对的话，不是给空
-    m_vecOverlays.clear();           // 20261111 ZJH 重收叠加
-    m_strOverlayKey = pE->key();     // 20261111 ZJH 叠加属于这一条
-    if (result.view.pDisplay) {      // 20261111 ZJH 有显示包才有叠加
-        for (const abi::OverlayItem& item : result.view.pDisplay->overlays) {   // 20261111 ZJH 逐个图元
-            if (item.strNode == pE->strNode) m_vecOverlays.push_back(item);     // 20261111 ZJH 只留本节点的（穴位圈、号码、空穴 / 穴位外标记）
-        }
-    }
-}
-
 // 20261111 ZJH 示教 / 补新穴 / 归位回来：取找到的位置、换回参考系、按事写回
-void CavitySession::finishTeachLike(Job job, const LocalRunResult& result) {
+void CavitySession::finishTeachLike(Job eJob, const LocalRunResult& result) {
     if (!result.bOk) {   // 20261111 ZJH 没跑成
         say(tr("没跑成：%1").arg(result.strError), true);   // 20261111 ZJH 说原因
         return;          // 20261111 ZJH 不写回
@@ -351,8 +366,7 @@ void CavitySession::finishTeachLike(Job job, const LocalRunResult& result) {
     // 20261111 ZJH 找到的位置换回参考系：临时流程没有上游，记下的基准就是单位阵；真流程按本节点这一刻看到的输入基准
     const QVector<CavityPt> vecFound = toReference(foundPositions(result.scalars.value(strRowsKey), result.scalars.value(strNode + QStringLiteral(".cols"))),
                                                    result.report.inputBases.value(strNode));
-    const vision::StationDef* pDef = m_pCtl->m_solution.station(pE->strStation);   // 20261111 ZJH 找工位
-    const vision::FlowNode* pNode = pDef ? pDef->flow.node(pE->strNode) : nullptr;   // 20261111 ZJH 找节点，工位不在时为空
+    const vision::FlowNode* pNode = nodeOf(m_pCtl->solution(), *pE);   // 20261111 ZJH 找节点，工位不在时为空
     if (!pNode) {   // 20261111 ZJH 节点已不在
         say(tr("节点「%1」已不在方案里，重新选一条").arg(strNode), true);   // 20261111 ZJH 说节点没了
         return;     // 20261111 ZJH 不写回
@@ -361,16 +375,16 @@ void CavitySession::finishTeachLike(Job job, const LocalRunResult& result) {
     const QVector<CavityPt> vecOld = parseCavityJson(pNode->params.value(QStringLiteral("cavities")).toString());
     const double dTol = pNode->params.value(QStringLiteral("cavityTol")).toDouble();   // 20261111 ZJH 穴位容差
     const int nFound = static_cast<int>(vecFound.size());   // 20261111 ZJH 这一轮找到几个件
-    switch (job) {   // 20261111 ZJH 按派出去的事处理
+    switch (eJob) {   // 20261111 ZJH 按派出去的事处理
     case Job::TeachRef:                     // 20261111 ZJH 在参考图上示教
     case Job::TeachWork: {                  // 20261111 ZJH 在调机图上示教，两者共用一段
-        const bool bRef = job == Job::TeachRef;   // 20261111 ZJH 是否在参考图上
+        const bool bRef = eJob == Job::TeachRef;   // 20261111 ZJH 是否在参考图上
         if (!cavityTeachUsable(nFound, bRef)) {   // 20261111 ZJH 0 个 / 参考图上不到 2 个（Ruling ⑤b-o）：不写，说怎么办
             say(cavityTeachText(nFound, bRef), true);   // 20261111 ZJH 说找到的个数不够及怎么办
             return;   // 20261111 ZJH 不写回
         }
         // 20261111 ZJH 按页上选的编号方式排号；行带宽 = 半间距（同一行的件行差远小于它、相邻两行的行差大于它）
-        const QVector<CavityPt> vec = numberCavities(vecFound, m_order, m_corner, halfMinSpacing(vecFound));
+        const QVector<CavityPt> vec = numberCavities(vecFound, m_eOrder, m_eCorner, halfMinSpacing(vecFound));
         QString strWhat = cavityTeachText(nFound, bRef);   // 20261111 ZJH 说明示教结果
         if (!vecOld.isEmpty()) strWhat += tr("（替换了原来的 %1 个）").arg(vecOld.size());   // 20261111 ZJH 替换了旧穴位就加一句
         writeCavities(vec, strWhat);   // 20261111 ZJH 写回穴位
@@ -410,59 +424,43 @@ void CavitySession::finishTeachLike(Job job, const LocalRunResult& result) {
         QString strWhat = tr("按新模型重新归位：%1 个穴里 %2 个找到了对应的件").arg(vecOld.size()).arg(nMoved);
         // 20261111 ZJH 有没对上的穴就提醒核对
         if (nMoved < vecOld.size()) strWhat += tr("，其余 %1 个附近没找到、位置没动——核对一下").arg(vecOld.size() - nMoved);
-        writeCavities(vec, strWhat);   // 20261111 ZJH 指纹一并换成新模型的（提醒消失）；没动的那几个靠自动核对暴露（空穴 + 穴位外）
+        writeCavities(vec, strWhat);   // 20261111 ZJH 指纹一并换成新模型的（提醒消失）；没动的那几个靠核对暴露（空穴 + 穴位外）
         return;   // 20261111 ZJH 处理完毕
     }
-    case Job::Verify:   // 20261111 ZJH 核对不走这里
-    case Job::None:     // 20261111 ZJH 没有事
-        return;         // 20261111 ZJH 不会走到
+    case Job::None:   // 20261111 ZJH 没有事
+        return;       // 20261111 ZJH 不会走到
     }
 }
 
 // ---------------------------------------------------------------- 写回
 
-// 20261111 ZJH 写穴位、指纹与查找个数（cavityWritePlan 一次写几个键，记成一步撤销），刷新页面并自动核对
+// 20261111 ZJH 写穴位、指纹与查找个数（cavityWritePlan 一次写几个键，记成一步撤销）。控制器写完会重评眼前这张图：圈与核对结论跟上。每条失败路径都说一句
 bool CavitySession::writeCavities(const QVector<CavityPt>& vec, const QString& strWhat) {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
-    if (!pE) return false;   // 20261111 ZJH 没选中：不写
+    if (!pE || m_bSuspended) { say(tr("没有选中的条目：穴位没有动"), true); return false; }   // 20261111 ZJH 没选中 / 生产态：不写
     const TemplateEntry e = *pE;   // 20261111 ZJH 拷一份（权限框里可能重列清单，引用会失效）
-    const vision::StationDef* pDef = m_pCtl->m_solution.station(e.strStation);   // 20261111 ZJH 找工位
-    const vision::FlowNode* pNode = pDef ? pDef->flow.node(e.strNode) : nullptr;   // 20261111 ZJH 找节点，工位不在时为空
-    if (!pNode) {   // 20261111 ZJH 节点已不在
+    if (!m_pCtl->permitEntry(e)) {   // 20261111 ZJH 没权限（或框关了这条已不在）：不写
+        say(tr("没有改参数的权限：穴位没有动"), true);   // 20261111 ZJH 说一句（评审重要 8：结果行不留旧话）
+        return false;
+    }
+    // 20261111 ZJH 权限框是嵌套事件循环：期间条目可能换了、方案可能被换（节点被删）——框后重新取，不拿框前的指针（评审重要 4）
+    const TemplateEntry* pNow = m_pCtl->current();   // 20261111 ZJH 此刻选中的条目
+    const vision::FlowNode* pNode = nodeOf(m_pCtl->solution(), e);   // 20261111 ZJH 重新找节点，工位不在时为空
+    if (!pNow || pNow->key() != e.key() || !pNode) {   // 20261111 ZJH 条目换了 / 节点已不在
         say(tr("节点「%1」已不在方案里，重新选一条").arg(e.strNode), true);   // 20261111 ZJH 说节点没了
-        return false;   // 20261111 ZJH 不写
+        return false;
     }
-    if (!m_pCtl->permitFor(e)) return false;   // 20261111 ZJH 没权限（或框关了这条已不在）：不写（权限那边已说话）
-    const QString strType = pNode->strType;    // 20261111 ZJH 拷一份：下面 setParam 改的是同一个节点
     // 20261111 ZJH 指纹在写之前算：写的三个键都不进指纹（模型定义的参数才进），算前算后一样
-    const QString strFp = vision::cavityModelFingerprint(strType, pNode->params, &m_pCtl->m_registry);
-    const auto vecPlan = cavityWritePlan(vec, strFp, m_pCtl->m_registry.paramSpecs(strType));   // 20261111 ZJH 要写的键值（按这个顺序）
-    const QByteArray baBefore = m_pCtl->undoBegin();   // 20261111 ZJH 撤销登记第一步：改前快照（不登记时为空）
-    bool bOk = true;   // 20261111 ZJH 键都写进去了
-    QString strFailKey, strErr;   // 20261111 ZJH 没写进去的键与原因
-    for (const QPair<QString, QVariant>& kv : vecPlan) {   // 20261111 ZJH 逐键写
-        QStringList lstFixes;   // 20261111 ZJH 钳位修正说明，这里不用
-        if (!m_pCtl->m_solution.setParam(e.strStation, e.strNode, kv.first, kv.second, m_pCtl->m_registry, &strErr, &lstFixes)) {   // 20261111 ZJH 走正规写参入口
-            bOk = false;           // 20261111 ZJH 这个键没写进去
-            strFailKey = kv.first; // 20261111 ZJH 记下是哪个键
-            break;                 // 20261111 ZJH 剩下的键不再写
-        }
-    }
-    // 20261111 ZJH 撤销登记第二步：写进去几个就登记几个（一整步；方案没变不压）。写了一半失败也登记，撤销能把已写的键退回去
-    m_pCtl->undoCommit(tr("「%1」的穴位：%2").arg(m_pCtl->entryTitle(e), strWhat), baBefore);
-    m_strVerify.clear();       // 20261111 ZJH 旧核对不对应新穴位
-    m_vecOverlays.clear();     // 20261111 ZJH 旧叠加（圈、号码）不对应新穴位
-    emit m_pCtl->paramsWritten(e.strStation, e.strNode);   // 20261111 ZJH 别的参数视图跟上（设定页的查找个数）
-    m_pCtl->loadSelection();   // 20261111 ZJH 重读选中条目的线上参数
-    if (!bOk) {   // 20261111 ZJH 没写完
+    const QString strFp = vision::cavityModelFingerprint(pNode->strType, pNode->params, &m_pCtl->registry());
+    const auto vecPlan = cavityWritePlan(vec, strFp, m_pCtl->registry().paramSpecs(pNode->strType));   // 20261111 ZJH 要写的键值（按这个顺序）
+    QString strErr, strFailKey;   // 20261111 ZJH 没写进去的原因与键
+    // 20261111 ZJH 控制器写：一整步撤销、发信号、重评眼前这张图
+    if (!m_pCtl->writeNodeParams(e, vecPlan, tr("「%1」的穴位：%2").arg(m_pCtl->entryTitleOf(e), strWhat), QString(), &strErr, &strFailKey)) {
         say(tr("没写进去（%1）：%2").arg(strFailKey, strErr), true);   // 20261111 ZJH 页上说哪个键没写进去（已写进去的几个键照实显示）
-        emit m_pCtl->changed();   // 20261111 ZJH 通知页面刷新
-        return false;             // 20261111 ZJH 写失败
+        return false;   // 20261111 ZJH 写失败
     }
-    say(strWhat, false);       // 20261111 ZJH 页上与提示行说做了什么
-    emit m_pCtl->changed();    // 20261111 ZJH 通知页面刷新
-    scheduleVerify();          // 20261111 ZJH 自动核对（等价于原窗口写回后的自动运行到此）；设置页关了自动运行时点页上的「核对」
-    return true;               // 20261111 ZJH 写成了
+    say(strWhat, false);   // 20261111 ZJH 页上与提示行说做了什么
+    return true;           // 20261111 ZJH 写成了
 }
 
 // 20261111 ZJH 说一句：部件上的结果行（出错用不合格色）+ 控制器的提示行（转给宿主底栏，同原窗口的 hint）
@@ -471,24 +469,6 @@ void CavitySession::say(const QString& strText, bool bError) {
     m_bMessageError = bError;    // 20261111 ZJH 是不是错误
     emit m_pCtl->message(strText, bError ? 3 : 0);   // 20261111 ZJH 提示行（错误级 / 普通级）
     emit changed();              // 20261111 ZJH 部件重读
-}
-
-// 20261111 ZJH 下一拍自动核对：有穴位才核对；排着期间 busy() 为真（部件灰着），到点没派成也把排着的标记收掉
-void CavitySession::scheduleVerify() {
-    if (m_bVerifyQueued || !capable()) return;   // 20261111 ZJH 已排上 / 不是匹配：不排
-    const TemplateEntry* pE = m_pCtl->current();   // 20261111 ZJH 选中的条目
-    const vision::StationDef* pDef = pE ? m_pCtl->m_solution.station(pE->strStation) : nullptr;   // 20261111 ZJH 工位
-    const vision::FlowNode* pNode = pDef ? pDef->flow.node(pE->strNode) : nullptr;   // 20261111 ZJH 节点
-    // 20261111 ZJH 没穴位（变长模式）没有可核对的：不排
-    if (!pNode || parseCavityJson(pNode->params.value(QStringLiteral("cavities")).toString()).isEmpty()) return;
-    m_bVerifyQueued = true;   // 20261111 ZJH 记下排着
-    const int nGen = m_nGeneration;   // 20261111 ZJH 排的时候的方案代号
-    QTimer::singleShot(0, this, [this, nGen] {   // 20261111 ZJH 回到事件循环再做（不在部件自己的信号里重摆它）
-        m_bVerifyQueued = false;   // 20261111 ZJH 先清标记
-        if (nGen == m_nGeneration) runJob(Job::Verify, true);   // 20261111 ZJH 方案没换才核对
-        if (m_job == Job::None) emit changed();   // 20261111 ZJH 没派成（没图 / 忙 / 换了条目）：部件解除灰态
-    });
-    emit changed();   // 20261111 ZJH 排着期间部件灰着
 }
 
 }   // namespace quartz::ui

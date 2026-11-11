@@ -1120,6 +1120,8 @@ int main(int argc, char* argv[]) {
     };
     // 20261111 ZJH S2：模板页穴位示教 / 核对那一轮试跑的通信安排——与下面「窗口 / 图集 / 挑图试跑」同一个校验件（写 / 发一律拦下）
     tplHooks.fnTrialDryRun = [&solution] { return quartz::app::makeCommDryRun(solution.comm); };
+    // 20261111 ZJH S2 修：多图像源工位上，模板页穴位示教 / 补新穴 / 归位时第二路起的图像源各吃自己那一路钉的图（编辑器那份读盘缓存，不重读）
+    tplHooks.fnPinFrames = [&editor](const QString&, const quartz::vision::Flow& flow) { return editor.secondaryPinFramesOf(flow); };
     tplHooks.fnSetupImage = [&editor](const QString& strStation) {
         // 20261101 ZJH 编辑器是栈对象（先于本钩子的使用者构造、晚于它析构），按引用捕获
         return editor.setupImageFor(strStation);

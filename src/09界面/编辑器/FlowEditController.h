@@ -203,6 +203,8 @@ public:
     // 工位的调机图（模板页「当前帧」走这里）：按上面 ①②③ 定；图按图像源的「转灰度」交（模板在图像源输出的那张图上建）；
     // 来源 Pinned、strLabel = 芯片上那句；没有图时 pFrame 空、strLabel 说为什么
     SetupImage setupImageFor(const QString& strStation);
+    // 20261111 ZJH S2 修（评审重要 2）：第二个起的文件 / 文件夹来源图像源各钉住的帧（节点名 → 帧），给模板页穴位示教填 LocalRunRequest::mapPinFrames（同编辑器试跑那一路）
+    QHash<QString, abi::FramePtr> secondaryPinFramesOf(const vision::Flow& flow) { return secondaryPinFrames(flow); }
     // 把调机图换成盘上这张（模板页翻图 / 从文件打开走这里）：只换编辑器正打开的那个工位（别的工位交回假、*pWhy 说原因）
     // 20261104 ZJH P5-4：编辑器开着对位工位时，它名下的位置工位也能换（见 pinSetupFrameFor）
     bool pinSetupImageFile(const QString& strStation, const QString& strFile, QString* pWhy);

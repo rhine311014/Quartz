@@ -47,6 +47,11 @@ public:
     void setMessage(const QString& strText, bool bError);
     // 20261111 ZJH S2：穴位表至少露出几行（模板页的右栏是竖滚动的：表不被挤成一两行，6~8 个穴一眼看全；缺省不设下限，窗口里表格吃剩余高度）
     void setMinTableRows(int nRows);
+    // 20261111 ZJH S2 修（评审未证实 1）：用例读——表格在「单元格自己的信号」里被要求重摆、而推迟到下一拍做的次数（正常路径应为 0）
+    int deferredRebuilds() const { return m_nDeferredRebuilds; }
+    // 20261111 ZJH S2 修（评审重要 3）：把表格与容差框强制退回此刻 setView 给的值——宿主没写进去（没权限、在忙、写失败）时调。
+    // onCellChanged 不改 m_view，宿主又没重喂新列表时 setView 看到「列表没变」不重摆，用户改坏的格子就留在表里；窗口那边不调用即保持原行为
+    void revertTable();
     // 20260928 ZJH 当前选的编号方式（示教回来按它编号）
     CavityOrder  order() const;
     CavityCorner corner() const;  // 20261031 ZJH 当前选的起点角（从哪个角数起）
@@ -78,6 +83,8 @@ private:
     CavityView      m_view;                      // 20261031 ZJH 当前页面内容
     bool            m_bBusy = false;             // 20261031 ZJH 执行器忙或图上编辑进行中
     bool            m_bFilling = false;          // 程序正在填表：cellChanged 不当用户改
+    int             m_nDeferredRebuilds = 0;     // 20261111 ZJH S2 修：在单元格信号里被要求重摆而推迟的次数（用例读）
+    bool            m_bInCellSignal = false;     // 20261111 ZJH S2 修：正在处理某格的 cellChanged（此时不能当场重摆表格——那是在单元格自己的信号里删它）
     QPushButton*    m_pTeachRef = nullptr;       // 在参考图上示教
     QPushButton*    m_pTeachWork = nullptr;      // 在当前工作图上示教
     QWidget*        m_pStaleRow = nullptr;       // 模型改过的提醒 + 「按新模型重新归位」（不过期时整行藏）

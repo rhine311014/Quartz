@@ -463,6 +463,7 @@ void TemplatePageController::loadImage() {
     m_strImageLabel.clear();          // 20261031 ZJH 清图的说法
     m_bCurrentPinned = false;         // 20261103 ZJH U4：先当不是调机图，取到了再记
     m_lastEval = EvalOutcome();       // 20261031 ZJH 清评估结果
+    m_strLastEvalCavSig.clear();      // 20261111 ZJH S2 修：旧结果的穴位签名跟着清
     m_bTestReport = false;            // 20261106 ZJH 现场简化 P4：换图 / 换条目了，「测试」那次的结果不再报（不然报在别的图 / 条目上）
     m_bTestView = false;              // 20261110 ZJH 测试显示也收（回到调框）
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
@@ -616,6 +617,10 @@ void TemplatePageController::startEvalCurrent() {
     const double dT = passThreshold(m_solution, m_registry, *pE);  // 20261031 ZJH 这条的通过门限
     // 20261031 ZJH 用线上建模键与压低的门限覆盖节点参数，好拿到低分
     t.overrides = evalOverrides(m_solution, m_registry, *pE, m_onlineModel, std::max(0.2, dT / 2.0));
+    // 20261111 ZJH S2 修（评审重要 1）：节点示教了穴位（固定穴位模式）时评估要跑产线那份参数——查找门限不压低（压低会把产线认不出的弱件算成「有料」，核对就骗人）。
+    // 签名随这次评估记下，回来时核对结论按它判新不新鲜
+    m_strEvalCavSig = cavitySigOf(*pE);
+    if (!m_strEvalCavSig.isEmpty()) t.overrides.remove(QStringLiteral("minScore"));
     const TrainKeys keys = trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType));  // 20261031 ZJH 条目的键集
     t.strScoreKey = keys.strScore.isEmpty() ? QStringLiteral("score") : keys.strScore;            // 20261031 ZJH 结果里的分数字段，缺省 score
     t.strScoresKey = keys.strScores;  // 20261031 ZJH 结果表里多实例时的分数字段
@@ -836,6 +841,7 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
             if (bWas != bNow || (bNow && std::hypot(dR1 - dR0, dC1 - dC0) > 0.25)) ++m_nLocBaseSerial;
         }
         m_lastEval = o;   // 20261011 ZJH 最新那次：画到图上（更早的请求回来就丢）
+        m_strLastEvalCavSig = m_strEvalCavSig;   // 20261111 ZJH S2 修：这份结果按哪一版穴位评的（核对结论判新鲜用）
         // 20261110 ZJH Mark 工具链走查：几何定位条目记下这一跑看到的输入基准（没跑成的那次不带基准：留着上一份，拖到一半不退回原样写）
         if (o.bRan && current() && current()->eKind == TrainKind::Locator) {
             // 20261110 ZJH 逐个比（NaN 当相等：上游一直没定到时不反复换代）
@@ -1565,6 +1571,52 @@ bool TemplatePageController::boxMissing() const {
 
 // 20261011 ZJH 用户可见的忙 = 有在途（或排着的）训练 / 撤回；作业只是在评估当前图不算——训练 / 撤回排在它后面
 bool TemplatePageController::busy() const { return m_pending.bActive || m_revert.bActive; }
+
+// 20261111 ZJH S2 修：评估作业在跑（含回测占着作业）或有评估欠着——穴位区的核对结论据此说「核对中…」
+bool TemplatePageController::evalInFlight() const { return (m_pJob && m_pJob->busy()) || m_bEvalPending; }
+
+// 20261111 ZJH S2 修：节点此刻的穴位签名（见头文件）。没有穴位（变长模式）或节点不在 = 空
+QString TemplatePageController::cavitySigOf(const TemplateEntry& e) const {
+    const vision::StationDef* pSt = m_solution.station(e.strStation);                  // 20261111 ZJH 条目所在工位
+    const vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;         // 20261111 ZJH 节点
+    if (!pNode) return QString();                                                      // 20261111 ZJH 节点不在
+    const QString strCav = pNode->params.value(QStringLiteral("cavities")).toString().trimmed();   // 20261111 ZJH 穴位 JSON
+    if (strCav.isEmpty()) return QString();                                            // 20261111 ZJH 没示教：没有穴位模式
+    // 20261111 ZJH 穴位、容差、查找个数三样都影响结果：拼成一串
+    return strCav + QLatin1Char('|') + pNode->params.value(QStringLiteral("cavityTol")).toString() + QLatin1Char('|') + pNode->params.value(QStringLiteral("numMatches")).toString();
+}
+
+// 20261111 ZJH S2 修：一次写一个节点的几个键并登记撤销（见头文件）
+bool TemplatePageController::writeNodeParams(const TemplateEntry& e, const QVector<QPair<QString, QVariant>>& vecPlan, const QString& strUndoText, const QString& strMergeKey,
+                                             QString* pErr, QString* pFailKey) {
+    const bool bMerge = !strMergeKey.isEmpty();   // 20261111 ZJH 同键合并（容差）还是一整步
+    QByteArray baBefore;   // 20261111 ZJH 一整步：改前快照（不登记时为空）
+    bool bRecord = false;  // 20261111 ZJH 合并步：此刻要不要登记（先核栈外写入；认得的方案 = 此刻，登记用「事后登记」好按键合并，同 setLive）
+    if (bMerge) bRecord = !undoBegin().isEmpty();
+    else baBefore = undoBegin();
+    bool bOk = true;       // 20261111 ZJH 键都写进去了
+    for (const QPair<QString, QVariant>& kv : vecPlan) {   // 20261111 ZJH 逐键写（按计划顺序）
+        QStringList lstFixes;   // 20261111 ZJH 钳位修正说明，这里不用
+        QString strErr;         // 20261111 ZJH 这个键写不进的原因
+        if (!m_solution.setParam(e.strStation, e.strNode, kv.first, kv.second, m_registry, &strErr, &lstFixes)) {   // 20261111 ZJH 走正规写参入口
+            bOk = false;                       // 20261111 ZJH 这个键没写进去
+            if (pErr) *pErr = strErr;          // 20261111 ZJH 说原因
+            if (pFailKey) *pFailKey = kv.first;   // 20261111 ZJH 说是哪个键
+            break;                             // 20261111 ZJH 剩下的键不再写
+        }
+    }
+    // 20261111 ZJH 登记撤销：写进去几个就登记几个（方案没变不压）。写了一半失败也登记，撤销能把已写的键退回去
+    if (bMerge) {
+        if (bRecord) m_pUndoSession->recordApplied(strUndoText, strMergeKey, false);   // 20261111 ZJH 同键 1 s 内合成一步
+    } else {
+        undoCommit(strUndoText, baBefore);   // 20261111 ZJH 一整步
+    }
+    emit paramsWritten(e.strStation, e.strNode);   // 20261111 ZJH 别的参数视图跟上（设定页的查找个数）
+    loadSelection();      // 20261111 ZJH 重读选中条目的线上参数
+    startEvalCurrent();   // 20261111 ZJH 改了当场重评：大图上的穴位圈与核对结论都由这一次评估出（评估排队 / 去抖用作业自己那套）
+    emit changed();       // 20261111 ZJH 通知页面刷新
+    return bOk;           // 20261111 ZJH 键是否都写进去了
+}
 
 // 20261031 ZJH 训练：核条件、拍快照、置训练中，写候选交给 IO 线程，回来再开回测，拒绝时提示原因
 bool TemplatePageController::train() {

@@ -43,6 +43,7 @@
 namespace quartz::vision {
 class Solution;  // 20261031 ZJH 前置声明：方案（控制器读写它的节点参数）
 class ToolRegistry;  // 20261031 ZJH 前置声明：工具注册表（查参数规格）
+class Flow;          // 20261111 ZJH S2 修：钩子 fnPinFrames 的参数（工位的流程）
 }
 
 namespace quartz::ui {
@@ -92,6 +93,9 @@ struct TemplatePageHooks {
     // 20261111 ZJH S2（节点设置窗口退役：穴位搬进模板页）：穴位示教 / 核对那一轮本地试跑的通信安排——写 / 发按产线口径校验后一律拦下（同窗口 m_fnTrialDryRun）。
     // 没给（老用例 / 无头）：不注入通信（流程里没有通信节点时与原来一样）
     TrialDryRunFn fnTrialDryRun;
+    // 20261111 ZJH S2 修（评审重要 2）：这个工位的流程里「第二个起的文件 / 文件夹来源图像源」各自钉住的帧（节点名 → 帧；同编辑器试跑的 secondaryPinFrames）。
+    // 穴位示教 / 补新穴 / 归位按它填 LocalRunRequest::mapPinFrames：多图像源工位上，第二路上的匹配吃它自己那一路的图，不冒用第一路的调机图。没给 = 空表
+    std::function<QHash<QString, abi::FramePtr>(const QString& strStation, const vision::Flow& flow)> fnPinFrames;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -111,6 +115,22 @@ public:
     ~TemplatePageController() override;              // 20261031 ZJH 析构：作废在写的候选、停 IO 线程与回测作业，删掉没生效的候选文件
     // 20261111 ZJH S2：穴位会话（模板页的「穴位」区：示教 / 补新穴 / 归位 / 核对 / 增删改 / 重新编号 / 容差；写参数走本控制器的撤销登记）
     CavitySession* cavity() const { return m_pCavity.get(); }
+    // ---- 20261111 ZJH S2 修（评审建议 6）：穴位会话借用的窄口（原来是 friend，会话替控制器发信号，耦合太宽）----
+    const vision::Solution& solution() const { return m_solution; }          // 20261111 ZJH 只读方案
+    const vision::ToolRegistry& registry() const { return m_registry; }      // 20261111 ZJH 只读注册表
+    const TemplatePageHooks& hooks() const { return m_hooks; }               // 20261111 ZJH 组合根注入的服务（调机图帧、通信校验件、多图像源钉图）
+    bool permitEntry(const TemplateEntry& e) { return permitFor(e); }        // 20261111 ZJH 改这一条的权限（可能弹登录框；框后核这一条还在清单里）
+    QString entryTitleOf(const TemplateEntry& e) const { return entryTitle(e); }   // 20261111 ZJH 撤销栈上的「工位/节点[·模板]」
+    bool evaluatorReady() const { return m_pJob != nullptr; }                // 20261111 ZJH 接了评估器
+    bool evalInFlight() const;                                               // 20261111 ZJH 评估在跑或欠着（核对结论「核对中…」用）
+    void reevaluate() { startEvalCurrent(); }                                // 20261111 ZJH 用线上那份在眼前这张图上重评一次（「核对」按钮；写完参数时本控制器自己也会评）
+    // 20261111 ZJH 节点此刻的穴位签名（穴位 + 容差 + 查找个数；没有穴位 = 空）：评估结果带的是发出那一刻的签名，对不上说明结论过期了
+    QString cavitySigOf(const TemplateEntry& e) const;
+    QString lastEvalCavitySig() const { return m_strLastEvalCavSig; }        // 20261111 ZJH 眼前这份评估结果按哪一版穴位评的
+    // 20261111 ZJH 一次写一个节点的几个键并登记撤销：strMergeKey 空 = 一整步（示教 / 补 / 归位 / 表格改写）；非空 = 同键 1 s 内合并（容差箭头连点，照 setLive）。
+    // 调用方先过 permitEntry；写完发 paramsWritten、重读线上参数、重评当前图、发 changed。键写不进（越界等）时交回假、*pErr 说原因、*pFailKey 说是哪个键（已写进去的键照实留着并登记）
+    bool writeNodeParams(const TemplateEntry& e, const QVector<QPair<QString, QVariant>>& vecPlan, const QString& strUndoText, const QString& strMergeKey,
+                         QString* pErr, QString* pFailKey = nullptr);
 
     // ---- 清单与选中 ----
     void refresh();                                  // 重列清单（方案变了 / 换型后调）；选中按键保留
@@ -309,7 +329,6 @@ signals:
     void draftRestoredByUndo();                      // 20261025 ZJH P2-b4b2：撤 / 重做换回了某条草稿（方案没动：只模板页跟上——手柄重挂、掩模 / 原点重画）
 
 private:
-    friend class CavitySession;   // 20261111 ZJH S2：穴位会话借用选中条目、钩子、权限与撤销登记（同一套写入口，不另开一条）
     // 20261015 ZJH Q12c-T5 一次写候选（界面线程与 IO 线程共用，定义在 .cpp）：谁后到谁删候选文件
     struct CandidateWrite;
     // 20261011 ZJH 一次在途的训练
@@ -422,6 +441,8 @@ private:
     QString                              m_strBrowseFile;
     QString                              m_strLocalFile;  // 20261101 ZJH P1-2：「本地文件」来源指的那张（「从文件打开…」选的 / 翻到的；绝对路径）
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
+    QString                              m_strLastEvalCavSig;   // 20261111 ZJH S2 修：眼前这份结果（m_lastEval）按哪一版穴位评的（cavitySigOf；换图 / 换条目清空）
+    QString                              m_strEvalCavSig;       // 20261111 ZJH S2 修：最新发出的那次评估带的穴位签名（回来时它就是结果的签名）
     bool                                 m_bGateWorse = true;  // 20261026 ZJH P2-t3：变差不生效（缺省 = 门；页面调机态关掉）
     bool                                 m_bLiveRetrain = false;   // 20261026 ZJH P2-t4：改了马上重训（页面调机态开）
     bool                                 m_bPreferSetup = false;   // 20261103 ZJH U4：选中时先看调机图
