@@ -405,6 +405,8 @@ public:
     // 这个节点（草稿名）在大图上的结果是不是此刻这份来历跑出来的
     int secondaryPinCacheSizeForTest() const { return static_cast<int>(m_mapSecondaryPins.size()); }
     int secondaryDirScansForTest() const { return m_nSecondaryDirScans; }
+    QStringList secondaryPinCacheKeysForTest() const { return m_mapSecondaryPins.keys(); }   // 20261111 ZJH 仅测试用：钉图缓存里现有哪几路（节点名）
+    void setSecondaryClockFnForTest(std::function<qint64()> fn) { m_fnSecondaryClock = std::move(fn); }   // 20261111 ZJH 仅测试用：换「目录上次列过」的时钟（毫秒；缺省单调钟）
     PreviewStripSetupView* setupViewForTest() const { return m_pSetupView; }   // 20261111 ZJH 仅测试用：训练 / 掩模取工作图的适配器（用例问宿主交的那张图）
     bool nodeResultFreshForTest(const QString& strNode) { return nodeResultFresh(strNode, currentRunSigs()); }
     // 20261027 ZJH A4 训练（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：执行器（组合根给、不拥有）、产线在不在跑
@@ -660,8 +662,13 @@ private:
         QString       strBadErr;       // 那张读不出的原因
         QString       strDirSig;       // 文件夹来源没记下调机图时：上次列目录那一刻的「目录路径|目录修改时刻」（目录没变就不再列）
         QString       strDefaultFile;  // 那次列目录选中的（按名字序第一张读得出的）
+        qint64        nDirListedMs = 0;   // 20261111 ZJH 上次列目录的时刻（secondaryNowMs 的毫秒）：网络盘上目录修改时刻不更新时，超过 s_nSecondaryDirRelistMs 再被问到就重列
     };
+    static constexpr qint64 s_nSecondaryDirRelistMs = 5000;   // 20261111 ZJH 「文件夹里选中的那张」缓存的最长寿命（毫秒）：超过它再被问到重列一次目录（只防目录修改时刻不更新）
+    qint64 secondaryNowMs() const;                            // 20261111 ZJH 目录缓存用的当前时刻（毫秒）：注入的钟优先，缺省单调钟
+    void forceSecondaryDirRescan();                           // 20261111 ZJH 用户显式动作（上一张 / 下一张 / 从文件打开 / 手动试跑）：各路「文件夹里选中的那张」作废，下一次问就重列目录
     QHash<QString, SecondaryPinEntry> m_mapSecondaryPins;   // 20261111 ZJH 第二个起的文件来源图像源各钉各的：节点名 → 缓存条目（换工位清）
+    std::function<qint64()> m_fnSecondaryClock;            // 20261111 ZJH 目录上次列过的时钟（毫秒；空 = 单调钟；用例换成假钟）
     int m_nSecondaryDirScans = 0;                          // 20261111 ZJH 仅测试用：secondaryPin 列过几次文件夹目录（G5）
     std::function<abi::FramePtr(const QString&)> m_fnRunFrame;       // 20261102 ZJH 运行格子帧（组合根注入）
     std::function<QString(const QString&)>       m_fnPickSetupFile;  // 20261102 ZJH 「从文件打开…」选文件（组合根注入）
@@ -676,7 +683,8 @@ private:
     abi::FramePtr stampPinFrame(const abi::FramePtr& pFrame);    // 20261102 ZJH 盘上读的图：拷一份、盖上帧号与时刻（帧身份各不相同）
     abi::FramePtr latestFrameFor(const QString& strStation) const;   // 20261102 ZJH 这个工位此刻最新的一帧（运行格子帧与记录帧取新的；没有为空）
     // 20261102 ZJH 第二个起的文件来源图像源各钉各的帧（草稿名 → 帧）；20261111 ZJH pIdentity 非空时写出各路钉住那张的「节点|路径|修改时刻」连成的身份（L4：钉着的图被替换后来历要变）
-    QHash<QString, abi::FramePtr> secondaryPinFrames(const vision::Flow& flow, QString* pIdentity = nullptr);
+    // 20261111 ZJH bPrune：顺手把缓存里「节点名已不在 flow 图像源里」的条目删掉（已删 / 已改名的）；flow 不是当前工位的流程时传假（别把当前工位的条目当旧的清了）
+    QHash<QString, abi::FramePtr> secondaryPinFrames(const vision::Flow& flow, QString* pIdentity = nullptr, bool bPrune = true);
     abi::FramePtr routePinFrame(const vision::Flow& flow, const QString& strNode) const;   // 20261110 ZJH B2 / B3：节点所属那一路（第 2 路起、文件 / 文件夹来源）钉住的帧；否则空
     // 20261111 ZJH 多图像源调机图：第 2 路起的文件 / 文件夹来源图像源节点此刻钉住的那张（记下的 setupImage → 自己指的那张；文件夹按名字序找第一张**读得出来**的）。
     // 读好的按「路径|修改时刻」缓存（读不出的也记，不每次重读）；一张都钉不到：pFrame 空、strProblem 说为什么（此时图像源节点自己读盘、报它自己的错）

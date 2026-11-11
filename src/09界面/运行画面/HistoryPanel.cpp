@@ -1,6 +1,7 @@
 // 20260915 ZJH M3-T4：历史面板（见 HistoryPanel.h 头注）
 #include "HistoryPanel.h"
 #include "CheckItemTable.h"
+#include "GridShape.h"         // 20261111 ZJH 多路回看：行列沿用运行画面网格的排法
 #include "NodeErrors.h"
 #include "Theme.h"
 #include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
@@ -11,6 +12,8 @@
 #include <QElapsedTimer>
 
 #include <QCheckBox>
+#include <QGridLayout>
+#include <QFrame>
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -24,6 +27,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
+#include <QResizeEvent>      // 20261111 ZJH 多路回看：路格里的图随格子大小重缩
+#include <cmath>
 
 namespace quartz::ui {
 
@@ -32,6 +37,33 @@ constexpr int kColPart = 0, kColTime = 1, kColResult = 2, kColLatency = 3;  // 2
 QString resultText(const HistoryEntry& e) { return e.bAborted ? QCoreApplication::translate("quartz::ui::HistoryPanel", "已停止") : (e.bOk ? QStringLiteral("OK") : QStringLiteral("NG")); }  // 20261031 ZJH 结果列的字：中途停下的写「已停止」，否则 OK 或 NG
 // 没件号就用运行序号，前面加「序」区分（20260928 ZJH ⑤b R1：原先加「#」，与逐个检测的「#3」撞了记法）
 QString partText(const HistoryEntry& e) { return e.nPartNo > 0 ? QString::number(e.nPartNo) : QCoreApplication::translate("quartz::ui::HistoryPanel", "序 %1").arg(e.nRunSeq); }
+
+// 20261111 ZJH 多路回看里一格的图：存着源小图，格子变大变小时按新大小等比重缩（QLabel 自己只会摆一张固定大小的 pixmap）。
+// 尺寸策略用 Ignored：不让图的大小反过来撑大格子（否则缩回去时被自己的 pixmap 卡住）
+class RouteImageLabel : public QLabel {
+public:
+    explicit RouteImageLabel(QWidget* pParent) : QLabel(pParent) {
+        setAlignment(Qt::AlignCenter);   // 20261111 ZJH 图居中摆
+        setMinimumSize(48, 36);          // 20261111 ZJH 小格子里也别缩成一条缝
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);   // 20261111 ZJH 大小由网格定，不由图定
+    }
+    void setImage(const QImage& img) {
+        m_img = img;   // 20261111 ZJH 存下源小图
+        setProperty("routeImage", img);   // 20261111 ZJH 同时挂成属性（用例按它核「这一格是哪一路的图」，不依赖缩放后的 pixmap）
+        refit();       // 20261111 ZJH 按当前大小摆一次
+    }
+protected:
+    void resizeEvent(QResizeEvent* pEvent) override {
+        QLabel::resizeEvent(pEvent);   // 20261111 ZJH 先走基类
+        refit();                       // 20261111 ZJH 格子大小变了：重缩
+    }
+private:
+    void refit() {
+        if (m_img.isNull()) { setPixmap(QPixmap()); return; }   // 20261111 ZJH 这一路没留图：不摆图
+        setPixmap(QPixmap::fromImage(m_img).scaled(size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));   // 20261111 ZJH 等比缩到格子大小
+    }
+    QImage m_img;   // 20261111 ZJH 源小图（缩略图或回看大图）
+};
 }
 
 // 20261031 ZJH 建左边两页与右边回看区，接好定时器与点选
@@ -82,6 +114,7 @@ HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
     m_pImageEmpty = new EmptyState(pRight);   // 20261028 ZJH 空状态（住在回看图位）
     m_pImageEmpty->setContent(QString::fromLatin1(icons::kHistory), tr("点一件回看"), tr("左边点一行，或在「NG 墙」里点一张：图与检查项在这里"));   // 20261028 ZJH 图标 + 标题 + 两条入口
     m_pImage = new QLabel(pRight);      // 20261031 ZJH 回看图位
+    m_pImage->setObjectName(QStringLiteral("historyImage"));   // 20261111 ZJH 用例按名字找单图位
     m_pImage->setMinimumSize(96, 72);   // 20260915 ZJH 小格子里也摆得下（图按可用大小缩放，最小只是别缩成一条缝）
     m_pImage->setAlignment(Qt::AlignCenter);  // 20261031 ZJH 图居中摆
     m_pImage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);  // 20261031 ZJH 图位随面板放大
@@ -90,6 +123,14 @@ HistoryPanel::HistoryPanel(QWidget* pParent) : QWidget(pParent) {
     pRightLayout->addWidget(m_pCaption);         // 20261031 ZJH 最上一行：那一件的说明
     pRightLayout->addWidget(m_pImage, 2);        // 20261031 ZJH 图位占两份高度
     pRightLayout->addWidget(m_pImageEmpty, 2);   // 20261028 ZJH P3-g：与图同一格位（两者只露一个）
+    // 20261111 ZJH 多路存图：多路工位点开一件时，大图区按路数分格并排看各路（与单图位同一格位，三者只露一个）
+    m_pRouteGrid = new QWidget(pRight);   // 20261111 ZJH 分格区
+    m_pRouteGrid->setObjectName(QStringLiteral("historyRouteGrid"));   // 20261111 ZJH 用例按名字找
+    m_pRouteLayout = new QGridLayout(m_pRouteGrid);   // 20261111 ZJH 每路一格，行列在 fillRouteGrid 里按 gridShape 摆
+    m_pRouteLayout->setContentsMargins(0, 0, 0, 0);   // 20261111 ZJH 分格区不留边
+    m_pRouteLayout->setSpacing(uiTokens().nSpace2);   // 20261111 ZJH 格与格之间取刻度令牌
+    pRightLayout->addWidget(m_pRouteGrid, 2);         // 20261111 ZJH 与图位同样占两份高度
+    m_pRouteGrid->hide();                              // 20261111 ZJH 起始藏着：点开多路件才露
     m_pImage->hide();                            // 20261028 ZJH 起始没点：图位藏、空状态露（showEntry 换过来）
     pRightLayout->addWidget(m_pChecks, 1);       // 20261031 ZJH 检查项表占一份高度
     pSplit->addWidget(pRight);                   // 20261031 ZJH 回看区放在分割器右边
@@ -191,6 +232,53 @@ void HistoryPanel::rebuild() {
     m_pTabs->setTabText(1, tr("NG 墙 %1").arg(m_pStore ? m_pStore->ngEntries().size() : 0));  // 20261031 ZJH 第二页页签写 NG 件数
 }
 
+// 20261111 ZJH 多路件的回看分格：每路一格（上面一行路名角标、下面是那一路的图），行列沿用运行画面网格的 gridShape（2 路并排、3–4 路 2×2…），
+// 超过 9 路时 gridShape 封顶 3×3 不够用，改按近似方阵排。每次都清了重摆——路数可能每件不同
+void HistoryPanel::fillRouteGrid(const HistoryEntry& entry) {
+    while (QLayoutItem* pItem = m_pRouteLayout->takeAt(0)) {   // 20261111 ZJH 清掉上一件的路格
+        if (QWidget* pOld = pItem->widget()) {   // 20261111 ZJH 旧路格控件
+            pOld->hide();           // 20261111 ZJH 先藏起来
+            pOld->setParent(nullptr);   // 20261111 ZJH 摘出父子树（按名字找控件时不会再找到旧的）
+            pOld->deleteLater();    // 20261111 ZJH 延后销毁
+        }
+        delete pItem;   // 20261111 ZJH 布局项本身
+    }
+    // 20261111 ZJH 评审：QGridLayout 的行列数只增不减、伸缩因子也留着——上一件 4 路（2×2）留下的第二行 / 第二列伸缩要复位，不然这一件 2 路时下半格空着
+    for (int r = 0; r < m_pRouteLayout->rowCount(); ++r) m_pRouteLayout->setRowStretch(r, 0);         // 20261111 ZJH 每行伸缩清零
+    for (int c = 0; c < m_pRouteLayout->columnCount(); ++c) m_pRouteLayout->setColumnStretch(c, 0);   // 20261111 ZJH 每列伸缩清零
+    const int nRoutes = static_cast<int>(entry.vecRoutes.size());   // 20261111 ZJH 这一件的路数
+    GridShape shape = gridShape(nRoutes);   // 20261111 ZJH 行列：运行画面网格同一个函数
+    if (nRoutes > 9) {   // 20261111 ZJH 超过 9 路：近似方阵
+        shape.nCols = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(nRoutes))));   // 20261111 ZJH 列数 = ceil(√n)
+        shape.nRows = (nRoutes + shape.nCols - 1) / shape.nCols;   // 20261111 ZJH 行数够放下
+    }
+    for (int i = 0; i < nRoutes; ++i) {   // 20261111 ZJH 逐路摆一格
+        const HistoryRouteImage& ri = entry.vecRoutes.at(i);   // 20261111 ZJH 这一路的小图
+        auto* pCell = new QFrame(m_pRouteGrid);   // 20261111 ZJH 一格：路名 + 图
+        pCell->setObjectName(QStringLiteral("historyRouteCell"));   // 20261111 ZJH 用例按名字找
+        auto* pCellLayout = new QVBoxLayout(pCell);   // 20261111 ZJH 格内竖排：角标在上、图在下
+        pCellLayout->setContentsMargins(0, 0, 0, 0);  // 20261111 ZJH 格内不留边
+        pCellLayout->setSpacing(uiTokens().nSpace1);  // 20261111 ZJH 角标与图贴近（取刻度令牌）
+        auto* pName = new QLabel(ri.strLabel, pCell);   // 20261111 ZJH 角标：路名（图像源节点名 / 相机名，是用户起的名字，不翻译）
+        pName->setObjectName(QStringLiteral("historyRouteName"));   // 20261111 ZJH 用例按名字找
+        pName->setProperty("routeIndex", i);   // 20261111 ZJH 第几路（用例按它排序）
+        QFont fontName = pName->font();   // 20261111 ZJH 路名用加粗字体（不走样式表，免得压掉全局字号）
+        fontName.setBold(true);           // 20261111 ZJH 加粗，一眼看出这是哪一路
+        pName->setFont(fontName);         // 20261111 ZJH 设上
+        auto* pImg = new RouteImageLabel(pCell);   // 20261111 ZJH 这一路的图
+        pImg->setObjectName(QStringLiteral("historyRouteImage"));   // 20261111 ZJH 用例按名字找
+        pImg->setProperty("routeIndex", i);   // 20261111 ZJH 第几路
+        const QImage& imgRoute = ri.imgPreview.isNull() ? ri.imgThumb : ri.imgPreview;   // 20261111 ZJH 有大图用大图，没有用缩略图
+        pImg->setImage(imgRoute);   // 20261111 ZJH 摆图（空图 = 这一路没留）
+        if (imgRoute.isNull()) pImg->setText(tr("这一路没留图"));   // 20261111 ZJH 没留图时写一句说明
+        pCellLayout->addWidget(pName);       // 20261111 ZJH 角标
+        pCellLayout->addWidget(pImg, 1);     // 20261111 ZJH 图占满格内剩余
+        m_pRouteLayout->addWidget(pCell, i / shape.nCols, i % shape.nCols);   // 20261111 ZJH 按行列放进网格（先填满一行再下一行）
+        m_pRouteLayout->setRowStretch(i / shape.nCols, 1);       // 20261111 ZJH 各行等高
+        m_pRouteLayout->setColumnStretch(i % shape.nCols, 1);    // 20261111 ZJH 各列等宽
+    }
+}
+
 // 20261031 ZJH 回看一件：换图、写说明、填检查项
 void HistoryPanel::showEntry(const QString& strStation, quint64 nRunSeq) {
     if (!m_pStore) return;  // 20261031 ZJH 没台账：什么都不做
@@ -199,9 +287,15 @@ void HistoryPanel::showEntry(const QString& strStation, quint64 nRunSeq) {
     m_strShownStation = strStation;  // 20261031 ZJH 记下当前回看的工位
     m_nShownSeq = nRunSeq;   // 20261031 ZJH 记下当前回看的序号
     m_pImageEmpty->hide();   // 20261028 ZJH P3-g：点了一件——空状态换成图位
-    m_pImage->show();   // 20261028 ZJH 图位露出来
+    const bool bMulti = pEntry->vecRoutes.size() >= 2;   // 20261111 ZJH 多路件：大图区按路分格
+    m_pRouteGrid->setVisible(bMulti);   // 20261111 ZJH 多路件露分格区，单路件收起
+    m_pImage->setVisible(!bMulti);      // 20261028 ZJH P3-g：单路件图位露出来；多路件换成分格区
+    if (bMulti) fillRouteGrid(*pEntry);   // 20261111 ZJH 多路件：摆各路的图与角标
     const QImage& img = pEntry->imgPreview.isNull() ? pEntry->imgThumb : pEntry->imgPreview;  // 20261031 ZJH 有大图用大图，没有用缩略图
-    if (img.isNull()) {      // 20261031 ZJH 一张图都没留
+    if (bMulti) {   // 20261111 ZJH 多路件：单图位用不上，清掉上一件的图免得留着过期的图
+        m_pImage->setPixmap(QPixmap());   // 20261111 ZJH 清图
+        m_pImage->setText(QString());     // 20261111 ZJH 清字
+    } else if (img.isNull()) {      // 20261031 ZJH 一张图都没留
         m_pImage->setPixmap(QPixmap());  // 20261031 ZJH 清掉上一件的图
         m_pImage->setText(tr("这一件没留图（OK 件按节流留图，NG 件都留）"));  // 20261031 ZJH 写为什么没图
     } else {                 // 20261031 ZJH 有图：清掉文字摆图

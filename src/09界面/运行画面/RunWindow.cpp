@@ -2273,6 +2273,37 @@ void RunWindow::setLogSnapshotFn(LogPanel::SnapshotFn fn) {
 // 20261031 ZJH 接上历史记录库，交给历史面板
 void RunWindow::setHistoryStore(HistoryStore* pStore) {
     m_pHistoryPanel->setStore(pStore);  // 20261031 ZJH 转给历史面板
+    if (pStore) {   // 20261111 ZJH 多路存图：给台账装多路拆分函数，多相机 / 多图像源工位入账时各路留缩略图（点开一件时分格看各路）
+        // 20261111 ZJH QPointer 护着：台账比窗口活得久时，窗口析构后再来的记录不会碰悬空的 this
+        pStore->setRouteSplitter([pSelf = QPointer<RunWindow>(this)](const RecordView& v) {
+            return pSelf ? pSelf->historyRoutesOf(v) : QVector<HistoryRouteSource>();   // 20261111 ZJH 窗口没了就当单路
+        });
+    }
+}
+
+// 20261111 ZJH 多路存图（历史）：一条记录拆成各路，拆法就是运行画面网格那一套（recordViewForTile），格子顺序与路名也一样
+QVector<HistoryRouteSource> RunWindow::historyRoutesOf(const RecordView& v) const {
+    QVector<HistoryRouteSource> out;   // 20261111 ZJH 各路，单路工位交空
+    const vision::StationDef* pDef = m_solution.station(v.strStation);   // 20261111 ZJH 按此刻的方案拆
+    if (!pDef) return out;   // 20261111 ZJH 方案里没了（防御）
+    const QStringList lstCams = tileRoutesOf(*pDef);   // 20261111 ZJH 相机表；多图像源工位是各路的帧标签
+    if (lstCams.size() < 2) return out;                // 20261111 ZJH 不足两路：单路
+    // 20261111 ZJH 评审：副格直接按路表构造（不看网格此刻摆了什么——从机 / 网格不摆的多路工位，历史也要按路分）；
+    // 历史只要各路的像素：丢掉显示包，recordViewForTile 在没有显示包时早退、不用节点表，所以传空表（不白算 overlayRouteOf）
+    RecordView vImg = v;   // 20261111 ZJH 拷一份
+    vImg.pDisplay.reset();
+    const QHash<QString, QString> mapNoNodes;   // 20261111 ZJH 空节点表：没有显示包，用不上
+    // 20261111 ZJH 主格那一份：路名取第一路的相机名 / 图像源节点名
+    out.push_back(HistoryRouteSource{vision::routeNodeOfFrameTag(lstCams.first()),
+                                     recordViewForTile(vImg, GridTile{v.strStation, v.strStation, QString(), QString()}, lstCams, mapNoNodes)});
+    for (const QString& strCam : lstCams.mid(1)) {   // 20261111 ZJH 各副格（第二路起），顺序与网格的格子一致
+        GridTile tile;                   // 20261111 ZJH 这一路的格子（只用到 strCamera）
+        tile.strKey = v.strStation;      // 20261111 ZJH 键：工位名（recordViewForTile 不看它）
+        tile.strStation = v.strStation;  // 20261111 ZJH 归这个工位
+        tile.strCamera = strCam;         // 20261111 ZJH 画这一路的帧（相机名 / 路标签）
+        out.push_back(HistoryRouteSource{vision::routeNodeOfFrameTag(strCam), recordViewForTile(vImg, tile, lstCams, mapNoNodes)});   // 20261111 ZJH 路名 + 这一路那一份
+    }
+    return out;   // 20261111 ZJH 交回
 }
 
 // 20260922 ZJH **窗口收敛第②步：接管流程编辑器的部件**（D1：三窗口收敛为一主窗口）。

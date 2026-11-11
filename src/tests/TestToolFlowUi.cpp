@@ -58,6 +58,7 @@
 #include "CaliperWaveChart.h"    // 20261103 ZJH 卡尺波形图（场景 pinprofile / wavelock）
 #include "StationEdit.h"         // 20261103 ZJH 单工位多相机：组合根那一跳（场景 multicam 的钩子直接用它）
 #include "AppMode.h"             // 20261026 ZJH P2-c3：生产态改相机不登记
+#include <QStandardItemModel>   // 20261111 ZJH 场景 geoedgeoff：读下拉条目是否灰掉
 #include <QComboBox>             // 20261026 ZJH P2-c3：图像源读哪台
 #include <QSlider>               // 20261104 ZJH P3a：图像源卡片上的曝光 / 增益滑条
 #include <QDoubleSpinBox>        // 20261026 ZJH P2-c3：曝光 / 增益
@@ -5551,6 +5552,223 @@ int scenarioRouteCache(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261111 ZJH 场景 geoedgeoff：几何运算 nodeA 选了单边模式的卡尺——「取卡尺的边」下拉里第二边 / 两边中点置灰（工具工作区的菜单与右栏属性面板的下拉各一份），
+//   当前值已是第二边时不被改掉；卡尺改回边对模式、重新选中几何运算后不再灰
+// ============================================================================
+int scenarioGeoEdgeOff(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;                                         // 20261111 ZJH 夹具缺省流程：[2] 几何运算、[3] 卡尺
+        flow.nodes[3].params.set(QStringLiteral("mode"), QStringLiteral("pos"));         // 20261111 ZJH 卡尺：单边找位
+        flow.nodes[2].params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));       // 20261111 ZJH 几何运算 A 读这把卡尺
+        flow.nodes[2].params.set(QStringLiteral("edgeA"), QStringLiteral("edge2"));      // 20261111 ZJH 当前值已是第二边
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());   // 20261111 ZJH 工具工作区
+    expect(pWs != nullptr, "workspace found");
+    if (!pWs) return 1;                                                 // 20261111 ZJH 没有就测不下去
+    const QString strSt = QString::fromLatin1(kSt);                     // 20261111 ZJH 工位名
+    pEd->focusNode(strSt, QStringLiteral("几何运算"));                  // 20261111 ZJH 选中几何运算
+    pump(200);                                                          // 20261111 ZJH 界面跟上
+    const QString strA = QStringLiteral("edgeA");                       // 20261111 ZJH 键
+    // 20261111 ZJH 工作区菜单：第一边能点、第二边与两边中点灰着
+    expect(pWs->enumOptionEnabled(strA, QStringLiteral("edge1")), "workspace: first edge stays selectable");
+    expect(!pWs->enumOptionEnabled(strA, QStringLiteral("edge2")), "workspace: second edge is greyed out for a single-edge caliper");
+    expect(!pWs->enumOptionEnabled(strA, QStringLiteral("mid")), "workspace: midpoint is greyed out for a single-edge caliper");
+    pWs->pickEnumOption(strA, QStringLiteral("mid"));                   // 20261111 ZJH 点灰项：什么都不该发生
+    pump(100);                                                          // 20261111 ZJH 点了之后的下一拍
+    expect(pRig->liveParam(QStringLiteral("几何运算"), QStringLiteral("edgeA")) == QStringLiteral("edge2"), "the stored value stays second edge",
+           pRig->liveParam(QStringLiteral("几何运算"), QStringLiteral("edgeA")));
+    // 20261111 ZJH 右栏属性面板：下拉的灰项（按键找编辑器，读条目是否可用）
+    PropertyPanel* pPanel = qobject_cast<PropertyPanel*>(pEd->propsWidget());   // 20261111 ZJH 右栏参数面板
+    if (!pPanel && pEd->propsWidget()) pPanel = pEd->propsWidget()->findChild<PropertyPanel*>();
+    expect(pPanel != nullptr, "property panel found");
+    if (!pPanel) return 1;                                              // 20261111 ZJH 没有就测不下去
+    // 20261111 ZJH 找 edgeA 的下拉，返回 取值 → 能不能选（页面重摆后每次重取）
+    const auto fnPanelItems = [&]() {
+        QMap<QString, bool> map;                                        // 20261111 ZJH 取值 → 可选
+        for (QComboBox* pCombo : pPanel->findChildren<QComboBox*>()) {  // 20261111 ZJH 逐个下拉
+            if (pCombo->property("qzKey").toString() != QStringLiteral("edgeA")) continue;   // 20261111 ZJH 不是 edgeA 那个
+            const auto* pItems = qobject_cast<QStandardItemModel*>(pCombo->model());         // 20261111 ZJH 条目模型
+            if (!pItems) continue;                                       // 20261111 ZJH 不是标准条目模型
+            for (int i = 0; i < pItems->rowCount(); ++i) map.insert(pCombo->itemData(i).toString(), pItems->item(i)->isEnabled());   // 20261111 ZJH 逐项
+        }
+        return map;                                                      // 20261111 ZJH 交回
+    };
+    QMap<QString, bool> mapItems = fnPanelItems();                       // 20261111 ZJH 此刻的各项
+    expect(mapItems.size() == 3, "property panel: edgeA drop-down has three items", QString::number(mapItems.size()));
+    expect(mapItems.value(QStringLiteral("edge1"), false), "property panel: first edge stays selectable");
+    expect(!mapItems.value(QStringLiteral("edge2"), true), "property panel: second edge is greyed out for a single-edge caliper");
+    expect(!mapItems.value(QStringLiteral("mid"), true), "property panel: midpoint is greyed out for a single-edge caliper");
+    // 20261111 ZJH 卡尺改成边对模式、重新选中几何运算：不再灰
+    QString strWhy;                                                      // 20261111 ZJH 写参数失败的原因
+    expect(pEd->setParamValue(QStringLiteral("卡尺"), QStringLiteral("mode"), QStringLiteral("pairs"), &strWhy), "caliper to pair mode", strWhy);
+    pump(200);                                                           // 20261111 ZJH 写进方案
+    pEd->focusNode(strSt, QStringLiteral("卡尺"));                       // 20261111 ZJH 换一下选中
+    pump(150);                                                           // 20261111 ZJH 界面跟上
+    pEd->focusNode(strSt, QStringLiteral("几何运算"));                   // 20261111 ZJH 再选回来（表单重建）
+    pump(200);                                                           // 20261111 ZJH 界面跟上
+    expect(pWs->enumOptionEnabled(strA, QStringLiteral("edge2")) && pWs->enumOptionEnabled(strA, QStringLiteral("mid")), "workspace: nothing greyed once the caliper is in pair mode");
+    mapItems = fnPanelItems();                                           // 20261111 ZJH 页面重摆后重取
+    expect(mapItems.value(QStringLiteral("edge2"), false) && mapItems.value(QStringLiteral("mid"), false), "property panel: nothing greyed once the caliper is in pair mode");
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 场景 routeclean：第 2 路起的钉图缓存里，已删 / 已改名节点的条目在下一次算各路钉图（试跑）时清掉；留着的不受影响
+// ============================================================================
+int scenarioRouteClean(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/cl1"), strDir2 = strRoot + QStringLiteral("/cl2"), strDir3 = strRoot + QStringLiteral("/cl3");   // 20261111 ZJH 三路的文件夹
+    QDir().mkpath(strDir1);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir3);   // 20261111 ZJH 建目录
+    writeGrayPng(strDir1 + QStringLiteral("/a.png"), 64, 48, 50.0);    // 20261111 ZJH 第 1 路
+    writeGrayPng(strDir2 + QStringLiteral("/a.png"), 96, 72, 100.0);   // 20261111 ZJH 第 2 路
+    writeGrayPng(strDir3 + QStringLiteral("/a.png"), 80, 60, 150.0);   // 20261111 ZJH 第 3 路
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        buildTwoRouteFlow(sol, strDir1, strDir2);                                  // 20261111 ZJH 两路
+        qv::Flow& flow = sol.stations[0].flow;                                     // 20261111 ZJH 再加第 3 路
+        flow.nodes << mk(QStringLiteral("图像源 3"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺丙"), QStringLiteral("Caliper"));
+        flow.nodes[4].params.set(QStringLiteral("source"), QStringLiteral("folder"));       // 20261111 ZJH 第 3 路：图片文件夹
+        flow.nodes[4].params.set(QStringLiteral("imageFile"), strDir3);                     // 20261111 ZJH 指着第 3 个目录
+        flow.nodes[5].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源 3.image"));   // 20261111 ZJH 卡尺丙读第 3 路
+        flow.edges << qv::FlowEdge{QStringLiteral("图像源 3"), QStringLiteral("卡尺丙")};
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pRunner, "tool bar and runner found");
+    if (!pBar || !pRunner) return 1;                                    // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑：试跑只由场景发起
+    RouteRunLog log;                                       // 20261111 ZJH 每次试跑的记录
+    connectRouteRunLog(pRunner, pEd, pBar, &log);         // 20261111 ZJH 接上
+    const auto fnRun = [&]() {                             // 20261111 ZJH 试跑一次并等它回来
+        const int nBefore = static_cast<int>(log.lstPix2.size());   // 20261111 ZJH 之前回来几次
+        emit pBar->trialRunClicked();                      // 20261111 ZJH 与用户点顶栏同一条路
+        return waitUntil([&] { return log.lstPix2.size() > nBefore; });
+    };
+    expect(fnRun(), "first trial run comes back", pBar->hintText());
+    QStringList lstKeys = pEd->secondaryPinCacheKeysForTest();   // 20261111 ZJH 缓存里现有哪几路
+    lstKeys.sort();                                              // 20261111 ZJH 排序后比
+    expect(lstKeys == QStringList({QStringLiteral("图像源 2"), QStringLiteral("图像源 3")}), "both routes are cached after a run", lstKeys.join(QLatin1Char(',')));
+    // 20261111 ZJH ① 删掉第 3 路图像源（连它的卡尺）：下一次试跑之后缓存里没有它
+    QString strWhy;   // 20261111 ZJH 失败原因
+    expect(pEd->deleteNodes({QStringLiteral("图像源 3"), QStringLiteral("卡尺丙")}, &strWhy), "delete route 3", strWhy);
+    pump(200);        // 20261111 ZJH 界面跟上
+    expect(fnRun(), "a trial run after the deletion comes back", pBar->hintText());
+    lstKeys = pEd->secondaryPinCacheKeysForTest();   // 20261111 ZJH 再看
+    expect(lstKeys == QStringList({QStringLiteral("图像源 2")}), "the deleted route's entry is dropped", lstKeys.join(QLatin1Char(',')));
+    // 20261111 ZJH ② 第 2 路改名：旧名的条目不留
+    QString strErr;   // 20261111 ZJH 改名失败原因
+    expect(const_cast<FlowCanvasModel&>(pEd->draftModel()).renameNode(QStringLiteral("图像源 2"), QStringLiteral("图像源 乙"), &strErr), "rename route 2's image source", strErr);
+    pump(200);        // 20261111 ZJH 界面跟上
+    fnRun();          // 20261111 ZJH 再算一次各路钉图（回不回来都行：只看缓存）
+    lstKeys = pEd->secondaryPinCacheKeysForTest();   // 20261111 ZJH 再看
+    expect(!lstKeys.contains(QStringLiteral("图像源 2")), "the renamed route's old-name entry is dropped", lstKeys.join(QLatin1Char(',')));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 场景 routedirttl：「文件夹里选中的那张」按目录签名缓存，网络盘上目录修改时刻不更新时新放进去的图认不到——
+//   5 秒内再问不列目录；过 5 秒再问重列、认到新图；试跑与「下一张」这类用户显式动作不看时限、立即重列。时钟钉住，目录修改时刻每次放图后拨回原值
+// ============================================================================
+// 20261111 ZJH 把目录的修改时刻写回 ftOld（模拟网络盘上放了新文件、目录修改时刻不更新）
+void restoreDirMtime(const QString& strDir, const FILETIME& ftOld) {
+    HANDLE h = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(strDir).utf16()), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);   // 20261111 ZJH 打开目录（备份语义才能开目录）
+    if (h == INVALID_HANDLE_VALUE) return;                                                  // 20261111 ZJH 打不开：不拨
+    SetFileTime(h, nullptr, nullptr, &ftOld);                                               // 20261111 ZJH 只改修改时刻
+    CloseHandle(h);                                                                         // 20261111 ZJH 关
+}
+// 20261111 ZJH 读目录的修改时刻
+FILETIME readDirMtime(const QString& strDir) {
+    FILETIME ft{};                                                                          // 20261111 ZJH 交回的时刻
+    HANDLE h = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(strDir).utf16()), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);    // 20261111 ZJH 打开目录
+    if (h == INVALID_HANDLE_VALUE) return ft;                                               // 20261111 ZJH 打不开：全零
+    GetFileTime(h, nullptr, nullptr, &ft);                                                  // 20261111 ZJH 读修改时刻
+    CloseHandle(h);                                                                         // 20261111 ZJH 关
+    return ft;                                                                              // 20261111 ZJH 交回
+}
+
+int scenarioRouteDirTtl(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/tt1"), strDir2 = strRoot + QStringLiteral("/tt2");   // 20261111 ZJH 两路的文件夹
+    QDir().mkpath(strDir1);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261111 ZJH 建目录
+    writeGrayPng(strDir1 + QStringLiteral("/m.png"), 64, 48, 50.0);    // 20261111 ZJH 第 1 路一张
+    writeGrayPng(strDir2 + QStringLiteral("/m.png"), 96, 72, 100.0);   // 20261111 ZJH 第 2 路：m.png 灰 100
+    writeGrayPng(strDir2 + QStringLiteral("/n.png"), 96, 72, 110.0);   // 20261111 ZJH n.png 灰 110
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) { buildTwoRouteFlow(sol, strDir1, strDir2); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑
+    pStrip->setParent(nullptr);               // 20261111 ZJH 预览条露面
+    pStrip->resize(900, 640);                 // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(200);                                // 20261111 ZJH 界面跟上
+    RouteRunLog log;                                       // 20261111 ZJH 每次试跑的记录
+    connectRouteRunLog(pRunner, pEd, pBar, &log);         // 20261111 ZJH 接上
+    QToolButton* pNext = pStrip->findChild<QToolButton*>(QStringLiteral("setupNext"));   // 20261111 ZJH 「下一张 ›」
+    expect(pNext != nullptr, "next button found");
+    if (!pNext) return 1;                                  // 20261111 ZJH 没有就测不下去
+    qint64 nClockMs = 1000000;                             // 20261111 ZJH 假钟（毫秒）
+    pEd->setSecondaryClockFnForTest([&nClockMs] { return nClockMs; });   // 20261111 ZJH 钉住时钟
+    const QString strSt = QString::fromLatin1(kSt);        // 20261111 ZJH 工位名
+    const FILETIME ftDir = readDirMtime(strDir2);          // 20261111 ZJH 第 2 路目录此刻的修改时刻（之后每次放图后拨回）
+    // 20261111 ZJH 在第 2 路目录放一张排最前的新图，再把目录修改时刻拨回原值（网络盘不更新目录时刻）
+    const auto fnDrop = [&](const char* szName, double dGray) {
+        writeGrayPng(strDir2 + QStringLiteral("/") + QString::fromLatin1(szName), 96, 72, dGray);   // 20261111 ZJH 放图
+        restoreDirMtime(strDir2, ftDir);                                                           // 20261111 ZJH 拨回目录修改时刻
+    };
+    // 20261111 ZJH 先后选第 1 / 2 路（让第 2 路问一次钉图）
+    const auto fnReselect = [&]() {
+        pEd->focusNode(strSt, QStringLiteral("卡尺甲"));   // 20261111 ZJH 选第 1 路
+        pump(100);                                         // 20261111 ZJH 界面跟上
+        pEd->focusNode(strSt, QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路
+        pump(150);                                         // 20261111 ZJH 界面跟上
+    };
+    pEd->focusNode(strSt, QStringLiteral("卡尺乙"));       // 20261111 ZJH 选第 2 路：第一次问，列目录
+    pump(200);                                             // 20261111 ZJH 界面跟上
+    const int nScans1 = pEd->secondaryDirScansForTest();   // 20261111 ZJH 此刻列过几次
+    expect(nScans1 >= 1, "the first ask lists the folder", QString::number(nScans1));
+    expect(pStrip->setupChipText().contains(QStringLiteral("m.png")), "route 2 pins m.png first", pStrip->setupChipText());
+    // 20261111 ZJH ① 5 秒内：放了新图、目录修改时刻没变，再问不列目录、还是 m.png
+    fnDrop("0_new.png", 200.0);                            // 20261111 ZJH 排最前的新图
+    nClockMs += 1000;                                      // 20261111 ZJH 过 1 秒
+    fnReselect();                                          // 20261111 ZJH 再问
+    expect(pEd->secondaryDirScansForTest() == nScans1, "within the time limit the folder is not listed again", QString::number(pEd->secondaryDirScansForTest() - nScans1));
+    expect(pStrip->setupChipText().contains(QStringLiteral("m.png")), "within the limit the chip still says m.png", pStrip->setupChipText());
+    // 20261111 ZJH ② 过 5 秒：再问重列一次，认到新放进去的排最前的图
+    nClockMs += 6000;                                      // 20261111 ZJH 再过 6 秒（距上次列目录 7 秒）
+    fnReselect();                                          // 20261111 ZJH 再问
+    expect(pEd->secondaryDirScansForTest() == nScans1 + 1, "after the time limit the folder is listed once more", QString::number(pEd->secondaryDirScansForTest() - nScans1));
+    expect(pStrip->setupChipText().contains(QStringLiteral("0_new.png")), "after the limit the new first picture is pinned", pStrip->setupChipText());
+    // 20261111 ZJH ③ 手动试跑：不看时限、立即重列（又放一张更靠前的图、仍在 5 秒内）
+    const int nScans2 = pEd->secondaryDirScansForTest();   // 20261111 ZJH 此刻列过几次
+    fnDrop("00_newer.png", 210.0);                         // 20261111 ZJH 更靠前的新图
+    nClockMs += 1000;                                      // 20261111 ZJH 过 1 秒
+    const int nRuns0 = static_cast<int>(log.lstPix2.size());   // 20261111 ZJH 试跑前回来几次
+    emit pBar->trialRunClicked();                          // 20261111 ZJH 手动试跑
+    expect(waitUntil([&] { return log.lstPix2.size() > nRuns0; }), "the trial run comes back", pBar->hintText());
+    expect(pEd->secondaryDirScansForTest() == nScans2 + 1, "a manual trial run lists the folder at once", QString::number(pEd->secondaryDirScansForTest() - nScans2));
+    expect(log.lstPix2.last() == 210, "the trial run runs on the newest first picture", QString::number(log.lstPix2.last()));
+    // 20261111 ZJH ④ 「下一张」：不看时限、立即重列
+    const int nScans3 = pEd->secondaryDirScansForTest();   // 20261111 ZJH 此刻列过几次
+    fnDrop("000_x.png", 220.0);                            // 20261111 ZJH 再放一张更靠前的
+    nClockMs += 1000;                                      // 20261111 ZJH 过 1 秒
+    pNext->click();                                        // 20261111 ZJH 与用户点同一条路
+    pump(300);                                             // 20261111 ZJH 界面跟上
+    expect(pEd->secondaryDirScansForTest() == nScans3 + 1, "next picture lists the folder at once", QString::number(pEd->secondaryDirScansForTest() - nScans3));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
 // 20261111 ZJH 多图像源调机图评审修正（L4）场景 routeident：第 1 路的文件夹不存在（只有别的路各自钉了图，来历按「只有各路自己钉的」记）。
 //   试跑之后第 2 路图像源的结果是新的；第 2 路文件夹里钉着的那张被替换（修改时刻变）后，结果不再算新的
 // ============================================================================
@@ -8404,6 +8622,9 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("routefolderbad")) nRc = scenarioRouteFolderBad(strRoot);   // 20261111 ZJH 多图像源：文件夹里排第一的读不出时钉第一张读得出的
     else if (strScenario == QStringLiteral("routeroi")) nRc = scenarioRouteRoi(strRoot);   // 20261111 ZJH 多图像源：画 ROI 时大图是这一路的图
     else if (strScenario == QStringLiteral("routecache")) nRc = scenarioRouteCache(strRoot);   // 20261111 ZJH 多图像源评审 S1 / G1 / G5：缓存每路一张、不重复列目录、改文件夹不钉旧图
+    else if (strScenario == QStringLiteral("geoedgeoff")) nRc = scenarioGeoEdgeOff(strRoot);   // 20261111 ZJH 几何运算：单边卡尺时第二边 / 两边中点置灰
+    else if (strScenario == QStringLiteral("routeclean")) nRc = scenarioRouteClean(strRoot);   // 20261111 ZJH 多图像源：已删 / 已改名节点的钉图缓存条目及时清
+    else if (strScenario == QStringLiteral("routedirttl")) nRc = scenarioRouteDirTtl(strRoot);   // 20261111 ZJH 多图像源：目录修改时刻不更新时 5 秒后重列、显式动作立即重列
     else if (strScenario == QStringLiteral("routeident")) nRc = scenarioRouteIdent(strRoot);   // 20261111 ZJH 多图像源评审 L4：钉着的图被替换后结果不再算新的
     else if (strScenario == QStringLiteral("routemask")) nRc = scenarioRouteMask(strRoot);   // 20261111 ZJH 多图像源评审 G2 / L2：第 2 路训练 / 掩模用这一路的图
     else if (strScenario == QStringLiteral("routeempty")) nRc = scenarioRouteEmpty(strRoot);   // 20261111 ZJH 多图像源复核：第 2 路钉不到图时不拿第 1 路的图训练
@@ -8805,6 +9026,30 @@ TEST_CASE("multi-source review S1/G5/G1: flipping route 2 keeps one cached frame
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS routecache")));
+}
+
+TEST_CASE("GeoCalc edge drop-down: a single-edge caliper greys out second edge and midpoint in both the workspace menu and the property panel, the stored value stays, pair mode greys nothing") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("geoedgeoff"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS geoedgeoff")));
+}
+
+TEST_CASE("multi-source pin cache: entries of deleted or renamed image sources are dropped at the next trial run") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routeclean"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routeclean")));
+}
+
+TEST_CASE("multi-source pin cache: a folder whose modification time never changes is listed again after 5 seconds, explicit actions list it at once") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routedirttl"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routedirttl")));
 }
 
 TEST_CASE("multi-source review L4: when route 1 has no picture and only other routes are pinned, replacing a pinned picture makes the old result stale") {

@@ -392,3 +392,48 @@ TEST_CASE("清盘 ⑨: 预估按新策略下一轮会删什么") {
     CHECK(pv.nNgFiles == 0);
     CHECK(pv.lstDays == QStringList{QStringLiteral("2026-10-01"), QStringLiteral("2026-10-09")});
 }
+
+// 20261111 ZJH 多路存图 步 1：同组帧文件带 _C<n> 后缀，清盘一视同仁——算进容量账、按天数清掉、回报里带它们
+TEST_CASE("DiskJanitor multi-route: files with a _C<n> route suffix are counted in the usage and purged by age like the main file") {
+    QTemporaryDir tmp;   // 20261111 ZJH 临时数据根
+    REQUIRE(tmp.isValid());
+    const QString r = tmp.path();   // 20261111 ZJH 根路径
+    const qint64 nNow = QDateTime(QDate(2026, 10, 10), QTime(12, 0)).toMSecsSinceEpoch();   // 20261111 ZJH 钉住的「现在」
+    const qint64 nOld = nNow - 3600000;   // 20261111 ZJH 一小时前：过了 60 s 保护期
+    // 20261111 ZJH 过期那天的一件三路：主路 + _C2 + _C3
+    makeFile(r + QStringLiteral("/images/2026-09-01/工位1/OK/OK_100000_000_S1.jpg"), 100, nOld);
+    makeFile(r + QStringLiteral("/images/2026-09-01/工位1/OK/OK_100000_000_S1_C2.jpg"), 100, nOld);
+    makeFile(r + QStringLiteral("/images/2026-09-01/工位1/OK/OK_100000_000_S1_C3.jpg"), 100, nOld);
+    // 20261111 ZJH 今天的一件两路：留
+    makeFile(r + QStringLiteral("/images/2026-10-10/工位1/OK/OK_110000_000_S9.jpg"), 100, nOld);
+    makeFile(r + QStringLiteral("/images/2026-10-10/工位1/OK/OK_110000_000_S9_C2.jpg"), 100, nOld);
+    makeFile(r + QStringLiteral("/images/2026-10-10/工位1/OK/OK_110000_000_S9_X2.jpg"), 7, nOld);   // 20261111 ZJH 后缀不是 _C：别人的，不算不删
+    QStringList lstPurged;   // 20261111 ZJH 清盘回报的被删文件
+    DiskJanitor::Config cfg;   // 20261111 ZJH 清盘配置
+    cfg.strDataRoot = r;
+    cfg.fnNowMs = [nNow] { return nNow; };
+    cfg.fnFreeBytes = [] { return qint64(1) << 40; };
+    cfg.fnTotalBytes = [] { return qint64(1) << 41; };
+    cfg.fnPurged = [&lstPurged](const QStringList& lst) { lstPurged << lst; };
+    DiskJanitor jan(cfg);   // 20261111 ZJH 被测清盘
+    JanitorPolicy pol;      // 20261111 ZJH 策略：OK 留 7 天
+    pol.nOkDays = 7;
+    pol.nNgDays = 60;
+    jan.setPolicy(pol);
+    jan.scanNow();
+    CHECK(jan.status().nUsedBytes == 500);   // 20261111 ZJH 容量统计：5 个合规文件（含 _C2 / _C3）× 100，_X2 那个不算
+    jan.runOnce();
+    lstPurged.sort();
+    CHECK(lstPurged == QStringList{QStringLiteral("images/2026-09-01/工位1/OK/OK_100000_000_S1.jpg"),
+                                   QStringLiteral("images/2026-09-01/工位1/OK/OK_100000_000_S1_C2.jpg"),
+                                   QStringLiteral("images/2026-09-01/工位1/OK/OK_100000_000_S1_C3.jpg")});   // 20261111 ZJH 一件三路一起清
+    CHECK_FALSE(QFileInfo::exists(r + QStringLiteral("/images/2026-09-01")));   // 20261111 ZJH 空的旧日期目录收掉
+    CHECK(QFileInfo::exists(r + QStringLiteral("/images/2026-10-10/工位1/OK/OK_110000_000_S9_C2.jpg")));   // 20261111 ZJH 今天的同组帧留着
+    CHECK(QFileInfo::exists(r + QStringLiteral("/images/2026-10-10/工位1/OK/OK_110000_000_S9_X2.jpg")));   // 20261111 ZJH 别人的文件不碰
+    CHECK(jan.status().nUsedBytes == 200);   // 20261111 ZJH 删完剩今天两路
+    // 20261111 ZJH 按容量修剪：今天的 OK 从最旧删起，主路与它的同组帧按文件名相邻、一起进账
+    pol.nMaxBytes = 100;   // 20261111 ZJH 容量只许 100 字节：修剪要把今天的两路腾掉（保护期已过）
+    jan.setPolicy(pol);
+    jan.runOnce();
+    CHECK(jan.status().nUsedBytes <= 100);
+}

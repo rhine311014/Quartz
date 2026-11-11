@@ -29,6 +29,10 @@ public:
     virtual int inFlightReserve() const = 0;
     // 20260927 ZJH 工位线程上调：**绝不阻塞、绝不抛**（装配器的包装层还会再兜一层 catch(...)）
     virtual void onRecord(const vision::RunRecord& rec) = 0;
+    // 20261111 ZJH 多路存图：多图像源（文件 / 文件夹）工位登记「路」的帧标签（routeFrameTag，流程顺序）。出口按它给每一路定固定的文件名后缀序号
+    // （第一路 = 0、第二路 = 1…），某一路这一拍没图时其余路的后缀不变。相机工位不必登记（出口用 noteStation 给的相机表）。
+    // 缺省什么都不做，老的实现与用例里的假出口不受影响。beginAssembly 之后调
+    virtual void noteStationRoutes(const QString& strStation, const QStringList& lstRouteTags) { Q_UNUSED(strStation); Q_UNUSED(lstRouteTags); }
 };
 
 }

@@ -8503,6 +8503,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Upstream node "%1" did not run this round (skipped by a condition), so there is no value to use</translation>
         </message>
         <message>
+            <source>上游节点「%1」这一轮没有输出（被停用、没执行到，或它自己没跑成——看它的报错）</source>
+            <translation>Upstream node "%1" produced no output this round (disabled, not reached, or it failed itself - see its error)</translation>
+        </message>
+        <message>
             <source>工位未标定，无法按毫米输出：请在工位定义的 calibration 字段指一份 .calib.json，或先在标定页做一次标定；不想换算就把输出单位改回像素</source>
             <translation>The station is not calibrated, so the result cannot be output in mm: point the station definition's calibration field at a .calib.json, or calibrate once on the calibration page; to skip the conversion, set the output unit back to pixels</translation>
         </message>
@@ -25786,6 +25790,10 @@ Connection status appears here after starting</translation>
             <translation>No image kept for this part (OK parts are kept by throttling; NG parts are always kept)</translation>
         </message>
         <message>
+            <source>这一路没留图</source>
+            <translation>No image kept for this route</translation>
+        </message>
+        <message>
             <source>件号 %1 · %2 · %3 · 时延 %4 ms</source>
             <translation>Part %1 · %2 · %3 · latency %4 ms</translation>
         </message>
@@ -25832,6 +25840,10 @@ Connection status appears here after starting</translation>
         <message>
             <source>模拟运行</source>
             <translation>Simulate</translation>
+        </message>
+        <message>
+            <source>（已跳过 %1 张同组帧）</source>
+            <translation> (skipped %1 peer frames)</translation>
         </message>
         <message>
             <source>文件</source>
@@ -29492,6 +29504,10 @@ Reference warning: %1</translation>
     </context>
     <context>
         <name>quartz::ui::PropertyModel</name>
+        <message>
+            <source>所选卡尺是单边模式</source>
+            <translation>The selected caliper is in single-edge mode</translation>
+        </message>
         <message>
             <source>键名 %1</source>
             <translation>Key %1</translation>

@@ -568,6 +568,14 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (t.eKind == WsTabKind::Text) t.nRefFormat = pickerFormatOf(pNode->strType, t.strKey);  // 20261031 ZJH 文字页签记下引用格式，不是引用时为负一
     }
     for (WsParamTab& t : m.vecParams) t.eScope = wsScopeOf(m.strType, t);   // 20261024 ZJH P2-a5：小标「方案 / 配方」
+    // 20261111 ZJH 几何运算「取卡尺的边」：所选卡尺是单边模式时，第二边 / 两边中点列着但灰掉（当前值已是它们时不改值）；说明与属性表同一句
+    for (WsParamTab& t : m.vecParams) {
+        if (t.eKind != WsTabKind::Enum) continue;   // 20261111 ZJH 只有下拉页签
+        // 20261111 ZJH 评审：用追加不用覆盖——别处（相机灰项等）可能已往 lstEnumOff 里放了灰掉的取值，顺序一换就会互相冲掉
+        const QStringList lstGeoOff = vision::geoCalcEdgeOffValues(flowEff, *pNode, t.strKey, &registry);   // 20261111 ZJH 不可选的取值
+        t.lstEnumOff += lstGeoOff;                                       // 20261111 ZJH 追加到已有的灰项后面
+        if (!lstGeoOff.isEmpty()) t.strEnumOffWhy = geoCalcEdgeOffWhy();   // 20261111 ZJH 灰项的悬停说明（只在几何运算给出灰项时写）
+    }
     // 20261101 ZJH P2-3（用户 11-01 现场走查：输出分配表是 JSON 原文、工作区显示 []）：PLC 写的分配表格写摘要「N 项 · D起–D止」/「点这里选要写的结果」，
     // 不再按 JSON 弹原文编辑框（部件点它开表格）；「+」右列同样写摘要。地址从起始地址参数起算（有效值，缺了取规格缺省）
     if (pNode->strType == QLatin1String(kPlcWriteType)) {

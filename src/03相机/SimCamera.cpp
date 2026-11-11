@@ -3,6 +3,7 @@
 #include "FrameBuilder.h"
 #include "Logger.h"
 #include "PathExpand.h"
+#include "PeerImageName.h"   // 20261111 ZJH 评审 G1：同组帧（_C<n>）文件名判据，回放目录跳过它们
 #include <QCollator>
 #include <QDir>
 #include <QTimer>
@@ -58,6 +59,8 @@ QStringList SimCamera::scanFolder(const QString& strFolder, QString* pErr) {
     if (!dir.exists()) { if (pErr) *pErr = QCoreApplication::translate("SimCamera", "回放目录不存在：%1").arg(strDir); return {}; }
     // 20261031 ZJH 只取 png、bmp、tif、jpg 几种图片文件
     QStringList lst = dir.entryList({QStringLiteral("*.png"), QStringLiteral("*.bmp"), QStringLiteral("*.tif"), QStringLiteral("*.tiff"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg")}, QDir::Files);
+    // 20261111 ZJH 评审 G1：同组帧（_C<n>）不回放——否则把存图目录当回放源时件数翻 N 倍、第一路交替吃到第二路的图
+    lst.erase(std::remove_if(lst.begin(), lst.end(), [](const QString& strName) { return abi::isPeerImageFileName(strName); }), lst.end());
     // 20261031 ZJH 一张图片都没有：报错并返回空表
     if (lst.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("SimCamera", "回放目录里没有图片：%1").arg(strDir); return {}; }
     // 20260903 ZJH 自然序：img_2 排在 img_10 前面，与人看文件夹的顺序一致（QCollator numeric）

@@ -976,11 +976,44 @@ TEST_CASE("GeoCalc upstream caliper skipped by a condition: the error names the 
     CHECK(runGeoCalib(registry, table, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::BadInput);
     CHECK(strErr.contains(QStringLiteral("点A")));
     CHECK(strErr.contains(QStringLiteral("这一轮没有运行")));
-    // 20261111 ZJH 真缺字段（节点名写错、上游没跑）仍是老文案
+    // 20261111 ZJH 真缺字段（上游跑了、写了别的字段，只是没有 row / col）仍是老文案
     ResultTable tbl2;
     putCircle(tbl2, "点A", 100.0, 100.0, 0.0);
+    tbl2.setScalar(QStringLiteral("点B"), QStringLiteral("radius"), {5.0});   // 20261111 ZJH 点B 有字段、但没有 row / col
     CHECK(runGeoCalib(registry, tbl2, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::BadInput);
     CHECK(strErr.contains(QStringLiteral("上游缺字段")));
+}
+TEST_CASE("GeoCalc upstream node has no field at all this round (disabled or not reached yet): the error says it did not run, skipped keeps its own text, a healthy upstream is untouched") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    QString strErr;
+    // 20261111 ZJH 上游被停用：这一轮一个字段都没写（不写 skipped 标记）
+    ResultTable tblOff;
+    putCircle(tblOff, "点A", 100.0, 100.0, 0.0);
+    CHECK(runGeoCalib(registry, tblOff, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::BadInput);
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("上游节点「点B」这一轮没有输出（被停用、没执行到，或它自己没跑成——看它的报错）")));  // 20261111 ZJH 评审 G2：新文字，不再单怪「被停用」
+    CHECK_FALSE(strErr.contains(QStringLiteral("被停用，或还没执行到")));  // 20261111 ZJH 评审 G2：旧文字不能再出现
+    CHECK_FALSE(strErr.contains(QStringLiteral("上游缺字段")));
+    // 20261111 ZJH A 侧停用同样点名 A
+    ResultTable tblOffA;
+    putCircle(tblOffA, "点B", 100.0, 200.0, 0.0);
+    CHECK(runGeoCalib(registry, tblOffA, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::BadInput);
+    CHECK(strErr.contains(QStringLiteral("上游节点「点A」这一轮没有输出（被停用、没执行到，或它自己没跑成——看它的报错）")));  // 20261111 ZJH 评审 G2：新文字，不再单怪「被停用」
+    CHECK_FALSE(strErr.contains(QStringLiteral("被停用，或还没执行到")));  // 20261111 ZJH 评审 G2：旧文字不能再出现
+    // 20261111 ZJH 被条件跳过仍是老文字
+    ResultTable tblSkip;
+    putCircle(tblSkip, "点A", 100.0, 100.0, 0.0);
+    tblSkip.setScalar(QStringLiteral("点B"), QStringLiteral("skipped"), {QStringLiteral("branch")});
+    CHECK(runGeoCalib(registry, tblSkip, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::BadInput);
+    CHECK(strErr.contains(QStringLiteral("被条件跳过")));
+    CHECK_FALSE(strErr.contains(QStringLiteral("被停用")));
+    // 20261111 ZJH 上游正常：照常算
+    ResultTable tblOk;
+    putCircle(tblOk, "点A", 100.0, 100.0, 0.0);
+    putCircle(tblOk, "点B", 100.0, 200.0, 0.0);
+    CHECK(runGeoCalib(registry, tblOk, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::Ok);
 }
 TEST_CASE("GeoCalc single-edge caliper: asking for the second edge or the midpoint says the caliper is in single-edge mode") {
     ToolRegistry registry;

@@ -231,6 +231,19 @@ QString upstreamSkippedText(const abi::ResultTable& table, const QString& strNod
     // 20261111 ZJH 条件没放行：这一轮没有运行
     return QCoreApplication::translate("GeoCalcTool", "上游节点「%1」这一轮没有运行（被条件跳过），没有可用的值").arg(strNode);
 }
+// 20261111 ZJH 上游节点这一轮在结果表里一个字段都没有（标量 / 图 / 坐标系都没有它的键）：被停用、或这一轮还没执行到它——引擎对停用节点什么都不写，不写 skipped 标记。
+// 节点名为空（还没选）不算：交给 readElem 报「没填节点」。按键的最后一个点切出节点名、整段相等才算它的字段（节点名可以带点，同 ResultTable::removeNode 的口径）
+bool upstreamHasNoField(const abi::ResultTable& table, const QString& strNode) {
+    if (strNode.isEmpty()) return false;  // 20261111 ZJH 没选节点：不在这里判
+    // 20261111 ZJH 逐个标量键看是不是这个节点的
+    for (const QString& strKey : table.scalarKeys()) {
+        const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));  // 20261111 ZJH 最后一个点：前面是节点名、后面是字段名
+        if (nDot > 0 && QStringView(strKey).left(nDot) == strNode) return false;  // 20261111 ZJH 有它的字段：它这一轮跑过
+    }
+    // 20261111 ZJH 只写了图 / 坐标系的上游（标量表里没有）：常见的图像输出与基准键各看一个
+    if (table.hasImage(abi::ResultTable::keyOf(strNode, QStringLiteral("image"))) || table.hasFrameMat(abi::ResultTable::keyOf(strNode, QStringLiteral("base")))) return false;
+    return true;  // 20261111 ZJH 一个字段都没有
+}
 }
 // 20261031 ZJH 声明输出字段：度量值、结果点、构造线两端点，以及通过、检查项、叠加
 QVector<abi::FieldDesc> GeoCalcTool::outputFields() const {
@@ -276,6 +289,12 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     for (const QString& strUp : {m_params.nodeA(), m_params.nodeB()}) {
         const QString strSkipped = upstreamSkippedText(table, strUp);  // 20261111 ZJH 这个上游被跳过的说明，空 = 没被跳过
         if (!strSkipped.isEmpty()) { ctx.strError = strSkipped; return abi::ToolStatus::BadInput; }  // 20261111 ZJH 接线上读到了一个这一轮没运行的节点
+    }
+    // 20261111 ZJH 上游节点这一轮一个字段都没有（被停用、没执行到、被引擎挡下，或它自己早退没跑成）：点名说清、让用户去看它自己的报错，不落到「读不到 row」的缺字段报错；被条件跳过的上面已先报过
+    for (const QString& strUp : {m_params.nodeA(), m_params.nodeB()}) {
+        if (!upstreamHasNoField(table, strUp)) continue;  // 20261111 ZJH 它有字段：往下照旧读
+        ctx.strError = QCoreApplication::translate("GeoCalcTool", "上游节点「%1」这一轮没有输出（被停用、没执行到，或它自己没跑成——看它的报错）").arg(strUp);  // 20261111 ZJH 点名说清
+        return abi::ToolStatus::BadInput;  // 20261111 ZJH 接线上读到了一个这一轮没有任何输出的节点
     }
     GeoElem a, b;  // 20261031 ZJH 两个上游元素
     // 20260905 ZJH 上游键不存在（节点名写错、上游没跑）→ BadInput：这是接线错误，不是业务 NG，

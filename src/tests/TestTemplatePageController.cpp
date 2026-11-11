@@ -33,6 +33,7 @@
 #include <QEventLoop>
 #include <QSignalSpy>
 #include <QFile>
+#include <QImage>   // 20261111 ZJH 评审 G1：列目录用例写小图
 #include <QJsonObject>
 #include <QMutex>
 #include <QRegularExpression>   // 20261104 ZJH P5-6b：认涂抹预览的临时文件名
@@ -3581,4 +3582,19 @@ TEST_CASE("model box follows the match 11-10: on an image where the part moved, 
     REQUIRE(rig.pCtl->train());
     REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
     CHECK(fnRoi() == ctlRoi(17, 19, 47, 49));
+}
+
+// 20261111 ZJH 评审 G1：编辑器列目录取图（sourceFolderImages）与图像源算子同口径——同组帧（_C<n>）不收，调机钉的「第一张」才与运行读的一致
+TEST_CASE("sourceFolderImages: peer frames (_C<n>) are skipped like the image-source tool") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    for (const char* szName : {"NG_100000_001_S1.png", "NG_100000_001_S1_C2.png", "NG_100001_001_S2.png"}) {
+        QImage img(4, 4, QImage::Format_Grayscale8);
+        img.fill(0);
+        REQUIRE(img.save(tmp.path() + QLatin1Char('/') + QString::fromLatin1(szName)));
+    }
+    const QStringList lst = sourceFolderImages(tmp.path());
+    REQUIRE(lst.size() == 2);
+    CHECK(lst.at(0).endsWith(QStringLiteral("NG_100000_001_S1.png")));
+    CHECK(lst.at(1).endsWith(QStringLiteral("NG_100001_001_S2.png")));
 }

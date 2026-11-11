@@ -104,6 +104,11 @@ bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& ve
 // 不写进 ParamSpec：规格是算子的静态声明，主从两端靠它算参数签名，同一个键的类型不能随别的参数漂移。params 给节点存的值或有效值都行（source 缺键 = 相机采集）
 abi::ParamType effectiveParamType(const abi::ParamSpec& spec, const abi::ParamSet& params);
 
+// 20261111 ZJH 几何运算「取卡尺的边」下拉里此刻不可选的取值：geo 是几何运算节点，strEdgeKey 是 edgeA / edgeB（对应读 nodeA / nodeB 那个节点）；
+// 所选节点在流程里是卡尺、且它的量测模式（有效值：没写取规格缺省）是单边找位（pos）时，第二边（edge2）与两边中点（mid）没有数据，返回这两项；
+// 其余情形（不是几何运算、键不对、没选节点、节点不在、不是卡尺、边对模式）返回空。只管「不让再选」，当前值已是这两项时不改它（运行时照报「是单边模式」）
+QStringList geoCalcEdgeOffValues(const Flow& flow, const FlowNode& geo, const QString& strEdgeKey, const ToolRegistry* pRegistry);
+
 // 20260927 ZJH ④ 条件跳过：这个节点的参数此刻引用了哪些节点（去重、按槽位顺序）。只看用着的槽（refSlotActive），
 // 值按有效值（没写的键取规格缺省，去模糊的空 imageFrom 回退「图像源.image」）。引擎在 instantiate 与 applyParams 两处都重算——
 // 只在建实例时算的话，热改参数之后汇合检查会拿着旧引用误报或漏报（三路评审的 BLOCKER）

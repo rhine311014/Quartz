@@ -67,3 +67,23 @@ TEST_CASE("ImageSet: index.json 覆盖原判定与件号；坏索引报错但图
     ImageSet set3; set3.strDir = tmp.path() + "/nowhere";
     CHECK(applyIndexJson(&set3, &strErr));   // 没有索引不算错
 }
+
+// 20261111 ZJH 评审 G1：同组帧（_C<n>）不进图集——否则「原判定 / 误判」统计被第二路的图翻倍；汇总里数出跳过了几张
+TEST_CASE("ImageSet: peer frames (_C<n>) are skipped and counted") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QDir d(tmp.path());
+    touch(d.filePath("NG_142305_017_P42_S12.bmp"));
+    touch(d.filePath("NG_142305_017_P42_S12_C2.bmp"));
+    touch(d.filePath("NG_142305_017_P42_S12_C3.png"));
+    REQUIRE(d.mkdir("OK"));
+    touch(d.filePath("OK/OK_142306_000_S13.jpg"));
+    touch(d.filePath("OK/OK_142306_000_S13_C2.jpg"));
+    ImageSet set;
+    QString strErr;
+    REQUIRE(scanImageSet(tmp.path(), &set, &strErr));
+    REQUIRE(set.vecEntries.size() == 2);   // 20261111 ZJH 只剩两张主路图
+    CHECK(set.vecEntries[0].strName == "NG_142305_017_P42_S12.bmp");
+    CHECK(set.vecEntries[1].strName == "OK/OK_142306_000_S13.jpg");
+    CHECK(set.nSkippedPeers == 3);         // 20261111 ZJH 跳过 3 张同组帧
+}

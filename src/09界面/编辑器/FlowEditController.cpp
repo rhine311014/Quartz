@@ -5,6 +5,7 @@
 #include "CpkQuickAdd.h"    // 20261110 ZJH P3：读数右键「加入 CPK 统计」的状态
 #include <QInputDialog>   // 20261011 ZJH Q2d-T10：改群组名
 #include <QSet>   // 20260926 ZJH B5 后半：这一轮结果里有的图键
+#include <chrono>   // 20261111 ZJH 目录缓存的单调钟（secondaryNowMs）
 #include <QPair>  // 20261102 ZJH 改名搬键、触发来源两处的成对记录（原来经头文件间接带进来）
 #include "ResultTable.h"   // 20261104 ZJH P2b：keyOf（读数小签点了换预览图，图键拼法与 nodeImageViews 同一处）
 
@@ -5684,6 +5685,7 @@ void FlowEditController::markRuntimeRebuilt() {
 
 // 20261031 ZJH 顶栏「试跑一帧」：本地整条跑
 void FlowEditController::onTrialRunClicked() {
+    forceSecondaryDirRescan();   // 20261111 ZJH 手动试跑：各路文件夹重列目录（不看 5 秒时限）
     m_pendingDraw = PendingDraw();   // 20261101 ZJH P1-3：用户自己点了试跑：挂着的「试跑后框选」作废（点了别的）
     commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260909 ZJH U1-d Task 3：「试跑一帧」= 本地整条。原来这里有一大段"必须是软触发工位、必须注入过
@@ -5694,6 +5696,7 @@ void FlowEditController::onTrialRunClicked() {
 
 // 20261031 ZJH 画布 ▶ 或右键「运行到此」：本地跑到这个节点
 void FlowEditController::onRunToNode(const QString& strNode) {
+    forceSecondaryDirRescan();   // 20261111 ZJH 手动运行到此：各路文件夹重列目录（不看 5 秒时限）
     m_pendingDraw = PendingDraw();   // 20261101 ZJH P1-3：用户自己点了运行：挂着的「试跑后框选」作废
     commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260909 ZJH U1-d Task 3：画布 ▶ / 右键菜单「运行到此」。节点名空串在这里没有意义（那是"整条试跑"的
@@ -5707,6 +5710,7 @@ void FlowEditController::onRunToNode(const QString& strNode) {
 
 // 20261031 ZJH 右键「只运行本节点」：只跑这一个，上游用上一轮的结果
 void FlowEditController::onRunOnlyNode(const QString& strNode) {
+    forceSecondaryDirRescan();   // 20261111 ZJH 手动只运行本节点：各路文件夹重列目录（不看 5 秒时限）
     m_pendingDraw = PendingDraw();   // 20261101 ZJH P1-3：用户自己点了运行：挂着的「试跑后框选」作废
     commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
@@ -8171,8 +8175,11 @@ FlowEditController::PinnedImage FlowEditController::secondaryPin(const vision::F
         if (!strPath.isEmpty()) lstOwn << fiPath.absoluteFilePath();                 // 20261111 ZJH 就是它
     } else {                                                                         // 20261111 ZJH 文件夹
         const QString strNowSig = fiPath.isDir() ? fiPath.absoluteFilePath() + QLatin1Char('|') + QString::number(fiPath.lastModified().toMSecsSinceEpoch()) : QString();   // 20261111 ZJH 目录此刻的签名
-        if (!strNowSig.isEmpty() && entry.strDirSig == strNowSig && !entry.strDefaultFile.isEmpty()
-            && !(bStoredTried && entry.strDefaultFile == strStoredAbs)) {            // 20261111 ZJH 目录没变、上次选中的那张记着（且不是刚试读失败的记下那张）
+        const qint64 nNowMs = secondaryNowMs();                                      // 20261111 ZJH 此刻（毫秒）
+        const qint64 nAgeMs = nNowMs - entry.nDirListedMs;                           // 20261111 ZJH 距上次列目录过了多久
+        const bool bListFresh = nAgeMs >= 0 && nAgeMs < s_nSecondaryDirRelistMs;     // 20261111 ZJH 5 秒内（时钟倒退按过期算）：网络盘上目录修改时刻可能不更新，不能一直信目录签名
+        if (!strNowSig.isEmpty() && entry.strDirSig == strNowSig && bListFresh && !entry.strDefaultFile.isEmpty()
+            && !(bStoredTried && entry.strDefaultFile == strStoredAbs)) {            // 20261111 ZJH 目录没变、没过期、上次选中的那张记着（且不是刚试读失败的记下那张）
             QString strErr;                                                          // 20261111 ZJH 读不出的原因
             const abi::FramePtr pDef = fnLoad(entry.strDefaultFile, &strErr);        // 20261111 ZJH 直接读上次选中的那张（命中缓存只 stat 一下）
             if (pDef) {                                                              // 20261111 ZJH 还好用
@@ -8199,6 +8206,7 @@ FlowEditController::PinnedImage FlowEditController::secondaryPin(const vision::F
         if (!strDirSig.isEmpty()) {                                                  // 20261111 ZJH 文件夹来源列过目录：记下目录签名与选中的这张
             entry.strDirSig = strDirSig;                                             // 20261111 ZJH 目录签名
             entry.strDefaultFile = pin.strFile;                                      // 20261111 ZJH 选中的那张
+            entry.nDirListedMs = secondaryNowMs();                                   // 20261111 ZJH 这次列目录的时刻（5 秒后再问就重列）
         }
         return pin;                                                                  // 20261111 ZJH 钉到了
     }
@@ -8216,10 +8224,33 @@ FlowEditController::PinnedImage FlowEditController::secondaryPin(const vision::F
     return pin;                                                                      // 20261111 ZJH 没有图
 }
 
+// 20261111 ZJH 目录缓存用的当前时刻（毫秒）：用例注入的钟优先，缺省单调钟（不受系统改时间影响）
+qint64 FlowEditController::secondaryNowMs() const {
+    if (m_fnSecondaryClock) return m_fnSecondaryClock();   // 20261111 ZJH 注入了钟：用它
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();   // 20261111 ZJH 单调钟毫秒
+}
+
+// 20261111 ZJH 用户显式动作：各路「文件夹里选中的那张」作废（清目录签名），下一次问钉图就重列目录，不看 5 秒时限；读好的帧与坏图记录不动（键没变照旧命中）
+void FlowEditController::forceSecondaryDirRescan() {
+    for (auto it = m_mapSecondaryPins.begin(); it != m_mapSecondaryPins.end(); ++it) it->strDirSig.clear();   // 20261111 ZJH 逐路清签名
+}
+
 // 20261102 ZJH 第二个起的文件来源图像源各钉各的（见 secondaryPin）：节点名（草稿名）→ 它钉住的帧；钉不到的不进表
 // 20261111 ZJH 第一路 = 第一个「启用的」图像源（enabledImageSourcesOf：与运行画面、本地试跑同一份判定）；停用的图像源不钉。
 // pIdentity 非空时写出各路钉住那张的「节点|路径|修改时刻」连成的身份（流程顺序）：钉着的图被替换后来历跟着变（L4）
-QHash<QString, abi::FramePtr> FlowEditController::secondaryPinFrames(const vision::Flow& flow, QString* pIdentity) {
+QHash<QString, abi::FramePtr> FlowEditController::secondaryPinFrames(const vision::Flow& flow, QString* pIdentity, bool bPrune) {
+    // 20261111 ZJH 顺手清缓存：节点名已不在流程图像源里（删了 / 改名了）的条目整条删（每个旧节点占一张原图；按目录缓存的那张表也在条目里，一并没了）。
+    // 撤销删除后节点回来，重读一次盘即可。停用的图像源还在流程里，条目留着
+    if (bPrune) {
+        QSet<QString> setLive;   // 20261111 ZJH 流程里现有的图像源节点名
+        for (const vision::FlowNode& node : flow.nodes) {                            // 20261111 ZJH 逐个节点
+            if (node.strType == QLatin1String("ImageSource")) setLive.insert(node.strName);   // 20261111 ZJH 只记图像源
+        }
+        for (auto it = m_mapSecondaryPins.begin(); it != m_mapSecondaryPins.end();) {   // 20261111 ZJH 逐条缓存（边删边走用 erase 的返回值）
+            if (setLive.contains(it.key())) ++it;                                    // 20261111 ZJH 还在流程里：留着
+            else it = m_mapSecondaryPins.erase(it);                                  // 20261111 ZJH 已不在：删（连同帧）
+        }
+    }
     QHash<QString, abi::FramePtr> mapOut;   // 20261102 ZJH 节点名（草稿名）→ 它钉住的帧
     QStringList lstIdent;                   // 20261111 ZJH 各路钉住那张的身份
     const QStringList lstSources = vision::enabledImageSourcesOf(flow);   // 20261111 ZJH 启用着的图像源（流程顺序），第一个吃主调机图，不进表
@@ -8263,7 +8294,7 @@ bool FlowEditController::hasAnyPin(const QString& strStation) {
     if (eKind != vision::FrameSourceKind::File && eKind != vision::FrameSourceKind::Folder) return false;   // 20261111 ZJH 第一路是相机 / 节拍：没有帧就不跑
     // 20261111 ZJH 当前工位按试跑跑的那一份流程（草稿拓扑 + 方案现行参数）看，别的工位按方案
     const vision::Flow flow = strStation == m_strStation ? m_model.flowForApply(pDef->flow) : pDef->flow;
-    return !secondaryPinFrames(flow).isEmpty();                                      // 20261111 ZJH 别的路有没有钉住的
+    return !secondaryPinFrames(flow, nullptr, strStation == m_strStation).isEmpty();   // 20261111 ZJH 别的路有没有钉住的（别的工位的流程不拿来清当前工位的缓存）
 }
 
 // 20261110 ZJH B2 / B3：节点所属那一路的图像源若是第 2 个起的文件 / 文件夹来源，它钉住的帧；第一路、相机来源、没有可钉的为空。
@@ -9058,6 +9089,7 @@ bool FlowEditController::pinSetupImageFile(const QString& strStation, const QStr
 // 20261102 ZJH 「‹ 上一张」「下一张 ›」：同一文件夹里按图像源工具的排序前后翻，到头循环
 bool FlowEditController::stepSetupImage(int nDelta, QString* pWhy) {
     if (m_strStation.isEmpty()) return failEdit(tr("没有打开工位"), pWhy);   // 20261102 ZJH 没有工位
+    forceSecondaryDirRescan();   // 20261111 ZJH 上一张 / 下一张：各路文件夹重列目录（不看 5 秒时限）
     // 20261111 ZJH 多图像源调机图：选中节点在第 2 路起那一路——翻这一路的图（写这一路图像源的 setupImage）
     const QString strRoute = routeSourceOf(m_strPreviewNode);                 // 20261111 ZJH 这一路的图像源（草稿名）；空 = 第一路
     if (!strRoute.isEmpty()) {
@@ -9081,6 +9113,7 @@ bool FlowEditController::stepSetupImage(int nDelta, QString* pWhy) {
 // 20261102 ZJH 「从文件打开…」：起始目录 = 调机图所在目录，不是盘上的图就用图像源的目录；取消交回假、不写提示
 bool FlowEditController::openSetupImageFile(QString* pWhy) {
     if (m_strStation.isEmpty()) return failEdit(tr("没有打开工位"), pWhy);                     // 20261102 ZJH 没有工位
+    forceSecondaryDirRescan();   // 20261111 ZJH 从文件打开：各路文件夹重列目录（不看 5 秒时限）
     if (!m_fnPickSetupFile) return failEdit(tr("这里没法选文件（宿主没接选文件框）"), pWhy);  // 20261102 ZJH 无头 / 老用例：做不了
     const vision::StationDef* pDef = m_solution.station(m_strStation);                          // 20261102 ZJH 方案里的当前工位
     // 20261111 ZJH 多图像源调机图：选中节点在第 2 路起那一路——起始目录取这一路调机图所在目录（没有就取这一路图像源的路径所在目录），选好的钉到这一路

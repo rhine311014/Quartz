@@ -47,5 +47,7 @@ QStringList enabledImageSourcesOf(const Flow& flow);
 QString routeFrameTag(const QString& strNode);
 // 20261111 ZJH 是不是路的帧标签
 bool isRouteFrameTag(const QString& strTag);
+// 20261111 ZJH 路的帧标签 → 图像源节点名（routeFrameTag 的反函数）；不是路标签（相机名）原样交回。历史面板给各路标角标用
+QString routeNodeOfFrameTag(const QString& strTag);
 
 }

@@ -700,6 +700,8 @@ private:
     QVector<GridTile> currentGridPlan() const;   // 20261026 ZJH 评审 m8：按此刻的方案算格子规划（触发文字照格子标题的口径）
     // 20261026 ZJH 评审 I3：多相机工位第一格那一份（主帧 + 主格的图元）——网格第一格、主弹窗、绑定的单工位画面控件共用；单相机工位原样
     RecordView mainTileView(const QString& strStation, const RecordView& v) const;
+    // 20261111 ZJH 多路存图（历史）：把一条记录按网格同一个拆法（recordViewForTile）拆成各路（路名 + 那一路的记录视图），顺序 = 格子顺序；单路工位交空表。历史台账入账时调
+    QVector<HistoryRouteSource> historyRoutesOf(const RecordView& v) const;
     void feedPopOut(StationPopOut* pPop, const RecordView& v);   // 20261026 ZJH 弹窗那一格（图 + 判定 + 件号；没帧清掉）
     // 20260907 ZJH U1-c Task 3：节点过滤器下发到某个工位那一格的 HalconView。原来图像区只有一个 m_pView，
     // 直接 m_pView->setNodeFilter() 即可；现在每格各有一个视图，"只显示选中节点的图元"这条过滤只对**当前

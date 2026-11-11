@@ -58,6 +58,12 @@ bool isRouteFrameTag(const QString& strTag) {
     return strTag.startsWith(QStringLiteral("@route/"));   // 20261111 ZJH 前缀对上就是
 }
 
+// 20261111 ZJH 路的帧标签 → 图像源节点名；不是路标签原样交回
+QString routeNodeOfFrameTag(const QString& strTag) {
+    if (!isRouteFrameTag(strTag)) return strTag;   // 20261111 ZJH 相机名等：原样
+    return strTag.mid(routeFrameTag(QString()).size());   // 20261111 ZJH 去掉「@route/」前缀就是节点名
+}
+
 // 20261031 ZJH 看工位流程里的图像源节点，判定这个工位的帧从哪来
 StationFrameSource frameSourceOf(const StationDef& def) {
     StationFrameSource out;   // 缺省即 Camera + 空节点名 + 10 fps，下面只在真找到图像源节点时改写

@@ -2,6 +2,24 @@
 
 ## [2026-11-11]
 
+### 16:08 - 存图与历史评审修复
+- **修改文件**: `src/01视觉内核/abi/PeerImageName.h`（新增）、`abi/CMakeLists.txt`、`PersistPolicy.h/.cpp`、`src/06检测工具/01图像源/ImageSourceTool.cpp`、`ImageSet.cpp`、`ImageSetPanel`、`src/09界面/模板制作/SetupImage.cpp`、`RecentImages.cpp`、`SimCamera.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/07适配层/HistoryStore.cpp`、`src/09界面/运行画面/HistoryPanel.cpp`、`RunWindow.cpp`、`src/09界面/工具流程/ToolWorkspaceRows.cpp`、`src/10应用/存储/PersistService.cpp`、`resources/i18n/quartz_en.ts` 及对应用例
+- **修改类型**: 修改
+- **修改内容**: 文件夹图像源、图集、调机列目录、最近图像、仿真相机统一跳过带 `_C<n>` 的同组帧文件（abi::isPeerImageFileName，一份判据）；几何运算「上游没有输出」的文字改准；历史分格清格时复位行列伸缩、回看大图预算按张数计、历史分路不再依赖网格副格；相机表有空名时后缀不跳号；主帧写图任务不再顺带钉住同组帧
+- **关联功能**: 存图、图集、历史面板、几何运算
+
+### 15:30 - 存图与历史每路都存
+- **修改文件**: `src/01视觉内核/PersistPolicy.h/.cpp`、`StationFrameSource.h/.cpp`、`src/10应用/IRunPersist.h`、`SolutionAssembler.cpp`、`src/10应用/存储/PersistService.h/.cpp`、`src/07适配层/HistoryStore.h/.cpp`、`src/09界面/运行画面/HistoryPanel.h/.cpp`、`RunWindow.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestPersistPolicy.cpp`、`TestPersistService.cpp`、`TestDiskJanitor.cpp`、`TestHistoryStore.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多相机 / 多路工位每一路都存图：主路文件名不变，同组帧在扩展名前加 `_C<n>`，同一件各路同存同不存、抽样只算一次，数据库不改表（runs.image 仍记主路）；清盘认带后缀的文件；历史条目带各路缩略图，点开多路件按路分格并排
+- **关联功能**: 存图、清盘、历史面板
+
+### 14:40 - 四条小缺口
+- **修改文件**: `src/01视觉内核/NodeRefs.h/.cpp`、`src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`、`ToolWorkspace.h/.cpp`、`src/09界面/运行画面/PropertyModel.h/.cpp`、`PropertyPanel.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestGeoCalc.cpp`、`TestNodeRefs.cpp`、`TestToolWorkspaceRows.cpp`、`TestPropertyModel.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 所选卡尺是单边模式时几何运算 edgeA / edgeB 下拉的「第二边 / 两边中点」置灰（工作区与属性面板两处）；上游节点这一轮没有任何输出时报专门的文字；已删 / 改名节点的钉图缓存当场清；文件夹选图缓存加 5 秒时限，试跑、上一张 / 下一张、从文件打开时立即重列（网络盘目录修改时刻不更新也能认到新图）
+- **关联功能**: 几何运算、多路工位调机图
+
 ### 14:10 - 写入方跟上启用口径
 - **修改文件**: `src/01视觉内核/Solution.cpp`、`src/09界面/设备页/StationBindingModel.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/节点设置/PreviewStripSetupView.h`、`src/tests/TestDeviceModels.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 修改

@@ -19,6 +19,19 @@ namespace HalconCpp { class HImage; }  // 20261031 ZJH 前置声明：缩图函�
 
 namespace quartz::ui {
 
+// 20261111 ZJH 多路：一件里某一路的缩略图与回看大图（只存与主路同规格的小图，不存原图）
+struct HistoryRouteImage {
+    QString  strLabel;    // 20261111 ZJH 路名：多图像源（文件 / 文件夹）标图像源节点名，真相机标相机名
+    QImage   imgThumb;    // 20261111 ZJH ≤ 160 px 长边，规则同主路（OK 件按工位节流，可能为空）
+    QImage   imgPreview;  // 20261111 ZJH NG 件的回看大图（≤ 640 px 长边），与主路一样只留最近 nNgPreviews 件的
+};
+
+// 20261111 ZJH 拆分函数返回的一路：路名 + 这一路的那份记录（像运行画面一格那样拆好，pFrame / pReduced 是这一路的图）
+struct HistoryRouteSource {
+    QString     strLabel;   // 20261111 ZJH 路名
+    RecordView  view;       // 20261111 ZJH 这一路的记录视图（recordViewForTile 拆出来的）
+};
+
 // 20261031 ZJH 台账里的一件
 struct HistoryEntry {
     QString  strStation;        // 20261031 ZJH 工位名
@@ -31,6 +44,9 @@ struct HistoryEntry {
     std::shared_ptr<const vision::DisplayPack> pDisplay;  // 20261031 ZJH 显示包（检查项与节点简报），只拷指针
     QImage   imgThumb;          // ≤ 160 px 长边；可能为空（OK 件被节流、或这一条没带像素）
     QImage   imgPreview;        // NG 件的回看大图（≤ 640 px 长边）；只留最近 nNgPreviews 张
+    // 20261111 ZJH 多路工位（多相机 / 多图像源）：各路的缩略图 / 回看大图，**含第一路**、按工位里路的顺序排；主路仍放上面两个原字段（列表与 NG 墙照旧用它）。
+    // 单路工位为空（行为零变化）。点开一件时回看区按它分格并排看各路
+    QVector<HistoryRouteImage> vecRoutes;
 };
 
 // 20261031 ZJH 最近 N 件的历史台账：只在主线程用，绝不持帧
@@ -39,12 +55,16 @@ class HistoryStore : public QObject {
 public:
     using ThumbFn = std::function<QImage(const HalconCpp::HImage& hoImage, int nMaxSide)>;  // 20261031 ZJH 缩图函数：把 HALCON 图缩到长边不超过 nMaxSide
     using ClockFn = std::function<qint64()>;  // 20261031 ZJH 时钟函数：交回墙钟毫秒
+    // 20261111 ZJH 多路拆分函数：给一条记录，交回各路的（路名 + 那一路的记录视图），顺序 = 工位里路的固定顺序。交回不足两路 = 单路工位，台账不留各路图。
+    // 由组合处（运行画面）注入，内部走运行画面网格同一个拆法（recordViewForTile）——本类在适配层，不认识工位定义与网格
+    using RouteSplitFn = std::function<QVector<HistoryRouteSource>(const RecordView& view)>;
 
     explicit HistoryStore(int nCapacity = 200, int nNgPreviews = 50, QObject* pParent = nullptr);  // 20261031 ZJH nCapacity 最多留几件，nNgPreviews 最多留几张回看大图
 
     void setThumbnailFn(ThumbFn fn) { m_fnThumb = std::move(fn); }      // 缺省 thumbnailOf；测试注入假的
     void setClock(ClockFn fn) { m_fnClock = std::move(fn); }             // 缺省系统时钟；测试注入
     void setOkThumbIntervalMs(int nMs) { m_nOkThumbIntervalMs = nMs; }   // 缺省 500
+    void setRouteSplitter(RouteSplitFn fn) { m_fnSplit = std::move(fn); }   // 20261111 ZJH 多路拆分函数，缺省空（全部按单路）
 
     QVector<HistoryEntry> entries() const;    // 最新在前
     QVector<HistoryEntry> ngEntries() const;  // 最新在前，只含 NG（不含被停止的）
@@ -65,6 +85,7 @@ private:
     int                     m_nOkThumbIntervalMs = 500;  // 20261031 ZJH OK 缩略图的最小间隔（毫秒）
     ThumbFn                 m_fnThumb;                   // 20261031 ZJH 缩图函数
     ClockFn                 m_fnClock;            // 20261031 ZJH 时钟函数
+    RouteSplitFn            m_fnSplit;            // 20261111 ZJH 多路拆分函数，空 = 不拆
     QHash<QString, qint64>  m_mapLastOkThumbMs;   // 工位 → 上一张 OK 缩略图的时刻
 };
 

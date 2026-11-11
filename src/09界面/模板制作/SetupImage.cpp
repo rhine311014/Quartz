@@ -2,7 +2,8 @@
 #include "SetupImage.h"
 
 #include "ImageSet.h"             // imageSetExtensions（图集与图像源文件夹回放认的同一组扩展名）
-#include "PathExpand.h"           // abi::expandEnv（图像源的 imageFile 读图时才展开 ${VAR}）
+#include "PathExpand.h"
+#include "PeerImageName.h"   // 20261111 ZJH 评审 G1：同组帧（_C<n>）文件名判据，列目录取图与图像源算子同口径           // abi::expandEnv（图像源的 imageFile 读图时才展开 ${VAR}）
 #include "StationFrameSource.h"   // vision::frameSourceOf（图从哪来的唯一判定处）
 
 #include <HalconCpp.h>
@@ -121,7 +122,8 @@ QStringList sourceFolderImages(const QString& strDir) {
     const QStringList lstExt = imageSetExtensions();      // 20261101 ZJH 认的扩展名（小写）
     // 20261101 ZJH 按名字序列出文件，认得的收进来（扩展名自己按小写比：相机软件存的 .BMP 也算）
     for (const QFileInfo& fi : dir.entryInfoList(QDir::Files, QDir::Name)) {
-        if (lstExt.contains(fi.suffix().toLower())) lst << fi.absoluteFilePath();   // 20261101 ZJH 是图就收
+        // 20261111 ZJH 评审 G1：同组帧（_C<n>）不收——与图像源算子的文件夹回放同口径，调机钉的「第一张」才与运行读的一致
+        if (lstExt.contains(fi.suffix().toLower()) && !abi::isPeerImageFileName(fi.fileName())) lst << fi.absoluteFilePath();   // 20261101 ZJH 是图就收
     }
     return lst;   // 20261101 ZJH 交回
 }

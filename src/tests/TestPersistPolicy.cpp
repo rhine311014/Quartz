@@ -142,3 +142,55 @@ TEST_CASE("落盘策略 ⑤: 清盘只认自己写的文件名与真实日期目
     CHECK_FALSE(isDayDirName(QStringLiteral("logs")));
     CHECK_FALSE(isDayDirName(QStringLiteral("2026-09-27-bak")));
 }
+
+// 20261111 ZJH 多路存图 步 1：路序号后缀 _C<序号+1>（0 = 主路，文件名与老版逐字相同）、清盘认带后缀的名字、由主路路径推同组路路径
+TEST_CASE("PersistPolicy multi-route: imageRelPath route suffix, isPersistImageName and peerImageRelPath") {
+    const QDateTime dt(QDate(2026, 9, 27), QTime(14, 23, 5, 17));   // 20261111 ZJH 本地墙钟
+    const qint64 nMs = dt.toMSecsSinceEpoch();                       // 20261111 ZJH 毫秒时间戳
+    const QString strProd = QString::fromLatin1(kImageTreeProd);     // 20261111 ZJH 生产子树
+    const QString strBase = QStringLiteral("images/2026-09-27/工位1/NG/NG_142305_017_P42_S1234");  // 20261111 ZJH 主路路径（无扩展名）
+    // 20261111 ZJH 路序号 0 = 老文件名，一字不变；默认参数（不传）也一样
+    CHECK(imageRelPath(strProd, nMs, QStringLiteral("工位1"), false, 42, 1234, QStringLiteral("bmp"), 0) == strBase + QStringLiteral(".bmp"));
+    CHECK(imageRelPath(strProd, nMs, QStringLiteral("工位1"), false, 42, 1234, QStringLiteral("bmp")) == strBase + QStringLiteral(".bmp"));
+    // 20261111 ZJH 路序号 1、2 → _C2、_C3
+    CHECK(imageRelPath(strProd, nMs, QStringLiteral("工位1"), false, 42, 1234, QStringLiteral("bmp"), 1) == strBase + QStringLiteral("_C2.bmp"));
+    CHECK(imageRelPath(strProd, nMs, QStringLiteral("工位1"), false, 42, 1234, QStringLiteral("png"), 2) == strBase + QStringLiteral("_C3.png"));
+    // 20261111 ZJH 件号省掉时后缀也在 _S 段之后
+    CHECK(imageRelPath(strProd, nMs, QStringLiteral("工位1"), true, 0, 1, QStringLiteral("jpg"), 1)
+          == QStringLiteral("images/2026-09-27/工位1/OK/OK_142305_017_S1_C2.jpg"));
+    // 20261111 ZJH 清盘认带后缀与不带后缀的名字，仍拒绝乱名
+    CHECK(isPersistImageName(QStringLiteral("NG_142305_017_P42_S1234_C2.bmp")));
+    CHECK(isPersistImageName(QStringLiteral("OK_000000_000_S1_C12.JPG")));
+    CHECK(isPersistImageName(QStringLiteral("NG_142305_017_P42_S1234.bmp")));
+    CHECK_FALSE(isPersistImageName(QStringLiteral("NG_142305_017_P42_S1234_C.bmp")));       // 后缀没有数字
+    CHECK_FALSE(isPersistImageName(QStringLiteral("NG_142305_017_P42_S1234_C2_C3.bmp")));   // 后缀只许一段
+    CHECK_FALSE(isPersistImageName(QStringLiteral("NG_142305_017_P42_S1234_X2.bmp")));      // 不是 _C
+    CHECK_FALSE(isPersistImageName(QStringLiteral("NG_142305_017_P42_C2_S1234.bmp")));      // 后缀位置不对
+    CHECK_FALSE(isPersistImageName(QStringLiteral("NG_142305_017_P42_S1234_C2.txt")));      // 扩展名不认
+    // 20261111 ZJH 每种路序号生成的名字都被清盘认得
+    for (int nRoute : {0, 1, 2, 7}) {
+        const QString strName = imageRelPath(strProd, nMs, QStringLiteral("工位1"), true, 5, 9, QStringLiteral("tif"), nRoute).section(QLatin1Char('/'), -1);
+        INFO(strName.toStdString());
+        CHECK(isPersistImageName(strName));
+    }
+    // 20261111 ZJH peerImageRelPath：由主路路径推同组路路径；往返一致，主路路径带不带后缀都行，扩展名与目录保持
+    const QString strMain = strBase + QStringLiteral(".bmp");   // 20261111 ZJH 主路相对路径
+    CHECK(peerImageRelPath(strMain, 1) == strBase + QStringLiteral("_C2.bmp"));
+    CHECK(peerImageRelPath(strMain, 3) == strBase + QStringLiteral("_C4.bmp"));
+    CHECK(peerImageRelPath(strMain, 0) == strMain);
+    CHECK(peerImageRelPath(peerImageRelPath(strMain, 2), 0) == strMain);                                   // 往返
+    CHECK(peerImageRelPath(peerImageRelPath(strMain, 2), 1) == strBase + QStringLiteral("_C2.bmp"));       // 从带后缀的路径再推别的路
+    CHECK(peerImageRelPath(strMain, 1) == imageRelPath(strProd, nMs, QStringLiteral("工位1"), false, 42, 1234, QStringLiteral("bmp"), 1));   // 与直接生成同一个
+    CHECK(peerImageRelPath(QString(), 1).isEmpty());   // 空路径交空
+}
+
+// 20261111 ZJH 评审 G1：同组帧（_C<n> 后缀）认得出来；主路名与乱名不认——文件夹回放 / 图集 / 编辑器列目录取图靠它跳过同组帧
+TEST_CASE("PersistPolicy peer name: _C<n> files are peer frames, main-route names and stray names are not") {
+    CHECK(isPersistPeerImageName(QStringLiteral("NG_142305_017_P42_S1234_C2.bmp")));
+    CHECK(isPersistPeerImageName(QStringLiteral("OK_000000_000_S1_C12.JPG")));        // 20261111 ZJH 无件号段、扩展名不分大小写、多位路号
+    CHECK_FALSE(isPersistPeerImageName(QStringLiteral("NG_142305_017_P42_S1234.bmp")));   // 20261111 ZJH 主路名不是同组帧
+    CHECK_FALSE(isPersistPeerImageName(QStringLiteral("a_01_C2.png")));                   // 20261111 ZJH 用户自己的文件名不认
+    CHECK_FALSE(isPersistPeerImageName(QStringLiteral("NG_142305_017_S1_C2.txt")));       // 20261111 ZJH 扩展名不是图
+    CHECK_FALSE(isPersistPeerImageName(QStringLiteral("NG_142305_017_S1_C.bmp")));        // 20261111 ZJH _C 后没有数字
+    CHECK_FALSE(isPersistPeerImageName(QString()));
+}

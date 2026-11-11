@@ -1,5 +1,6 @@
 // 20260915 ZJH M3-T3：图集扫描与原判定（见 ImageSet.h 头注）
 #include "ImageSet.h"
+#include "PeerImageName.h"   // 20261111 ZJH 评审 G1：同组帧（_C<n>）文件名判据，扫图集时跳过它们
 
 #include <QDir>
 #include <QFile>
@@ -38,11 +39,13 @@ int verdictHintOf(const QString& strRelativeName) {
 
 namespace {
 // 20261031 ZJH 收一个目录里认得的图片，名字加上前缀（子目录名加斜杠）
-void collect(const QDir& root, const QDir& dir, const QString& strPrefix, QVector<ImageSetEntry>* pOut) {
+void collect(const QDir& root, const QDir& dir, const QString& strPrefix, QVector<ImageSetEntry>* pOut, int* pSkippedPeers) {
     const QStringList lstExt = imageSetExtensions();  // 20261031 ZJH 认的扩展名
     // 20261031 ZJH 按名字顺序列出可读的文件
     for (const QFileInfo& fi : dir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name)) {
         if (!lstExt.contains(fi.suffix().toLower())) continue;  // 20261031 ZJH 扩展名不认的跳过
+        // 20261111 ZJH 评审 G1：同组帧（…_S12_C2.bmp）不收：否则每件的图数翻 N 倍、「原判定 / 误判」统计失真；只计数，汇总里告诉用户
+        if (abi::isPeerImageFileName(fi.fileName())) { if (pSkippedPeers) ++*pSkippedPeers; continue; }
         ImageSetEntry e;  // 20261031 ZJH 一张图的条目
         e.strPath = fi.absoluteFilePath();                      // 20261031 ZJH 绝对路径
         e.strName = strPrefix + fi.fileName();                  // 20261031 ZJH 相对图集目录的名字
@@ -60,11 +63,11 @@ bool scanImageSet(const QString& strDir, ImageSet* pSet, QString* pErr) {
     if (!dir.exists()) { if (pErr) *pErr = QCoreApplication::translate("quartz::ui::ImageSet", "目录不存在：%1").arg(strDir); return false; }
     ImageSet set;      // 20261031 ZJH 扫出来的图集
     set.strDir = dir.absolutePath();  // 20261031 ZJH 记绝对路径
-    collect(dir, dir, QString(), &set.vecEntries);  // 20261031 ZJH 收本层的图（名字不带前缀）
+    collect(dir, dir, QString(), &set.vecEntries, &set.nSkippedPeers);  // 20261031 ZJH 收本层的图（名字不带前缀）
     // 20260915 ZJH 一层子目录：OK/ NG/ 这种按判定分箱的图集很常见；不再往下递归——图集就是"一个目录"，深了就不是图集了
     for (const QFileInfo& sub : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
         // 20261031 ZJH 子目录里的图，名字前缀是子目录名加斜杠
-        collect(dir, QDir(sub.absoluteFilePath()), sub.fileName() + QLatin1Char('/'), &set.vecEntries);
+        collect(dir, QDir(sub.absoluteFilePath()), sub.fileName() + QLatin1Char('/'), &set.vecEntries, &set.nSkippedPeers);
     }
     // 20261031 ZJH 按相对名字排序
     std::sort(set.vecEntries.begin(), set.vecEntries.end(), [](const ImageSetEntry& a, const ImageSetEntry& b) { return a.strName < b.strName; });
