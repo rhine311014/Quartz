@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 17:15 - 资产调机图盖相机名
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestLocalFlowRunner.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多相机工位（相机 ≥2 台）从盘上 / 配方资产读出的主调机帧盖上第一路的相机名（tagSetupFrameWithFirstCamera，接入 resolvePin 两处与 pinFileAsSetupFor）；第 2 路相机来源找不到自己相机的帧时报「这一轮没有相机 X 的图」，不再静默吃主相机的图。单相机 / 读盘工位不变
+- **关联功能**: 多相机工位调机图
+
 ### 16:58 - 毫米按本路标定换算
 - **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`、`GeoCalcParams.cpp`、`src/06检测工具/00公共/ToolHelpers.h`、`05像素转物理/PixelToPhysicalTool.cpp`、`src/06检测工具/README.md`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`resources/i18n/quartz_en.ts`、`tools_en.ts`、`src/tests/TestGeoCalc.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 修改

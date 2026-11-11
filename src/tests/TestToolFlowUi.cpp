@@ -6279,6 +6279,98 @@ int scenarioPinSetup(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261111 ZJH 场景 pincam2 / pincam1：「用最新一帧」存成配方资产、重新载入工位（模拟重开软件）后，主调机帧是盘上读出的、没有相机名也没有同组帧。
+//   两台相机（pincam2）：第 1 路照常出图、第 2 路（camera=CamB）报「这一轮没有相机 CamB 的图」、不出主相机的像素（原来静默吃主相机的图）；读出的帧盖第一路相机名
+//   一台相机（pincam1）：行为与改前一致——第 2 路（camera 空）照吃主帧、读出的帧不盖相机名
+// ============================================================================
+int runPinMultiCam(const QString& strRoot, bool bTwoCams) {
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261111 ZJH 夹具那个检测工位，换成两个相机来源图像源
+        st.lstCameras = bTwoCams ? QStringList{QStringLiteral("CamA"), QStringLiteral("CamB")} : QStringList{QStringLiteral("CamA")};   // 20261111 ZJH 相机表
+        qv::Flow& flow = st.flow;               // 20261111 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                      // 20261111 ZJH 清空
+        flow.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺甲"), QStringLiteral("Caliper"))
+                   << mk(QStringLiteral("图像源 2"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺乙"), QStringLiteral("Caliper"));   // 20261111 ZJH 两路
+        if (bTwoCams) flow.nodes[2].params.set(QStringLiteral("camera"), QStringLiteral("CamB"));   // 20261111 ZJH 第 2 路读 CamB（单相机时留空 = 主帧）
+        flow.nodes[1].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));     // 20261111 ZJH 卡尺甲读第 1 路
+        flow.nodes[3].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源 2.image"));   // 20261111 ZJH 卡尺乙读第 2 路
+        flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺甲")} << qv::FlowEdge{QStringLiteral("图像源 2"), QStringLiteral("卡尺乙")};   // 20261111 ZJH 两条链
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑
+    RouteRunLog log;                                      // 20261111 ZJH 每次试跑的记录
+    connectRouteRunLog(pRunner, pEd, pBar, &log);        // 20261111 ZJH 接上
+    const QString strSt = QString::fromLatin1(kSt);       // 20261111 ZJH 工位名
+    // 20261111 ZJH 造一帧：灰度 nGray、相机名 strCam
+    const auto fnMakeFrame = [](int nGray, const QString& strCam) {
+        auto pFrame = std::make_shared<quartz::abi::Frame>();                  // 20261111 ZJH 新帧
+        pFrame->hoImage.GenImageConst("byte", 64, 48);                         // 20261111 ZJH 64×48
+        pFrame->hoImage = pFrame->hoImage.ScaleImage(0.0, static_cast<double>(nGray));   // 20261111 ZJH 全换成 nGray
+        pFrame->strCamera = strCam;                                            // 20261111 ZJH 相机名
+        pFrame->nTsUs = 99;                                                    // 20261111 ZJH 采集时刻
+        return pFrame;                                                         // 20261111 ZJH 交回
+    };
+    // 20261111 ZJH 产线记录流来一组帧：主帧 CamA 灰 250；两台相机时同组挂 CamB 灰 100
+    auto pMain = fnMakeFrame(250, QStringLiteral("CamA"));   // 20261111 ZJH 主帧
+    if (bTwoCams) pMain->vecPeers.push_back(fnMakeFrame(100, QStringLiteral("CamB")));   // 20261111 ZJH 同组第二台
+    quartz::ui::RecordView rv;                              // 20261111 ZJH 一条产线记录
+    rv.strStation = strSt;                                  // 20261111 ZJH 本工位
+    rv.nRunSeq = 1;                                         // 20261111 ZJH 第 1 轮
+    rv.bOk = true;                                          // 20261111 ZJH OK
+    rv.bHasFrame = true;                                    // 20261111 ZJH 带帧
+    rv.pFrame = pMain;                                      // 20261111 ZJH 那一帧
+    rv.pDisplay = std::make_shared<qv::DisplayPack>();      // 20261111 ZJH 空显示包
+    pEd->onFlushed(strSt, rv, quartz::ui::StationCounters());   // 20261111 ZJH 记录流来一组
+    pump(100);                                              // 20261111 ZJH 界面跟上
+    QToolButton* pLatest = pStrip->findChild<QToolButton*>(QStringLiteral("setupLatest"));   // 20261111 ZJH 「用最新一帧」
+    expect(pLatest && pLatest->isEnabled(), "use latest frame is enabled once a frame came in");
+    if (!pLatest) return 1;                                 // 20261111 ZJH 没有就测不下去
+    pLatest->click();                                       // 20261111 ZJH 与用户点同一条路：钉成调机图、存成配方资产
+    expect(waitUntil([&] { return !log.lstPix1.isEmpty(); }), "pinning the latest frame runs the flow", pBar->hintText());
+    expect(log.lstPix1.value(0) == 250, "before the reload route 1 sees the main camera's picture", QString::number(log.lstPix1.value(0)));
+    expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("setupImage")).startsWith(QStringLiteral("assets/")), "the main frame is stored as a recipe asset",
+           pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("setupImage")));
+    // 20261111 ZJH 重新载入工位（模拟重开软件）：钉的作废，按配方里记下的资产重定——读出的帧没有同组帧
+    pEd->reloadStationForNewSolution(strSt);                // 20261111 ZJH 与换型重载同一条路
+    pump(150);                                              // 20261111 ZJH 界面跟上
+    const quartz::ui::SetupImage si = pEd->setupImageFor(strSt);   // 20261111 ZJH 此刻的调机图（模板页「当前帧」同一口径）
+    expect(si.pFrame != nullptr, "after the reload the setup image is the stored asset");
+    if (si.pFrame) {                                        // 20261111 ZJH 有帧才查相机名
+        expect(si.pFrame->vecPeers.empty(), "the frame read from disk has no peer frames");
+        // 20261111 ZJH 两台相机：盖第一路相机名（第一路没指定相机，取工位相机表第一台 CamA）；一台相机：不盖
+        expect(si.pFrame->strCamera == (bTwoCams ? QStringLiteral("CamA") : QString()), "the disk frame is tagged with the first camera only on a multi-camera station", si.pFrame->strCamera);
+    }
+    const qsizetype nBefore = log.lstPix1.size();           // 20261111 ZJH 试跑前已回来几次
+    emit pBar->trialRunClicked();                           // 20261111 ZJH 试跑
+    expect(waitUntil([&] { return log.lstPix1.size() > nBefore; }), "the trial after the reload comes back", pBar->hintText());
+    expect(log.lstPix1.last() == 250 && log.lstOk1.last() == 1, "route 1 still draws the stored picture", QString::number(log.lstPix1.last()));
+    if (bTwoCams) {   // 20261111 ZJH 两台相机：第 2 路明确报缺 CamB 的图、不出图
+        expect(log.lstOk2.last() == 0 && log.lstPix2.last() == -1, "route 2 does not eat the main camera's picture", QString::number(log.lstPix2.last()));
+        expect(log.lstErr2.last().contains(QStringLiteral("CamB")), "route 2 says there is no picture of CamB this round", log.lstErr2.last());
+    } else {          // 20261111 ZJH 一台相机：照旧吃主帧（与改前一致）
+        expect(log.lstOk2.last() == 1 && log.lstPix2.last() == 250, "single camera: route 2 still eats the main frame", QString::number(log.lstPix2.last()));
+    }
+    // 20261111 ZJH 「从文件打开」同一条路（pinFileAsSetup）：读出的帧同样两台相机盖第一路相机名、一台不盖
+    const QString strPng = strRoot + QStringLiteral("/open_me.png");   // 20261111 ZJH 盘上的一张图
+    writeGrayPng(strPng, 64, 48, 150.0);                              // 20261111 ZJH 灰 150
+    QString strWhy;                                                   // 20261111 ZJH 换不了的原因
+    expect(pEd->pinSetupImageFile(strSt, strPng, &strWhy), "pin a picture from disk", strWhy);
+    pump(200);                                                        // 20261111 ZJH 界面跟上
+    const quartz::ui::SetupImage si2 = pEd->setupImageFor(strSt);     // 20261111 ZJH 此刻的调机图
+    expect(si2.pFrame != nullptr && si2.pFrame->strCamera == (bTwoCams ? QStringLiteral("CamA") : QString()),
+           "a picture opened from disk is tagged with the first camera only on a multi-camera station", si2.pFrame ? si2.pFrame->strCamera : QStringLiteral("<no frame>"));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+int scenarioPinCam2(const QString& strRoot) { return runPinMultiCam(strRoot, true); }    // 20261111 ZJH 两台相机
+int scenarioPinCam1(const QString& strRoot) { return runPinMultiCam(strRoot, false); }   // 20261111 ZJH 一台相机
+
+// ============================================================================
 // 20261102 ZJH 钉图 P2（用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」「还是不对每次都要运行」）三个场景共用的东西
 // ============================================================================
 namespace {   // 20261102 ZJH 只在本文件用（场景函数在全局，这几个小帮手不外露）
@@ -9284,7 +9376,9 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("routeunit1")) nRc = scenarioRouteUnit1(strRoot);   // 20261111 ZJH 多图像源评审 G3：单路工位没有那条提示
     else if (strScenario == QStringLiteral("routemixed")) nRc = scenarioRouteMixed(strRoot);   // 20261111 ZJH 多图像源评审 L1：第 1 路相机没出图不自动重算
     else if (strScenario == QStringLiteral("routefirstoff")) nRc = scenarioRouteFirstOff(strRoot);   // 20261111 ZJH 多图像源评审 L5：第一个图像源停用时第一路的认法
-    else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);           // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
+    else if (strScenario == QStringLiteral("pincam2")) nRc = scenarioPinCam2(strRoot);   // 20261111 ZJH 两台相机：盘上读出的主调机帧盖第一路相机名，第 2 路不吃主相机的图
+    else if (strScenario == QStringLiteral("pincam1")) nRc = scenarioPinCam1(strRoot);   // 20261111 ZJH 一台相机：与改前一致
+    else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);          // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
     else if (strScenario == QStringLiteral("pinlive")) nRc = scenarioPinLive(strRoot);             // 20261102 ZJH 钉图 P2 改了当场重算、调手柄时结果上屏
     else if (strScenario == QStringLiteral("pinbusy")) nRc = scenarioPinBusy(strRoot);             // 20261102 ZJH 钉图 P2 忙时合并不丢最后一次
     else if (strScenario == QStringLiteral("pinselect")) nRc = scenarioPinSelect(strRoot);         // 20261102 ZJH 钉图 P2 点进工具就有结果、记录流不顶掉、训练存调机图
@@ -9762,6 +9856,22 @@ TEST_CASE("multi-source review L5: with the first image source disabled the edit
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS routefirstoff")));
+}
+
+TEST_CASE("pin multi-camera: a main setup frame read back from the recipe asset is tagged with the first camera, so route 2 (CamB) reports no picture instead of eating the main camera's") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("pincam2"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS pincam2")));   // 20261111 ZJH 结论行
+}
+
+TEST_CASE("pin multi-camera: a single-camera station's frame read back from the recipe asset stays untagged and route 2 still eats the main frame") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("pincam1"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS pincam1")));   // 20261111 ZJH 结论行
 }
 
 TEST_CASE("pin P1 setup image: a folder source's trial runs stay on the pinned picture, next changes it and runs, undo goes back, a production record does not change it, it is stored in the recipe, use latest frame pins a camera frame as a recipe asset") {

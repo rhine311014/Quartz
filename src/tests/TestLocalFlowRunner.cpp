@@ -989,6 +989,37 @@ TEST_CASE("pin P1 LocalFlowRunner: two file source image nodes are pinned each t
     }
 }
 
+// 20261111 ZJH 多相机：主钉帧带第一路相机名（无同组帧）时，第 2 路相机来源（camera=CamB）报「没有相机 CamB 的图」、不吃主帧；主钉帧来源不明（无相机名）时老行为不变（吃主帧）
+TEST_CASE("pin multi-camera: a main pinned frame tagged with the first camera makes a CamB camera source fail instead of eating it; an untagged main frame is still eaten") {
+    Flow f;                                               // 20261111 ZJH 图像源（相机来源、camera 空 = 主帧）+ 图像源 2（相机来源、camera=CamB）
+    FlowNode a; a.strName = QStringLiteral("图像源"); a.strType = QStringLiteral("ImageSource");
+    FlowNode b; b.strName = QStringLiteral("图像源 2"); b.strType = QStringLiteral("ImageSource");
+    b.params.set(QStringLiteral("camera"), QStringLiteral("CamB"));
+    f.nodes = {a, b};
+    LocalFlowRunner r(reg());                             // 20261111 ZJH 执行器
+    LocalRunRequest q;
+    q.flow = f;
+    q.strStation = QStringLiteral("工位1");
+    q.bPinFrame = true;
+    // 20261111 ZJH 主钉帧带第一路相机名 CamA、没有同组帧：第 2 路报缺 CamB 的图
+    auto pTagged = std::make_shared<abi::Frame>();
+    pTagged->hoImage = pinGray(200);
+    pTagged->strCamera = QStringLiteral("CamA");
+    q.pFrame = pTagged;
+    LocalRunResult res = r.runSync(q);
+    CHECK(pinPixel(pinOut(res, QStringLiteral("图像源"))) == 200);            // 20261111 ZJH 第一路照吃主钉帧
+    CHECK_FALSE(pinOut(res, QStringLiteral("图像源 2")).IsInitialized());      // 20261111 ZJH 第 2 路没出图（不是主帧那张）
+    bool bFailed = false;                                                     // 20261111 ZJH 第 2 路失败且原因点名 CamB
+    for (const NodeReport& nr : res.report.nodes) {
+        if (nr.strName == QStringLiteral("图像源 2")) bFailed = nr.status != abi::ToolStatus::Ok && nr.strErr.contains(QStringLiteral("CamB"));
+    }
+    CHECK(bFailed);
+    // 20261111 ZJH 主钉帧来源不明（无相机名）：单相机 / 老配方口径，第 2 路照吃主帧
+    q.pFrame = pinFrame(pinGray(200));
+    res = r.runSync(q);
+    CHECK(pinPixel(pinOut(res, QStringLiteral("图像源 2"))) == 200);
+}
+
 // 20261110 ZJH 多相机：第二个起的文件夹来源图像源路径无效（没钉到自己的图）时，不许静默吃第一路的主钉帧——节点自己读盘、明确报错
 TEST_CASE("pin multi-source: a second folder source with an invalid path fails with its own error instead of eating the first source's pinned frame") {
     QTemporaryDir tmp;                                    // 20261110 ZJH 临时目录

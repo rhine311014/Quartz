@@ -7993,6 +7993,22 @@ bool storedPinBelongs(const QString& strStoredAbs, bool bAsset, bool bDisk, cons
 QString pinFileKey(const QFileInfo& fi) {
     return fi.absoluteFilePath() + QLatin1Char('|') + QString::number(fi.lastModified().toMSecsSinceEpoch()) + QLatin1Char('|') + QString::number(fi.size());
 }
+
+// 20261111 ZJH 盘上 / 配方资产读出的主调机帧没有相机名也没有同组帧，会被 frameOfCamera 当「来源不明的单帧」：多相机工位里第 2 路相机来源静默吃主相机的图。
+// 工位相机 ≥2 台（stationTriggerCameras）时给它盖上第一路的相机名（第一个启用图像源的 camera 参数，空则取工位相机表第一台），第 2 路找不到自己相机的帧就明确报错；
+// 其余情形（单相机 / 读盘来源 / 本来就带相机名）原样交回
+abi::FramePtr tagSetupFrameWithFirstCamera(const abi::FramePtr& pFrame, const vision::StationDef& def) {
+    if (!pFrame || !pFrame->strCamera.isEmpty()) return pFrame;                 // 20261111 ZJH 没帧 / 已有相机名：不动
+    const QStringList lstCams = vision::stationTriggerCameras(def);             // 20261111 ZJH 工位一次触发的相机表（读盘来源为空）
+    if (lstCams.size() < 2) return pFrame;                                      // 20261111 ZJH 少于 2 台：不是多相机工位，零变化
+    const QString strFirstNode = vision::enabledImageSourcesOf(def.flow).value(0);   // 20261111 ZJH 第一路图像源节点名
+    const vision::FlowNode* pFirst = strFirstNode.isEmpty() ? nullptr : def.flow.node(strFirstNode);   // 20261111 ZJH 它的节点
+    QString strCam = pFirst ? pFirst->params.value(QStringLiteral("camera")).toString().trimmed() : QString();   // 20261111 ZJH 第一路指定的相机
+    if (strCam.isEmpty()) strCam = lstCams.first();                             // 20261111 ZJH 没指定：取工位相机表第一台（主帧那台）
+    auto pOut = std::make_shared<abi::Frame>(*pFrame);                          // 20261111 ZJH 拷一份（句柄引用计数，不拷像素）
+    pOut->strCamera = strCam;                                                   // 20261111 ZJH 盖上第一路的相机名
+    return pOut;                                                                // 20261111 ZJH 交回
+}
 }   // namespace
 
 // 20261102 ZJH 工位认定来源的那个图像源（方案名）：与 frameSourceOf 同一口径（第一个图像源）；装配节拍工位没有
@@ -8057,9 +8073,9 @@ FlowEditController::PinnedImage FlowEditController::resolvePin(const QString& st
             QString strErr;                                             // 20261102 ZJH 读不出的原因（芯片上只说找不到）
             const abi::FramePtr pRead = frameFromImageFile(strAbs, false, nullptr, &strErr);   // 20261102 ZJH 读原图（不转灰度：流程里图像源自己转）
             if (pRead) {                                                // 20261102 ZJH 读到了
-                pin.pFrame = stampPinFrame(pRead);                      // 20261102 ZJH 盖上帧号与时刻
+                pin.pFrame = stampPinFrame(tagSetupFrameWithFirstCamera(pRead, *pDef));   // 20261111 ZJH 多相机工位盖第一路相机名；再盖上帧号与时刻
                 pin.strFile = strAbs;                                   // 20261102 ZJH 来自这张
-                pin.bAsset = bAsset;                                    // 20261102 ZJH 是不是配方资产
+                pin.bAsset = bAsset;                                 // 20261102 ZJH 是不是配方资产
                 return pin;                                             // 20261102 ZJH 定了
             }
             // 20261102 ZJH 读不到：芯片上说，往下退
@@ -8076,7 +8092,7 @@ FlowEditController::PinnedImage FlowEditController::resolvePin(const QString& st
         return pin;                                                     // 20261102 ZJH 没有调机图
     }
     if (si.eOrigin == SetupImageOrigin::SourceFile) {                   // 20261102 ZJH 图像源自己的图
-        pin.pFrame = stampPinFrame(si.pFrame);                          // 20261102 ZJH 盖上帧号与时刻
+        pin.pFrame = stampPinFrame(tagSetupFrameWithFirstCamera(si.pFrame, *pDef));   // 20261111 ZJH 多相机工位盖第一路相机名；再盖上帧号与时刻
         pin.strFile = si.strFile;                                       // 20261102 ZJH 来自这张（能翻）
     } else {                                                            // 20261102 ZJH 相机帧（记录帧 / 运行格子帧）
         pin.pFrame = detachedFrame(si.pFrame);                          // 20261102 ZJH 深拷贝：不占着相机池块
@@ -8472,7 +8488,8 @@ bool FlowEditController::pinFileAsSetupFor(const QString& strStation, const QStr
     const abi::FramePtr pRead = frameFromImageFile(strAbs, false, nullptr, &strErr);   // 20261102 ZJH 读原图（不转灰度）
     if (!pRead) return failEdit(tr("换不了调机图：%1").arg(strErr), pWhy);             // 20261102 ZJH 读不出：说原因
     PinnedImage pin;                                                    // 20261102 ZJH 要钉的这张
-    pin.pFrame = stampPinFrame(pRead);                                  // 20261102 ZJH 盖帧号与时刻
+    const vision::StationDef* pTagDef = m_solution.station(strStation); // 20261111 ZJH 方案里的这个工位（认相机表用）
+    pin.pFrame = stampPinFrame(pTagDef ? tagSetupFrameWithFirstCamera(pRead, *pTagDef) : pRead);   // 20261111 ZJH 多相机工位盖第一路相机名；再盖帧号与时刻
     pin.strFile = strAbs;                                               // 20261102 ZJH 来自这张
     // 20261107 ZJH S2：值的写法抽成 setupValueForFile（组拍也用）——配方资产里的图存 assets/… 相对路径、不翻，别处存绝对路径
     const QString strValue = setupValueForFile(strAbs, &pin.bAsset);
