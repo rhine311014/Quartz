@@ -2,10 +2,12 @@
 // 点到线距离 50；两线夹角 45°；交点；平行线无交点判 NG；上游 NaN 顺传 NG；缺键 BadInput；
 // 类型不匹配 BadInput；load(save()) 恒等
 #include <doctest/doctest.h>
+#include "CalibSet.h"
 #include "CalibTable.h"
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PluginHost.h"
+#include "RunContext.h"
 #include "ToolRegistry.h"
 #include "ResultTable.h"
 #include <QCoreApplication>
@@ -14,6 +16,8 @@
 #include <HalconCpp.h>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <QMap>
 using namespace quartz::vision;
 using namespace quartz::abi;
 namespace {
@@ -1050,4 +1054,229 @@ TEST_CASE("GeoCalc single-edge caliper: asking for the second edge or the midpoi
     ps.set("edgeA", QStringLiteral("edge1")); ps.set("edgeB", QStringLiteral("edge2"));
     REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
     CHECK(std::isfinite(table.scalar("间距.value")[0].toDouble()));
+}
+
+// ============================================================================
+// 20261111 ZJH 几何运算选毫米按「这一路相机的标定」换算（检测工位每台相机各一份标定，接口 v6）。
+// 取法与「像素转物理」同一条：宿主按**节点自己的名字**问标定（RunContext::pCalibs->bindingOf），CalibSet 沿节点的 nodeA / nodeB 引用追到图像源——
+// 两个输入来自同一台相机就用那台的；来自不同相机、这一路没标定、读盘没指明相机、一路校正一路没有，一律在 binding.strWhy 里给出人话原因，工具原样报 ConfigError。
+// 夹具照 TestCalibPerCamera：真实的 CalibSet + 真实注册表的参数规格（引用解析要它）
+// ============================================================================
+namespace {
+// 20261111 ZJH 造一个流程节点
+FlowNode geoNode(const QString& strName, const QString& strType, const QVariantMap& mapParams = {}) {
+    FlowNode n;   // 20261111 ZJH 节点
+    n.strName = strName;   // 20261111 ZJH 节点名
+    n.strType = strType;   // 20261111 ZJH 算子类型
+    for (auto it = mapParams.constBegin(); it != mapParams.constEnd(); ++it) n.params.set(it.key(), it.value());   // 20261111 ZJH 逐个参数
+    return n;   // 20261111 ZJH 交回
+}
+// 20261111 ZJH 两台相机（cam1 主、cam2）的检测流程：每路两个卡尺 + 一个几何运算；另有跨相机的、经几何校正的、以及「几何运算出线 → 像素转物理」的对照链
+Flow geoTwoCamFlow() {
+    Flow f;   // 20261111 ZJH 流程
+    f.nodes << geoNode(QStringLiteral("srcA"), QStringLiteral("ImageSource"), {{"source", "camera"}, {"camera", "cam1"}});
+    f.nodes << geoNode(QStringLiteral("srcB"), QStringLiteral("ImageSource"), {{"source", "camera"}, {"camera", "cam2"}});
+    f.nodes << geoNode(QStringLiteral("calA"), QStringLiteral("Caliper"), {{"imageFrom", "srcA.image"}});
+    f.nodes << geoNode(QStringLiteral("calA2"), QStringLiteral("Caliper"), {{"imageFrom", "srcA.image"}});
+    f.nodes << geoNode(QStringLiteral("calB"), QStringLiteral("Caliper"), {{"imageFrom", "srcB.image"}});
+    f.nodes << geoNode(QStringLiteral("calB2"), QStringLiteral("Caliper"), {{"imageFrom", "srcB.image"}});
+    f.nodes << geoNode(QStringLiteral("geoA"), QStringLiteral("GeoCalc"), {{"nodeA", "calA"}, {"nodeB", "calA2"}});     // 20261111 ZJH 两个输入都在第 1 路
+    f.nodes << geoNode(QStringLiteral("geoB"), QStringLiteral("GeoCalc"), {{"nodeA", "calB"}, {"nodeB", "calB2"}});     // 20261111 ZJH 两个输入都在第 2 路
+    f.nodes << geoNode(QStringLiteral("geoMix"), QStringLiteral("GeoCalc"), {{"nodeA", "calA"}, {"nodeB", "calB"}});    // 20261111 ZJH 一个在第 1 路、一个在第 2 路
+    f.nodes << geoNode(QStringLiteral("lineB"), QStringLiteral("GeoCalc"), {{"nodeA", "calB"}, {"nodeB", "calB2"}});    // 20261111 ZJH 对照链：第 2 路两点构线（像素档）
+    f.nodes << geoNode(QStringLiteral("physB"), QStringLiteral("PixelToPhysical"), {{"nodeA", "lineB"}});               // 20261111 ZJH 对照链：再接像素转物理
+    f.nodes << geoNode(QStringLiteral("rect"), QStringLiteral("Rectify"), {{"mode", "calib"}, {"imageFrom", "srcB.image"}});   // 20261111 ZJH 第 2 路按标定校正
+    f.nodes << geoNode(QStringLiteral("calR"), QStringLiteral("Caliper"), {{"imageFrom", "rect.image"}});
+    f.nodes << geoNode(QStringLiteral("calR2"), QStringLiteral("Caliper"), {{"imageFrom", "rect.image"}});
+    f.nodes << geoNode(QStringLiteral("geoR"), QStringLiteral("GeoCalc"), {{"nodeA", "calR"}, {"nodeB", "calR2"}});     // 20261111 ZJH 量在校正图上
+    return f;   // 20261111 ZJH 交回
+}
+// 20261111 ZJH 一份比例标定表
+std::shared_ptr<const CalibTable> geoScaleTable(double dMmPerPx) {
+    auto p = std::make_shared<CalibTable>();   // 20261111 ZJH 表
+    QString strErr;   // 20261111 ZJH 失败原因
+    REQUIRE_MESSAGE(p->setScale(dMmPerPx, &strErr), strErr.toStdString());
+    return p;   // 20261111 ZJH 交回
+}
+// 20261111 ZJH 装一份标定集：cam1 0.01 mm/px、cam2 0.02 mm/px（bCam2 假 = cam2 没标定）；nCameras = 工位相机数
+CalibSet geoCalibSet(const ToolRegistry& registry, bool bCam2 = true, int nCameras = 2) {
+    QMap<QString, std::shared_ptr<const CalibTable>> mapTables;   // 20261111 ZJH 相机键 → 表（主相机键为空）
+    mapTables.insert(QString(), geoScaleTable(0.01));
+    if (bCam2) mapTables.insert(QStringLiteral("cam2"), geoScaleTable(0.02));
+    CalibSet set;   // 20261111 ZJH 标定集
+    set.assemble(geoTwoCamFlow(), QStringLiteral("cam1"), nCameras, mapTables, paramSpecsOf(registry));
+    return set;   // 20261111 ZJH 交回（拷贝：表共享、来源快照共享）
+}
+// 20261111 ZJH 按「宿主给了按节点问标定的口子」跑一个几何运算节点（pCalib 模拟老接口里的「工位那一份」，故意给第一路的，让「按工位那一份算」暴露出来）。
+// strNode = 流程里的节点名（绑定按它查）；两个输入各是一个点
+ToolStatus runGeoByRoute(ToolRegistry& registry, const CalibSet& set, ResultTable& table, const QString& strNode, const char* szNodeA, const char* szNodeB,
+                         const char* szUnit, QString* pErr) {
+    std::unique_ptr<ITool> pGeo = registry.create(QStringLiteral("GeoCalc"));   // 20261111 ZJH 新建几何运算
+    REQUIRE(pGeo);
+    ParamSet ps;   // 20261111 ZJH 参数
+    ps.set("nodeA", QString::fromUtf8(szNodeA)); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QString::fromUtf8(szNodeB)); ps.set("kindB", QStringLiteral("point"));
+    ps.set("measure", QStringLiteral("distance")); ps.set("unit", QString::fromUtf8(szUnit));
+    QString strApply;   // 20261111 ZJH 应用参数的失败原因
+    REQUIRE_MESSAGE(pGeo->applyParams(ps, &strApply), strApply.toStdString());
+    RunContext rc; rc.pTable = &table;
+    rc.pCalib = set.primary();   // 20261111 ZJH 工位那一份（主相机）
+    rc.pCalibs = &set;           // 20261111 ZJH 按节点问
+    ToolContext ctx(rc); ctx.strNode = strNode;
+    const ToolStatus st = pGeo->run(ctx);   // 20261111 ZJH 跑
+    *pErr = ctx.strError;
+    return st;
+}
+// 20261111 ZJH 给两个上游点写结果：第一个 (0,0)、第二个 (0,100)，相距 100 px
+void putTwoPoints(ResultTable& t, const char* szFirst, const char* szSecond) {
+    putCircle(t, szFirst, 0.0, 0.0, 0.0);
+    putCircle(t, szSecond, 0.0, 100.0, 0.0);
+}
+}
+TEST_CASE("GeoCalc unit mm per route: both inputs on camera 2 use camera 2's calibration (0.02 mm/px), not the station's first one; same value as 'GeoCalc px line -> PixelToPhysical' on that route") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    const CalibSet set = geoCalibSet(registry);
+    QString strErr;
+    // 20261111 ZJH 第 2 路：100 px × 0.02 = 2.0 mm（按第 1 路的 0.01 会得 1.0 mm）
+    ResultTable tB;
+    putTwoPoints(tB, "calB", "calB2");
+    REQUIRE_MESSAGE(runGeoByRoute(registry, set, tB, QStringLiteral("geoB"), "calB", "calB2", "mm", &strErr) == ToolStatus::Ok, strErr.toStdString());
+    const double dRoute2 = tB.scalar("geoB.value")[0].toDouble();   // 20261111 ZJH 第 2 路毫米值
+    CHECK(std::abs(dRoute2 - 2.0) < 1e-9);
+    CHECK(checkItemsFromList(tB.scalar("geoB.items"))[0].strUnit == "mm");
+    // 20261111 ZJH 第 1 路：100 px × 0.01 = 1.0 mm
+    ResultTable tA;
+    putTwoPoints(tA, "calA", "calA2");
+    REQUIRE_MESSAGE(runGeoByRoute(registry, set, tA, QStringLiteral("geoA"), "calA", "calA2", "mm", &strErr) == ToolStatus::Ok, strErr.toStdString());
+    CHECK(std::abs(tA.scalar("geoA.value")[0].toDouble() - 1.0) < 1e-9);
+    // 20261111 ZJH 对照路径：同一路上几何运算出像素线（两点构线）→ 像素转物理（twoPoints，mm），同一组点数值一致
+    ResultTable tC;
+    putTwoPoints(tC, "calB", "calB2");
+    ParamSet psL;   // 20261111 ZJH 构线参数
+    psL.set("nodeA", QStringLiteral("calB")); psL.set("kindA", QStringLiteral("point"));
+    psL.set("nodeB", QStringLiteral("calB2")); psL.set("kindB", QStringLiteral("point"));
+    psL.set("measure", QStringLiteral("lineThrough"));
+    std::unique_ptr<ITool> pLine = registry.create(QStringLiteral("GeoCalc"));
+    REQUIRE(pLine);
+    REQUIRE_MESSAGE(pLine->applyParams(psL, &strErr), strErr.toStdString());
+    RunContext rcL; rcL.pTable = &tC; rcL.pCalib = set.primary(); rcL.pCalibs = &set;
+    ToolContext ctxL(rcL); ctxL.strNode = QStringLiteral("lineB");
+    REQUIRE(pLine->run(ctxL) == ToolStatus::Ok);
+    std::unique_ptr<ITool> pPhys = registry.create(QStringLiteral("PixelToPhysical"));
+    REQUIRE(pPhys);
+    ParamSet psP;   // 20261111 ZJH 像素转物理参数
+    psP.set("kind", QStringLiteral("twoPoints")); psP.set("nodeA", QStringLiteral("lineB")); psP.set("unit", QStringLiteral("mm"));
+    REQUIRE_MESSAGE(pPhys->applyParams(psP, &strErr), strErr.toStdString());
+    RunContext rcP; rcP.pTable = &tC; rcP.pCalib = set.primary(); rcP.pCalibs = &set;
+    ToolContext ctxP(rcP); ctxP.strNode = QStringLiteral("physB");
+    REQUIRE(pPhys->run(ctxP) == ToolStatus::Ok);
+    const double dViaPhys = tC.scalar("physB.value")[0].toDouble();   // 20261111 ZJH 经像素转物理的毫米值
+    INFO("direct " << dRoute2 << " via PixelToPhysical " << dViaPhys);
+    CHECK(std::abs(dRoute2 - dViaPhys) < 1e-9);
+}
+TEST_CASE("GeoCalc unit mm per route: a route without calibration is a ConfigError carrying the host's reason, never the first route's calibration and never pixels; px output is unaffected") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    const CalibSet set = geoCalibSet(registry, false);   // 20261111 ZJH cam2 没标定、cam1 标了
+    const QString strWhy = set.bindingOf(QStringLiteral("geoB")).strWhy;   // 20261111 ZJH 宿主给的原因
+    REQUIRE_FALSE(strWhy.isEmpty());                      // 20261111 ZJH 夹具必须真的让这一路不可换算
+    REQUIRE(set.bindingOf(QStringLiteral("geoB")).pCalib == nullptr);
+    QString strErr;
+    ResultTable tB;
+    putTwoPoints(tB, "calB", "calB2");
+    CHECK(runGeoByRoute(registry, set, tB, QStringLiteral("geoB"), "calB", "calB2", "mm", &strErr) == ToolStatus::ConfigError);
+    CHECK(strErr.contains(strWhy));                                      // 20261111 ZJH 原因原样交出
+    CHECK(strErr.contains(QStringLiteral("相机 cam2")));                  // 20261111 ZJH 点名是哪台相机
+    CHECK(std::isnan(tB.scalar("geoB.value")[0].toDouble()));            // 20261111 ZJH 不写 1.0（借第 1 路）也不写 100（退回像素）
+    CHECK_FALSE(tB.scalar("geoB.ok")[0].toBool());
+    // 20261111 ZJH 像素档不看标定：同一个没标定的节点选 px 照常出 100 px
+    ResultTable tP;
+    putTwoPoints(tP, "calB", "calB2");
+    REQUIRE(runGeoByRoute(registry, set, tP, QStringLiteral("geoB"), "calB", "calB2", "px", &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(tP.scalar("geoB.value")[0].toDouble() - 100.0) < 1e-9);
+    // 20261111 ZJH 有标定的第 1 路不受影响
+    ResultTable tA;
+    putTwoPoints(tA, "calA", "calA2");
+    REQUIRE(runGeoByRoute(registry, set, tA, QStringLiteral("geoA"), "calA", "calA2", "mm", &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(tA.scalar("geoA.value")[0].toDouble() - 1.0) < 1e-9);
+}
+TEST_CASE("GeoCalc unit mm per route: input A on camera 1 and input B on camera 2 (different calibrations) is a ConfigError, the two pixel frames are never mixed into one world") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    const CalibSet set = geoCalibSet(registry);
+    REQUIRE(set.bindingOf(QStringLiteral("geoMix")).pCalib == nullptr);   // 20261111 ZJH 宿主对跨相机的节点不给标定（标定文件里没有「同一世界坐标系」的信息）
+    QString strErr;
+    ResultTable t;
+    putTwoPoints(t, "calA", "calB");
+    CHECK(runGeoByRoute(registry, set, t, QStringLiteral("geoMix"), "calA", "calB", "mm", &strErr) == ToolStatus::ConfigError);
+    CHECK(strErr.contains(QStringLiteral("先各自换算成毫米再合并")));
+    CHECK(strErr.contains(QStringLiteral("cam1")));
+    CHECK(strErr.contains(QStringLiteral("cam2")));
+    CHECK(std::isnan(t.scalar("geoMix.value")[0].toDouble()));
+    // 20261111 ZJH 同一个节点选像素档照常量（跨相机的像素距离没有换算问题）
+    ResultTable tP;
+    putTwoPoints(tP, "calA", "calB");
+    CHECK(runGeoByRoute(registry, set, tP, QStringLiteral("geoMix"), "calA", "calB", "px", &strErr) == ToolStatus::Ok);
+}
+TEST_CASE("GeoCalc unit mm per route: inputs measured on a calibration-rectified image convert with the rectify node's pixel size, not the camera's calibration (same rule as PixelToPhysical)") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    const CalibSet set = geoCalibSet(registry);
+    REQUIRE(set.bindingOf(QStringLiteral("geoR")).strRectifyNode == QStringLiteral("rect"));
+    QString strErr;
+    ResultTable t;
+    putTwoPoints(t, "calR", "calR2");
+    t.setScalar(QStringLiteral("rect"), QStringLiteral("pixelSize"), {0.25});   // 20261111 ZJH 校正图每像素 0.25 mm（cam2 标定的名义比例 0.02，故意不同）
+    t.setScalar(QStringLiteral("rect"), QStringLiteral("originRow"), {40.0});
+    t.setScalar(QStringLiteral("rect"), QStringLiteral("originCol"), {60.0});
+    REQUIRE_MESSAGE(runGeoByRoute(registry, set, t, QStringLiteral("geoR"), "calR", "calR2", "mm", &strErr) == ToolStatus::Ok, strErr.toStdString());
+    CHECK(std::abs(t.scalar("geoR.value")[0].toDouble() - 25.0) < 1e-9);   // 20261111 ZJH 100 校正像素 × 0.25
+    // 20261111 ZJH 校正节点这一轮没出校正图（像素尺寸 NaN）：ConfigError 点名校正节点，不退回原图标定
+    ResultTable tBad;
+    putTwoPoints(tBad, "calR", "calR2");
+    tBad.setScalar(QStringLiteral("rect"), QStringLiteral("pixelSize"), {std::numeric_limits<double>::quiet_NaN()});
+    CHECK(runGeoByRoute(registry, set, tBad, QStringLiteral("geoR"), "calR", "calR2", "mm", &strErr) == ToolStatus::ConfigError);
+    CHECK(strErr.contains(QStringLiteral("rect")));
+    CHECK(std::isnan(tBad.scalar("geoR.value")[0].toDouble()));
+}
+TEST_CASE("GeoCalc unit mm per route: single-camera station keeps the old behaviour (the only calibration, old sentence without one); a stale mapping layer says why instead of 'not calibrated'") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    QString strErr;
+    // 20261111 ZJH 单相机工位（相机数 1）：所有节点都用主相机那一份——即便节点追到 cam2 的图像源
+    const CalibSet single = geoCalibSet(registry, true, 1);
+    ResultTable tB;
+    putTwoPoints(tB, "calB", "calB2");
+    REQUIRE(runGeoByRoute(registry, single, tB, QStringLiteral("geoB"), "calB", "calB2", "mm", &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(tB.scalar("geoB.value")[0].toDouble() - 1.0) < 1e-9);
+    // 20261111 ZJH 单相机工位没标定：不说「这一路」，仍是工具自己的老句子
+    QMap<QString, std::shared_ptr<const CalibTable>> mapNone;   // 20261111 ZJH 一份表都没有
+    CalibSet none;
+    none.assemble(geoTwoCamFlow(), QStringLiteral("cam1"), 1, mapNone, paramSpecsOf(registry));
+    ResultTable tN;
+    putTwoPoints(tN, "calA", "calA2");
+    CHECK(runGeoByRoute(registry, none, tN, QStringLiteral("geoA"), "calA", "calA2", "mm", &strErr) == ToolStatus::ConfigError);
+    CHECK(strErr.contains(QStringLiteral("工位未标定，无法按毫米输出")));
+    // 20261111 ZJH 映射层是按旧内参去畸变后做的、内参又重做过：与「像素转物理」同一口径，说「内参变了，映射要重做」，不笼统说没标定
+    CalibTable stale = distortedCalibForGeo();   // 20261111 ZJH 内参层（κ = −1000）
+    REQUIRE_MESSAGE(stale.setScaleXY(0.2775, 0.2775, &strErr, true), strErr.toStdString());   // 20261111 ZJH 叠用的映射层
+    CalibPlateData plate2;   // 20261111 ZJH 内参重做（κ 换了）：映射过期
+    plate2.strCameraType = QStringLiteral("area_scan_division");
+    plate2.vecCamPar = {0.008, -2000.0, 7.4e-6, 7.4e-6, 326.0, 247.0, 652.0, 494.0};
+    plate2.vecPose = {0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0};
+    plate2.nImageWidth = 652;
+    plate2.nImageHeight = 494;
+    REQUIRE_MESSAGE(stale.setPlate(plate2, &strErr), strErr.toStdString());
+    REQUIRE_FALSE(stale.unusableReason().isEmpty());   // 20261111 ZJH 夹具必须真的过期
+    ResultTable tS;
+    putTwoPoints(tS, "点A", "点B");
+    CHECK(runGeoCalib(registry, tS, pointPointParams("mm"), &stale, &strErr) == ToolStatus::ConfigError);
+    CHECK(strErr.contains(QStringLiteral("内参变了，映射要重做")));
+    CHECK(std::isnan(tS.scalar("间距.value")[0].toDouble()));
 }

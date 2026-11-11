@@ -30,6 +30,7 @@
 #include <QVariant>
 #include <cmath>
 #include <initializer_list>   // 20261029 ZJH 审核 P3b1：clearStaleOutputImages 的输出图键表
+#include <limits>             // 20261111 ZJH readRectifyGeometry 的 NaN 占位
 #include <string>      // 20260929 ZJH ScopedOperatorTimeout 存算子名
 #include <HalconCpp.h>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
@@ -144,6 +145,51 @@ inline bool exactCircleDiameterMm(const abi::ICalibView& calib, double dRow, dou
     if (!exactDistanceMm(calib, dRow - dRadius, dCol, dRow + dRadius, dCol, &dVert)) return false;
     *pMm = 0.5 * (dHoriz + dVert);  // 20261111 ZJH 两条弦长取平均作直径
     return true;  // 20261111 ZJH 换算成功
+}
+
+// 20261111 ZJH P4（防重复校正）：上游量测是在几何校正后的图上做的时，像素坐标是校正图坐标——**不能**再按原图去畸变、套映射，
+// 直接按校正节点输出的 pixelSize / originRow / originCol 换算（世界 X = (列 − originCol) × pixelSize、Y = (行 − originRow) × pixelSize，
+// 校正图的像素是正方形，长度 = 像素长度 × pixelSize，面积 = 像素面积 × pixelSize²）。用 ICalibView 的形状包起来，下面的换算代码一行不用分叉。
+// 原先只在像素转物理里，几何运算选毫米时要同一套（量在校正图上的输入不能套原图标定），故挪到这里作唯一出处
+class RectifiedCalib final : public abi::ICalibView {
+public:
+    RectifiedCalib(double dPixelMm, double dOriginRow, double dOriginCol) : m_dPx(dPixelMm), m_dOr(dOriginRow), m_dOc(dOriginCol) {}   // 20261111 ZJH 校正图的像素尺寸与世界原点位置
+    bool   hasScale() const override { return true; }                  // 20261111 ZJH 有换算
+    double mmPerPixel() const override { return m_dPx; }               // 20261111 ZJH 校正图每像素多少毫米（行列相同）
+    HalconCpp::HHomMat2D worldFromPixel() const override {            // 20261111 ZJH 像素 (row, col) → 世界 (X, Y)：X = ps·col − ps·oc，Y = ps·row − ps·or
+        const double arr[6] = {0.0, m_dPx, -m_dPx * m_dOc, m_dPx, 0.0, -m_dPx * m_dOr};
+        return HalconCpp::HHomMat2D(HalconCpp::HTuple(arr, 6));
+    }
+    bool   nonlinear() const override { return false; }                // 20261111 ZJH 正方形像素的仿射，没有非线性
+    bool   pixelToWorldMm(double dRow, double dCol, double* pX, double* pY) const override {
+        if (pX) *pX = m_dPx * (dCol - m_dOc);   // 20261111 ZJH X 跟列
+        if (pY) *pY = m_dPx * (dRow - m_dOr);   // 20261111 ZJH Y 跟行
+        return std::isfinite(m_dPx * (dCol - m_dOc)) && std::isfinite(m_dPx * (dRow - m_dOr));
+    }
+    bool   worldMmToPixel(double dX, double dY, double* pRow, double* pCol) const override {
+        if (pRow) *pRow = dY / m_dPx + m_dOr;   // 20261111 ZJH 行 = Y / ps + or
+        if (pCol) *pCol = dX / m_dPx + m_dOc;   // 20261111 ZJH 列 = X / ps + oc
+        return true;
+    }
+    double lengthMmAt(double, double, double dLenPx, double) const override { return std::fabs(dLenPx) * m_dPx; }   // 20261111 ZJH 正方形像素：与方向无关
+    double areaMm2At(double, double, double dAreaPx2) const override { return dAreaPx2 * m_dPx * m_dPx; }            // 20261111 ZJH 像素面积 × ps²
+private:
+    double m_dPx = 0.0;   // 20261111 ZJH 校正图每像素多少毫米
+    double m_dOr = 0.0;   // 20261111 ZJH 世界原点在校正图里的行
+    double m_dOc = 0.0;   // 20261111 ZJH 世界原点在校正图里的列
+};
+// 20261111 ZJH 读校正节点这一轮给出的校正图几何（pixelSize / originRow / originCol）。三个都读到、像素尺寸是正的有限数、原点是有限数才返回真；
+// 否则（校正失败或没跑）返回假，*pPx / *pOr / *pOc 不可用——调用方各自报「上游量测在几何校正「X」的校正图上做，但它这一轮没有给出像素尺寸 / 原点」
+inline bool readRectifyGeometry(const abi::ResultTable& table, const QString& strRectifyNode, double* pPx, double* pOr, double* pOc) {
+    // 20261111 ZJH 读校正节点的一个标量，缺 / 空一律当 NaN
+    const auto fnScalar = [&table, &strRectifyNode](const char* szField) {
+        const QVariantList lst = table.scalar(abi::ResultTable::keyOf(strRectifyNode, QString::fromLatin1(szField)));
+        return lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble();
+    };
+    *pPx = fnScalar("pixelSize");   // 20261111 ZJH 校正图的像素尺寸
+    *pOr = fnScalar("originRow");   // 20261111 ZJH 世界原点在校正图里的行
+    *pOc = fnScalar("originCol");   // 20261111 ZJH 列
+    return *pPx > 0.0 && std::isfinite(*pPx) && std::isfinite(*pOr) && std::isfinite(*pOc);   // 20261111 ZJH 像素尺寸为正有限、原点有限才可用
 }
 
 // 20261029 ZJH 审核 P3b1（README 新增算子清单第 12 条「每轮开头先把自己声明的输出清成缺省」）：出图节点的输出图也是声明的输出，

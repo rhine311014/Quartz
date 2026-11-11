@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 21:55 - 找到多个时去掉外圈
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-11 测试时问「外面这个圆是怎么来的」并定「去掉」。模板页查找个数不等于 1 时，每个找到的实例原先套一个模型框大小的绿圈再写「找到 #序号 分数」；实例挨得近时圈互相压，和模型轮廓叠着也多余。现在只留文字，位置不变（实例左上）。「别处也能匹配」的红圈警告没动。场景 tplnummatches 加一条「标记里没有圆」，先红（3 个）后绿
+- **关联功能**: 模板页、匹配工具查找个数
+
 ### 18:40 - 读盘相机行只在多相机工位露
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/PropertyModel.h/.cpp`、`src/tests/TestAsmUi.cpp`、`src/tests/TestToolFlowUi.cpp`
 - **修改类型**: 修改
@@ -19,6 +25,12 @@
 - **修改类型**: 修改
 - **修改内容**: 用户 11-11 报匹配工具只能判个数、不能设查找个数。三种匹配的查找期键加 `numMatches`（右栏出数值框，下限为 0 的把 0 显示成「全部」）；查找个数 ≠ 1 时评估按个数收实例（0 取规格上限），过门限的记入 `EvalOutcome::vecFound`，图上逐个画 OK 色圈与「找到 #序号 分数」，效果条与「测试」说个数与第 1 个的位置，涂抹预览同样带；「别处也能匹配」的多找只在个数 = 1 时做。个数 ≠ 1 而没开逐个检测时行下出提示与「打开逐个检测」按钮（`setPerInstance` / `writeEntryPerInstance`，可撤销）；别处改查找期键 / 搜索框时模板页重评（训练在途只欠着）。场景 `tplnummatches`，控制器用例 `NumMatches controller*` 等。遗留：形变匹配描述符模式 0 只找 1 个（`DeformableMatchTool.cpp` 的 `max(1, …)`），未改
 - **关联功能**: 模板页右栏、匹配工具
+
+### 16:58 - 毫米按本路标定换算
+- **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`、`GeoCalcParams.cpp`、`src/06检测工具/00公共/ToolHelpers.h`、`05像素转物理/PixelToPhysicalTool.cpp`、`src/06检测工具/README.md`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`resources/i18n/quartz_en.ts`、`tools_en.ts`、`src/tests/TestGeoCalc.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 几何运算毫米档改按本路相机的标定换算（`pCalibs->bindingOf(本节点)`，与像素转物理同一取法）；这一路不能换算时原样用标定给的原因报错，不借别的路、不退回像素；两个输入来自不同相机的标定时报错；输入经几何校正时按校正节点的像素当量换算（RectifiedCalib / readRectifyGeometry 挪到公共头两个工具共用）；撤掉切到毫米时「多路不可信」的顶栏提示，CPK 提示保留
+- **关联功能**: 几何运算、检测工位每相机标定
 
 ### 16:08 - 存图与历史评审修复
 - **修改文件**: `src/01视觉内核/abi/PeerImageName.h`（新增）、`abi/CMakeLists.txt`、`PersistPolicy.h/.cpp`、`src/06检测工具/01图像源/ImageSourceTool.cpp`、`ImageSet.cpp`、`ImageSetPanel`、`src/09界面/模板制作/SetupImage.cpp`、`RecentImages.cpp`、`SimCamera.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/07适配层/HistoryStore.cpp`、`src/09界面/运行画面/HistoryPanel.cpp`、`RunWindow.cpp`、`src/09界面/工具流程/ToolWorkspaceRows.cpp`、`src/10应用/存储/PersistService.cpp`、`resources/i18n/quartz_en.ts` 及对应用例

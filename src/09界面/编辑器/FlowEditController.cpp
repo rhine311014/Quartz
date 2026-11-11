@@ -1339,7 +1339,7 @@ void FlowEditController::fitCanvas() {
 void FlowEditController::afterParamWritten(const QString& strStation, const QString& strNode, const QString& strKey) {
     // 20260926 ZJH D1-A1：明确改了输入图键 = 后写者，撤掉画布对它的「待应用」绑定（这里是方案名，按方案名撤：D1-R1）
     if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(strNode);
-    if (strKey == QLatin1String("unit") && strStation == m_strStation) noteUnitChanged(strStation, strNode);   // 20261111 ZJH G3 / G4：几何运算输出单位改了：按需在顶栏提示（不拦写）
+    if (strKey == QLatin1String("unit") && strStation == m_strStation) noteUnitChanged(strStation, strNode);   // 20261111 ZJH G4：几何运算输出单位改了：已在 CPK 统计里就在顶栏提示（不拦写）
     m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-A1：改参撤掉了方案里的「尚未设定」标记，角标跟上
     refreshRoiTools();   // 20260930 ZJH 改的若是形状枚举这类开关，哪几个区域参数可框跟着变
     if (strKey == QLatin1String("method")) refreshTouchState();   // 20261103 ZJH 卡尺换了找边方法：自动档「调优」灰着、阈值档放开，当场重摆
@@ -1380,45 +1380,19 @@ void FlowEditController::afterParamWritten(const QString& strStation, const QStr
     }
 }
 
-// 20261111 ZJH G3 / G4：几何运算（GeoCalc）的输出单位改了（见头文件）。strNode 是方案里的节点名。
-// 条件：① 度量值已在本工位的 CPK 统计项里——统计项里的数据与规格是按旧单位记的，单位一变像素与毫米会混在同一统计项里；不自动改用户在 CPK 页填的规格，只提示；
-// ② 切到毫米，而参与运算的节点不属于第一路（或工位是多相机 / 多路而认不准它属于哪一路）——毫米值按工位那一份标定（每个工位只有一份）换算，
-// 这一路的相机与标定用的相机不同时毫米值可能错。顶栏提示（粘住直到下一句），不弹框、不拦写、运算照算。
-// 注：每路各自的标定落地后，②的条件要收窄（按这一路自己有没有标定判断）
+// 20261111 ZJH G4：几何运算（GeoCalc）的输出单位改了（见头文件）。strNode 是方案里的节点名。
+// 条件：度量值已在本工位的 CPK 统计项里——统计项里的数据与规格是按旧单位记的，单位一变像素与毫米会混在同一统计项里；不自动改用户在 CPK 页填的规格，只提示。
+// 顶栏提示（几秒自清），不弹框、不拦写、运算照算。
+// 注：原来还有 G3「切到毫米而节点不在第一路、毫米值按工位那一份标定换算、可能不可信」那一条——检测工位每台相机各一份标定落地后，毫米值按这一路自己的标定换算，
+// 没标定 / 跨相机由几何运算运行时报错说清（ConfigError + 宿主给的原因），不在改单位的那一下提示，已撤
 void FlowEditController::noteUnitChanged(const QString& strStation, const QString& strNode) {
     const vision::StationDef* pDef = m_solution.station(strStation);               // 20261111 ZJH 方案里的这个工位
     const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;     // 20261111 ZJH 方案里的这个节点
     if (!pNode || pNode->strType != QLatin1String("GeoCalc")) return;              // 20261111 ZJH 只管几何运算
-    QStringList lstNotes;   // 20261111 ZJH 要说的话
-    bool bRed = false;      // 20261111 ZJH 要不要红字（CPK 那条要核对规格，红字；单说标定的用平常字）
     // 20261111 ZJH G4：度量值已在 CPK 统计项里
-    if (cpkQuickState(m_solution, m_registry, strStation, strNode, QStringLiteral("value")) == CpkQuickState::Added) {
-        lstNotes << tr("「%1」已在 CPK 统计里，单位变了：请到 CPK 页核对规格并清掉旧数据").arg(strNode);
-        bRed = true;        // 20261111 ZJH 红字
-    }
-    // 20261111 ZJH G3：切到毫米：参与运算的节点不在第一路（或认不准）就提醒
-    if (pNode->params.value(QStringLiteral("unit")).toString() == QLatin1String("mm")) {
-        const QStringList lstSources = vision::enabledImageSourcesOf(pDef->flow);   // 20261111 ZJH 启用着的图像源（第一个是第一路）
-        bool bUncertain = vision::stationTriggerCameras(*pDef).size() >= 2;           // 20261111 ZJH 多相机工位：第二台起用的标定认不准
-        QStringList lstUsed;   // 20261111 ZJH 参与运算的节点（元素 A / B；都没填就看它自己）
-        for (const char* szKey : {"nodeA", "nodeB"}) {
-            const QString strUsed = pNode->params.value(QString::fromLatin1(szKey)).toString();   // 20261111 ZJH 这个元素读哪个节点
-            if (!strUsed.isEmpty()) lstUsed << strUsed;   // 20261111 ZJH 填了才收
-        }
-        if (lstUsed.isEmpty()) lstUsed << strNode;   // 20261111 ZJH 没填：看它自己
-        // 20261111 ZJH 逐个看所属那一路是不是第一路
-        for (const QString& strUsed : lstUsed) {
-            const QString strSrc = baseSourceNode(pDef->flow, strUsed);   // 20261111 ZJH 所属那一路的图像源（找不到 = 空）
-            if (strSrc.isEmpty()) {                                       // 20261111 ZJH 认不出所属哪一路
-                if (lstSources.size() >= 2) bUncertain = true;            // 20261111 ZJH 多路工位认不准：提醒
-            } else if (!lstSources.isEmpty() && lstSources.first() != strSrc) {   // 20261111 ZJH 不属于第一路
-                bUncertain = true;                                        // 20261111 ZJH 提醒
-            }
-        }
-        if (bUncertain) lstNotes << tr("毫米值按工位标定换算；这一路的相机与标定用的相机不同时不可信");
-    }
-    if (lstNotes.isEmpty()) return;   // 20261111 ZJH 没有要说的
-    m_pToolBar->setHint(lstNotes.join(tr("；")), bRed);   // 20261111 ZJH 顶栏说（同别的提示：几秒后自清，不粘住——粘住会在改别的节点时留着过时的话）
+    if (cpkQuickState(m_solution, m_registry, strStation, strNode, QStringLiteral("value")) != CpkQuickState::Added) return;   // 20261111 ZJH 不在统计项里：没有要说的
+    // 20261111 ZJH 红字：要核对规格
+    m_pToolBar->setHint(tr("「%1」已在 CPK 统计里，单位变了：请到 CPK 页核对规格并清掉旧数据").arg(strNode), true);
 }
 
 // 20261101 ZJH P1-3 后续（主控 11-01）：strCur 这一路上游此刻与记下试跑基准那一刻是不是同一条——上游节点集合、每一跳的前驱（含先后：首前驱给基准）、

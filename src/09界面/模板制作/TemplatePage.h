@@ -106,6 +106,7 @@ public:
     TemplateEffectBar* effectBar() const { return m_pEffect; }   // 20261026 ZJH P2-t2：图下沿效果条（用例看结论）
     bool referenceContoursShown() const { return m_bRefContoursShown; }   // 20261026 ZJH P2-t2：此刻画着「没找到」的红色参考轮廓
     int  foundMarkCount() const { return m_nFoundMarks; }   // 20261111 ZJH 用例读：此刻图上补了几处「找到」的标记（查找个数 ≠ 1 时过门限的实例各一处）
+    int  foundMarkCircleCount() const { return m_nFoundCircles; }   // 20261111 ZJH 用例读：「找到」标记里圆的个数（用户 11-11「外面这个圆」：只留文字，应为 0）
     QString sideTitle() const;                       // 右栏标题
     QWidget* liveEditor(const QString& strKey) const;   // 20261011 ZJH Q2c 评审 F2：右栏某个查找期参数的编辑器（没有空）
     QString sideText() const;                        // 20261011 ZJH Q2c 评审 F23：右栏全部文字（用例核键值）
@@ -272,6 +273,7 @@ private:
     TemplateEffectBar* m_pEffect = nullptr;   // 20261026 ZJH P2-t2：图下沿效果条
     bool          m_bRefContoursShown = false;   // 20261026 ZJH P2-t2：画着红色参考轮廓
     int           m_nFoundMarks = 0;             // 20261111 ZJH 图上补的「找到」标记个数（用例读）
+    int           m_nFoundCircles = 0;           // 20261111 ZJH 「找到」标记里圆的个数（用例读；只留文字后恒为 0）
     QLabel*       m_pStatus = nullptr;     // 状态行
     QLabel*       m_pHint = nullptr;       // 提示（控制器的 message）
     std::function<QString()> m_fnContextStation;   // 20261106 ZJH 现场简化 P1a：工作台此刻的工位（空 = 不限），训练前比对

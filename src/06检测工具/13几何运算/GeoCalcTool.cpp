@@ -5,6 +5,7 @@
 #include <QPointF>
 #include <cmath>
 #include <limits>
+#include <memory>   // 20261111 ZJH 校正图换算的 unique_ptr
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 namespace quartz::tools {
@@ -278,9 +279,35 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     for (const char* szKey : {"row1", "col1", "row2", "col2"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     // 20261111 ZJH 毫米档：只有长度类度量才按 unit 换算（夹角、交点与构造不受影响，也就不需要标定）
     const bool bMm = m_params.unit() == QStringLiteral("mm") && isLengthMeasure(m_params.measure());
-    const abi::ICalibView* pCalib = ctx.pRun ? ctx.pRun->pCalib : nullptr;  // 20261111 ZJH 本工位的标定视图，没标定时为空
+    const abi::ICalibView* pCalib = ctx.pRun ? ctx.pRun->pCalib : nullptr;  // 20261111 ZJH 标定视图：宿主没给「按节点问」的口子时（老宿主 / 用例）用它，没标定时为空
+    // 20261111 ZJH 毫米档按「这一路相机的标定」换算（检测工位每台相机各一份标定），取法与「像素转物理」同一条：宿主按**本节点自己的名字**问（RunContext::pCalibs），
+    // 宿主沿本节点的 nodeA / nodeB 引用追到图像源——两个输入来自同一台相机就给那台的标定；来自不同相机（各自的标定不保证在同一个世界坐标系，不能混进一次运算）、
+    // 这一路没标定、读盘没指明相机、一路校正一路没有，一律 pCalib 为空并在 strWhy 里给人话原因，这里原样报配置错，**不回退借用别的路**。像素档不看标定，也就不问
+    abi::CalibBinding binding;                    // 20261111 ZJH 本节点的绑定
+    std::unique_ptr<RectifiedCalib> pRectCalib;   // 20261111 ZJH 校正图的换算（只在输入链经过几何校正时建）
+    if (bMm && ctx.pRun && ctx.pRun->pCalibs) {
+        binding = ctx.pRun->pCalibs->bindingOf(ctx.strNode);   // 20261111 ZJH 问宿主
+        if (!binding.strWhy.isEmpty()) { ctx.strError = binding.strWhy; return abi::ToolStatus::ConfigError; }   // 20261111 ZJH 跨相机 / 这一路没标定 / 校正混接：原因原样交出
+        pCalib = binding.pCalib;   // 20261111 ZJH 本节点那台相机的标定（单相机工位没标定为空，下面走老句子）
+        // 20261111 ZJH 输入链上经过了几何校正：量到的是校正图上的坐标，按校正节点的 pixelSize / 原点直接换算，不再按原图标定去畸变（与像素转物理同一套）
+        if (!binding.strRectifyNode.isEmpty()) {
+            double dPx = 0.0, dOr = 0.0, dOc = 0.0;   // 20261111 ZJH 校正图的像素尺寸与原点
+            if (!readRectifyGeometry(table, binding.strRectifyNode, &dPx, &dOr, &dOc)) {   // 20261111 ZJH 校正节点这一轮没出校正图
+                ctx.strError = QCoreApplication::translate("GeoCalcTool", "上游量测在几何校正「%1」的校正图上做，但它这一轮没有给出像素尺寸 / 原点（校正失败或没跑）").arg(binding.strRectifyNode);
+                return abi::ToolStatus::ConfigError;  // 20261111 ZJH 配置 / 上游错
+            }
+            pRectCalib = std::make_unique<RectifiedCalib>(dPx, dOr, dOc);   // 20261111 ZJH 建校正图的换算
+            pCalib = pRectCalib.get();                                       // 20261111 ZJH 下面的换算全按它走
+        }
+    }
     // 20261111 ZJH 要毫米却没有可用的标定：明确报配置错，**不退回像素**——退回会给出量纲看着对、数值全错的读数，现场按毫米填的上下限就失去意义
     if (bMm && (!pCalib || !pCalib->hasScale())) {
+        // 20261111 ZJH 有标定却不可用（映射是按旧内参去畸变后做的、内参变了 / 没了）要说人话原因，不笼统说「未标定」（同像素转物理）：那样现场会去重做内参，而该重做的是映射
+        const QString strUnusable = pCalib ? pCalib->unusableReason() : QString();
+        if (!strUnusable.isEmpty()) {
+            ctx.strError = strUnusable;           // 20261111 ZJH 原因原样交出
+            return abi::ToolStatus::ConfigError;  // 20261111 ZJH 配置错：标定要重做
+        }
         ctx.strError = QCoreApplication::translate("GeoCalcTool", "工位未标定，无法按毫米输出：请在工位定义的 calibration 字段指一份 .calib.json，或先在标定页做一次标定；"
                                                                   "不想换算就把输出单位改回像素");
         return abi::ToolStatus::ConfigError;  // 20261111 ZJH 配置错：工位没标定

@@ -5896,6 +5896,8 @@ int scenarioTplNumMatches() {
            "②: the node numMatches is 3 and the re-evaluation found 3", QStringLiteral("num=%1 count=%2 found=%3").arg(fnNodeVal(strShape, "numMatches").toInt()).arg(pCtl->lastEval().nCount).arg(pCtl->foundCount()));
     pump(300);   // 20261111 ZJH 页面跟上
     expect(pPage->foundMarkCount() == 3, "②: three 'found' marks on the image", QString::number(pPage->foundMarkCount()));   // 20261111 ZJH 三处标记
+    // 20261111 ZJH 用户 11-11「外面这个圆是怎么来的」→「去掉」：找到的实例只写「找到 #序号 分数」，不再套一个模型框大小的圆（实例挨得近时圈互相压，和模型轮廓叠着也多余）
+    expect(pPage->foundMarkCircleCount() == 0, "②: the 'found' marks are text only, no circle around each instance", QString::number(pPage->foundMarkCircleCount()));
     expect(pCtl->lastEval().vecOthers.isEmpty(), "②: no 'also matches elsewhere' warning when several are wanted");   // 20261111 ZJH 要多个时不再警告
     expect(pCtl->currentEffect().strVerdict.contains(QStringLiteral("找到 3 个")), "②: the effect bar says 3 found", pCtl->currentEffect().strVerdict);   // 20261111 ZJH 效果条
     auto* pHint = qobject_cast<QLabel*>(fnShownChild("tplNumMatchesHint"));        // 20261111 ZJH 提示行
