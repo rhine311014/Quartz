@@ -209,6 +209,10 @@ public:
     // 这一帧深拷贝、存成配方资产 PNG（同「用最新一帧」），写进它图像源的 setupImage。只认编辑器此刻的工位、或它名下的位置工位（assemblyOwner 对得上）：
     // 位置工位的流程不在画布上，直接写方案（接了会话撤销栈记一步，撤销 / 重做按参数里记的那张重定）。换了发 setupImageChangedFor
     bool pinSetupFrameFor(const QString& strStation, const abi::FramePtr& pFrame, QString* pWhy);
+    // 20261111 ZJH 这台相机所在那一路此刻钉住的调机帧（标定向导取底图用；与选中哪个节点无关）：第一路 = 第一路的主调机帧且它的相机名与所问相机一致；
+    // 第 2 路起的相机路 = 这一路钉的帧（secondaryPin；只认编辑器此刻的工位）。工位不是多相机工位 / 工位里没有这台相机 / 那一路没钉到图 / 来源不明（帧没有这台相机的名字）= 空。
+    // 不自己去钉新的主调机图（只看已钉的）；相机路第一次被问到时会从产线最新帧里挑它的一帧钉住（与试跑、看图同一处）
+    abi::FramePtr setupFrameOfCamera(const QString& strStation, const QString& strCamera);
     abi::FramePtr setupFrameOf(const QString& strStation);   // 20261104 ZJH P5-4 这个工位此刻定下来的调机图原图（来自盘上一张；不转灰度、不刷芯片、不自动钉产线帧；六步页小图 / 拍没拍到用，没有为空）
     bool ownsPosition(const QString& strStation) const;      // 20261104 ZJH P5-4 是编辑器此刻那个对位工位名下的位置工位
     // 20261104 ZJH P5-5（用户 11-04「没办法像检测一样选自己的文件」）：名下位置工位的图像来源——相机 / 图片文件夹 / 单张图片（同检测图像源的「图像来源」与「图片路径」）。
@@ -245,7 +249,10 @@ public:
     bool grabDiskSourceForGroup(const QStringList& lstStations, QString* pMsg);
     bool stepSetupImage(int nDelta, QString* pWhy);   // 「‹ 上一张」（−1）/「下一张 ›」（+1）：同一文件夹里前后翻，到头循环
     bool openSetupImageFile(QString* pWhy);           // 「从文件打开…」：起始目录 = 调机图所在目录或图像源的目录；取消交回假、不报错
-    bool pinLatestFrame(QString* pWhy);               // 「用最新一帧」：运行格子帧与编辑器收到的记录帧取新的，存成配方资产 assets/<工位>/…png
+    // 「用最新一帧」：运行格子帧与编辑器收到的记录帧取新的，存成配方资产 assets/<工位>/…png。
+    // 20261111 ZJH 多相机工位：选中节点在相机路（第 2 路起的相机来源）上时，取这一组里本节点相机的那一帧存成这一路的资产（只写这一路）；
+    // 在第一路上点时，第一路与每条相机路一起存各自相机的那一帧（同一组帧里各挑各的、一个撤销宏 = 一步撤销），某一路这一组里没有它的图就跳过它并在结论提示里点名
+    bool pinLatestFrame(QString* pWhy);
 
     // 20260919 ZJH 用户 09-19：替节点设置窗口把**当前工位**的草稿应用掉（它撞上「尚未应用到运行」时一键调这个）。
     // 工位对不上返回假并把原因写进 pErr——不替用户应用他没在看的那个工位的草稿
@@ -663,6 +670,11 @@ private:
         QString       strDirSig;       // 文件夹来源没记下调机图时：上次列目录那一刻的「目录路径|目录修改时刻」（目录没变就不再列）
         QString       strDefaultFile;  // 那次列目录选中的（按名字序第一张读得出的）
         qint64        nDirListedMs = 0;   // 20261111 ZJH 上次列目录的时刻（secondaryNowMs 的毫秒）：网络盘上目录修改时刻不更新时，超过 s_nSecondaryDirRelistMs 再被问到就重列
+        // 20261111 ZJH 相机来源的路（多相机工位第 2 路起，见 secondaryCameraPin）：pFrame 是这台相机的单帧（盖了相机名、不带同组帧）。
+        // strLatestCam 非空 = 这一帧是从产线最新一帧里挑出来钉住的（相机名；strKey 为空 = 还没存成资产、strKey 非空 = 刚存成资产的那一张，键同读盘算法再加相机名）；
+        // strTime = 钉的时刻（小签上「相机 时刻」的叫法）。读盘 / 读资产来的帧这两项都为空
+        QString       strLatestCam;
+        QString       strTime;
     };
     static constexpr qint64 s_nSecondaryDirRelistMs = 5000;   // 20261111 ZJH 「文件夹里选中的那张」缓存的最长寿命（毫秒）：超过它再被问到重列一次目录（只防目录修改时刻不更新）
     qint64 secondaryNowMs() const;                            // 20261111 ZJH 目录缓存用的当前时刻（毫秒）：注入的钟优先，缺省单调钟
@@ -685,11 +697,23 @@ private:
     // 20261102 ZJH 第二个起的文件来源图像源各钉各的帧（草稿名 → 帧）；20261111 ZJH pIdentity 非空时写出各路钉住那张的「节点|路径|修改时刻」连成的身份（L4：钉着的图被替换后来历要变）
     // 20261111 ZJH bPrune：顺手把缓存里「节点名已不在 flow 图像源里」的条目删掉（已删 / 已改名的）；flow 不是当前工位的流程时传假（别把当前工位的条目当旧的清了）
     QHash<QString, abi::FramePtr> secondaryPinFrames(const vision::Flow& flow, QString* pIdentity = nullptr, bool bPrune = true);
-    abi::FramePtr routePinFrame(const vision::Flow& flow, const QString& strNode) const;   // 20261110 ZJH B2 / B3：节点所属那一路（第 2 路起、文件 / 文件夹来源）钉住的帧；否则空
+    abi::FramePtr routePinFrame(const vision::Flow& flow, const QString& strNode) const;   // 20261110 ZJH B2 / B3：节点所属那一路（第 2 路起、文件 / 文件夹来源；20261111 ZJH 多相机工位的相机路同样）钉住的帧；否则空
     // 20261111 ZJH 多图像源调机图：第 2 路起的文件 / 文件夹来源图像源节点此刻钉住的那张（记下的 setupImage → 自己指的那张；文件夹按名字序找第一张**读得出来**的）。
     // 读好的按「路径|修改时刻」缓存（读不出的也记，不每次重读）；一张都钉不到：pFrame 空、strProblem 说为什么（此时图像源节点自己读盘、报它自己的错）
     PinnedImage secondaryPin(const vision::FlowNode& n);
-    // 20261111 ZJH 选中节点（草稿名）所属那一路若是第 2 路起的文件 / 文件夹来源图像源，交回它的草稿名；第一路 / 单图像源 / 相机来源 / 没选中为空
+    // 20261111 ZJH 相机路各自的调机图：多相机工位（相机表 ≥ 2 台）第 2 路起、camera 参数非空的相机来源图像源，按顺序取——① 它自己的 setupImage 记下的资产（读出后盖上它的相机名）→
+    // ② 从产线最新一帧里按它的相机名挑那一帧、深拷成单帧（不带同组帧）、第一次取到就钉进缓存条目，不随后来的产线帧变 → ③ 都没有：pFrame 空、strProblem 说为什么。
+    // 不是相机路（单相机工位 / camera 空）交空，行为与改前一致
+    PinnedImage secondaryCameraPin(const vision::FlowNode& n);
+    bool cameraRouteStation() const;   // 20261111 ZJH 编辑器此刻的工位是不是多相机工位（相机表 ≥ 2 台、第一个启用的图像源是相机来源）
+    // 20261111 ZJH flow 里的 strSrc 是不是「相机路」：多相机工位、启用着、不是第一个启用的图像源、第一路也是相机来源、自己是相机来源且 camera 参数非空
+    bool isCameraRoute(const vision::Flow& flow, const QString& strSrc) const;
+    // 20261111 ZJH 相机路上「用最新一帧」（选中节点在相机路上）：存这一路的资产、写这一路的 setupImage（一步撤销）；pinLatestFrame 分流进来
+    bool pinLatestFrameForRoute(const QString& strRoute, QString* pWhy);
+    // 20261111 ZJH 把 setupImage 的值写进这一路图像源节点（草稿名；走画布撤销栈，同第一路 changeSetupImage）、排一次整条跑；被拒 / 写不进说原因返回假
+    // strText = 撤销栈里的说法，strLabel = 整条跑完结论前接的那句里「换成了哪张」
+    bool pushRouteSetupParam(const QString& strDraft, const QString& strValue, const QString& strText, const QString& strLabel, QString* pWhy);
+    // 20261111 ZJH 选中节点（草稿名）所属那一路若是第 2 路起的文件 / 文件夹来源、或多相机工位的相机来源（相机路）图像源，交回它的草稿名；第一路 / 单图像源 / 没选中为空
     // （顶栏调机图小签与换图动作按它认「这一路是谁」，空 = 老的第一路行为）
     QString routeSourceOf(const QString& strNode) const;
     // 20261111 ZJH 第 2 路起：把盘上这张图换成选中那一路的调机图——写这一路图像源的 setupImage（走画布撤销栈，同第一路 changeSetupImage）、排一次整条跑

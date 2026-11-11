@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 22:52 - 相机来源各路调机图
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/07适配层/LocalFlowRunner.cpp`、`src/09界面/标定页/CalibWizardLogic.h/.cpp`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCameraRouteSetup.cpp`（新增）、`src/tests/CMakeLists.txt`、`TestLocalFlowRunner.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 第 2 路起是相机来源的图像源也有各自的调机图（secondaryCameraPin：本节点记下的资产 → 最新一帧里本相机那一帧 → 说明原因）；小签、从文件打开、用最新一帧、预览、取样、画 ROI、训练工作图都跟着这一路走，上一张 / 下一张对相机路置灰；第一路的「用最新一帧」在多相机工位里给各相机路一起存资产（一步撤销）；运行器让相机来源节点吃自己钉的帧；新增编辑器接口 setupFrameOfCamera（这台相机所在那一路的调机图）与 calibBaseFrame，标定入口先问接口、空则退回原取法并保持回退标志
+- **关联功能**: 多相机工位调机图、标定向导取底图
+
 ### 22:08 - 盖相机名评审修复
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`
 - **修改类型**: 修改
