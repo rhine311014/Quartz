@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 18:40 - 读盘相机行只在多相机工位露
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/PropertyModel.h/.cpp`、`src/tests/TestAsmUi.cpp`、`src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-11 定：图像源读图片 / 文件夹时的「相机」行只在本工位有两台及以上相机时显示。单相机工位没有「哪台」可选，不露；多相机工位照旧露（要指明这些图是哪台相机拍的，才能按那台的标定换算毫米）。卡片、右栏、属性面板三处同一口径，在摆行这一层按工位相机数过滤，工具的参数规格没动。运行时口径不变：多相机工位读盘没指明相机仍报不能换算。新增界面场景 idlecam（单相机读盘无相机行、改成两台后出现、相机来源照旧），srccards 场景补单相机与两台相机两种核对
+- **关联功能**: 图像源页、多相机工位、标定
+
 ### 17:15 - 资产调机图盖相机名
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestLocalFlowRunner.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 修改
@@ -19,6 +25,7 @@
 - **修改类型**: 修改
 - **修改内容**: 文件夹图像源、图集、调机列目录、最近图像、仿真相机统一跳过带 `_C<n>` 的同组帧文件（abi::isPeerImageFileName，一份判据）；几何运算「上游没有输出」的文字改准；历史分格清格时复位行列伸缩、回看大图预算按张数计、历史分路不再依赖网格副格；相机表有空名时后缀不跳号；主帧写图任务不再顺带钉住同组帧
 - **关联功能**: 存图、图集、历史面板、几何运算
+
 
 ### 15:45 - 每相机标定评审修复
 - **修改文件**: `src/01视觉内核/CalibSet.h/.cpp`、`Station.h/.cpp`、`Solution.cpp`、`StationRunner.cpp`、`src/06检测工具/01图像源/ImageSourceParams.cpp`、`src/07适配层/LocalFlowRunner.h/.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.cpp`、`运行画面/RunWindow.cpp`、`src/10应用/CalibHost.h/.cpp`（新增）、`CMakeLists.txt`、`StationEdit.cpp`、`StationRename.*`、`main.cpp`、`src/tests/TestCalibP4Fix.cpp`（新增）、`TestCalibPerCamera.cpp`、`TestCalibWizardLogic.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`、`src/06检测工具/README.md`

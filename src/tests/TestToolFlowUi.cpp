@@ -9293,6 +9293,52 @@ int scenarioCalibPick(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261111 ZJH 场景 idlecam（标定 P4，用户 11-11）：图像源读盘（文件夹）时右栏「相机」行只在多相机工位露——单相机工位不露（没有「哪台」）；
+// 多相机工位露（读盘图要指明是哪台相机拍的）；相机来源时照旧（单相机也露「图像源读」）
+int scenarioIdleCam(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放
+    const bool bUp = pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];
+        st.lstCameras = {QStringLiteral("CamA")};   // 单相机工位
+        if (qv::FlowNode* pSrc = st.flow.node(QStringLiteral("图像源"))) pSrc->params.set(QStringLiteral("source"), QStringLiteral("folder"));   // 读文件夹
+        QJsonObject cam;
+        cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+        sol.cameras.insert(QStringLiteral("CamA"), cam);
+        sol.cameras.insert(QStringLiteral("CamB"), cam);
+    });
+    expect(bUp, "rig set up");
+    if (!bUp) return 1;
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pSession = new UndoSession(pRig->sol);   // 故意不释放
+    pEd->setUndoSession(pSession);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    SideParamPanel* pSide = pEd->sideParamPanel();
+    expect(pSide != nullptr, "side param panel");
+    if (!pSide) return 1;
+    pEd->toolWorkspace()->setFieldLayout(true);   // 检测排法（右栏才有图像源两组）
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源"));
+    pump(150);
+    expect(!pSide->rowKeys().contains(QStringLiteral("camera")) && pSide->rowKeys().contains(QStringLiteral("fps")),
+           "single-camera station + folder source: no camera row (fps is there)", pSide->rowKeys().join(QLatin1Char(',')));
+    // 多相机工位：露
+    QString strWhy;
+    expect(pRig->sol.setStationCameras(QString::fromLatin1(kSt), {QStringLiteral("CamA"), QStringLiteral("CamB")}, &strWhy), "two cameras", strWhy);
+    pEd->refreshParams();
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源"));
+    pump(150);
+    expect(pSide->rowKeys().contains(QStringLiteral("camera")), "multi-camera station + folder source: the camera row shows (say which camera took the pictures)", pSide->rowKeys().join(QLatin1Char(',')));
+    // 相机来源 + 单相机：照旧露「图像源读」
+    expect(pRig->sol.setStationCameras(QString::fromLatin1(kSt), {QStringLiteral("CamA")}, &strWhy), "back to one camera", strWhy);
+    pRig->sol.station(QString::fromLatin1(kSt))->flow.node(QStringLiteral("图像源"))->params.set(QStringLiteral("source"), QStringLiteral("camera"));
+    pEd->refreshParams();
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源"));
+    pump(150);
+    expect(pSide->rowKeys().contains(QStringLiteral("camera")), "camera source on a single-camera station: unchanged, the camera row shows", pSide->rowKeys().join(QLatin1Char(',')));
+    if (g_nFails == 0) std::printf("PASS idlecam\n");
+    return g_nFails;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -9391,6 +9437,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("calibboards2")) nRc = scenarioCalibBoards2(strRoot);   // 20261107 ZJH T2：DM 码棋盘格 / Halcon 风格圆点板采图找板
     else if (strScenario == QStringLiteral("calibrecog")) nRc = scenarioCalibRecog(strRoot);       // 20261108 ZJH T3：没找到板时认板型、直接改好；内置板描述文件；打开已有标定还原
     else if (strScenario == QStringLiteral("calibscale")) nRc = scenarioCalibScale(strRoot);       // 20261111 ZJH P1：比例标定两种输入方式（量长度 / 手填 X、Y 像素当量）
+    else if (strScenario == QStringLiteral("idlecam")) nRc = scenarioIdleCam(strRoot);               // 20261111 ZJH 读盘图像源的「相机」行只在多相机工位露
     else if (strScenario == QStringLiteral("calibpick")) nRc = scenarioCalibPick(strRoot);         // 20261111 ZJH P4 评审 T9：顶栏「标定」选相机弹窗
     else if (strScenario == QStringLiteral("calibcam")) nRc = scenarioCalibCam(strRoot);           // 20261111 ZJH P4：每台相机各自一份标定的向导（标哪台、复制、读不出、清最后一层、去畸变说明）
     else if (strScenario == QStringLiteral("calibmap")) nRc = scenarioCalibMap(strRoot);           // 20261111 ZJH P2：两层共存——向导说清层、只换自己那层、单独清除一层
@@ -10023,6 +10070,15 @@ TEST_CASE("calibmap ui: with two layers on file the wizard lists them and says w
     INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261111 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS calibmap")));   // 20261111 ZJH 结论行
+}
+
+// 20261111 ZJH 读盘图像源的「相机」行只在多相机工位露（用户 11-11）
+TEST_CASE("idlecam ui: with a folder source the image source's camera row shows only on a multi-camera station; a single-camera station hides it; a camera source is unchanged") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("idlecam"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS idlecam")));   // 20261111 ZJH 结论行
 }
 
 // 20261111 ZJH P4 评审 T9：顶栏「标定」选相机弹窗

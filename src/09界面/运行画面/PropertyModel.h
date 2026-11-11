@@ -81,6 +81,7 @@ public:
 private:
     void reload(const vision::Solution& solution, const vision::ToolRegistry& registry);  // 20261031 ZJH 按方案现值与算子规格重建行
     QString              m_strStation, m_strNode;  // 20261031 ZJH 当前的工位与节点
+    bool                 m_bIdleDiskCamera = false;   // 20261111 ZJH 图像源读盘、而本工位相机不足两台：「相机」行不露（reload 时定；工位概念留在摆行这一层，不进工具规格）
     QVector<PropertyRow> m_vecRows;                // 20261031 ZJH 本节点的全部行
 };
 
