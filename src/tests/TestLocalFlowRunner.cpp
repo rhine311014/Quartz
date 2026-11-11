@@ -989,6 +989,37 @@ TEST_CASE("pin P1 LocalFlowRunner: two file source image nodes are pinned each t
     }
 }
 
+// 20261110 ZJH 多相机：第二个起的文件夹来源图像源路径无效（没钉到自己的图）时，不许静默吃第一路的主钉帧——节点自己读盘、明确报错
+TEST_CASE("pin multi-source: a second folder source with an invalid path fails with its own error instead of eating the first source's pinned frame") {
+    QTemporaryDir tmp;                                    // 20261110 ZJH 临时目录
+    REQUIRE(tmp.isValid());
+    QDir().mkpath(tmp.path() + QStringLiteral("/empty"));   // 20261110 ZJH 一个存在但没有图的文件夹
+    Flow f;                                               // 20261110 ZJH 图像源（相机来源缺键，吃主钉帧）+ 图像源 2（文件夹，路径无效）
+    FlowNode a; a.strName = QStringLiteral("图像源"); a.strType = QStringLiteral("ImageSource");
+    FlowNode b; b.strName = QStringLiteral("图像源 2"); b.strType = QStringLiteral("ImageSource");
+    b.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    f.nodes = {a, b};
+    LocalFlowRunner r(reg());                             // 20261110 ZJH 执行器
+    LocalRunRequest q;
+    q.flow = f;
+    q.strStation = QStringLiteral("工位1");
+    q.pFrame = pinFrame(pinGray(200));                    // 20261110 ZJH 主钉帧（第一路的图）
+    q.bPinFrame = true;
+    // 20261110 ZJH 两种无效：目录不存在、目录里没有图
+    const QStringList lstBad{tmp.path() + QStringLiteral("/no_such_dir"), tmp.path() + QStringLiteral("/empty")};
+    for (const QString& strBad : lstBad) {
+        q.flow.node(QStringLiteral("图像源 2"))->params.set(QStringLiteral("imageFile"), strBad);
+        const LocalRunResult res = r.runSync(q);
+        CHECK(pinPixel(pinOut(res, QStringLiteral("图像源"))) == 200);       // 20261110 ZJH 第一路照旧吃主钉帧
+        CHECK_FALSE(pinOut(res, QStringLiteral("图像源 2")).IsInitialized());   // 20261110 ZJH 第二路没有出图（不是主帧那张）
+        bool bFailed = false;                                               // 20261110 ZJH 图像源 2 在报告里是失败且带原因
+        for (const NodeReport& nr : res.report.nodes) {
+            if (nr.strName == QStringLiteral("图像源 2")) bFailed = nr.status == abi::ToolStatus::Failed && !nr.strErr.isEmpty();
+        }
+        CHECK(bFailed);
+    }
+}
+
 // 20260928 ZJH HALCON 优化段 3（docs/跨线协调-HALCON线程预算.md 方案 B）：试跑 / 批量跑图的工作线程此前没设 HALCON 线程预算、
 // 吃全局 16 个，与产线工位线程抢核。照两件事：① 工作线程起跑后 tsp_thread_num 就是预算值（不必等第一次试跑）；
 // ② 预算是**线程专属**的——另起一条从没设过的线程，读到的仍是 HALCON 的「未设置」-1，不会被工作线程的设置串过去。

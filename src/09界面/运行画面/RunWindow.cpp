@@ -83,6 +83,7 @@
 #include "CpkStore.h"           // 20261109 ZJH CPK 统计 P1：数据层
 #include "CpkPanel.h"           // 20261109 ZJH CPK 统计 P1：右栏页签「CPK」
 #include "CpkSettingsPanel.h"   // 20261109 ZJH CPK 统计 P1：调机态判定页下面的 CPK 设置
+#include "CpkQuickAdd.h"        // 20261110 ZJH P3：一键加入 CPK 统计
 #include "CpkStatsPage.h"       // 20261109 ZJH CPK 统计 P3：独立统计页
 #include "Clock.h"   // 20260925 ZJH A7：SPC 点的时间戳是 steady_clock，换算成墙钟要用同一个 nowUs
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
@@ -2391,10 +2392,7 @@ QVector<CpkSeenItem> RunWindow::cpkCandidates(const QString& strStation) const {
     // 20261109 ZJH ③ 工具字段：流程里各节点的数值输出（注册表的输出规格；结果表的键 = 节点.字段）——单值的整数 / 浮点，不含 ok / err（判定与错误码不是测量值）
     for (const vision::FlowNode& node : pDef->flow.nodes) {   // 20261109 ZJH 按节点先后
         for (const abi::FieldDesc& f : m_registry.outputFields(node.strType)) {   // 20261109 ZJH 这个节点的输出
-            const bool bNumber = f.nType == QMetaType::Double || f.nType == QMetaType::Float || f.nType == QMetaType::Int || f.nType == QMetaType::UInt
-                                 || f.nType == QMetaType::LongLong || f.nType == QMetaType::ULongLong || f.nType == QMetaType::Short || f.nType == QMetaType::UShort;   // 20261109 ZJH 是数
-            if (!bNumber || f.bMultiRow || f.nElemType != 0) continue;   // 20261109 ZJH 不是单值的数：随件落盘只认单值
-            if (f.strName == QLatin1String(abi::kFieldOk) || f.strName == QLatin1String("err")) continue;   // 20261109 ZJH 判定 / 错误码不是测量值
+            if (!cpkFieldEligible(f)) continue;   // 20261110 ZJH P3：单值的数、不含 ok / err（判据与一键加入共用 cpkFieldEligible）
             const QString strDisp = node.strName + QStringLiteral(" · ") + trToolField(f.strDisplay.isEmpty() ? f.strName : f.strDisplay);   // 20261109 ZJH 「节点 · 字段显示名」（按界面语言）
             vec.push_back(CpkSeenItem{node.strName, f.strName, f.strUnit, vision::CpkKind::ToolField, strDisp});   // 20261109 ZJH 收一个
         }
@@ -2424,6 +2422,31 @@ bool RunWindow::commitCpkStep(const QString& strText, const QString& strMergeKey
     if (bRecord && m_pUndoSession->recordApplied(strText, strMergeKey, !bStatsPage)) hintUndoable(tr("%1：已生效").arg(strText), 6000, true);   // 20261109 ZJH 底栏带「撤销这一步」
     syncCpk();    // 20261109 ZJH 页签当场重算、设置页重读
     return true;  // 20261109 ZJH 写成
+}
+
+// 20261110 ZJH P3 一键进 CPK：工作区右键「加入 CPK 统计」（见头文件）。写方案这一步走 commitCpkStep：权限、撤销登记、通知页签与「CPK 设置页添加」同一条路
+void RunWindow::addCpkToolField(const QString& strStation, const QString& strNode, const QString& strField) {
+    const CpkQuickState eState = cpkQuickState(m_solution, m_registry, strStation, strNode, strField);   // 20261110 ZJH P3：此刻的状态
+    // 20261110 ZJH P3：已加过：不写、不进撤销栈，只说一句
+    if (eState == CpkQuickState::Added) {
+        m_pFooter->showHint(tr("「%1.%2」已经在 CPK 统计里").arg(strNode, strField), 4000);   // 20261110 ZJH P3：说已加入
+        return;   // 20261110 ZJH P3：不重复加
+    }
+    // 20261110 ZJH P3：加不了（节点不在、不是单值数值输出）：说一句
+    if (eState == CpkQuickState::Unavailable) {
+        m_pFooter->showHint(tr("「%1.%2」不是能统计的数值输出").arg(strNode, strField), 4000);   // 20261110 ZJH P3：说加不了
+        return;   // 20261110 ZJH P3：不写
+    }
+    QString strDisp = strNode + QStringLiteral(" · ") + strField;   // 20261110 ZJH P3：显示名「节点 · 字段显示名」（同 CPK 设置页候选的拼法）
+    for (const abi::FieldDesc& fd : m_registry.outputFields(m_solution.station(strStation)->flow.node(strNode)->strType)) {   // 20261110 ZJH P3：状态已核过工位与节点在
+        if (fd.strName == strField) { strDisp = strNode + QStringLiteral(" · ") + trToolField(fd.strDisplay.isEmpty() ? fd.strName : fd.strDisplay); break; }   // 20261110 ZJH P3：取字段显示名（按界面语言）
+    }
+    QString strWhy;   // 20261110 ZJH P3：没写成的原因
+    const bool bOk = commitCpkStep(tr("添加 CPK 统计项「%1」").arg(strDisp), QString(), [this, strStation, strNode, strField, strDisp](QString* pWhy) {
+        bool bAdded = false;   // 20261110 ZJH P3：这一次真加了没有
+        return addToolFieldToCpk(m_solution, m_registry, strStation, strNode, strField, strDisp, &bAdded, pWhy);   // 20261110 ZJH P3：写统计项（+ 规格）
+    }, &strWhy, false);   // 20261110 ZJH P3：同设置页「添加」的口径（调机态登记撤销）
+    if (!bOk) m_pFooter->showHint(strWhy.isEmpty() ? tr("没加进 CPK 统计") : strWhy, 5000);   // 20261110 ZJH P3：没成说原因（成了由 commitCpkStep 说「已生效」并带撤销钮）
 }
 
 // 20261109 ZJH CPK 统计 P1：页签「设置…」（见头文件）
@@ -2725,6 +2748,8 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     disconnect(pEditor, &FlowEditController::limitSheetRequested, this, nullptr);   // 20261102 ZJH 断开旧的「设上下限…」
     disconnect(pEditor, &FlowEditController::trialFinished, this, nullptr);         // 20261102 ZJH 断开旧的「试跑完」
     connect(pEditor, &FlowEditController::limitSheetRequested, this, &RunWindow::openLimitSheetFor);   // 20261102 ZJH 切页、选中、进下限格
+    disconnect(pEditor, &FlowEditController::cpkAddRequested, this, nullptr);   // 20261110 ZJH P3：断开旧的「加入 CPK 统计」
+    connect(pEditor, &FlowEditController::cpkAddRequested, this, &RunWindow::addCpkToolField);   // 20261110 ZJH P3：一步写统计项
     // 20261102 ZJH 试跑的是左栏这个工位：排一次刷新（总表没开着就什么都不做）
     connect(pEditor, &FlowEditController::trialFinished, this, [this](const QString& strStation) {
         if (strStation == currentStation()) scheduleLimitSheetRefresh();   // 20261102 ZJH 1 秒节流

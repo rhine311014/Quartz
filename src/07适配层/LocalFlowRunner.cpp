@@ -47,11 +47,17 @@ bool pinFlowAndFrame(const LocalRunRequest& req, vision::Flow* pFlow, abi::Frame
     *pFlow = req.flow;     // 20261102 ZJH 在拷贝上改
     *pFrame = req.pFrame;  // 20261102 ZJH 缺省：主帧原样
     std::vector<std::shared_ptr<const abi::Frame>> vecTagged;   // 20261102 ZJH 各钉各的那几张（打好标签）
+    bool bFirstSource = true;   // 20261110 ZJH 多相机：流程里第一个图像源吃主钉帧；第二个起没钉到自己的图就不许再吃它（见下）
     // 20261102 ZJH 逐个图像源节点改来源
     for (vision::FlowNode& n : pFlow->nodes) {
         if (n.strType != QLatin1String("ImageSource")) continue;                       // 20261102 ZJH 只改图像源
+        const bool bIsFirst = bFirstSource;                                            // 20261110 ZJH 这个是不是第一个图像源
+        bFirstSource = false;                                                          // 20261110 ZJH 之后的都不是第一个
         const QString strSrc = n.params.value(QStringLiteral("source")).toString();    // 20261102 ZJH 它的来源键
         if (strSrc != QLatin1String("file") && strSrc != QLatin1String("folder")) continue;   // 20261102 ZJH 相机来源：照旧吃主帧，不改
+        // 20261110 ZJH 多相机：第二个起的文件 / 文件夹来源、表里没有它自己那张（路径无效或文件夹里没图，编辑器钉不到）：
+        // 保持文件来源、自己读盘——读不到就由图像源报「路径不存在 / 没有图片」，不再静默吃第一路的主钉帧冒充自己的图
+        if (!bIsFirst && !req.mapPinFrames.value(n.strName)) continue;
         n.params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 20261102 ZJH 改成吃帧（不读盘、文件夹不前进）
         n.params.set(QStringLiteral("frameIndex"), 0);                      // 20261102 ZJH 单帧：帧序号归 0（文件来源下这个键藏着，值可能是别的）
         const abi::FramePtr pOwn = req.mapPinFrames.value(n.strName);      // 20261102 ZJH 这个节点自己钉的那张（没有 = 空）

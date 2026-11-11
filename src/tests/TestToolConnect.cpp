@@ -349,3 +349,111 @@ TEST_CASE("F2 baseProducerOf：找顶点没开输出基准不算提供者（与 
     CHECK(baseProducerOf(f, reg(), QStringLiteral("卡尺")) == QStringLiteral("轮廓匹配"));
     CHECK(baseProducerOf(f, reg(), QStringLiteral("轮廓匹配")).isEmpty());           // 20261101 ZJH 上游没有提供者
 }
+
+// ============================================================================
+// 20261110 ZJH P3 汇总类工具（判定 / 几何运算 / 计算）插入时把并列的兄弟全接进来，并顺手填好引用参数的缺省
+// ============================================================================
+
+namespace {
+
+// 20261110 ZJH 图像源 → 轮廓匹配 → 并列四个卡尺（卡尺、卡尺 2、卡尺 3、卡尺 4）
+Flow fourCalipers() {
+    Flow f;                                                                                                       // 20261110 ZJH 现场流程
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("轮廓匹配"), QStringLiteral("ShapeMatch"))
+            << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << mk(QStringLiteral("卡尺 2"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("卡尺 3"), QStringLiteral("Caliper")) << mk(QStringLiteral("卡尺 4"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("轮廓匹配"));                                                   // 20261110 ZJH 主链
+    for (const char* sz : {"卡尺", "卡尺 2", "卡尺 3", "卡尺 4"}) link(f, QStringLiteral("轮廓匹配"), QString::fromUtf8(sz));   // 20261110 ZJH 四个卡尺都挂在匹配下
+    return f;
+}
+
+}  // namespace
+
+TEST_CASE("P3 summary insert: Judge anchored on one of four sibling calipers collects all of them and fills useNodes") {
+    const Flow f = fourCalipers();
+    const ToolInsertPlan p = planToolInsert(f, reg(), QStringLiteral("Judge"), QStringLiteral("卡尺 2"));
+    CHECK(p.strAnchor == QStringLiteral("卡尺 2"));
+    CHECK(p.lstSiblings == QStringList({QStringLiteral("卡尺"), QStringLiteral("卡尺 3"), QStringLiteral("卡尺 4")}));   // 20261110 ZJH 流程里的存放顺序，不含锚点
+    CHECK(p.psDefaults.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺;卡尺 2;卡尺 3;卡尺 4"));
+}
+
+TEST_CASE("P3 summary insert: GeoCalc gets nodeA = anchor and nodeB = next caliper (falls back to the previous one at the end), both kinds point, and joins only those two") {
+    const Flow f = fourCalipers();
+    const ToolInsertPlan p = planToolInsert(f, reg(), QStringLiteral("GeoCalc"), QStringLiteral("卡尺 2"));
+    CHECK(p.lstSiblings == QStringList({QStringLiteral("卡尺 3")}));                                  // 20261110 ZJH B5：几何运算只连锚点与 nodeB，不收全部兄弟
+    CHECK(p.psDefaults.value(QStringLiteral("nodeA")).toString() == QStringLiteral("卡尺 2"));
+    CHECK(p.psDefaults.value(QStringLiteral("nodeB")).toString() == QStringLiteral("卡尺 3"));
+    CHECK(p.psDefaults.value(QStringLiteral("kindA")).toString() == QStringLiteral("point"));          // 20261110 ZJH B1：用户批准的缺省是点到点
+    CHECK(p.psDefaults.value(QStringLiteral("kindB")).toString() == QStringLiteral("point"));
+    const ToolInsertPlan pLast = planToolInsert(f, reg(), QStringLiteral("GeoCalc"), QStringLiteral("卡尺 4"));
+    CHECK(pLast.psDefaults.value(QStringLiteral("nodeA")).toString() == QStringLiteral("卡尺 4"));
+    CHECK(pLast.psDefaults.value(QStringLiteral("nodeB")).toString() == QStringLiteral("卡尺 3"));   // 20261110 ZJH 后面没有兄弟：取前一个
+    const ToolInsertPlan pCalc = planToolInsert(f, reg(), QStringLiteral("Calc"), QStringLiteral("卡尺 2"));
+    CHECK(pCalc.lstSiblings.size() == 3);                                                            // 20261110 ZJH 计算也把兄弟接进来
+    CHECK(pCalc.psDefaults.keys().isEmpty());                                                        // 20261110 ZJH 但不替用户写表达式
+}
+
+TEST_CASE("P3 summary insert: GeoCalc picks the next Caliper after the anchor, skipping non-caliper siblings, else the previous caliper") {
+    Flow f = fourCalipers();
+    // 20261110 ZJH B6：在 卡尺 与 卡尺 2 之间的存放顺序里塞一个不是卡尺的并列兄弟（斑点）
+    f.nodes.insert(3, mk(QStringLiteral("斑点"), QStringLiteral("Blob")));
+    link(f, QStringLiteral("轮廓匹配"), QStringLiteral("斑点"));
+    const ToolInsertPlan p = planToolInsert(f, reg(), QStringLiteral("GeoCalc"), QStringLiteral("卡尺"));
+    CHECK(p.psDefaults.value(QStringLiteral("nodeA")).toString() == QStringLiteral("卡尺"));
+    CHECK(p.psDefaults.value(QStringLiteral("nodeB")).toString() == QStringLiteral("卡尺 2"));       // 20261110 ZJH 紧挨的是斑点：跳过，取后面的卡尺
+    CHECK(p.lstSiblings == QStringList({QStringLiteral("卡尺 2")}));
+    const ToolInsertPlan pLast = planToolInsert(f, reg(), QStringLiteral("GeoCalc"), QStringLiteral("卡尺 4"));
+    CHECK(pLast.psDefaults.value(QStringLiteral("nodeB")).toString() == QStringLiteral("卡尺 3"));   // 20261110 ZJH 后面没有卡尺：往前找最近的卡尺
+}
+
+TEST_CASE("P3 summary insert: nodes on the two branches of a Condition are not siblings") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("条件"), QStringLiteral("Condition"))
+            << mk(QStringLiteral("卡尺甲"), QStringLiteral("Caliper")) << mk(QStringLiteral("卡尺乙"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("条件"));
+    link(f, QStringLiteral("条件"), QStringLiteral("卡尺甲"));                                          // 20261110 ZJH 条件支
+    FlowEdge eElse{QStringLiteral("条件"), QStringLiteral("卡尺乙")};
+    eElse.strBranch = QString::fromLatin1(kBranchElse);                                              // 20261110 ZJH 默认支
+    f.edges << eElse;
+    const ToolInsertPlan p = planToolInsert(f, reg(), QStringLiteral("Judge"), QStringLiteral("卡尺甲"));
+    CHECK(p.strAnchor == QStringLiteral("卡尺甲"));
+    CHECK(p.lstSiblings.isEmpty());                                                                  // 20261110 ZJH B4：两支上的节点不互为兄弟
+    CHECK(p.psDefaults.keys().isEmpty());
+}
+
+TEST_CASE("P3 summary insert: calipers that already feed only summary tools (earlier GeoCalc / Judge) are still siblings, so a second GeoCalc is filled and a Judge collects all four") {
+    Flow f = fourCalipers();
+    f.nodes << mk(QStringLiteral("几何运算"), QStringLiteral("GeoCalc"));
+    link(f, QStringLiteral("卡尺 2"), QStringLiteral("几何运算"));                                       // 20261110 ZJH 第一个几何运算只连了卡尺 2 与 3
+    link(f, QStringLiteral("卡尺 3"), QStringLiteral("几何运算"));
+    const ToolInsertPlan pGeo = planToolInsert(f, reg(), QStringLiteral("GeoCalc"), QStringLiteral("卡尺"));
+    CHECK(pGeo.psDefaults.value(QStringLiteral("nodeA")).toString() == QStringLiteral("卡尺"));
+    CHECK(pGeo.psDefaults.value(QStringLiteral("nodeB")).toString() == QStringLiteral("卡尺 2"));    // 20261110 ZJH B5：卡尺 2 虽有下游（汇总类）仍是兄弟
+    const ToolInsertPlan pJudge = planToolInsert(f, reg(), QStringLiteral("Judge"), QStringLiteral("卡尺 4"));
+    CHECK(pJudge.psDefaults.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺;卡尺 2;卡尺 3;卡尺 4"));
+}
+
+TEST_CASE("P3 summary insert: an anchor without siblings behaves as before (no extra edges, no defaults)") {
+    Flow f;                                                                                          // 20261110 ZJH 单链
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("卡尺"));
+    const ToolInsertPlan p = planToolInsert(f, reg(), QStringLiteral("Judge"), QStringLiteral("卡尺"));
+    CHECK(p.strAnchor == QStringLiteral("卡尺"));
+    CHECK(p.lstSiblings.isEmpty());
+    CHECK(p.psDefaults.keys().isEmpty());
+}
+
+TEST_CASE("P3 summary insert: siblings that already have a non-summary downstream, other upstreams, or non-summary inserts are left alone") {
+    Flow f = fourCalipers();
+    f.nodes << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
+    link(f, QStringLiteral("卡尺 4"), QStringLiteral("判定"));                                          // 20261110 ZJH 卡尺 4 的下游是汇总类：仍算兄弟
+    f.nodes << mk(QStringLiteral("后接斑点"), QStringLiteral("Blob"));
+    link(f, QStringLiteral("卡尺 3"), QStringLiteral("后接斑点"));                                       // 20261110 ZJH 卡尺 3 的下游是别的工具：不算兄弟
+    f.nodes << mk(QStringLiteral("别支卡尺"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("别支卡尺"));                                       // 20261110 ZJH 另一个上游的卡尺
+    const ToolInsertPlan p = planToolInsert(f, reg(), QStringLiteral("Judge"), QStringLiteral("卡尺 2"));
+    CHECK(p.lstSiblings == QStringList({QStringLiteral("卡尺"), QStringLiteral("卡尺 4")}));
+    CHECK(p.psDefaults.value(QStringLiteral("useNodes")).toString() == QStringLiteral("卡尺;卡尺 2;卡尺 4"));
+    // 20261110 ZJH 吃图的工具（斑点）不是汇总类：照旧只接锚点
+    CHECK(planToolInsert(f, reg(), QStringLiteral("Blob"), QStringLiteral("卡尺 2")).lstSiblings.isEmpty());
+}

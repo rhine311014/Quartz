@@ -59,6 +59,7 @@
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
 #include "CpkConfig.h"           // 20261109 ZJH CPK 统计 P2：统计项与对位键（场景 cpkasm）
+#include "FlowDiff.h"            // 20261110 ZJH P3：审计文本（场景 summaryinsert）
 #include "CpkStats.h"            // 20261109 ZJH CPK 统计 P2：页签那一行与纯函数对账（场景 cpkasm）
 #include "CpkStore.h"            // 20261109 ZJH CPK 统计 P2：喂件（场景 cpkasm）
 #include "CpkPanel.h"            // 20261109 ZJH CPK 统计 P2 被测：右栏页签「CPK」对位工位一行（场景 cpkasm）
@@ -16463,6 +16464,149 @@ int scenarioCpkAsm() {
     return g_nFails;   // 20261109 ZJH 失败条数（expect 只计数）
 }
 
+// 20261110 ZJH P3 场景 summaryinsert：图像源 → 匹配 → 并列四个卡尺，选中卡尺 2 插入汇总类工具——
+//   ① 判定：四条边都连上、参与节点填满四个，一次撤销全回、重做全回（含参数）、审计每条新连线都记；
+//   ② 几何运算：四条边、nodeA = 选中的、nodeB = 下一个兄弟；③ 单链（锚点没有兄弟）与旧行为一致；
+//   ④ 一键进 CPK：几何运算的度量值右键「加入 CPK 统计」→ 统计项 + 规格（节点判定限）；已加入变灰、不重复；撤销一步回到没加
+int scenarioSummaryInsert() {
+    auto* pRig = new AsmUiRig();   // 20261110 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261110 ZJH 真编辑器
+    ToolWorkspace* pTw = pEd->toolWorkspace();       // 20261110 ZJH 工具页
+    auto* pSession = new UndoSession(pRig->sol);     // 20261110 ZJH 方案会话的撤销栈（同组合根：一次 Ctrl+Z 撤的就是它里面的一步；故意不释放）
+    pEd->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    expect(pTw != nullptr, "workspace exists");
+    if (!pTw) return g_nFails;
+    QString strWhy;   // 20261110 ZJH 插工具的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strMatch = pEd->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("轮廓匹配"), strSrc, &strWhy);
+    const QString strC1 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strMatch, &strWhy);
+    const QString strC2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strMatch, &strWhy, true);   // 20261110 ZJH 并列分支
+    const QString strC3 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strMatch, &strWhy, true);
+    const QString strC4 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strMatch, &strWhy, true);
+    pump(400);
+    expect(!strSrc.isEmpty() && !strMatch.isEmpty() && !strC1.isEmpty() && !strC2.isEmpty() && !strC3.isEmpty() && !strC4.isEmpty(), "flow built", strWhy);
+    if (strC4.isEmpty()) return g_nFails;
+    const QStringList lstCals{strC1, strC2, strC3, strC4};   // 20261110 ZJH 四个卡尺（插入先后）
+    auto fnFlow = [&]() -> const quartz::vision::Flow& { return pRig->sol.station(kPlain)->flow; };   // 20261110 ZJH 方案里此刻的流程（引用：node() 的指针要指进它，不能指进临时拷贝）
+    // 20261110 ZJH 指向某节点的边（源名）
+    auto fnInto = [&](const QString& strTo) {
+        QStringList lst;
+        for (const quartz::vision::FlowEdge& e : fnFlow().edges) {
+            if (e.strTo == strTo) lst << e.strFrom;
+        }
+        return lst;
+    };
+    // ---- ① 判定 ----
+    const quartz::vision::Flow flowBefore = fnFlow();   // 20261110 ZJH 拷一份留作审计的「改前」
+    const QString strJudge = pEd->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strC2, &strWhy);
+    pump(500);
+    expect(!strJudge.isEmpty(), "insert judge", strWhy);
+    if (strJudge.isEmpty()) return g_nFails;
+    QStringList lstInto = fnInto(strJudge);
+    lstInto.sort();
+    QStringList lstWant = lstCals;
+    lstWant.sort();
+    expect(lstInto == lstWant, "judge: all four calipers are wired into it", lstInto.join(QLatin1Char(',')));
+    const quartz::vision::FlowNode* pJ = fnFlow().node(strJudge);
+    QStringList lstUse = pJ ? pJ->params.value(QStringLiteral("useNodes")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts) : QStringList();
+    lstUse.sort();
+    expect(lstUse == lstWant, "judge: useNodes lists all four", lstUse.join(QLatin1Char(',')));
+    const QString strAudit = quartz::vision::flowAuditText(flowBefore, fnFlow(), &pRig->registry);
+    int nAuditEdges = 0;   // 20261110 ZJH 审计里「连线 +」的条数
+    for (const QString& c : lstCals) {
+        if (strAudit.contains(QStringLiteral("连线 +") + c + QStringLiteral("→") + strJudge)) ++nAuditEdges;
+    }
+    expect(nAuditEdges == 4, "audit records every new wire", strAudit);
+    pEd->undoRedo(true);   // 20261110 ZJH 一次撤销
+    pump(500);
+    expect(!fnFlow().node(strJudge) && fnFlow().edges.size() == flowBefore.edges.size(), "one undo removes the judge and all four wires", QString::number(fnFlow().edges.size()));
+    pEd->undoRedo(false);  // 20261110 ZJH 重做
+    pump(500);
+    lstInto = fnInto(strJudge);
+    const quartz::vision::FlowNode* pJ2 = fnFlow().node(strJudge);
+    expect(lstInto.size() == 4 && pJ2 && pJ2->params.value(QStringLiteral("useNodes")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts).size() == 4,
+           "redo brings back the four wires and useNodes", QString::number(lstInto.size()));
+    pEd->undoRedo(true);   // 20261110 ZJH 撤回：给下一段干净的流程
+    pump(500);
+    // ---- ② 几何运算 ----
+    const QString strGeo = pEd->insertTool(QStringLiteral("GeoCalc"), QStringLiteral("几何运算"), strC2, &strWhy);
+    pump(500);
+    expect(!strGeo.isEmpty(), "insert geocalc", strWhy);
+    if (strGeo.isEmpty()) return g_nFails;
+    lstInto = fnInto(strGeo);
+    lstInto.sort();
+    QStringList lstWantGeo{strC2, strC3};   // 20261110 ZJH B5：几何运算只连锚点与被选作 nodeB 的那个，不收全部兄弟
+    lstWantGeo.sort();
+    expect(lstInto == lstWantGeo, "geocalc: only the anchor and nodeB are wired", lstInto.join(QLatin1Char(',')));
+    const quartz::vision::FlowNode* pG = fnFlow().node(strGeo);
+    expect(pG && pG->params.value(QStringLiteral("nodeA")).toString() == strC2 && pG->params.value(QStringLiteral("nodeB")).toString() == strC3,
+           "geocalc: nodeA is the selected caliper, nodeB the next sibling", pG ? pG->params.value(QStringLiteral("nodeB")).toString() : QString());
+    expect(pG && pG->params.value(QStringLiteral("kindA")).toString() == QStringLiteral("point") && pG->params.value(QStringLiteral("kindB")).toString() == QStringLiteral("point"),
+           "geocalc: both kinds are point (point-to-point is the approved default)", pG ? pG->params.value(QStringLiteral("kindA")).toString() + QStringLiteral("/") + pG->params.value(QStringLiteral("kindB")).toString() : QString());
+    // ---- ④ 一键进 CPK（几何运算已在流程里、方案里有节点）----
+    QString strErrSet;   // 20261110 ZJH 写限的原因
+    expect(pRig->sol.setParam(kPlain, strGeo, QStringLiteral("valueMin"), 1.0, pRig->registry, &strErrSet)
+               && pRig->sol.setParam(kPlain, strGeo, QStringLiteral("valueMax"), 3.0, pRig->registry, &strErrSet),
+           "set the geocalc limits", strErrSet);
+    pEd->focusNode(kPlain, strGeo);
+    pump(300);
+    expect(pTw->targetMenuTexts(QStringLiteral("value")).contains(QStringLiteral("加入 CPK 统计")), "the value readout menu offers add to CPK",
+           pTw->targetMenuTexts(QStringLiteral("value")).join(QLatin1Char('|')));
+    expect(!pTw->targetMenuTexts(QStringLiteral("ok")).contains(QStringLiteral("加入 CPK 统计")), "ok does not");
+    expect(pTw->requestCpkAdd(QStringLiteral("value")), "click add to CPK");
+    pump(300);
+    const QVector<quartz::vision::CpkItem> vecCpk = quartz::vision::cpkItemsOf(*pRig->sol.station(kPlain));
+    expect(vecCpk.size() == 1 && vecCpk.at(0).eKind == quartz::vision::CpkKind::ToolField && vecCpk.at(0).strNode == strGeo && vecCpk.at(0).strKey == QStringLiteral("value"),
+           "a tool-field CPK item was added", QString::number(vecCpk.size()));
+    if (vecCpk.size() == 1) {
+        const quartz::vision::CpkSpec spec = quartz::vision::cpkSpecsOf(pRig->sol).value(vecCpk.at(0).strId);
+        expect(std::fabs(spec.dLsl - 1.0) < 1e-9 && std::fabs(spec.dUsl - 3.0) < 1e-9, "the node's limits became LSL / USL",
+               QString::number(spec.dLsl) + QStringLiteral(",") + QString::number(spec.dUsl));
+    }
+    expect(pTw->targetMenuTexts(QStringLiteral("value")).contains(QStringLiteral("已加入 CPK 统计")) && !pTw->targetMenuTexts(QStringLiteral("value")).contains(QStringLiteral("加入 CPK 统计")),
+           "now it shows as added", pTw->targetMenuTexts(QStringLiteral("value")).join(QLatin1Char('|')));
+    expect(!pTw->requestCpkAdd(QStringLiteral("value")) && quartz::vision::cpkItemsOf(*pRig->sol.station(kPlain)).size() == 1, "no second add");
+    QString strUndoMsg;   // 20261110 ZJH 撤销的结果说明
+    const bool bUndone = pEd->undoRedoStep(true, &strUndoMsg);   // 20261110 ZJH 一步撤销：回到没加
+    pump(300);
+    expect(bUndone && quartz::vision::cpkItemsOf(*pRig->sol.station(kPlain)).isEmpty() && quartz::vision::cpkSpecsOf(pRig->sol).isEmpty(), "one undo removes the item and its spec",
+           strUndoMsg + QStringLiteral(" items=") + QString::number(quartz::vision::cpkItemsOf(*pRig->sol.station(kPlain)).size()) + QStringLiteral(" specs=")
+               + QString::number(quartz::vision::cpkSpecsOf(pRig->sol).size()));
+    // ---- ③ 单链：锚点没有兄弟，只接锚点一根，不填参数 ----
+    pEd->undoRedo(true);   // 20261110 ZJH 撤掉几何运算
+    pump(500);
+    const QString strSrc2 = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261110 ZJH 另起一支
+    const QString strLone = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc2, &strWhy);
+    pump(300);
+    const QString strJudge2 = pEd->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strLone, &strWhy);
+    pump(500);
+    const quartz::vision::FlowNode* pJ3 = fnFlow().node(strJudge2);
+    expect(!strJudge2.isEmpty() && fnInto(strJudge2) == QStringList{strLone} && pJ3 && pJ3->params.value(QStringLiteral("useNodes")).toString().isEmpty(),
+           "single chain: one wire, no useNodes filled", strWhy);
+    // ---- ⑤ B5：两个几何运算接着用，再插判定四个卡尺仍全连上 ----
+    const QString strGeoA = pEd->insertTool(QStringLiteral("GeoCalc"), QStringLiteral("几何运算"), strC2, &strWhy);   // 20261110 ZJH 第一个：连卡尺 2、3
+    pump(400);
+    const QString strGeoB = pEd->insertTool(QStringLiteral("GeoCalc"), QStringLiteral("几何运算"), strC1, &strWhy);   // 20261110 ZJH 第二个：选另一个卡尺，卡尺 2 已有汇总类下游仍是兄弟
+    pump(400);
+    expect(!strGeoA.isEmpty() && !strGeoB.isEmpty(), "two geocalcs inserted", strWhy);
+    const quartz::vision::FlowNode* pGB = fnFlow().node(strGeoB);
+    expect(pGB && pGB->params.value(QStringLiteral("nodeA")).toString() == strC1 && pGB->params.value(QStringLiteral("nodeB")).toString() == strC2,
+           "second geocalc: nodeA / nodeB are filled", pGB ? pGB->params.value(QStringLiteral("nodeA")).toString() + QStringLiteral("/") + pGB->params.value(QStringLiteral("nodeB")).toString() : QString());
+    expect(pGB && pGB->params.value(QStringLiteral("kindA")).toString() == QStringLiteral("point") && pGB->params.value(QStringLiteral("kindB")).toString() == QStringLiteral("point"),
+           "second geocalc: kinds are point");
+    const QString strJudge5 = pEd->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strC3, &strWhy);   // 20261110 ZJH 再选任一卡尺插判定
+    pump(500);
+    QStringList lstInto5 = fnInto(strJudge5);
+    lstInto5.sort();
+    expect(!strJudge5.isEmpty() && lstInto5 == lstWant, "judge after two geocalcs still takes all four calipers", lstInto5.join(QLatin1Char(',')));
+    return g_nFails;   // 20261110 ZJH 失败条数（expect 只计数）
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -16510,6 +16654,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("sidecol")) nRc = scenarioSideColumn();    // 20261103 ZJH S1a 整页右栏
     else if (strScenario == QStringLiteral("sideparams")) nRc = scenarioSideParams(); // 20261104 ZJH P2a 右栏上块对所有工具露（说明、未标定、分组、图像源、群组）
     else if (strScenario == QStringLiteral("sideedit")) nRc = scenarioSideEdit();     // 20261104 ZJH P2a 右栏参数行改了就生效（撤销、钳位、依赖、开放、打字不打断）
+    else if (strScenario == QStringLiteral("summaryinsert")) nRc = scenarioSummaryInsert(); // 20261110 ZJH P3 汇总类工具插入时收兄弟、填缺省；一键进 CPK
     else if (strScenario == QStringLiteral("fieldcards")) nRc = scenarioFieldCards(); // 20261104 ZJH P2b 检测工位的工具页（全上卡、「+」退役、标题一句、读数、列表 / 画布）
     else if (strScenario == QStringLiteral("imageset")) nRc = scenarioImageSetBand(); // 20261103 ZJH S1a 图集带（20261104 ZJH P3a：收成图下一条可展开的带）
     else if (strScenario == QStringLiteral("srccards")) nRc = scenarioSourceCards();     // 20261104 ZJH P3a 图像源工具页卡片、灰掉的原因、右栏两组、触发 / 超时 / 来源一步撤销
@@ -16775,6 +16920,14 @@ TEST_CASE("P2a side edit: a side row edit is written at once as one undo step an
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS sideedit")));
+}
+
+// 20261110 ZJH P3：汇总类工具（判定 / 几何运算）插入时把并列的卡尺全接进来、填好引用缺省，一次撤销；读数右键一键加入 CPK 统计
+TEST_CASE("P3 summary insert: inserting a judge or geocalc on one of four sibling calipers wires all four in with their references filled, one undo removes it all, an anchor without siblings behaves as before, and the readout menu adds a field to CPK once with the node limits as the spec") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("summaryinsert"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
 }
 
 // 20261104 ZJH P2b：检测工位的工具页——卡片 = 输入图卡 + 现场档全部、判定 / 专家不上卡、依赖当场重算、「+」不露（新入口：卡片 / 读数右键）、标题一句、读数带单位、

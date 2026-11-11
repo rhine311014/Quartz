@@ -1264,6 +1264,42 @@
             <translation>Allowed gap points</translation>
         </message>
         <message>
+            <source>元素 A 取卡尺的边</source>
+            <translation>Element A: caliper edge</translation>
+        </message>
+        <message>
+            <source>元素 B 取卡尺的边</source>
+            <translation>Element B: caliper edge</translation>
+        </message>
+        <message>
+            <source>第一边</source>
+            <translation>First edge</translation>
+        </message>
+        <message>
+            <source>第二边</source>
+            <translation>Second edge</translation>
+        </message>
+        <message>
+            <source>两边中点</source>
+            <translation>Midpoint of both edges</translation>
+        </message>
+        <message>
+            <source>上游节点是卡尺时才用：当「点」取这条边抓到的边点，当「线」取过这个点、垂直于量测方向的直线。第二边与两边中点只有卡尺在边对模式下才有（单边模式没有第二条边，会按没抓到边处理）</source>
+            <translation>Only used when the upstream node is a caliper: as a point, takes the edge point found; as a line, takes the line through that point perpendicular to the measuring direction. Second edge and midpoint exist only in edge-pair mode (single-edge mode has no second edge and is treated as no edge found).</translation>
+        </message>
+        <message>
+            <source>边线方向行分量</source>
+            <translation>Edge line direction (row)</translation>
+        </message>
+        <message>
+            <source>边线方向列分量</source>
+            <translation>Edge line direction (column)</translation>
+        </message>
+        <message>
+            <source>边线半长</source>
+            <translation>Edge line half length</translation>
+        </message>
+        <message>
             <source>元素 A 类型</source>
             <translation>Element A type</translation>
         </message>

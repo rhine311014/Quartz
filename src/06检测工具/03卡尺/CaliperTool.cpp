@@ -432,6 +432,9 @@ QVector<abi::FieldDesc> CaliperTool::outputFields() const {
     // 才与 texts/types/items 等其它多行字段一致；原先写成 Double 是笔误
     return {field("value", "量测值", QMetaType::Double, "px"), field("edge1Row", "边1行", QMetaType::Double, "px"), field("edge1Col", "边1列", QMetaType::Double, "px"),
             field("edge2Row", "边2行", QMetaType::Double, "px"), field("edge2Col", "边2列", QMetaType::Double, "px"),
+            // 20261110 ZJH 边线方向：几何运算把卡尺当「线」用时，边点加这个方向（垂直于量测方向的单位向量）与半长就是那条边的线段
+            field("edgeDirRow", "边线方向行分量", QMetaType::Double), field("edgeDirCol", "边线方向列分量", QMetaType::Double),
+            field("edgeHalfLen", "边线半长", QMetaType::Double, "px"),
             field("amplitude", "边幅值", QMetaType::Double), field("count", "边对数", QMetaType::Int), listField("distances", "全部边对宽度", QMetaType::Double, "px", "pair"),
             // 20260913 ZJH M6b / U-06 调参辅助：三个列表只在「输出幅值曲线」打开时才写，缺省是空表。
             // x 轴口径统一成**剖面下标**——候选位置与剖面用同一套坐标，界面才能把阈值线、剖面曲线、
@@ -473,6 +476,8 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("edge1Row"), {dNaN}); table.setScalar(ctx.strNode, QStringLiteral("edge1Col"), {dNaN});
     // 20261031 ZJH 第二条边的行列也先记 NaN
     table.setScalar(ctx.strNode, QStringLiteral("edge2Row"), {dNaN}); table.setScalar(ctx.strNode, QStringLiteral("edge2Col"), {dNaN});
+    // 20261110 ZJH 边线方向与半长同样先记 NaN，早退（没有输入图、HALCON 异常）时下游读不到上一帧的方向
+    for (const char* szKey : {"edgeDirRow", "edgeDirCol", "edgeHalfLen"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     // 20261021 ZJH Q16a-P2：行间距每轮开头同样预写成「没有」（空表 / NaN），不留上一帧的节距
     table.setScalar(ctx.strNode, QStringLiteral("gaps"), {});
     table.setScalar(ctx.strNode, QStringLiteral("pitches"), {});  // 20261031 ZJH 中心距清空
@@ -509,6 +514,10 @@ abi::ToolStatus CaliperTool::run(abi::ToolContext& ctx) {
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
         const bool bOutside = centerOutsideImage(dRow, dCol, dWidth, dHeight);  // 20261031 ZJH 中心出图即框被推出图外，按业务 NG 走
         QVector<abi::OverlayItem> ov{rectOverlay(dRow, dCol, dPhi, dLen1, dLen2)};  // 20261031 ZJH 叠加先放量测框本身，出图时也照画
+        // 20261110 ZJH 边线方向：量测主轴是 (行 -sinφ, 列 cosφ)，边垂直于它，单位方向就是 (行 cosφ, 列 sinφ)（与 edgeOverlay 画的短线同向）；半长取量测框垂直方向的半长
+        table.setScalar(ctx.strNode, QStringLiteral("edgeDirRow"), {std::cos(dPhi)});   // 20261110 ZJH 边线方向的行分量
+        table.setScalar(ctx.strNode, QStringLiteral("edgeDirCol"), {std::sin(dPhi)});   // 20261110 ZJH 边线方向的列分量
+        table.setScalar(ctx.strNode, QStringLiteral("edgeHalfLen"), {dLen2});             // 20261110 ZJH 边线半长（像素）
         // 20260910 ZJH r1/c1/a1 两个模式共用（单边＝那条边，边对＝第一条边）；r2/c2/a2/intra/inter 只有边对模式写，
         // posDist 是 measure_pos 的 Distance 出参（相邻边间距），本算子不用它，但 HALCON 要求给个接收处
         HalconCpp::HTuple r1, c1, a1, r2, c2, a2, intra, inter, posDist;

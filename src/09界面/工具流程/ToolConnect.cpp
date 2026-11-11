@@ -69,7 +69,52 @@ QString nodeOfRef(const QString& strValue) {
     return nDot < 0 ? t : t.left(nDot);                  // 20261031 ZJH 没有点号就是整个值，否则取点号前面
 }
 
+// 20261110 ZJH P3：锚点的并列兄弟——与锚点同一组前驱（非空）、自己没有「汇总类以外」的下游、不是条件 / 汇总类的节点，按流程存放顺序，不含锚点。
+// 锚点本身是条件时不找（条件后面的那一支由工作区里挑）；前驱里有条件节点时也不找（条件两支上的节点互相不是兄弟，B4）
+QStringList siblingsOf(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strAnchor) {
+    QStringList lstOut;                                            // 20261110 ZJH 结果
+    const vision::FlowNode* pAnchor = flow.node(strAnchor);        // 20261110 ZJH 锚点
+    if (!pAnchor || pAnchor->strType == QLatin1String("Condition")) return lstOut;   // i18n: skip（类型名）没有锚点 / 锚点是条件：没有兄弟
+    const QStringList lstPred = flow.predecessors(strAnchor);      // 20261110 ZJH 锚点的前驱
+    if (lstPred.isEmpty()) return lstOut;                          // 20261110 ZJH 锚点是起点（没有上游）：没有「同一个上游」
+    // 20261110 ZJH B4：前驱里有条件节点——同一个条件的「条件」支与「默认」支前驱集合相同，只比前驱会把两支上的节点当兄弟
+    for (const QString& strPre : lstPred) {                        // 20261110 ZJH 逐个前驱看类型
+        const vision::FlowNode* pPre = flow.node(strPre);          // 20261110 ZJH 这个前驱
+        if (pPre && pPre->strType == QLatin1String("Condition")) return lstOut;   // i18n: skip（类型名）在条件下面：不找兄弟
+    }
+    const QSet<QString> setPred(lstPred.cbegin(), lstPred.cend()); // 20261110 ZJH 前驱集合（顺序不比）
+    QSet<QString> setHasOut;                                       // 20261110 ZJH 有「汇总类以外」下游的节点
+    for (const vision::FlowEdge& e : flow.edges) {                 // 20261110 ZJH 逐条边看
+        const vision::FlowNode* pTo = flow.node(e.strTo);          // 20261110 ZJH 边的终点
+        // 20261110 ZJH B5：终点是汇总类（判定 / 几何运算 / 计算）的不算下游——接过一个汇总工具的卡尺还能再被下一个汇总工具接上
+        if (pTo && isSummaryTool(registry, pTo->strType)) continue;
+        setHasOut.insert(e.strFrom);                               // 20261110 ZJH 其余的作过边起点才算有下游
+    }
+    for (const vision::FlowNode& n : flow.nodes) {                 // 20261110 ZJH 按流程存放顺序逐个看
+        if (n.strName == strAnchor || setHasOut.contains(n.strName)) continue;   // 20261110 ZJH 锚点自己、已有下游的不算
+        if (n.strType == QLatin1String("Condition") || isSummaryTool(registry, n.strType)) continue;   // i18n: skip（类型名）条件与汇总类自己不当被汇总的对象
+        const QStringList lstP = flow.predecessors(n.strName);     // 20261110 ZJH 它的前驱
+        if (QSet<QString>(lstP.cbegin(), lstP.cend()) != setPred) continue;   // 20261110 ZJH 不是同一组上游：不是兄弟
+        lstOut << n.strName;                                       // 20261110 ZJH 收下
+    }
+    return lstOut;   // 20261110 ZJH 交回
+}
+
+// 20261110 ZJH P3：这个节点有没有「通过」输出（判定的点名列表只认有 ok 的）
+bool hasOkField(const vision::ToolRegistry& registry, const QString& strType) {
+    for (const abi::FieldDesc& fd : registry.outputFields(strType)) {   // 20261110 ZJH 它声明的输出
+        if (fd.strName == QLatin1String(abi::kFieldOk)) return true;    // 20261110 ZJH 有「通过」
+    }
+    return false;   // 20261110 ZJH 没有
+}
+
 }  // namespace
+
+// 20261110 ZJH P3：汇总类工具（见头文件）
+bool isSummaryTool(const vision::ToolRegistry& registry, const QString& strType) {
+    const bool bKnown = strType == QLatin1String("Judge") || strType == QLatin1String("GeoCalc") || strType == QLatin1String("Calc");   // 20261110 ZJH 三个类型
+    return bKnown && !nodeTakesImageInput(registry, strType);   // 20261110 ZJH 且不吃图（吃图的不是汇总）
+}
 
 // 20261031 ZJH 出插入计划：新工具接在谁后面、吃图时自动读哪张图
 ToolInsertPlan planToolInsert(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strType, const QString& strSelected) {
@@ -90,6 +135,52 @@ ToolInsertPlan planToolInsert(const vision::Flow& flow, const vision::ToolRegist
     }
     // 20261011 ZJH 吃图：从锚点往上游找最近的出图节点（锚点自己出图就是它）
     if (plan.bTakesImage && !plan.strAnchor.isEmpty()) plan.strImageKey = imageKeyForUpstream(flow, registry, plan.strAnchor);
+    // 20261110 ZJH P3：汇总类工具把锚点并列的兄弟也接进来，并填好引用参数缺省（用户 11-10：多个卡尺要汇到一个判定 / 几何运算里）
+    if (isSummaryTool(registry, strType) && !plan.strAnchor.isEmpty()) {
+        plan.lstSiblings = siblingsOf(flow, registry, plan.strAnchor);   // 20261110 ZJH 并列兄弟
+        if (!plan.lstSiblings.isEmpty()) {   // 20261110 ZJH 有兄弟才动缺省（没有 = 与原来一致）
+            QStringList lstAll;   // 20261110 ZJH 全部接进来的节点（锚点 + 兄弟），按流程存放顺序
+            for (const vision::FlowNode& n : flow.nodes) {   // 20261110 ZJH 逐个按存放顺序挑
+                if (n.strName == plan.strAnchor || plan.lstSiblings.contains(n.strName)) lstAll << n.strName;   // 20261110 ZJH 锚点或兄弟
+            }
+            QHash<QString, QString> mapType;   // 20261110 ZJH 节点名 → 类型
+            for (const vision::FlowNode& n : flow.nodes) mapType.insert(n.strName, n.strType);   // 20261110 ZJH 记下
+            QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(strType);   // 20261110 ZJH 新工具的参数规格（看「原本为空」）
+            auto fnSlotEmpty = [&vecSpecs](const QString& strKey) {   // 20261110 ZJH 这个槽的缺省是不是空
+                for (const abi::ParamSpec& s : vecSpecs) {            // 20261110 ZJH 找这个键
+                    if (s.strKey == strKey) return s.varDefault.toString().trimmed().isEmpty();   // 20261110 ZJH 缺省空才能填
+                }
+                return false;   // 20261110 ZJH 没有这个键：不填
+            };
+            if (strType == QLatin1String("Judge") && fnSlotEmpty(QStringLiteral("useNodes"))) {   // 20261110 ZJH 判定：useNodes = 全部接进来的、有「通过」输出的节点
+                QStringList lstUse;   // 20261110 ZJH 参与的节点
+                for (const QString& s : lstAll) if (hasOkField(registry, mapType.value(s))) lstUse << s;   // 20261110 ZJH 只列有 ok 的
+                if (!lstUse.isEmpty()) plan.psDefaults.set(QStringLiteral("useNodes"), lstUse.join(QLatin1Char(';')));   // 20261110 ZJH 分号分隔
+            } else if (strType == QLatin1String("GeoCalc")) {
+                // 20261110 ZJH 几何运算只用两个元素：只连锚点与被选作 nodeB 的那个（B5：连全部兄弟会让没用到的卡尺「有下游」，再插第二个几何运算就找不到兄弟）
+                QString strB;   // 20261110 ZJH 候选 B
+                if (fnSlotEmpty(QStringLiteral("nodeA")) && fnSlotEmpty(QStringLiteral("nodeB")) && mapType.value(plan.strAnchor) == QLatin1String("Caliper")) {   // 20261110 ZJH 槽空着、锚点读得了才挑
+                    // 20261110 ZJH B6：nodeB = 锚点之后下一个类型是卡尺的兄弟（几何运算读得了卡尺的边点 / 边线）；后面没有再往前找最近的卡尺
+                    const qsizetype nAt = lstAll.indexOf(plan.strAnchor);   // 20261110 ZJH 锚点在全部里的位置
+                    for (qsizetype i = nAt + 1; i < lstAll.size() && strB.isEmpty(); ++i) {   // 20261110 ZJH 先往后找
+                        if (mapType.value(lstAll.at(i)) == QLatin1String("Caliper")) strB = lstAll.at(i);   // 20261110 ZJH 是卡尺才收
+                    }
+                    for (qsizetype i = nAt - 1; i >= 0 && strB.isEmpty(); --i) {   // 20261110 ZJH 后面没有：往前找最近的
+                        if (mapType.value(lstAll.at(i)) == QLatin1String("Caliper")) strB = lstAll.at(i);   // 20261110 ZJH 是卡尺才收
+                    }
+                }
+                plan.lstSiblings.clear();   // 20261110 ZJH 先清掉：几何运算不收全部兄弟
+                if (!strB.isEmpty()) {      // 20261110 ZJH 挑到了 B 才连、才填
+                    plan.lstSiblings << strB;   // 20261110 ZJH 只多连 B 这一条边
+                    plan.psDefaults.set(QStringLiteral("nodeA"), plan.strAnchor);   // 20261110 ZJH A = 锚点
+                    plan.psDefaults.set(QStringLiteral("nodeB"), strB);             // 20261110 ZJH B = 下一个卡尺兄弟
+                    // 20261110 ZJH B1：用户批准的缺省是点到点——规格里 kindB 缺省是「线」，自动填了 A / B 就要把两个类型一并写成 point
+                    plan.psDefaults.set(QStringLiteral("kindA"), QStringLiteral("point"));   // 20261110 ZJH A 的类型：边点
+                    plan.psDefaults.set(QStringLiteral("kindB"), QStringLiteral("point"));   // 20261110 ZJH B 的类型：边点
+                }
+            }
+        }
+    }
     return plan;   // 20261011 ZJH 返回
 }
 

@@ -17,6 +17,7 @@
 
 #include "CpkConfig.h"     // 被测：统计项 / 规格
 #include "CpkExport.h"     // 20261109 ZJH P4 被测：导出两份 CSV
+#include "CpkQuickAdd.h"   // 20261110 ZJH P3 被测：一键加入 CPK 统计
 #include "CsvField.h"      // 20261109 ZJH P4：转义只此一份（读回比对用同一个函数）
 #include "CpkHistogram.h"  // 20261109 ZJH P3 被测：直方图分箱与正态曲线
 #include "CpkShifts.h"     // 20261109 ZJH P3 被测：班次、时间段 → 读库请求
@@ -1591,4 +1592,97 @@ TEST_CASE("CPK4 write: both files start with the UTF-8 BOM and use CRLF, commas 
     CHECK_FALSE(cpkWriteExport(d, strSum, strSum, bCancel, &strErr));
     // 20261109 ZJH 目录里只有这两份（QSaveFile 的临时文件不留）
     CHECK(QDir(dir.path()).entryList(QDir::Files).size() == 2);
+}
+
+// ============================================================================
+// 20261110 ZJH P3 一键进 CPK：读数右键「加入 CPK 统计」的纯逻辑（加进工具字段类统计项、节点判定限带过去当规格、不重复加）
+// ============================================================================
+
+namespace {
+
+// 20261110 ZJH 一个工位 S1：几何运算 GeoCalc（限 [1, 3]）、卡尺 Caliper（限不动 = 不限）、计算 Calc、斑点 Blob
+Solution quickAddSolution() {
+    Solution s = twoStations();   // 20261110 ZJH S1、S2
+    auto fnNode = [](const QString& strName, const QString& strType) {
+        FlowNode n;           // 20261110 ZJH 一个节点
+        n.strName = strName;  // 20261110 ZJH 名字
+        n.strType = strType;  // 20261110 ZJH 类型
+        return n;
+    };
+    FlowNode geo = fnNode(QStringLiteral("几何运算"), QStringLiteral("GeoCalc"));
+    geo.params.set(QStringLiteral("valueMin"), 1.0);   // 20261110 ZJH 判定下限
+    geo.params.set(QStringLiteral("valueMax"), 3.0);   // 20261110 ZJH 判定上限
+    s.stations[0].flow.nodes << geo << fnNode(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << fnNode(QStringLiteral("计算"), QStringLiteral("Calc"))
+                             << fnNode(QStringLiteral("斑点"), QStringLiteral("Blob"));
+    s.clearDirty();
+    return s;
+}
+
+}   // namespace
+
+TEST_CASE("P3 cpk quick add: a numeric single-value output is added as a tool-field item and the node's limits become the spec; adding again does nothing") {
+    Solution sol = quickAddSolution();
+    const QString strSt = QStringLiteral("S1");
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("几何运算"), QStringLiteral("value")) == CpkQuickState::CanAdd);
+    bool bAdded = false;
+    QString strWhy;
+    REQUIRE(addToolFieldToCpk(sol, cpkRegistry(), strSt, QStringLiteral("几何运算"), QStringLiteral("value"), QStringLiteral("几何运算 · 度量值"), &bAdded, &strWhy));
+    CHECK(bAdded);
+    const QVector<CpkItem> vecItems = cpkItemsOf(*sol.station(strSt));
+    REQUIRE(vecItems.size() == 1);
+    CHECK(vecItems.at(0).eKind == CpkKind::ToolField);
+    CHECK(vecItems.at(0).strNode == QStringLiteral("几何运算"));
+    CHECK(vecItems.at(0).strKey == QStringLiteral("value"));
+    CHECK(vecItems.at(0).strName == QStringLiteral("几何运算 · 度量值"));
+    CHECK(vecItems.at(0).nSinceMs > 0);
+    const CpkSpecMap specs = cpkSpecsOf(sol);
+    REQUIRE(specs.contains(vecItems.at(0).strId));
+    CHECK(specs.value(vecItems.at(0).strId).dLsl == doctest::Approx(1.0));
+    CHECK(specs.value(vecItems.at(0).strId).dUsl == doctest::Approx(3.0));
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("几何运算"), QStringLiteral("value")) == CpkQuickState::Added);
+    // 20261110 ZJH 再加一次：不重复、不改规格、仍算成功
+    CHECK(addToolFieldToCpk(sol, cpkRegistry(), strSt, QStringLiteral("几何运算"), QStringLiteral("value"), QString(), &bAdded, &strWhy));
+    CHECK_FALSE(bAdded);
+    CHECK(cpkItemsOf(*sol.station(strSt)).size() == 1);
+    CHECK(cpkSpecsOf(sol).size() == 1);
+}
+
+TEST_CASE("P3 cpk quick add: no node limits means no spec entry; calc value slots and caliper value are available; ok, multi-value and unknown fields are not") {
+    Solution sol = quickAddSolution();
+    const QString strSt = QStringLiteral("S1");
+    bool bAdded = false;
+    QString strWhy;
+    REQUIRE(addToolFieldToCpk(sol, cpkRegistry(), strSt, QStringLiteral("卡尺"), QStringLiteral("value"), QString(), &bAdded, &strWhy));
+    CHECK(bAdded);
+    CHECK(cpkSpecsOf(sol).isEmpty());                                                   // 20261110 ZJH 卡尺的限是缺省哨兵：不写规格（用户在 CPK 页自己填）
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("value1")) == CpkQuickState::CanAdd);
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("value8")) == CpkQuickState::CanAdd);
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("ok")) == CpkQuickState::Unavailable);
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("values")) == CpkQuickState::Unavailable);
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("几何运算"), QStringLiteral("nope")) == CpkQuickState::Unavailable);
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("不存在"), QStringLiteral("value")) == CpkQuickState::Unavailable);
+    CHECK(cpkQuickState(sol, cpkRegistry(), QStringLiteral("S9"), QStringLiteral("卡尺"), QStringLiteral("value")) == CpkQuickState::Unavailable);
+    CHECK_FALSE(addToolFieldToCpk(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("ok"), QString(), &bAdded, &strWhy));
+    CHECK_FALSE(bAdded);
+    CHECK_FALSE(strWhy.isEmpty());
+    CHECK(cpkItemsOf(*sol.station(strSt)).size() == 1);   // 20261110 ZJH 失败不留半截
+    // 20261110 ZJH 同节点同字段在别的工位不算已加
+    CHECK(cpkQuickState(sol, cpkRegistry(), strSt, QStringLiteral("卡尺"), QStringLiteral("value")) == CpkQuickState::Added);
+}
+
+TEST_CASE("P3 cpk quick add: one-sided and reversed node limits") {
+    Solution sol = quickAddSolution();
+    FlowNode* pGeo = sol.stations[0].flow.node(QStringLiteral("几何运算"));
+    REQUIRE(pGeo);
+    pGeo->params.set(QStringLiteral("valueMin"), -1e9);   // 20261110 ZJH 只有上限
+    double dLsl = 0.0, dUsl = 0.0;
+    CHECK(cpkNodeLimits(*pGeo, cpkRegistry(), QStringLiteral("value"), &dLsl, &dUsl));
+    CHECK(dLsl == doctest::Approx(-kCpkUnlimited));
+    CHECK(dUsl == doctest::Approx(3.0));
+    pGeo->params.set(QStringLiteral("valueMin"), 5.0);    // 20261110 ZJH 下限大于上限：写反了
+    bool bAdded = false;
+    QString strWhy;
+    REQUIRE(addToolFieldToCpk(sol, cpkRegistry(), QStringLiteral("S1"), QStringLiteral("几何运算"), QStringLiteral("value"), QString(), &bAdded, &strWhy));
+    CHECK(bAdded);
+    CHECK(cpkSpecsOf(sol).isEmpty());   // 20261110 ZJH 写反的限不带过去
 }

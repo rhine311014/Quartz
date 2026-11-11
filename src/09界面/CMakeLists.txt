@@ -604,6 +604,9 @@ add_library(quartz_ui STATIC
     # 20261109 ZJH CPK 统计 P4：统计页导出两份 CSV 的纯函数（汇总行 / 明细宽表 / 缺省文件名 / 写盘；TestCpk.cpp「CPK4」，界面场景 cpkp4）
     统计/CpkExport.h
     统计/CpkExport.cpp
+    # 20261110 ZJH P3 一键进 CPK：工具页读数右键「加入 CPK 统计」的纯逻辑（哪些结果能加、带节点判定限当规格、不重复加；TestCpk.cpp「P3 cpk quick add」）
+    统计/CpkQuickAdd.h
+    统计/CpkQuickAdd.cpp
 
     # 20260914 ZJH M1-T1：应用态（Run/Setup + 换型忙态）。含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC 处理。
     # 不含任何部件，所以测试进程只有 QCoreApplication 也能完整覆盖它（见 TestAppMode.cpp）

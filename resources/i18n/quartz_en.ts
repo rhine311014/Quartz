@@ -8475,6 +8475,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Measurement %1 requires A to be %2 and B to be %3, but got %4/%5</translation>
         </message>
         <message>
+            <source>上游卡尺「%1」这一轮没抓到边（或没有所选的那条边），量不出来</source>
+            <translation>Upstream caliper "%1" found no edge this round (or lacks the selected edge), so nothing can be measured</translation>
+        </message>
+        <message>
             <source>元素 B 退化成一点，没有方向</source>
             <translation>Element B has degenerated into a point and has no direction</translation>
         </message>
@@ -20668,6 +20672,13 @@ spec [%7, %8] · target %9</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::CpkQuickAdd</name>
+        <message>
+            <source>「%1.%2」不是能统计的数值输出</source>
+            <translation>"%1.%2" is not a numeric output that can be tracked</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::CpkSettingsPanel</name>
         <message>
             <source>展开 / 收起 CPK 统计项</source>
@@ -23265,6 +23276,10 @@ Rename anyway?</translation>
             <translation>That blocked change is no longer valid (the station or solution changed): make the change again</translation>
         </message>
         <message>
+            <source>「%1」还没同步进方案：稍等一下再加入 CPK 统计</source>
+            <translation>"%1" is not in the solution yet: add it to CPK statistics in a moment</translation>
+        </message>
+        <message>
             <source>「%1」这一轮还没有这张图：先试跑一帧</source>
             <translation>"%1" has no such image in this run yet: run one frame first</translation>
         </message>
@@ -23415,6 +23430,10 @@ Rename anyway?</translation>
         <message>
             <source>，%1 个后继改读它的输出图</source>
             <translation>, %1 successor(s) now read its output image</translation>
+        </message>
+        <message>
+            <source>；并列的 %1 个也一并接进来了（%2）</source>
+            <translation>; the %1 parallel tool(s) were wired in too (%2)</translation>
         </message>
         <message>
             <source>「%1」接新相机 %2</source>
@@ -23655,6 +23674,10 @@ Rename anyway?</translation>
         <message>
             <source>输出</source>
             <translation>Output</translation>
+        </message>
+        <message>
+            <source>底图</source>
+            <translation>Base image</translation>
         </message>
         <message>
             <source>通信</source>
@@ -31268,6 +31291,22 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>No "edit parameters" permission: CPK items and limits are read-only</translation>
         </message>
         <message>
+            <source>「%1.%2」已经在 CPK 统计里</source>
+            <translation>"%1.%2" is already in CPK statistics</translation>
+        </message>
+        <message>
+            <source>「%1.%2」不是能统计的数值输出</source>
+            <translation>"%1.%2" is not a numeric output that can be tracked</translation>
+        </message>
+        <message>
+            <source>添加 CPK 统计项「%1」</source>
+            <translation>Add CPK item "%1"</translation>
+        </message>
+        <message>
+            <source>没加进 CPK 统计</source>
+            <translation>Not added to CPK statistics</translation>
+        </message>
+        <message>
             <source>没接上：编辑器（「新建 PLC 通道」的框在它里面）</source>
             <translation>Not connected: the editor (the “New PLC channel” dialog lives there)</translation>
         </message>
@@ -36902,6 +36941,14 @@ Recipe result "%2"</translation>
         <message>
             <source>收起 / 展开说明栏</source>
             <translation>Collapse / expand the side panel</translation>
+        </message>
+        <message>
+            <source>加入 CPK 统计</source>
+            <translation>Add to CPK statistics</translation>
+        </message>
+        <message>
+            <source>已加入 CPK 统计</source>
+            <translation>Added to CPK statistics</translation>
         </message>
         <message>
             <source>群组「%1」：%2 个工具（%3）</source>

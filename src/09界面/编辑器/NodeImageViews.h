@@ -33,6 +33,13 @@ struct NodeImageViews {
 // 流程里没有图像源返回空串
 QString baseImageKey(const vision::Flow& flow);
 
+// 20261110 ZJH 多图像源：选中节点自己的底图键。节点是图像源 = 它自己的「名.image」；是下游工具 = 沿连线往上游（广度优先，最近的先）
+// 找到的那个图像源；上游没有图像源、节点名为空或不在流程里 = 退回第一个图像源（单图像源流程与上面一个参数的版本逐字相同）
+QString baseImageKey(const vision::Flow& flow, const QString& strNode);
+// 20261110 ZJH 多图像源：上面那个函数用的上游查找——选中节点所属那一路的图像源节点名（同一套规则，返回名字而不是图键；没有图像源 = 空串）。
+// 没试跑时按它找这一路钉住的图（FlowEditController 的显示替身与取样都走它）
+QString baseSourceNode(const vision::Flow& flow, const QString& strNode);
+
 // 20260925 ZJH 算一个节点的可切选项。
 //   node         —— 节点（读它的 imageFrom 参数；一串键时取第一个，光度立体 / 景深融合就是一串）
 //   vecFields    —— 该节点类型的输出字段（ToolRegistry::outputFields），决定输出图的顺序与中文名

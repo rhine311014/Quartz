@@ -1,6 +1,18 @@
 #include "GeoCalcParams.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field/spec/rectOverlay/centerOutsideImage/roiRegion/place*Roi 的唯一出处
 namespace quartz::tools {
+namespace {
+// 20261110 ZJH 「取卡尺的哪条边」参数规格：三项下拉，缺省第一边；两个元素共用，免得抄两遍
+abi::ParamSpec edgeSpec(const char* szKey, const char* szLabel) {
+    abi::ParamSpec e = spec(szKey, szLabel, abi::ParamTier::Field, "输入", abi::ParamType::Enum, QStringLiteral("edge1"));
+    e.lstEnumText = {QStringLiteral("第一边"), QStringLiteral("第二边"), QStringLiteral("两边中点")};  // 20261110 ZJH 下拉框显示的文字
+    e.lstEnumValue = {QStringLiteral("edge1"), QStringLiteral("edge2"), QStringLiteral("mid")};       // 20261110 ZJH 存进配方的取值
+    // 20261110 ZJH 悬停提示：只对卡尺节点有用；点取边点，线取过边点且垂直于量测方向的直线
+    e.strTip = QStringLiteral("上游节点是卡尺时才用：当「点」取这条边抓到的边点，当「线」取过这个点、垂直于量测方向的直线。"
+                              "第二边与两边中点只有卡尺在边对模式下才有（单边模式没有第二条边，会按没抓到边处理）");
+    return e;  // 20261110 ZJH 交出规格
+}
+}
 // 20261031 ZJH 参数规格表：两个上游元素（节点与类型）、度量种类、上下限
 const QVector<abi::ParamSpec>& GeoCalcParams::specs() {
     static const QVector<abi::ParamSpec> s_vecSpecs = [] {  // 20261031 ZJH 首次调用时构造一次，之后复用
@@ -14,6 +26,8 @@ const QVector<abi::ParamSpec>& GeoCalcParams::specs() {
         // 20261031 ZJH 存进配方的取值，与上一行一一对应
         ka.lstEnumValue = {QStringLiteral("point"), QStringLiteral("line"), QStringLiteral("circle")};
         v.push_back(ka);  // 20261031 ZJH 加进规格表
+        // 20261110 ZJH 元素 A 接的是卡尺时取哪条边（接别的工具时不看）：边对模式下可选第二边与两边中点，单边模式只有第一边
+        v.push_back(edgeSpec("edgeA", "元素 A 取卡尺的边"));
         // 20261031 ZJH 元素 B 的上游节点名，缺省为空
         v.push_back(spec("nodeB", "元素 B 节点", T::Field, "输入", P::Text, QString()));
         // 20261031 ZJH 元素 B 的类型，缺省线
@@ -22,6 +36,8 @@ const QVector<abi::ParamSpec>& GeoCalcParams::specs() {
         // 20261031 ZJH 存进配方的取值，与上一行一一对应
         kb.lstEnumValue = {QStringLiteral("point"), QStringLiteral("line"), QStringLiteral("circle")};
         v.push_back(kb);  // 20261031 ZJH 加进规格表
+        // 20261110 ZJH 元素 B 同样可选取卡尺的哪条边
+        v.push_back(edgeSpec("edgeB", "元素 B 取卡尺的边"));
         // 20260913 ZJH M6b：度量表分三段，新键一律**追加在现有条目之后**（JSON 按字符串值读写，
         // 顺序不影响老配方兼容，但追加在后面能让界面上的排列与「先度量后构造」的思路一致）：
         //   · 原有五项（距离 / 夹角 / 交点 / 垂距 / 同心度）——T1 落地，一个字不动；
@@ -69,6 +85,8 @@ bool GeoCalcParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strKindA = c.value(QStringLiteral("kindA")).toString();        // 20261031 ZJH 元素 A 类型
     m_strNodeB = c.value(QStringLiteral("nodeB")).toString();        // 20261031 ZJH 元素 B 节点名
     m_strKindB = c.value(QStringLiteral("kindB")).toString();        // 20261031 ZJH 元素 B 类型
+    m_strEdgeA = c.value(QStringLiteral("edgeA")).toString();        // 20261110 ZJH 元素 A 取卡尺的哪条边
+    m_strEdgeB = c.value(QStringLiteral("edgeB")).toString();        // 20261110 ZJH 元素 B 取卡尺的哪条边
     m_strMeasure = c.value(QStringLiteral("measure")).toString();    // 20261031 ZJH 度量种类
     m_dValueMin = c.value(QStringLiteral("valueMin")).toDouble();    // 20261031 ZJH 下限
     m_dValueMax = c.value(QStringLiteral("valueMax")).toDouble();    // 20261031 ZJH 上限
@@ -80,6 +98,8 @@ void GeoCalcParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("kindA"), m_strKindA);  // 20261031 ZJH 元素 A 类型
     o.insert(QStringLiteral("nodeB"), m_strNodeB);  // 20261031 ZJH 元素 B 节点名
     o.insert(QStringLiteral("kindB"), m_strKindB);  // 20261031 ZJH 元素 B 类型
+    o.insert(QStringLiteral("edgeA"), m_strEdgeA);  // 20261110 ZJH 元素 A 取卡尺的哪条边
+    o.insert(QStringLiteral("edgeB"), m_strEdgeB);  // 20261110 ZJH 元素 B 取卡尺的哪条边
     o.insert(QStringLiteral("measure"), m_strMeasure);  // 20261031 ZJH 度量种类
     o.insert(QStringLiteral("valueMin"), m_dValueMin);  // 20261031 ZJH 下限
     o.insert(QStringLiteral("valueMax"), m_dValueMax);  // 20261031 ZJH 上限
