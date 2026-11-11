@@ -1,13 +1,16 @@
 // 20260919 ZJH 模板存/装载（用户 09-19 点名看创科后定的第一优先；创科的模板列表、奥普特的模板编辑页、
 // 大恒 QShapeModelTeachWidget 三家都有，我们此前没有）。这一组用例钉四件事：
-//   ① **往返**：存出去再装回另一个节点，建模参数一个不少地跟过去；
+//   ① **往返**：存出去再读回来（主界面装包走的 readTemplateBundle），建模参数一个不少地带过去；
 //   ② **该带的带、不该带的不带**——查找参数（最低分数、角度范围）与判定上下限**不跟着走**。
 //      这一条是本组最要紧的：模板跑到另一条产线上，把人家调好的现场设置覆盖掉，是那种
 //      "装上之后一切看着正常、只是结果不对"的错；
-//   ③ 资产按**目的地节点**命名拷进本方案的 assets，不留指向来源的路径；
+//   ③ 路径键（参考图 / 掩模 / 模型文件）不跟着走：包里的图读成内存内容，资产由训练按带版本号的新名落盘；
 //   ④ 算子类型对不上当场拒绝，版本对不上当场拒绝。
+// 20261111 ZJH S5：节点设置窗口撤了，原来调的原地覆盖版 importTemplate 已删除，③「资产按目的地节点命名拷进 assets」与
+// 「资产落到配方自己的目录」两条随它消失——主界面装包的资产落盘由模板页控制器的训练负责（TestTemplatePageController / TestTemplateExtrasUi 的装包用例钉着，含配方资产目录）。
 #include <doctest/doctest.h>
 
+#include "HalconEngine.h"   // 20261111 ZJH S5：读包要把参考图读成内存图，先确认 HALCON 起来了
 #include "Paths.h"
 #include "PluginHost.h"
 #include "Solution.h"
@@ -28,7 +31,7 @@ using namespace quartz::vision;
 
 namespace {
 
-// 20260919 ZJH 把 Paths 的根换到临时目录再跑：importTemplate 会往 <root>/recipes/assets 写文件，
+// 20260919 ZJH 把 Paths 的根换到临时目录再跑：exportTemplate 要从 <root>/recipes/assets 读参考图（造图也写在那），
 // 用真实的 recipes 目录跑测试会污染用户的方案目录（现场那份方案就在 exe 旁边）
 struct RootGuard {
     QString strOld;
@@ -82,7 +85,8 @@ QString makeRefImage(const QString& strStation, const QString& strNode) {
 
 }   // namespace
 
-TEST_CASE("TemplateBundle 09-19: 存出去再装回来——建模参数跟着走") {
+TEST_CASE("TemplateBundle 09-19: 存出去再读回来——建模参数跟着走，查找参数与路径键不跟着走") {
+    REQUIRE(HalconEngine::init(nullptr));   // 20261111 ZJH S5：读包用 HALCON 读参考图
     QTemporaryDir tmp;
     REQUIRE(tmp.isValid());
     RootGuard guard(tmp.path());
@@ -99,7 +103,7 @@ TEST_CASE("TemplateBundle 09-19: 存出去再装回来——建模参数跟着�
                           {QStringLiteral("r2"), 40.0}, {QStringLiteral("c2"), 50.0}};
     REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("modelRoi"), roi, reg(), &strErr, &lstFixes));
     REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("contrast"), 77, reg(), &strErr, &lstFixes));
-    // 20260919 ZJH 顺手把两个**不该跟着走**的也改掉，下面要验它们留在原地
+    // 20260919 ZJH 顺手把两个**不该跟着走**的也改掉，下面要验它们不在读回来的内容里
     REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("minScore"), 0.88, reg(), &strErr, &lstFixes));
 
     const QString strPkg = tmp.path() + QStringLiteral("/pkg");
@@ -107,29 +111,22 @@ TEST_CASE("TemplateBundle 09-19: 存出去再装回来——建模参数跟着�
     CHECK(QFile::exists(strPkg + QStringLiteral("/template.json")));
     CHECK(QFile::exists(strPkg + QStringLiteral("/ref.png")));
 
-    // 乙：装上
-    // 先把乙的最低分数调成另一个值，验证装载**不会**覆盖它
-    REQUIRE(s.setParam(strStation, QStringLiteral("乙"), QStringLiteral("minScore"), 0.55, reg(), &strErr, &lstFixes));
+    // 读回来：主界面装包走的就是这一步（读成内存内容，不碰方案、不写任何文件）
+    BundleContent c;
     strErr.clear();
-    REQUIRE_MESSAGE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr), strErr.toStdString());
-
-    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
-    REQUIRE(pB);
-    // ① 建模参数跟过来了
-    CHECK(pB->params.value(QStringLiteral("contrast")).toInt() == 77);
-    const QVariantMap roiB = pB->params.value(QStringLiteral("modelRoi")).toMap();
-    CHECK(roiB.value(QStringLiteral("r1")).toDouble() == doctest::Approx(5.0));
-    CHECK(roiB.value(QStringLiteral("c2")).toDouble() == doctest::Approx(50.0));
-    // ② 20260919 ZJH 本组最要紧的一条：查找参数**留在原地**。
+    REQUIRE_MESSAGE(readTemplateBundle(reg(), QStringLiteral("ShapeMatch"), strPkg, &c, &strErr), strErr.toStdString());
+    // ① 建模参数带过来了
+    CHECK(c.mapParams.value(QStringLiteral("contrast")).toInt() == 77);
+    CHECK(c.roiModel.value(QStringLiteral("r1")).toDouble() == doctest::Approx(5.0));
+    CHECK(c.roiModel.value(QStringLiteral("c2")).toDouble() == doctest::Approx(50.0));
+    // ② 20260919 ZJH 本组最要紧的一条：查找参数**不在**读回来的内容里。
     // 模板跑到另一条产线上把人家调好的最低分数覆盖掉，是"装上之后一切看着正常、只是结果不对"的错
-    CHECK(pB->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.55));
-    // ③ 资产按目的地节点命名，且文件真的在
-    const QString strRefB = pB->params.value(QStringLiteral("refImage")).toString();
-    CHECK(strRefB.contains(QStringLiteral("乙")));
-    CHECK_FALSE(strRefB.contains(QStringLiteral("甲")));
-    CHECK(QFile::exists(foundation::Paths::recipes() + QLatin1Char('/') + strRefB));
-    // modelFile 被清空：它是训练产物的落脚点，指着来源节点没有意义
-    CHECK(pB->params.value(QStringLiteral("modelFile")).toString().isEmpty());
+    CHECK_FALSE(c.mapParams.contains(QStringLiteral("minScore")));
+    // ③ 路径键不跟着走：参考图读成了内存图，参考图 / 掩模 / 模型文件三个路径键都不在参数里（资产由训练按新名落盘）
+    CHECK(c.hoRef.IsInitialized());
+    CHECK_FALSE(c.mapParams.contains(QStringLiteral("refImage")));
+    CHECK_FALSE(c.mapParams.contains(QStringLiteral("maskFile")));
+    CHECK_FALSE(c.mapParams.contains(QStringLiteral("modelFile")));
 }
 
 TEST_CASE("TemplateBundle 09-19: 没建过模不给存；类型对不上、版本对不上都当场拒绝") {
@@ -157,8 +154,9 @@ TEST_CASE("TemplateBundle 09-19: 没建过模不给存；类型对不上、版�
     const QString strPkg = tmp.path() + QStringLiteral("/pkg");
     REQUIRE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr));
 
-    // ③ 装到类型不同的节点上：拒绝，并把两边类型都点名
-    CHECK_FALSE(importTemplate(s, reg(), strStation, QStringLiteral("判定"), strPkg, &strErr));
+    // ③ 装到类型不同的节点上（目的地算子类型是 Judge）：拒绝，并把两边类型都点名
+    BundleContent cBad;   // 20261111 ZJH S5：读包的出参（拒绝时不会被动）
+    CHECK_FALSE(readTemplateBundle(reg(), QStringLiteral("Judge"), strPkg, &cBad, &strErr));
     CHECK(strErr.contains(QStringLiteral("ShapeMatch")));
     CHECK(strErr.contains(QStringLiteral("Judge")));
 
@@ -173,12 +171,13 @@ TEST_CASE("TemplateBundle 09-19: 没建过模不给存；类型对不上、版�
         f.write(QJsonDocument(o).toJson());
         f.close();
     }
-    CHECK_FALSE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr));
+    CHECK_FALSE(readTemplateBundle(reg(), QStringLiteral("ShapeMatch"), strPkg, &cBad, &strErr));
     CHECK(strErr.contains(QStringLiteral("版本")));
 
     // ⑤ 随便一个目录不是模板包：说人话，不是一句 false
-    CHECK_FALSE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), tmp.path(), &strErr));
+    CHECK_FALSE(readTemplateBundle(reg(), QStringLiteral("ShapeMatch"), tmp.path(), &cBad, &strErr));
     CHECK(strErr.contains(QStringLiteral("template.json")));
+    CHECK_FALSE(cBad.hoRef.IsInitialized());   // 20261111 ZJH S5：拒绝时出参一个字没动（不交出半截内容）
 }
 
 TEST_CASE("TemplateBundle 09-19: 跟着走的参数组是明面上的一张表") {
@@ -199,9 +198,12 @@ TEST_CASE("TemplateBundle 09-19: 跟着走的参数组是明面上的一张表")
     CHECK_FALSE(lst.contains(QStringLiteral("多模板")));
 }
 
-// 20260920 ZJH 上一条钉的是那张表，这一条钉的是**后果**：真走一遍存→装，确认目的地节点的模板清单
-// 没有被源节点的覆盖。表对了但搬运代码换了写法（比如哪天改成按键名白名单）时，只有这一条会亮
-TEST_CASE("TemplateBundle 09-20: 装模板包不会动目的地节点的多模板清单") {
+// 20260920 ZJH 上一条钉的是那张表，这一条钉的是**后果**：真走一遍存→读，确认源节点的多模板清单没有被带进包、
+// 读回来的参数里也没有它。表对了但搬运代码换了写法（比如哪天改成按键名白名单）时，只有这一条会亮。
+// 20261111 ZJH S5：原来这条还验「装到目的地节点后它的三份清单原封不动」——那是原地覆盖版 importTemplate 的后果，函数已删；
+// 主界面装包是把内容放进模板页某一条的草稿（不碰节点上的清单），那一侧由 TestTemplateExtrasUi / TestTemplatePageController 的装包用例钉着
+TEST_CASE("TemplateBundle 09-20: 存模板包不会把源节点的多模板清单带进包，读回来的参数里也没有它") {
+    REQUIRE(HalconEngine::init(nullptr));   // 20261111 ZJH S5：读包用 HALCON 读参考图
     QTemporaryDir tmp;
     REQUIRE(tmp.isValid());
     RootGuard guard(tmp.path());
@@ -230,18 +232,19 @@ TEST_CASE("TemplateBundle 09-20: 装模板包不会动目的地节点的多模�
 
     const QString strPkg = tmp.path() + QStringLiteral("/pkg");
     REQUIRE_MESSAGE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr), strErr.toStdString());
-    strErr.clear();
-    REQUIRE_MESSAGE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr), strErr.toStdString());
-
-    // 要害：乙的清单**原封不动**。它跟着走了的话，这台机器上三个模板的工位会只剩一个，
-    // 且那一个指向 D:/源机器/a.png —— 本机没有这个文件
-    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
-    REQUIRE(pB);
-    CHECK(pB->params.value(QStringLiteral("templates")).toString() == strDstTpl);
-    // 顺带钉住反面：源的那张清单没有被写进包里（写进去了就说明它进了搬运范围）
+    // 要害：源的那张清单没有被写进包里（写进去了就说明它进了搬运范围——装到别的节点会把人家的整张清单连同源机器的路径盖掉）
     QFile f(strPkg + QStringLiteral("/template.json"));
     REQUIRE(f.open(QIODevice::ReadOnly));
     CHECK_FALSE(QString::fromUtf8(f.readAll()).contains(QStringLiteral("源上的那一个")));
+    f.close();
+    // 读回来的参数里同样没有 templates 键；目的地乙的清单这一路根本没被碰（读包不带方案）
+    BundleContent c;
+    strErr.clear();
+    REQUIRE_MESSAGE(readTemplateBundle(reg(), QStringLiteral("ShapeMatch"), strPkg, &c, &strErr), strErr.toStdString());
+    CHECK_FALSE(c.mapParams.contains(QStringLiteral("templates")));
+    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
+    REQUIRE(pB);
+    CHECK(pB->params.value(QStringLiteral("templates")).toString() == strDstTpl);
 }
 
 // 20260922 ZJH 措辞的诚实性：配了模板清单的节点，参考图与资产都在清单的每一条里、节点级那几个键本来就是空的。
@@ -272,74 +275,6 @@ TEST_CASE("TemplateBundle 09-22: 多模板节点不给存时，要说对是哪�
     CHECK_FALSE(strWhy.contains(QStringLiteral("还没建过模")));   // 这句对它是假话
 }
 
-
-// 20260922 ZJH **资产分层**（配方层 P2）。用户 09-22：「保留旧配方增加新配方…切换成旧配方也能
-// 生产旧型号」。在此之前资产路径写死 `assets/<工位>/<节点>`，所有配方**共用同一批模型文件**——
-// 两份配方的工位名与节点名往往一模一样（本来就是同一条流程），于是在 φ12 上装一个模板包
-// 会把 φ8 的同名资产**直接覆盖**，而且两边都不报错，切回 φ8 就生产不了了。
-//
-// 这两条测的是**真路径**：importTemplate 不是部件，能完整跑起来，所以四个资产站点
-// （参考图 / 掩模 / 负区域 / 目录创建）都被真验到，不是只靠代码审计。
-TEST_CASE("TemplateBundle 09-22: 资产落到当前配方自己的目录下，不与别的配方抢同一个文件") {
-    QTemporaryDir tmp;
-    REQUIRE(tmp.isValid());
-    RootGuard guard(tmp.path());
-
-    Solution s = twoShapeNodes();
-    const QString strStation = QStringLiteral("工位1");
-    QString strErr;
-    QStringList lstFixes;
-
-    // 20260922 ZJH 让这份方案「属于某个配方」——合成产物就是这么带着 assetDir 的
-    // （composeSolution 把 RecipeDoc::strAssetDir 写进 Solution::extra）
-    s.extra.insert(QStringLiteral("assetDir"), QStringLiteral("assets/φ12_大件"));
-
-    const QString strRefRel = makeRefImage(strStation, QStringLiteral("甲"));
-    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("refImage"), strRefRel, reg(), &strErr, &lstFixes));
-    const QString strPkg = tmp.path() + QStringLiteral("/pkg");
-    REQUIRE_MESSAGE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr), strErr.toStdString());
-
-    strErr.clear();
-    REQUIRE_MESSAGE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr), strErr.toStdString());
-
-    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
-    REQUIRE(pB);
-    const QString strRef = pB->params.value(QStringLiteral("refImage")).toString();
-
-    // ① 参数里存的是**带配方前缀**的相对路径
-    CHECK(strRef.startsWith(QStringLiteral("assets/φ12_大件/")));
-    // ② 文件真的落在那儿了——只检查参数字符串是不够的，参数指向一个不存在的文件同样能过
-    CHECK(QFile::exists(quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRef));
-    // ③ 共享目录下**没有**被写出同名文件：那一份正是会覆盖别的配方的那个
-    CHECK_FALSE(QFile::exists(quartz::foundation::Paths::recipes()
-                              + QStringLiteral("/assets/") + strStation + QStringLiteral("/乙.ref.png")));
-}
-
-TEST_CASE("TemplateBundle 09-22: 没有配方的老方案照旧写共享目录——零改动") {
-    // 这一条护着现场那些还没拆成配方的方案：它们的行为必须与今天**逐字相同**。
-    // 没有它的话，「资产分层」这件事会悄悄改掉所有老方案的落盘位置
-    QTemporaryDir tmp;
-    REQUIRE(tmp.isValid());
-    RootGuard guard(tmp.path());
-
-    Solution s = twoShapeNodes();
-    const QString strStation = QStringLiteral("工位1");
-    CHECK_FALSE(s.extra.contains(QStringLiteral("assetDir")));   // 老方案没有这个键
-
-    QString strErr;
-    QStringList lstFixes;
-    const QString strRefRel = makeRefImage(strStation, QStringLiteral("甲"));
-    REQUIRE(s.setParam(strStation, QStringLiteral("甲"), QStringLiteral("refImage"), strRefRel, reg(), &strErr, &lstFixes));
-    const QString strPkg = tmp.path() + QStringLiteral("/pkg");
-    REQUIRE_MESSAGE(exportTemplate(s, reg(), strStation, QStringLiteral("甲"), strPkg, &strErr), strErr.toStdString());
-
-    strErr.clear();
-    REQUIRE_MESSAGE(importTemplate(s, reg(), strStation, QStringLiteral("乙"), strPkg, &strErr), strErr.toStdString());
-
-    const FlowNode* pB = s.station(strStation)->flow.node(QStringLiteral("乙"));
-    REQUIRE(pB);
-    CHECK(pB->params.value(QStringLiteral("refImage")).toString()
-          == QStringLiteral("assets/%1/乙.ref.png").arg(strStation));
-    CHECK(QFile::exists(quartz::foundation::Paths::recipes() + QStringLiteral("/assets/")
-                        + strStation + QStringLiteral("/乙.ref.png")));
-}
+// 20261111 ZJH S5：原来这里还有两条 09-22「资产分层」用例（装包后资产落到当前配方自己的目录、没有配方的老方案照旧写共享目录），钉的都是原地覆盖版
+// importTemplate 的落盘位置，函数随节点设置窗口一起删除，两条随之消失。主界面装包的资产由训练按带版本号的新名落进配方自己的资产目录，
+// 对应用例：TestTemplatePageController（配方 assetDir 那条）与 TestTemplateExtrasUi（装包 nAssetMode 两种口径）。

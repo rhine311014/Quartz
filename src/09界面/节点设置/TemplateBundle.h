@@ -42,15 +42,7 @@ bool exportTemplate(const vision::Solution& solution, const vision::ToolRegistry
                     const QString& strStation, const QString& strNode,
                     const QString& strDir, QString* pErr, const QString& strRecipesDir = QString());
 
-// 20260919 ZJH 从 strDir 装回这个节点。资产**拷进本方案的 assets 目录**再指过去，不直接引用包里的路径——
-// 包可能在 U 盘上、可能被挪走，而方案要能独立跑。拷过去的文件按节点命名，与训练链写出来的那一份同名，
-// 于是下一次重训会原地覆盖，不会留下两份对不上的资产。
-// 算子类型对不上（拿灰度匹配的模板往形状匹配上装）当场拒绝：两者的建模参数根本不是一回事
-bool importTemplate(vision::Solution& solution, const vision::ToolRegistry& registry,
-                    const QString& strStation, const QString& strNode,
-                    const QString& strDir, QString* pErr);
-
-// ---- 20261111 ZJH S3 修（评审 B1 / I4 / I10）：主界面装模板包不再走 importTemplate（它把包里的图原地覆盖进固定名 <节点>.ref.png / .mask.hobj，撤销回不去）。
+// ---- 20261111 ZJH S3 修（评审 B1 / I4 / I10）：主界面装模板包不走原地覆盖版 importTemplate（它把包里的图原地覆盖进固定名 <节点>.ref.png / .mask.hobj，撤销回不去；S5 节点设置窗口撤了，该函数已删除）。
 // 装包 = 先把包读成内存里的一份「包内容」（本组纯函数，不碰方案、不写任何文件），再由模板页控制器放进这一条的草稿、换图、自动训练——
 // 资产由训练按带版本号的新名落盘，不覆盖任何现有文件。存包同样补上「多模板里的某一份」。包格式不变（version 1），单份存的包能装进多模板的某一份，反之亦然 ----
 
@@ -67,7 +59,7 @@ struct BundleContent {
     HalconCpp::HRegion hoClutter;         // 负区域（bHasClutter 时有效）
 };
 
-// 20261111 ZJH 把 strDir 里的模板包读成内容。核包版本、算子类型（须等于 strToolType）、参考图在且读得出、掩模 / 负区域（有才读）读得出——拒绝的文案沿用 importTemplate 那几句。
+// 20261111 ZJH 把 strDir 里的模板包读成内容。核包版本、算子类型（须等于 strToolType）、参考图在且读得出、掩模 / 负区域（有才读）读得出——拒绝的文案是装包路径上唯一的一份（S5 前与已删的 importTemplate 同句）。
 // 参数按算子规格过滤：只收模板参数组里、非路径、非按钮的键；不认的键进 lstSkipped。失败交回假、*pErr 说原因，*pOut 不动
 bool readTemplateBundle(const vision::ToolRegistry& registry, const QString& strToolType, const QString& strDir, BundleContent* pOut, QString* pErr);
 

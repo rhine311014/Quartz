@@ -461,9 +461,6 @@ add_library(quartz_ui STATIC
     节点设置/TemplateArtifacts.cpp
     节点设置/NodeSetupController.h
     节点设置/NodeSetupController.cpp
-    # 20260925 ZJH P1 复查 R3：节点设置窗口「取消」要退回的参数快照，按（工位, 节点）逐个存。
-    # 不含 QWidget（TestParamSnapshots.cpp 在测试进程里直接跑）
-    节点设置/ParamSnapshots.h
     # 20260925 ZJH A8：底栏新增几格（已运行 / 内存 / 停用 N）的文字。纯函数，TestFooterText.cpp
     运行画面/FooterText.h
     运行画面/FooterText.cpp
@@ -495,21 +492,10 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH B1：像素读数文字。纯函数，TestPixelReadout.cpp
     运行画面/PixelReadout.h
     运行画面/PixelReadout.cpp
-    节点设置/ParamSnapshots.cpp
     节点设置/PreviewStripSetupView.h
     节点设置/PreviewStripSetupView.cpp
-    # 20260909 ZJH U1-d Task 5：独立的节点设置窗口——静态工作图 + 可编辑参数面板 + 控制器四条链 + 本地试跑，
-    # 用户点名要的「模板在单独界面做、生产时也能改」的载体。两个类都含 Q_OBJECT（NodeSetupWindow 派生
-    # QMainWindow 有信号与一批槽，NodeSetupBar 派生 QWidget 有五个按钮信号），靠顶层 CMAKE_AUTOMOC 处理。
-    # 入口接线（编辑器/运行画面/main.cpp）是 Task 6，本切片只建窗口与工具条
-    节点设置/NodeSetupBar.h
-    节点设置/NodeSetupBar.cpp
-    # 20260909 ZJH U1-e B：右栏下半的「模板」浏览窗（只读，常驻显示这个节点已训练出的参考图/轮廓/掩模/负区域）。
-    # 含 Q_OBJECT（QWidget 派生），靠顶层 CMAKE_AUTOMOC 处理
-    节点设置/TemplatePane.h
-    节点设置/TemplatePane.cpp
-    节点设置/NodeSetupWindow.h
-    节点设置/NodeSetupWindow.cpp
+    # 20261111 ZJH S5：独立的节点设置窗口（NodeSetupWindow / NodeSetupBar / TemplatePane 及其各页）整窗退役，源文件与列表项一并删除；
+    # 它的五类功能已搬进主界面（规则表进工作区、穴位 / 模板包 / 标准形状等进模板页、判定总表 ±公差、调机图条「看第几个」）
     # 20261027 ZJH P2-h2：系统设置页（主窗口里的一页：常规 / 存储与存图 / 用户 / 日志与诊断；原 SettingsDialog、LogViewerDialog）
     系统页/SystemSettingsPage.h
     系统页/SystemSettingsPage.cpp
@@ -687,27 +673,14 @@ add_library(quartz_ui STATIC
     # 所以按算子的 ParamSpec 表解析、只认 Judge 档——见 TestJudgeMath.cpp
     节点设置/JudgeMath.h
     节点设置/JudgeMath.cpp
-    节点设置/JudgePage.h
-    节点设置/JudgePage.cpp
-    # 20260914 ZJH M1-T4（学基恩士 K11）：「输出」页——勾选送给上位机的字段，存节点 extra["outputs"]，
-    # 消费方是 M4 的输出分配表（页面提示明说"接通后生效"）
-    节点设置/OutputPage.h
-    节点设置/OutputPage.cpp
-    # 20260914 ZJH M1-T6（学基恩士 K4「区域页」）：纯逻辑层（哪个枚举是形状、哪些 Roi 行可见——见 TestRegionRows.cpp）
-    # 与页面本身。形状枚举不按键名猜，按"被 Roi 行依赖"认，沿用斑点/浓淡已有的 shape 枚举 + 每形状一个 Roi 参数的做法
     # 20260929 ZJH P5e-2（表达式判定）：计算节点「规则」页的纯逻辑（JSON ↔ 行、逐行检查、插入引用、试算栏、按名改限——见 TestCalcRulesTable.cpp）
     节点设置/CalcRulesTable.h
     节点设置/CalcRulesTable.cpp
     # 20260929 ZJH P5e-3：「规则」页本身（表格 + 表达式编辑行 + 插入字段 + 原文；逻辑都在 CalcRulesTable）
     节点设置/RulesPage.h
     节点设置/RulesPage.cpp
-    节点设置/RegionRows.h
-    节点设置/RegionRows.cpp
     # 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线的纯逻辑层
     # （五步主线 + 默认框按图幅现算 + 只在没画过时才塞——见 TestModelSetup.cpp）
-    # 20260921 ZJH 左侧节点栏：换节点不关窗（用户 09-21「每次绘制 ROI 都要单开一个界面」）
-    节点设置/NodeRail.h
-    节点设置/NodeRail.cpp
     节点设置/ModelSetup.h
     节点设置/ModelSetup.cpp
     # 20260920 ZJH 多模板清单的纯逻辑（解析/规范序列化/唯一名/校验）——见 TestTemplateList.cpp。
@@ -718,10 +691,6 @@ add_library(quartz_ui STATIC
     # 大津法 + 最大连通域，两个极性都试；猜不出来明说，不给凑合的框（见 TestModelSuggest.cpp）
     节点设置/ModelSuggest.h
     节点设置/ModelSuggest.cpp
-    # 20260919 ZJH 「建模」页：五步主线 + 自动建议 + 一颗「完成建模」（对标康耐视 PatMax 的 OK，
-    # 没有单独的训练按钮）。只摆与转发，判断全在 ModelSetup / ModelSuggest
-    节点设置/ModelPage.h
-    节点设置/ModelPage.cpp
     # 20260919 ZJH 模型区体检（用户 09-19「训练模型还是很麻烦」）：量反差与边缘占比，
     # 在框完的那一刻就告诉用户这块能不能做出好模型——占比过高那一条专照 09-17 那个纹理坑
     节点设置/ModelHealth.h
@@ -734,8 +703,6 @@ add_library(quartz_ui STATIC
     # 一个目录 = ref.png + mask/clutter.hobj + template.json，按参数组挑要跟着走的参数
     节点设置/TemplateBundle.h
     节点设置/TemplateBundle.cpp
-    节点设置/RegionPage.h
-    节点设置/RegionPage.cpp
     # 20260915 ZJH U-06 调参辅助（界面侧）：幅值曲线的纯几何（TestProfileMath.cpp）与控件（曲线 + 边候选 + 可拖阈值线）
     节点设置/ProfileMath.h
     节点设置/ProfileMath.cpp

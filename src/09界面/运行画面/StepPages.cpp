@@ -67,7 +67,7 @@ void StepPageFrame::setBody(QWidget* pBody) {
 // 20261104 ZJH 构造：标题条右端挂「工具页」（藏）；页身上面插图块（一行小字 + 本页自己的图），表随后由 setBody 摆在下面、各占一半高
 JudgeStepPage::JudgeStepPage(QWidget* pParent)
     : StepPageFrame(QString::fromLatin1(icons::kCatJudge), tr("判定 · 上下限"), pParent) {
-    m_pBtnTool = new QPushButton(tr("工具页"), this);              // 20261104 ZJH 「工具页」：这个判定工具的工作区（输入、卡片、读数、更多设置……）
+    m_pBtnTool = new QPushButton(tr("工具页"), this);              // 20261104 ZJH 「工具页」：这个判定工具的工作区（输入、卡片、读数……；20261111 ZJH S5：原来还写「更多设置」，入口随节点设置窗口撤了）
     m_pBtnTool->setObjectName(QStringLiteral("judgeToolPage"));   // 20261104 ZJH 用例按名字找
     m_pBtnTool->hide();                                           // 20261104 ZJH 缺省藏（从步骤条进的没有「这个工具」）
     connect(m_pBtnTool, &QPushButton::clicked, this, &JudgeStepPage::toolPageRequested);   // 20261104 ZJH 只报点了
@@ -121,7 +121,7 @@ void JudgeStepPage::setTool(const QString& strTool) {
     m_strTool = strTool;                                    // 20261104 ZJH 记下
     m_pBtnTool->setVisible(!strTool.isEmpty());             // 20261104 ZJH 有工具才露
     // 20261104 ZJH 悬停说去哪、怎么回来（工具名是人起的，按纯文本拼进去）
-    m_pBtnTool->setToolTip(strTool.isEmpty() ? QString() : tr("开「%1」的工具页（输入、卡片、读数、更多设置……）；左上「‹ 判定」回到这一页").arg(strTool));
+    m_pBtnTool->setToolTip(strTool.isEmpty() ? QString() : tr("开「%1」的工具页（输入、卡片、读数……）；左上「‹ 判定」回到这一页").arg(strTool));
 }
 
 // 20261104 ZJH 用例：图上方那一行

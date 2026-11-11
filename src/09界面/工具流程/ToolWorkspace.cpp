@@ -463,16 +463,8 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pTrainL->setContentsMargins(0, 0, 0, 0);   // 20261031 ZJH 不留边
     m_pTrainL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pTop->addWidget(pTrain, 0, Qt::AlignTop);    // 20261031 ZJH 训练区放在参数行右边
-    // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」在训练区右边（缺省不露；宿主按工具开）
-    m_pBtnMore = new QToolButton(m_pPanel);
-    m_pBtnMore->setObjectName(QStringLiteral("wsMore"));  // 20261031 ZJH 起对象名，按名字可找到它
-    m_pBtnMore->setAutoRaise(true);                       // 20261031 ZJH 扁平外观
-    m_pBtnMore->setText(tr("更多设置…"));                     // 20261031 ZJH 按钮文字
-    // 20261031 ZJH 悬停说明这里能打开哪些设置
-    m_pBtnMore->setToolTip(tr("规则表、穴位示教、幅值曲线拖阈值、标准形状、模板包导出导入这几样还在节点设置窗口里：从这里打开"));
-    m_pBtnMore->hide();  // 20261031 ZJH 缺省不露，宿主按工具开
-    connect(m_pBtnMore, &QToolButton::clicked, this, &ToolWorkspace::moreRequested);  // 20261031 ZJH 点了通知宿主打开节点设置窗口
-    pTop->addWidget(m_pBtnMore, 0, Qt::AlignTop);  // 20261031 ZJH 放在训练区右边
+    // 20261111 ZJH S5：原来这里有右上「更多设置…」按钮（通向节点设置窗口，缺省不露、宿主按工具开）。窗口整窗退役、
+    // 里面只有它才有的五类功能已搬进主界面各处，按钮随之删掉（不留死入口）
     auto* pTrigIn = new QFrame(m_pPanel);          // 20261031 ZJH 输入触发器页签
     pTrigIn->setObjectName(QStringLiteral("wsTrigIn"));  // 20261031 ZJH 对象名，样式表按它画边框
     auto* pTrigInL = new QHBoxLayout(pTrigIn);           // 20261031 ZJH 页签里横排图标、文字与加号
@@ -2213,18 +2205,6 @@ void ToolWorkspace::setAssemblyMode(bool bOn) {
 void ToolWorkspace::setBackButton(const QString& strText) {
     m_pBtnBack->setText(strText);                 // 20261031 ZJH 按钮文字
     m_pBtnBack->setVisible(!strText.isEmpty());   // 20261021 ZJH 空 = 不露
-}
-
-// 20261031 ZJH 宿主决定是否露出右上更多设置按钮
-void ToolWorkspace::setMoreButton(bool bShown) {
-    m_pBtnMore->setVisible(bShown);  // 20261031 ZJH 按宿主给的开关显示或隐藏
-}
-
-// 20261031 ZJH 用例口：点更多设置，不露时返回假
-bool ToolWorkspace::clickMore() {
-    if (m_pBtnMore->isHidden()) return false;   // 20261027 ZJH 不露
-    m_pBtnMore->click();                          // 20261027 ZJH 与用户点同一条路
-    return true;  // 20261031 ZJH 已点
 }
 
 // 20261031 ZJH 用例口：点返回，不露时返回假

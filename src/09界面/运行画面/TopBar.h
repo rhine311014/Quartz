@@ -156,7 +156,8 @@ signals:
     void newRecipeClicked();                  // 20261024 ZJH P2-a4：用户选了配方下拉末尾的「＋ 新建配方…」
     void nextFrameClicked();                  // 20261031 ZJH 用户点了「下一帧」（只在单帧态可见）
     void editFlowClicked();                   // 20261031 ZJH 用户点了「编辑流程」
-    // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
+    // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点做模板（20261111 ZJH S5：原来写「打开独立的节点设置窗口」，窗口已撤，
+    // 现在 RunWindow 进调机态、把这个节点摆到模板页或工作台）。本类不知道
     // 当前选中的是谁（那是 RailBar 的事实），只喊一声"有人点了"，由 RunWindow 补上工位/节点再转发出去，
     // 同 editFlowClicked 的既有分层
     void nodeSetupClicked();

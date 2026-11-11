@@ -6,7 +6,7 @@
 // 场景：
 //   calcrules  选中计算工具规则表露出（内容 = 方案里的规则）、别的工具藏；改一格写回一步可撤销；写错一行不写回、改对了才写；「插入字段…」；
 //              试算栏读试跑的检查项；原文模式写回 / 坏原文不写回；外部改 rules（含限值总表走的改限、撤销 / 重做）表跟上；有没写对的行 / 原文模式时无关刷新不冲掉输入
-//   calcplaces 「更多设置…」对计算节点能出现的每一种场合都看得到规则表：检测排法、旧样子、对位的位置工位；装配主干没有「更多设置…」；群组里的计算节点不出规则表
+//   calcplaces 计算节点能出现的每一种场合都看得到规则表：检测排法、旧样子、对位的位置工位；装配主干（结构锁着）与群组里的计算节点不出规则表；工作区没有「更多设置…」入口（节点设置窗口 S5 撤了）
 //   calcauto   （评审 I1）「改了就跑」开着：选中计算工具改规则自动重跑、撤销后补跑，试算栏不把旧判定当现在的；离开后预览条还回、不白跑
 //   calcswitch （评审 I2、建议 4）规则面板里编辑器开着换选中（另一个计算 / 非计算 / 前序卡片双击 / 表达式框）：提交到旧节点、不写错、卡片不重复；有没写对的行离开时提示
 //   calcreject （评审 I3、建议 2、建议 8）写回被拒（没权限 / 参数锁定 / 引用闸 + 仍然写入 / 生产态）：方案与撤销栈不动、待写行与原因留着；只读态
@@ -47,6 +47,7 @@
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QAbstractButton>
 #include <QTest>
 #include <QTimer>
 #include <QTreeWidget>
@@ -479,8 +480,20 @@ int scenarioCalcRules(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 失败数交回
 }
 
+// 20261111 ZJH S5 撤窗回归：工作区里（含宿主给的任何一层）不许再有「更多设置…」入口——节点设置窗口整窗退役了，
+// 留着它就是一颗点了没用 / 通向不存在的窗口的死按钮。按对象名与按钮文字两条路找，缺一不可（改了名字、换了控件类型也要抓得到）
+bool hasMoreSettingsEntry(QWidget* pRoot) {
+    if (!pRoot) return false;   // 20261111 ZJH 没有根就当没有入口（调用处另行断言根存在）
+    if (pRoot->findChild<QWidget*>(QStringLiteral("wsMore"))) return true;   // 20261111 ZJH 旧对象名还在
+    const QList<QAbstractButton*> lstBtns = pRoot->findChildren<QAbstractButton*>();   // 20261111 ZJH 全部按钮（含隐藏的）
+    for (const QAbstractButton* pBtn : lstBtns) {
+        if (pBtn->text().contains(QStringLiteral("更多设置"))) return true;   // 20261111 ZJH 按钮文字里还写着「更多设置」
+    }
+    return false;   // 20261111 ZJH 一个都没找到
+}
+
 // ============================================================================
-// 场景 calcplaces：「更多设置…」对计算节点能出现的每一种场合
+// 场景 calcplaces：计算节点能出现的每一种场合都看得到规则表（节点设置窗口撤了，不再有「更多设置…」）
 // ============================================================================
 int scenarioCalcPlaces(const QString& strRoot) {
     // ---- ① 检测工位：检测排法（调机态）与旧样子（宿主没开检测排法 / 独立编辑器）----
@@ -491,18 +504,19 @@ int scenarioCalcPlaces(const QString& strRoot) {
     RulesPage* pPage = pEd->rulesPage();
     expect(pWs && pPage, "workspace and rules page found");
     if (!pWs || !pPage) return 1;
-    pEd->setAdvancedSetupAvailable(true);   // 20261111 ZJH 同组合根：有节点设置窗口 = 工作区露「更多设置…」
     QWidget* pWsW = showWorkspace(pEd, 1200, 420);
     (void)pWsW;
-    QSignalSpy spyMore(pEd, &FlowEditController::advancedSetupRequested);   // 20261111 ZJH 「更多设置…」点了发的信号
+    // 20261111 ZJH S5 撤窗回归：节点设置窗口整窗退役，工作区（及预览条、规则页）没有「更多设置…」入口——选哪个工具都没有，见下面各处场合
+    expect(!hasMoreSettingsEntry(pWs), "S5: the workspace has no More settings entry (the node setup window is gone)");
+    expect(!hasMoreSettingsEntry(pEd->previewWidget()) && !hasMoreSettingsEntry(pEd->rulesPage()), "S5: neither the preview strip nor the rules page offers one");
     pWs->setFieldLayout(true);   // 20261111 ZJH 检测排法
     pEd->focusNode(QString::fromLatin1(kSt), kCalc);
     pump(100);
-    expect(pWs->fieldLayout() && pWs->clickMore() && spyMore.count() == 1, "place 1 (inspection layout): the More button is offered for a calc tool");
+    expect(pWs->fieldLayout() && !hasMoreSettingsEntry(pWs), "place 1 (inspection layout): no More button for a calc tool (the rules table is right in the workspace)");
     expect(pWs->typePanelShown(QStringLiteral("Calc")) && tableOf(pPage) && tableOf(pPage)->rowCount() == 2, "place 1 (inspection layout): the rules table is in the workspace");
     pWs->setFieldLayout(false);   // 20261111 ZJH 旧样子（独立编辑器 / 宿主没开检测排法）
     pump(100);
-    expect(!pWs->fieldLayout() && pWs->clickMore() && spyMore.count() == 2, "place 2 (classic layout): the More button is offered for a calc tool");
+    expect(!pWs->fieldLayout() && !hasMoreSettingsEntry(pWs), "place 2 (classic layout): no More button for a calc tool (the rules table is right in the workspace)");
     expect(pWs->typePanelShown(QStringLiteral("Calc")) && tableOf(pPage) && tableOf(pPage)->rowCount() == 2, "place 2 (classic layout): the rules table is in the workspace");
     // 20261111 ZJH 评审 建议 5 / 缺口 8：旧样子下宿主后放进来的预览条（计算工具选着、面板占着图像位）保持让位；离开计算工具后预览条还回
     {
@@ -531,7 +545,7 @@ int scenarioCalcPlaces(const QString& strRoot) {
         pump(100);
         expect(pRig->rules() == strBefore, "place 2 (classic layout): and undone", pRig->rules());
     }
-    // ---- ⑤ 群组里的计算节点：窗口按节点开，群组工作区没有「更多设置…」，规则表同样不出（与窗口能力对齐）----
+    // ---- ⑤ 群组里的计算节点：群组工作区没有规则表（与撤窗前的窗口能力对齐：窗口也只按单个节点开）----
     {
         ToolFlowView* pView = pEd->toolFlowView();
         expect(pView != nullptr, "tool flow view found");
@@ -542,11 +556,11 @@ int scenarioCalcPlaces(const QString& strRoot) {
             expect(!strGroup.isEmpty(), "grouped", strGroup);
             expect(pView->clickNode(strGroup), "click the group box");
             pump(200);
-            expect(pWs->model().bGroup && !pWs->typePanelShown(QStringLiteral("Calc")) && !pWs->clickMore(), "place 5 (group): no rules panel and no More button, same as the old window");
+            expect(pWs->model().bGroup && !pWs->typePanelShown(QStringLiteral("Calc")) && !hasMoreSettingsEntry(pWs), "place 5 (group): no rules panel and no More button, same as the old window");
         }
     }
 
-    // ---- ③ 对位工位：位置工位（非装配主干，「更多设置…」可点）/ 装配主干（没有「更多设置…」）----
+    // ---- ③ 对位工位：位置工位（非装配主干，规则表露出）/ 装配主干（结构锁着，规则表不用搬）----
     auto* pRig2 = new CalcRig();   // 20261111 ZJH 第二套（装配方案）
     QString strPos, strTrunk, strTrunkNode;   // 20261111 ZJH 位置工位名、主干工位名、主干第一个节点
     expect(pRig2->setUp(strRoot + QStringLiteral("/asm"), [&](qv::Solution& sol) {
@@ -573,20 +587,19 @@ int scenarioCalcPlaces(const QString& strRoot) {
         FlowEditController* pEd2 = pRig2->pEditor.get();
         ToolWorkspace* pWs2 = pEd2->toolWorkspace();
         RulesPage* pPage2 = pEd2->rulesPage();
-        pEd2->setAdvancedSetupAvailable(true);
         showWorkspace(pEd2, 1200, 420);
         pWs2->setFieldLayout(true);
         pEd2->focusNode(strPos, kCalc);
         pump(100);
-        expect(pWs2->clickMore(), "place 3 (alignment position station): the More button is offered for a calc tool");
+        expect(!hasMoreSettingsEntry(pWs2), "place 3 (alignment position station): no More button for a calc tool");
         expect(pWs2->typePanelShown(QStringLiteral("Calc")) && tableOf(pPage2) && tableOf(pPage2)->rowCount() == 1 && cell(tableOf(pPage2), 0, kRuleColName) == QStringLiteral("位置计算"),
                "place 3 (alignment position station): the rules table is in the workspace");
-        // 20261111 ZJH 装配主干：结构锁着、没有「更多设置…」——窗口也打不开，规则表不需要搬到这里
+        // 20261111 ZJH 装配主干：结构锁着——原来窗口也打不开，规则表不需要搬到这里
         pEd2->openStation(strTrunk);
         pump(100);
         if (!strTrunkNode.isEmpty()) pEd2->focusNode(strTrunk, strTrunkNode);
         pump(100);
-        expect(!pEd2->structureLock().isEmpty() && !pWs2->clickMore(), "place 4 (assembly trunk): no More button (structure locked), so nothing to move");
+        expect(!pEd2->structureLock().isEmpty() && !hasMoreSettingsEntry(pWs2), "place 4 (assembly trunk): no More button (structure locked), so nothing to move");
     }
     return g_nFails == 0 ? 0 : 1;
 }
@@ -1153,7 +1166,7 @@ TEST_CASE("S1 calc rules in the workspace: a calc tool shows the rules table in 
     CHECK(strOut.contains(QStringLiteral("PASS calcrules")));   // 20261111 ZJH 结论行
 }
 
-TEST_CASE("S1 calc rules places: everywhere the More settings button is offered for a calc tool (inspection layout, classic layout, alignment position station) the rules table is in the workspace; the assembly trunk has no More button; a calc tool inside a group has neither") {
+TEST_CASE("S1 calc rules places: everywhere a calc tool can be selected (inspection layout, classic layout, alignment position station) the rules table is in the workspace; the assembly trunk and a group have no table; S5: the workspace has no More settings entry anywhere (the node setup window is gone)") {
     QString strOut;   // 20261111 ZJH 子进程输出
     const int nRc = runCalcUiChildProcess(QStringLiteral("calcplaces"), &strOut);   // 20261111 ZJH 跑场景
     INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出

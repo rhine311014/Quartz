@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 22:32 - 节点设置窗口整窗撤除
+- **修改文件**: 删除 `src/09界面/节点设置/` 下 NodeSetupWindow、NodeSetupBar、NodeRail、ParamSnapshots、TemplatePane、OutputPage、JudgePage、ModelPage、RegionPage、RegionRows（.h/.cpp 共 20 个）与 `src/tests/TestParamSnapshots.cpp`、`TestRegionRows.cpp`；修改 `src/10应用/main.cpp`、`SolutionAssembler.h/.cpp`、`src/01视觉内核/FramePoolPlan.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`编辑器/FlowEditController.h/.cpp`、`EditorKeys.h`、`运行画面/RunWindow.h/.cpp`、`StepPages.cpp`、`节点设置/TemplateBundle.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、README 与若干文件的注释；用例 `TestAsmUi`、`TestUiDesignerUi`、`TestSourceRules`、`TestEditorKeys`、`TestCalcRulesPanelUi`、`TestTemplateBundle`、`TestFramePoolPlan`、`TestPoolBudget`、`TestCapture`、`TestSolutionAssembler`、`TestPermissions`
+- **修改类型**: 删除 / 修改
+- **修改内容**: 节点设置窗口退役 S5（初版，待评审）：整窗删除，工具工作区去掉「更多设置…」入口与提示；main.cpp 删窗口单例与全部接线、Debug 开窗夹具、降权回滚；删 nodeSetupRequested / advancedSetupRequested 信号、Scope::NodeSetup 与窗口键位；顶栏「模板设置」与左栏双击保留（本来就通向主界面：进调机 → 模板页对准 / 工作台选中）。**出货行为变化**：帧池不再为窗口「最近一帧」留 1 块，每台相机池块数少 1（default.json 16 → 15）；常驻试跑执行器预留 3 → 2。TemplateBundle 删原地覆盖版 importTemplate，用例改钉 readTemplateBundle。窗口用例逐条归类：随窗口消失的删（取消按快照回滚、开窗到关窗一步撤销、窗口栏按钮），主界面仍有的改写成等价断言（工作区无「更多设置」入口、键位范围只剩两个、池块数），ScopedAuditActor 守卫用例搬到 TestPermissions。quartz_en.ts 手工删 214 条失效条目
+- **关联功能**: 节点设置窗口退役
+
 ### 21:08 - 模板页补齐评审修复
 - **修改文件**: `src/09界面/节点设置/TemplateBundle.h/.cpp`、`src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateExtras.h/.cpp`、`TemplateExtrasPanel.h/.cpp`、`TemplatePage.h/.cpp`、`TemplateEffect.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`、`TestTemplateEffect.cpp`
 - **修改类型**: 修改

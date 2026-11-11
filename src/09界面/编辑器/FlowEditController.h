@@ -170,14 +170,12 @@ public:
     // （原来拿这张图开节点设置窗口）。图按图像源那台相机的名字做成帧（多相机工位挑得中）；图像源读文件 / 文件夹、装配工位、图上正在编辑、
     // 试跑进行中都不跑，pWhy 写原因。返回真 = 已派工
     bool trialOnImage(const QString& strStation, const QString& strNode, const QString& strImagePath, QString* pWhy);
-    // 20261027 ZJH P2-h4（裁定 h-10）：宿主有节点设置窗口时开（工作区露「更多设置…」）
-    void setAdvancedSetupAvailable(bool bOn);
     // 20261010 ZJH Q1-13：当前工位的结构锁（装配工位的主干：非空 = 锁着，内容是给人看的原因）
     QString structureLock() const { return m_strStructLock; }
-    ToolWorkspace* workspaceForTest() const;   // 20261027 ZJH P2-h4：用例点「更多设置…」（20261104 ZJH P3 评审第 5 条：成员改成守卫指针，定义挪进 .cpp：这里只有前置声明）
-    // 20260909 ZJH U1-d Task 3：预览条此刻显示的那一帧（可空）。给 Task 6 的节点设置窗口当"初始工作图"用——
-    // 从编辑器打开设置窗口时，用户看着的就是这一帧，窗口该拿同一张图开工，而不是自己再去要一帧。只读访问器，
-    // 不改任何状态；帧本身是 shared_ptr，取出来的这一份会把池块多钉住一会儿（设置窗口拿去深拷贝后即释放）
+    ToolWorkspace* workspaceForTest() const;   // 20261027 ZJH P2-h4：用例取工作区（20261104 ZJH P3 评审第 5 条：成员改成守卫指针，定义挪进 .cpp：这里只有前置声明）
+    // 20260909 ZJH U1-d Task 3：预览条此刻显示的那一帧（可空）。原来给 Task 6 的节点设置窗口当"初始工作图"用
+    // （20261111 ZJH S5：窗口撤了，现在组合根的标定向导取底图等处仍用它）。只读访问器，
+    // 不改任何状态；帧本身是 shared_ptr，取出来的这一份会把池块多钉住一会儿
     abi::FramePtr previewFrame() const;
     // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「上下限页不认试跑」）：这个工位最近一次本地试跑的检查项（节点名与来源已换成方案名）。
     // 编辑器此刻不在这个工位、或换工位后还没试跑过：空。运行画面的上下限总表在工位没有产线记录时用它代替
@@ -250,9 +248,7 @@ public:
     bool openSetupImageFile(QString* pWhy);           // 「从文件打开…」：起始目录 = 调机图所在目录或图像源的目录；取消交回假、不报错
     bool pinLatestFrame(QString* pWhy);               // 「用最新一帧」：运行格子帧与编辑器收到的记录帧取新的，存成配方资产 assets/<工位>/…png
 
-    // 20260919 ZJH 用户 09-19：替节点设置窗口把**当前工位**的草稿应用掉（它撞上「尚未应用到运行」时一键调这个）。
-    // 工位对不上返回假并把原因写进 pErr——不替用户应用他没在看的那个工位的草稿
-    bool applyDraftForStation(const QString& strStation, QString* pErr);
+    // 20261111 ZJH S5：原来这里有 applyDraftForStation（替节点设置窗口应用当前工位的草稿），窗口撤了，函数删除
 
     // 20260922 ZJH **窗口收敛 D1 第②步：把部件交出去，让运行画面的调机态来摆**。
     //
@@ -494,8 +490,6 @@ signals:
     void paramsTuned(const QString& strStation, const QString& strNode, const QStringList& lstKeys);
     // 20261011 ZJH Q2c-T10：请模板制作页打开这个节点的条目、按下 nTool（TplTool 的值：0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     void templatePageRequested(const QString& strStation, const QString& strNode, int nTool);
-    // 20261027 ZJH P2-h4：工作区点了「更多设置…」——宿主过闸后开节点设置窗口（只在窗口里有的那几页）
-    void advancedSetupRequested(const QString& strStation, const QString& strNode);
     // 20261102 ZJH P3-3（用户 11-01 现场走查第 10 条「判定入口难找」）：工作区结果页签右键「设上下限…」——宿主切到上下限页、选中这一项、进下限格编辑。
     // strNode 是方案名（草稿名已换掉），strField = 结果字段
     void limitSheetRequested(const QString& strStation, const QString& strNode, const QString& strField);
@@ -658,7 +652,6 @@ private:
     void promptRenameGroup(const QString& strGroup);                        // F2 / 右键「重命名」点在群组上：弹框问新名
     QString groupFocusMember(const QString& strGroup) const;                // 20261011 ZJH Q2d-T11：点群组时画布选哪个成员（拓扑序最后一个有图的；没有 = 第一个）
     QString m_strStructLock;                              // 20261010 ZJH Q1-13：当前工位的结构锁原因（空 = 没锁；loadStation 按方案定）
-    bool    m_bAdvancedSetup = false;                     // 20261027 ZJH P2-h4：宿主有节点设置窗口（工作区露「更多设置…」）
     abi::FramePtr m_pFrameOverride;                       // 20261027 ZJH P2-h4 评审 1：这一轮试跑用这一帧（图集双击；空 = 照旧取预览条此刻那一帧）
     // ---- 20261102 ZJH 钉图 P1：调机图（见公开段 setRunFrameProvider 那一组的说明）----
     struct PinnedImage {
@@ -838,7 +831,7 @@ private:
     // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）。20261104 ZJH P3a：守卫指针——宿主换父摆走后先于编辑器销毁时自动清空（刷新图像源页会碰它）
     QPointer<ToolFlowView> m_pToolFlow;
     // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）。20261104 ZJH P3 评审第 5 条：守卫指针——宿主先于编辑器销毁时自动清空
-    //（延后排的工作区刷新到点、开关「更多设置」都会碰它；原来是裸指针，悬空了还判非空）
+    //（延后排的工作区刷新到点会碰它；原来是裸指针，悬空了还判非空）
     QPointer<ToolWorkspace> m_pWorkspace;
     // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上；20261103 ZJH S1b：不挂页签了，运行画面换父进「输出」步骤页，没人接时认本对象作父藏着）
     // 20261104 ZJH P3 评审第 5 条：守卫指针——随宿主没了自动清空（工作区刷新一开头就刷它，原来裸指针悬空就崩）

@@ -123,10 +123,12 @@ int SolutionAssembler::poolBlocksFor(int nBase, int nQueueCap, int nConsumers, i
     // 20260913 ZJH HC1-T4：第一个消费工位的那一份已经含在 nBase 里（派生值 nQueueCap×2+4 就是按一条
     // 队列加余量算的），所以只为**第二个起**的每个消费工位各补一份「自己那条满队列 + 正在跑 1 +
     // 节流器 1 + 运行画面 1 + 网格一格 1」。常数 +4 与旧式的 2×1+2 逐字相等，保住 N=1 的既有取值。
+    // 20261111 ZJH S5 撤窗：节点设置窗口留着「最近一帧」的那 1 块没了（旧式 2×1+2 的第二个 +2 里就有它），
+    // 常数 +4 → +3，N=1 的取值随之比 HC1 时少 1 块（default.json 16 → 15，需求 14 → 13，余量仍是 2）。
     // 详细推导与三档对照见头文件里本函数的声明处
     const int nExtraStations = nConsumers > 1 ? nConsumers - 1 : 0;
     // 20260927 ZJH ① 结果落库：落盘出口按相机限在途 K，这 K 块是硬需求，原样加上（K=0 时逐字是旧值）
-    return nBase + nExtraStations * (nQueueCap + 4) + 4 + (nPersistInFlight > 0 ? nPersistInFlight : 0);
+    return nBase + nExtraStations * (nQueueCap + 4) + 3 + (nPersistInFlight > 0 ? nPersistInFlight : 0);   // 20261111 ZJH S5：常数项 4 → 3（少了节点设置窗口那一块）
 }
 
 // 20261031 ZJH 内存闸门的缺省上限：环境变量优先，否则物理内存的 60%
@@ -469,9 +471,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
                 // （设计 §2.3），下方两个分支各改各的公式，日志文案同步
                 // 20260909 ZJH U1-d Task 6：常数项由 +1 改成 +2（设计 §5.3）——多出来的这一块是**节点设置窗口**：
                 // 它可见时把同工位的最近一帧记在 m_pLastLive 里（供「抓当前帧」用），那是一块实打实钉住的池块。
-                // 与编辑器预览那一块同款，与工位数无关（一次只可能开着一个设置窗口、盯着一个工位），所以是
-                // 常数项 +1 而不是 nConsumers 再乘一遍。窗口关掉时它自己 reset() 把块还回去（NodeSetupWindow::
-                // closeEvent），但池块预算要按"三方都开着"的最坏情形算——不然一开设置窗口就可能开始丢帧
+                // 20261111 ZJH S5 撤窗：节点设置窗口整窗退役，这一块也没了，常数项退回 +1（公式见 poolBlocksFor）；
+                // 下面各处写「+2」的旧批注是历史推导，现行常数以 poolBlocksFor 为准
                 int nConsumers = 0, nQueueCap = 0;
                 int nCaptureHold = 0;   // 20260929 ZJH M9 C6c：各多帧采集工位收齐前在手的 N−1 帧之和（池块与帧账都要加）
                 // 20261031 ZJH 数真正消费这台相机的工位与最深的队列容量

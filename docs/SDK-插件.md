@@ -61,7 +61,7 @@ build/Debug/quartz_tests.exe -sf="*TestEdgeCount*"
 参数规格要点（`src/01视觉内核/abi/ParamSpec.h`）：
 
 - `ParamType`：`Bool / Int / Double / Text / Enum / Button / Roi / File / Folder`；`Roi` 的形状写在 `lstEnumText[0]`（`rect1` / `rect2` / `circle`），值是 JSON 对象。
-- `ParamTier`：`Field`（现场档）/ `Judge`（判定档，上下限，节点设置的判定页改）/ `Expert`（专家档）/ `Display` / `Hidden`（不上属性表，键仍在、值仍在、算子照读）。
+- `ParamTier`：`Field`（现场档）/ `Judge`（判定档，上下限，在调机态「④ 判定」上下限总表里改；原来的节点设置窗口判定页已于 20261111 撤掉）/ `Expert`（专家档）/ `Display` / `Hidden`（不上属性表，键仍在、值仍在、算子照读）。
 - `strGroup` 分组、`strTip` 悬停提示（写「为什么调、往哪调」，范围与缺省属性表会自己补）、`strSuffix` 单位、`lstEnumText / lstEnumValue` 枚举文字与取值、
   `strDependKey + lstShowWhen` 依赖键（取值不在里面时这一行藏起来、这个参数不读）、`bOddOnly` 只收奇数。
 - 输入图参数统一叫 `imageFrom`（值「节点.image」，缺省「图像源.image」）：连线会自动改绑，不用手填。

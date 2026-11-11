@@ -33,14 +33,14 @@ FramePoolPlan planFramePool(const FramePoolInputs& in, int nProvisioned) {
     addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "工位正在跑的那一轮"), nN * 1, true);  // 20261031 ZJH 每个工位正在跑的一轮各持一帧
 
     if (in.bGuiHolders) {  // 20261031 ZJH 有界面时才算界面侧的持帧方
-        // 20260913 ZJH 界面侧的四个持帧方（07适配层/README.md 的持帧账列全了来历）。
-        // 按「三方都开着」的最坏情形算——不然一开设置窗口就可能开始丢帧
+        // 20260913 ZJH 界面侧的持帧方（07适配层/README.md 的持帧账列全了来历）。
+        // 按「都开着」的最坏情形算——不然一开界面就可能开始丢帧
+        // 20261111 ZJH S5：节点设置窗口撤了，它留着「最近一帧」的那一项一并去掉（现在界面侧是节流器 / 运行画面 / 网格 / 桥 / 编辑器预览条）
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "显示节流器每工位最新一条"), nN * 1, false);
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "运行画面每工位缓存一条"), nN * 1, false);  // 20261031 ZJH 运行画面每工位缓存一帧
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "网格每工位一格"), nN * 1, false);      // 20261031 ZJH 网格每工位一格
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "桥已投递未消费"), kBridgeInFlight, false);  // 20261031 ZJH 信号桥已投递还没被界面取走的帧
         addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "编辑器预览条"), 1, false);                 // 20261031 ZJH 编辑器底部的预览条
-        addHolder(&plan, QCoreApplication::translate("FramePoolPlan", "节点设置窗口最近一帧"), 1, false);             // 20261031 ZJH 节点设置窗口留着最近一帧
     }
 
     if (in.bDisplayOutlet) {  // 20261031 ZJH 启用了显示出口

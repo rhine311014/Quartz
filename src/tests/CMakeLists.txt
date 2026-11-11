@@ -489,9 +489,6 @@ add_executable(quartz_tests
     TestJudgeMath.cpp
     # 20260929 ZJH P5e-2：计算节点规则页的纯逻辑——表格装不下的原文不拆（不交半张表）、逐行检查与计算节点同一份解析、试算栏按名对
     TestCalcRulesTable.cpp
-    # 20260914 ZJH M1-T6：「区域」页的形状枚举识别与可见 Roi 行——segMode 之类的枚举若被误认成形状，
-    # 用户在「区域」页改的就是分割方式
-    TestRegionRows.cpp
     # 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线与默认框。核心判据是
     # 「只有从没画过才替用户塞默认框」——错了的表现是用户换一张图幅不同的工作图，
     # 画好的模型框被悄悄冲掉且毫无提示，属于替用户改画面上的东西、最难发现的那一类
@@ -586,8 +583,6 @@ add_executable(quartz_tests
     # 20260909 ZJH U1-d Task 4：NodeSetupController（训练链/掩模-负区域会话/检视/ROI 收放）——视图依赖走
     # ISetupView 假实现，控制器不碰任何部件，本测试进程只有 QCoreApplication 也能跑
     TestNodeSetupController.cpp
-    # 20260925 ZJH P1 复查 R3：节点设置窗口的逐节点快照——换过节点再「取消」，不能把 A 的值写进 B
-    TestParamSnapshots.cpp
     # 20260925 ZJH A6：本节点胶囊 / 流程清单底部合计的措辞与口径（单跑不写「到此」、停用不写 OK）
     TestRunSummary.cpp
     # 20260925 ZJH A8：底栏已运行 / 内存 / 停用 N 的文字

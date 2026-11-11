@@ -149,10 +149,7 @@ public:
     bool assemblyMode() const { return m_bAsmMode; }                 // 20261031 ZJH 是否处于装配工位的节点面板模式
     void setBackButton(const QString& strText);                      // 左上返回按钮（空 = 不露；装配工位写「‹ 阶段板」）
     bool clickBack();                                                // 用例口：点返回（不露 = 假）
-    // 20261027 ZJH P2-h4（裁定 h-10）：右上「更多设置…」——只在节点设置窗口里才有的几页（规则表、穴位示教、幅值曲线、标准形状、模板包……）从这里进；
-    // 宿主按「这个工具在不在窗口里有东西可调」开关
-    void setMoreButton(bool bShown);
-    bool clickMore();                                                // 用例口：点「更多设置…」（不露 = 假）
+    // 20261111 ZJH S5：原来这里有右上「更多设置…」（setMoreButton / clickMore / moreRequested）——通向节点设置窗口，窗口整窗退役后一并删除
     void setImageChoices(const QStringList& lstChoices, int nCurrent);   // 图位上方一排选择（拍照工步：它拍的各拍照位置）；空 = 不露
     QStringList imageChoices() const { return m_lstImageChoices; }   // 用例看
     int imageChoice() const { return m_nImageChoice; }               // 用例看：选中的（没有 = -1）
@@ -227,7 +224,7 @@ public:
     void setTypeCards(const QString& strType, QWidget* pCards);
     bool typeCardsShown() const;                                     // 用例看：专用卡片此刻露着没有（看自己的藏起标志）
     // ---- 20261111 ZJH S1（节点设置窗口退役）：某一类工具的专用面板——宿主给一块部件（计算工具的规则表），选中这一类工具时占图像位
-    // （那一类工具没有图可看；预览条与空状态让位、读数留在下面），别的时候藏着；可按多类工具各给一块。检测排法与旧样子都露（「更多设置…」两种排法都有）。
+    // （那一类工具没有图可看；预览条与空状态让位、读数留在下面），别的时候藏着；可按多类工具各给一块。检测排法与旧样子都露。
     void setTypePanel(const QString& strType, QWidget* pPanel);
     bool typePanelShown(const QString& strType) const;               // 用例看：这一类的专用面板此刻露着没有（看自己的藏起标志）
     // ---- 20261104 ZJH P3a（设计 §4 P3「图集收成图下一条可展开的带」）：图下一条带（宿主给，摆在读数下面；露不露归宿主）----
@@ -259,7 +256,6 @@ signals:
     void extraParamRemoved(const QString& strNode, const QString& strKey);   // 「+」加出来的参数页签右键「收起」
     void extraResultRemoved(const QString& strNode, const QString& strField);   // 「+」加出来的结果页签右键「收起」
     void backRequested();                                            // 20261021 ZJH Q17-P4：点了左上返回（宿主切回阶段板）
-    void moreRequested();                                            // 20261027 ZJH P2-h4：点了「更多设置…」（宿主按当前工具开）
     void imageChoiceChosen(int nIndex);                              // 20261021 ZJH Q17-P4：图位上方选了一项（宿主换钉在预览条上的图）
     void trialRunRequested();                                        // 20261028 ZJH P3-g：点了「还没试跑」空状态上的「试跑一帧」（宿主走编辑器的试跑一帧）
     void plcChannelChosen(const QString& strNode, const QString& strChannel);   // 20261101 ZJH P2-1：PLC 读 / 写的通道下拉选了一个（编辑器写 channel，一步撤销）
@@ -377,7 +373,6 @@ private:
     bool m_bSideOut = false;             // 20261103 ZJH S1a：说明栏交在宿主那里
     bool m_bAsmMode = false;                 // 20261021 ZJH Q17-P4：装配模式
     QToolButton* m_pBtnBack = nullptr;       // 20261021 ZJH Q17-P4：左上返回
-    QToolButton* m_pBtnMore = nullptr;       // 20261027 ZJH P2-h4：右上「更多设置…」
     QWidget* m_pPredWrap = nullptr;          // 20261021 ZJH Q17-P4：前序卡片行的滚动外壳（装配模式藏）
     QWidget* m_pSuccWrap = nullptr;          // 20261021 ZJH Q17-P4：后续卡片行的滚动外壳（装配模式藏）
     QWidget* m_pChoiceRow = nullptr;         // 20261021 ZJH Q17-P4：图位上方的选择排

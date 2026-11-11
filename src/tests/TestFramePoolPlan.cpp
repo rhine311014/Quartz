@@ -23,21 +23,24 @@ int sumOf(const FramePoolPlan& plan) {
 TEST_CASE("帧账 ①: 既有场景与 HC1 的账逐字一致") {
     // 20260913 ZJH HC1 验收记录 §5：default.json（1 台相机、1 个工位、队列容量 4）
     // 最坏持有 = 队列 4 + 正在跑 1 + 桥在途 4 + 节流器 1 + 运行画面 1 + 网格 1 + 编辑器 1 + 设置窗口 1 = 14
+    // 20261111 ZJH S5 撤窗：节点设置窗口没了，它留着的「最近一帧」那 1 块一并去掉 ⇒ 13
     FramePoolInputs in;
     in.nQueueCapacity = 4;
     in.nConsumers = 1;
     in.bGuiHolders = true;
     const FramePoolPlan plan = planFramePool(in, 16);
     INFO(plan.report().toStdString());
-    CHECK(plan.nRequired == 14);
+    CHECK(plan.nRequired == 13);   // 20261111 ZJH S5：原 14，去掉「节点设置窗口最近一帧」1 块
     CHECK(plan.nProvisioned == 16);
     CHECK(plan.ok());
+    // 20261111 ZJH S5：清单里不再有已撤的持帧方（现场对账报告里出现它会误导人去找一个不存在的窗口）
+    for (const FrameHolder& h : plan.vecHolders) CHECK_FALSE(h.strName.contains(QStringLiteral("节点设置窗口")));
 
-    // HC1 的三档对照（队列容量 4、派生基数）：N=2 需求 22、N=4 需求 38
+    // HC1 的三档对照（队列容量 4、派生基数）：N=2 需求 22、N=4 需求 38；20261111 ZJH S5 撤窗后各少 1 块：21 / 37
     in.nConsumers = 2;
-    CHECK(planFramePool(in, 24).nRequired == 22);
+    CHECK(planFramePool(in, 24).nRequired == 21);
     in.nConsumers = 4;
-    CHECK(planFramePool(in, 40).nRequired == 38);
+    CHECK(planFramePool(in, 40).nRequired == 37);
 }
 
 TEST_CASE("帧账 ②: 清单完备性——各项之和恒等于合计，项数随开关增减") {

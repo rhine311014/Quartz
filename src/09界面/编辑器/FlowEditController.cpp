@@ -90,6 +90,7 @@
 // 20260909 ZJH U1-d Task 5：本地试跑提示区的三段文案逻辑（isNodeAbnormal / firstAbnormalText / localRunHint）
 // 原本是本文件匿名命名空间里的文件静态函数，现整段搬到 07适配层/LocalRunHint.h/.cpp——Task 5 的独立节点设置
 // 窗口要在自己的提示行里报同一件事，简报要求"与编辑器同口径"，靠复制维持同口径迟早分叉成两句话。
+// （20261111 ZJH S5：节点设置窗口已撤，这份文案现在只有编辑器 / 图集批跑等主界面一侧在用，搬到适配层的分层照旧）
 // 搬运逐字，本文件下面 onLocalRunFinished 里的调用点一个字都没改
 #include "LocalRunHint.h"
 #include "Logger.h"
@@ -728,11 +729,6 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         const QString strNode = sampleNodeNow(nullptr);  // 20261031 ZJH 样本页对着的工具
         // 20261031 ZJH 有工具才打开它的样本目录
         if (!strNode.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(sampleDirFor(m_strStation, strNode)));
-    });
-    // 20261027 ZJH P2-h4：「更多设置…」——按当前工具交宿主（宿主过闸后开节点设置窗口）
-    connect(m_pWorkspace, &ToolWorkspace::moreRequested, this, [this] {
-        const QString strNode = currentNode();  // 20261031 ZJH 当前选中的工具
-        if (!strNode.isEmpty()) emit advancedSetupRequested(m_strStation, strNode);  // 20261031 ZJH 有选中才交宿主
     });
     // 20261031 ZJH 工作区「连接自…」：把参数连到上游字段
     connect(m_pWorkspace, &ToolWorkspace::connectRequested, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField) {
@@ -4814,12 +4810,6 @@ void FlowEditController::onRemoveSourceCamera(const QString& strStation, const Q
     editStationCameras(lstCams, QString(), QString(), tr("工位「%1」移除相机 %2").arg(strStation, strCamera));   // 20261103 ZJH 一步
 }
 
-// 20261031 ZJH 宿主有没有节点设置窗口：决定工作区露不露「更多设置」
-void FlowEditController::setAdvancedSetupAvailable(bool bOn) {
-    m_bAdvancedSetup = bOn;  // 20261031 ZJH 记下
-    refreshWorkspace();      // 20261031 ZJH 工作区按新开关重摆
-}
-
 // 20261031 ZJH 图集里双击一张图：用这张图试跑到这个工具，并先摆上预览。起不来返回假并带原因
 bool FlowEditController::trialOnImage(const QString& strStation, const QString& strNode, const QString& strImagePath, QString* pWhy) {
     // 20261031 ZJH 失败出口：写原因并返回假
@@ -4936,7 +4926,6 @@ void FlowEditController::refreshWorkspace() {
         fnShowModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue, eLayout));  // 20261031 ZJH 按群组建工作区模型
         fnShowSide(buildSideGroupParams(strShown, lstMembers));   // 20261104 ZJH P2a：右栏写「群组没有参数」
         m_pWorkspace->setLastRun(nullptr);    // 20261031 ZJH 群组不显示上一轮结论
-        m_pWorkspace->setMoreButton(false);   // 20261027 ZJH P2-h4 评审：群组没有节点设置
         refreshRulesPanel(flowEff, QString());   // 20261111 ZJH S1：群组（工作区按群组出，规则表藏着）：规则表不对着任何节点
         return;  // 20261031 ZJH 群组到此为止
     }
@@ -4955,12 +4944,6 @@ void FlowEditController::refreshWorkspace() {
     fnShowModel(wsModel);   // 20261104 ZJH 交工作区
     fnShowSide(side);       // 20261104 ZJH 交右栏
     refreshRulesPanel(flowEff, strNode);   // 20261111 ZJH S1：计算工具的规则表跟上（换选中、撤销 / 重做、别处改了 rules、限值总表改限都经这里）
-    // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」——宿主有节点设置窗口、选中了一个工具、不是装配主干（主干没有节点设置）
-    {
-        const vision::FlowNode* pNodeMore = flowEff.node(strNode);  // 20261031 ZJH 选中的工具
-        // 20261031 ZJH 有节点设置窗口、选中了工具、不是装配主干、不是图像源才露
-        m_pWorkspace->setMoreButton(m_bAdvancedSetup && pNodeMore && m_strStructLock.isEmpty() && pNodeMore->strType != QLatin1String("ImageSource"));
-    }
     const vision::NodeBrief* pBrief = nullptr;   // 20261011 ZJH 上次在这个工具上的结果
     // 20261031 ZJH 在上一轮结论里找这个工具
     for (const vision::NodeBrief& b : m_vecLastBriefs) {
@@ -5573,27 +5556,8 @@ std::function<bool()> FlowEditController::stillReadsFn(const QString& strNode, c
     };
 }
 
-// 20260919 ZJH 用户 09-19：节点设置窗口撞上「该节点尚未应用到运行」时，要能一键替用户把草稿应用掉，
-// 而不是把人赶回编辑器自己找按钮。只应用**本窗口当前载入的那个工位**——工位对不上就拒绝并说清楚，
-// 替用户去应用另一个工位的草稿会把他根本没在看的改动一并生效，那是不能替他做的决定
-// 20261004 ZJH 改了就生效之后这条路只在「画布的改动没能写进方案」时才走得到（校验不过 / 身份不够），
-// 做的事就是再同步一次
-bool FlowEditController::applyDraftForStation(const QString& strStation, QString* pErr) {
-    // 20261031 ZJH 编辑器不在这个工位：拒绝替它写
-    if (strStation != m_strStation) {
-        // 20261031 ZJH 说编辑器此刻在哪个工位，请先切过去
-        if (pErr) *pErr = tr("编辑器此刻在「%1」，无法替「%2」写入画布上的改动——请先在编辑器切到那个工位")
-                              .arg(m_strStation, strStation);
-        return false;  // 20261031 ZJH 写不了
-    }
-    // 20261031 ZJH 同步一次，写不进方案就失败
-    if (!applyTopology()) {
-        // 失败原因 applyTopology 已经写在编辑区顶栏的提示行上，把人指过去比在这里复述一遍更准
-        if (pErr) *pErr = tr("画布上的改动没能写进方案，具体原因看编辑区顶栏的提示行");
-        return false;  // 20261031 ZJH 写不进
-    }
-    return true;       // 20261031 ZJH 写进去了
-}
+// 20261111 ZJH S5：原来这里是 applyDraftForStation（节点设置窗口撞上「该节点尚未应用到运行」时一键替用户应用当前工位的草稿）——
+// 只有那个窗口调它，窗口撤了、编辑器自己的「应用到运行」就是唯一入口，函数随之删除
 
 // 20261031 ZJH 画布同步进方案：只挪位置写坐标，结构变了整份替换并安排运行跟上、面板跟上、点名新引入的问题。写不进返回假
 bool FlowEditController::applyTopology() {
@@ -7544,7 +7508,7 @@ QHash<QString, QVariantList> FlowEditController::freshTrialScalars(const QString
     if (mapNow.isEmpty()) return m_mapLastScalars;             // 20261111 ZJH S1：没有来历可比：照旧
     return nodeResultFresh(strNode, mapNow) ? m_mapLastScalars : QHash<QString, QVariantList>();   // 20261111 ZJH S1：新的给，旧的给空表
 }
-ToolWorkspace* FlowEditController::workspaceForTest() const { return m_pWorkspace.data(); }         // 20261104 ZJH P3 评审第 5 条：同上（用例点「更多设置…」）
+ToolWorkspace* FlowEditController::workspaceForTest() const { return m_pWorkspace.data(); }         // 20261104 ZJH P3 评审第 5 条：同上（用例取工作区）
 SideParamPanel* FlowEditController::sideParamPanel() const { return m_pSideParams.data(); }         // 20261104 ZJH P3 评审第 5 条：右栏参数面板（宿主先没了 = 空）
 ExposePage* FlowEditController::exposePage() const { return m_pExposePage.data(); }                // 20261104 ZJH P3 评审第 5 条：「配方参数和结果」页（宿主先没了 = 空）
 SamplePanel* FlowEditController::samplePanelForTest() const { return m_pSamplePanel.data(); }      // 20261104 ZJH P3 评审第 5 条：样本页（随工作区没了 = 空）

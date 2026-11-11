@@ -3,7 +3,9 @@
 #include <doctest/doctest.h>
 #include "Capability.h"
 #include "LoginThrottle.h"   // 20261029 ZJH 审核 A8-7：登录连错的递增延时
+#include "Audit.h"            // 20261111 ZJH S5：下面 ScopedAuditActor 用例读 / 写审计用户
 #include "PermGuard.h"
+#include "ScopedAuditActor.h"   // 20261111 ZJH S5：从已删的 TestParamSnapshots 搬来的用例的被测
 #include "UserStore.h"
 #include <QDir>
 #include <QFile>
@@ -375,4 +377,19 @@ TEST_CASE("PermGuard: reconfirm——已经有能力也强制再验一次身份�
     CHECK_FALSE(g.reconfirm(Capability::EditFlow));   // 登录成功但能力不够 → 拒绝
     g.setElevateFn(nullptr);
     g.logout();
+}
+
+// 20261111 ZJH S5：本条原在 TestParamSnapshots.cpp（20260925 P1 复查 R3「审计记在谁头上」）。那份文件随节点设置窗口的逐节点快照（ParamSnapshots）一起删了，
+// 但 ScopedAuditActor 本身还在被 LineRuntime / 模板页 / 编辑器 / 运行画面 / 组合根用（系统代人做的事：强制退出调机态等记在「系统」名下），
+// 它的唯一用例不能跟着没了——搬到权限用例里
+TEST_CASE("R3 audit: inside the guard the audit user is the named actor, leaving the scope puts the previous one back") {
+    using quartz::foundation::Audit;
+    const QString strBefore = Audit::user();                // 20261111 ZJH 进来时的审计用户（用例末尾还原，别把进程级状态留给后面的用例）
+    Audit::setUser(QStringLiteral("操作员"));
+    {
+        quartz::ui::ScopedAuditActor actor(QStringLiteral("系统（降权回滚）"));
+        CHECK(Audit::user() == QStringLiteral("系统（降权回滚）"));   // 20261111 ZJH 守卫内记在指定名字头上
+    }
+    CHECK(Audit::user() == QStringLiteral("操作员"));       // 20261111 ZJH 出作用域换回原来那个
+    Audit::setUser(strBefore);
 }

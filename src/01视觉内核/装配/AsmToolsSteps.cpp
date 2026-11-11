@@ -79,7 +79,7 @@ std::shared_ptr<AsmRuntime> AsmStepTool::runtimeOf(abi::ToolContext& ctx) const 
         return nullptr;   // 20261010 ZJH 没经装配器装配
     }
     // 20261010 ZJH 评审 C1：只认装配工位运行器跑的这一轮（「节点开始」钩子在本线程登记过本轮本节点）；
-    // 编辑区试跑 / 单跑 / 跑到这里 / 节点设置窗口都不挂钩子——不拍照、不下发、不写引擎变量，报配置错误
+    // 编辑区试跑 / 单跑 / 跑到这里都不挂钩子（20261111 ZJH S5：原来还点了节点设置窗口，窗口已撤）——不拍照、不下发、不写引擎变量，报配置错误
     if (!p->isProductionCall(ctx.pRun->nRunSeq, ctx.strNode)) {
         ctx.strError = QCoreApplication::translate("AsmToolsSteps", "装配工步只在装配工位的运行器里跑（编辑区试跑 / 单跑不执行）：用阶段板上的动作按钮");  // 20261031 ZJH 说明只在运行器里跑
         return nullptr;   // 20261010 ZJH 不是生产轮次

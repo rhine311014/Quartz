@@ -39,8 +39,9 @@
 //   p4prod    20261104 ZJH 调机界面重排 P4：生产出厂去掉左栏、多工位并排、右栏不变、窗口最小不超 1600 × 900；存过的带左栏老布局照旧；「界面」页能加回左栏
 //   p3h       20261028 ZJH P3-h：常驻折行说明收进 ⓘ——系统设置页（常规四项、标题旁一句、存储页数据根与「磁盘与清理」页签）、上下限总表表头、
 //             「改工位名」小框；ⓘ 提示是原句、紧跟它解释的控件、普通标签不再带这些长句
-//   p3z       20261028 ZJH P3-z 终审规范轴补缺：工具库类别图标、运行态 chip 不带字形（左状态图标 + 右下拉箭头）、节点设置条按钮图标、
+//   p3z       20261028 ZJH P3-z 终审规范轴补缺：工具库类别图标、运行态 chip 不带字形（左状态图标 + 右下拉箭头）、
 //             SPC 限线标签在右半边、数值框套主题后箭头还在（悬停 / 按下 / 到限的底色）、高分屏位图按缩放比建
+//             （20261111 ZJH S5：原来还有「节点设置条按钮图标」，节点设置窗口撤了，该条随之删除）
 //   p3gi      20261028 ZJH P3-g / i：调机态区块缝 8 px、工位列表 / 工具库 / 工具面板的区块标题条；生产画面检查项与工位节点栏的标题条；
 //             判定块停着写「待机」（面板底 + 边框 + 次要字色）；报警面板空状态；工具面板「还没选工具」「还没试跑」空状态（试跑一帧发信号）；
 //             评审补：答不出（--）同安静样式、取消选中切回快速信息页、上下限总表 / 流程清单空状态双向、回看藏标题条、试跑请求接到编辑器
@@ -134,7 +135,6 @@
 #include "SideParamPanel.h"     // 20261104 ZJH P2a：右栏上块的参数面板（「还没选工具」搬到这里，场景 p3gi）
 #include "ToolBox.h"            // 20261028 ZJH P3-i 被测：工具库标题条（场景 p3gi）
 #include "SpcChart.h"           // 20261028 ZJH P3-z 被测：SPC 限线标签挪到右端（场景 p3z）
-#include "NodeSetupBar.h"       // 20261028 ZJH P3-z 被测：节点设置条按钮图标（场景 p3z）
 #include "CalibWizard.h"        // 20261028 ZJH P3-z 被测：标定向导示意图按缩放比建（场景 p3z）
 #include "LineStateView.h"      // 20261028 ZJH P3-z：运行态 chip 的产线视图（场景 p3z）
 #include "ToolCatalog.h"        // 20261028 ZJH P3-z：类别色（场景 p3z）
@@ -145,7 +145,6 @@
 #include "FlowListView.h"       // 20261028 ZJH P3-g 被测：流程清单空状态双向换（场景 p3gi）
 #include "CommPage.h"           // 20261028 ZJH P3-e 被测：通讯页删除按钮的危险语气
 #include "ExposePage.h"         // 20261028 ZJH P3-e 被测：开放页工具条「删除」的危险语气
-#include "ModelPage.h"          // 20261028 ZJH P3-e 被测：模板五步的状态圆点切主题重画
 #include "LinkStatusStrip.h"    // 20261028 ZJH P3-e 被测：主从件号错位横幅
 #include <limits>               // 20261028 ZJH P3-e：缺值项的 NaN
 #include "Icons.h"              // 20261028 ZJH P3 评审：themedIcon
@@ -5459,24 +5458,7 @@ int scenarioStatusColorsP3e() {
     }
     expect(pToolDel && pToolDel->property("tone").toString() == QStringLiteral("danger"), "the expose page delete tool button carries the danger tone",
            pToolDel ? pToolDel->property("tone").toString() : QStringLiteral("(none)"));
-    // 20261028 ZJH 模板五步的状态圆点是按颜色烘好的位图：待做 = 强调色，切浅色后要按浅色强调色重画
-    auto* pModel = new ModelPage();   // 20261028 ZJH 故意不释放
-    ModelStep stTodo;   // 20261028 ZJH 一步待做
-    stTodo.strKey = QStringLiteral("model");
-    stTodo.strLabel = QStringLiteral("② 框模型区");
-    stTodo.state = ModelStepState::Todo;
-    pModel->setSteps({stTodo}, false);
-    const auto fnDotPx = [pModel]() -> QColor {   // 20261028 ZJH 第一行圆点位图正中那一点的颜色
-        const QList<QLabel*> lstLbl = pModel->findChildren<QLabel*>();   // 20261028 ZJH 圆点是唯一带位图的标签
-        for (QLabel* pL : lstLbl) {
-            const QPixmap pm = pL->pixmap();   // 20261028 ZJH 没位图的是空的
-            if (pm.isNull()) continue;
-            const QImage img = pm.toImage();
-            return img.pixelColor(img.width() / 2, img.height() / 2);   // 20261028 ZJH 实心点正中
-        }
-        return QColor();   // 20261028 ZJH 没找到圆点
-    };
-    expect(nearColor(fnDotPx(), tDark.colorAccent, 12), "a todo step dot is the accent colour", fnDotPx().name());
+    // 20261111 ZJH S5：原来这里钉「模板五步的状态圆点（ModelPage）切主题后按新强调色重画」——五步页是节点设置窗口的建模页，窗口撤了，随窗口消失
     auto* pStrip = new LinkStatusStrip();   // 20261028 ZJH 故意不释放
     pStrip->setActive(true);
     pStrip->setPartAligned(QStringLiteral("工位1"), false, QStringLiteral("件号跳了 2"));
@@ -5519,7 +5501,7 @@ int scenarioStatusColorsP3e() {
         }
         expect(nNgPx >= 5, "the delete tool button text is drawn in the NG text colour", QString::number(nNgPx));
     }
-    expect(tl.colorAccent != tDark.colorAccent && nearColor(fnDotPx(), tl.colorAccent, 12), "light theme: the todo step dot is redrawn in the light accent", fnDotPx().name());
+    expect(tl.colorAccent != tDark.colorAccent, "the two themes differ in the accent colour");   // 20261111 ZJH S5：原来这条同时看五步圆点按浅色强调色重画（ModelPage 已删），留下两套主题的强调色确实不同
     Theme::instance().apply(ThemeKind::Dark);   // 20261028 ZJH 还原
     return g_nFails;
 }
@@ -7667,7 +7649,7 @@ int scenarioRecipeMenus(const QString& strRoot) {
 // 20261028 ZJH P3-z 场景 p3z（终审规范轴补缺，设计 2026-10-28-quartz-p3-visual-system-design.md §2 §3 §4 §6）：
 // ① 工具库类别行挂彩底方块图标（非空、互不相同、色块是类别色），工具行不再挂圆点；
 // ② 顶栏运行态 chip：状态挂左边图标（在跑 circle-dot / 出错 circle-x / 停着 circle），字里没有 ● ○ ✕ ▾ …，接产线视图时右边挂 chevron-down 并真画出来；
-// ③ 节点设置条每颗按钮都有图标与提示；④ SPC 限线标签画在右半边；⑤ 数值框套上主题后上 / 下钮的箭头还在（代理样式画），到下限那颗是禁用色，
+// ③（20261111 ZJH S5：原「节点设置条每颗按钮都有图标与提示」随节点设置窗口删除）；④ SPC 限线标签画在右半边；⑤ 数值框套上主题后上 / 下钮的箭头还在（代理样式画），到下限那颗是禁用色，
 //    悬停起凸起底、按下起主色底；⑥ 高分屏：控件库小图标、标定向导示意图按缩放比建位图
 // ============================================================================
 namespace {
@@ -7797,14 +7779,7 @@ int scenarioSpecGapsP3z() {
                "the minimum width keeps the frame, the left icon, an ellipsis and the trailing icon", QString::number(pProbe->minimumSizeHint().width()));
         pProbe->hide();
     }
-    // ---- ③ 节点设置条 ----
-    auto* pNsb = new NodeSetupBar();   // 20261028 ZJH 故意不释放
-    const QList<QPushButton*> lstNsb = pNsb->findChildren<QPushButton*>();   // 20261028 ZJH 七颗按钮
-    expect(lstNsb.size() >= 7, "the node setup bar has its buttons", QString::number(lstNsb.size()));
-    for (QPushButton* pB : lstNsb) {
-        expect(!pB->icon().isNull() && !pB->text().isEmpty(), "node setup bar button: icon and text", pB->text());
-        expect(!pB->toolTip().isEmpty() && pB->objectName().startsWith(QStringLiteral("nsb")), "node setup bar button: tooltip and object name", pB->text());
-    }
+    // ---- ③ 20261111 ZJH S5：原来这里钉节点设置条（NodeSetupBar）每颗按钮的图标 / 提示 / 对象名，节点设置窗口撤了，随窗口消失 ----
     // ---- ④ SPC 限线标签在右半边 ----
     auto* pSpc = new SpcChart();   // 20261028 ZJH 故意不释放
     QVector<SpcPoint> vecPts;      // 20261028 ZJH 20 个点

@@ -31,8 +31,8 @@ param(
     # the stations), started as the plain operator. Used to see the check-item table on a live line.
     [switch]$Production,
     # 20260925 ZJH Shoot the top-level window whose title contains this text instead of the largest
-    # one -- e.g. the node setup window opened by QUARTZ_DEV_OPEN_NODE (set that env var yourself
-    # before calling; Debug builds only). Empty = the largest window (the main window).
+    # one -- e.g. a modal dialog (20261111 ZJH S5: the node setup window and its QUARTZ_DEV_OPEN_NODE
+    # fixture are gone). Empty = the largest window (the main window).
     [string]$Window = "",
     # 20260925 ZJH Run a given solution file (passed as --solution <absolute path>) instead of the
     # user's last one. Used with throwaway probe solutions kept under .tmp_test (e.g. one with a
