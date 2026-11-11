@@ -26649,10 +26649,6 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Tolerance: %1</translation>
         </message>
         <message>
-            <source>当前值 %1（逐个检测各个值的中位数）</source>
-            <translation>Current value %1 (median of the per-instance values)</translation>
-        </message>
-        <message>
             <source>当前值 %1</source>
             <translation>Current value %1</translation>
         </message>
@@ -26679,10 +26675,6 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>按 ± 公差定上下限…</source>
             <translation>Set limits from ± tolerance…</translation>
-        </message>
-        <message>
-            <source>本行按图集定限</source>
-            <translation>This row: limits from image set</translation>
         </message>
         <message>
             <source>只给这一行按图集里的极值 ± 边距（按极差，边距取表下那一格）定上下限；Ctrl+Z 一步撤回</source>

@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 03:25 - 清失效译文与收尾验证
+- **修改文件**: `resources/i18n/quartz_en.ts`
+- **修改类型**: 删除
+- **修改内容**: 节点设置窗口退役收尾。手工删 2 条源码里已没有的判定总表译文（「当前值 %1（逐个检测各个值的中位数）」「本行按图集定限」，S4 改文案时遗留）；没跑 `i18n.py update`（会卷进别的会话约 30 条未译的板卡串）。收尾验证：全目标构建 0 警告，在最终产物上把本分支相关的 45 个用例文件逐个跑一遍全绿（AsmUi 116 例、TemplatePageController 83 例、ToolFlowUi 57 例、TemplateExtrasUi 51 例、UiDesignerUi 45 例等）；`i18n.py check` 只剩 main 原有的一处漏包（GeoCalcTool.cpp:233）。未跑全量，全量闸门在合并后的 main 上跑
+- **关联功能**: 节点设置窗口退役、国际化
+
 ### 02:57 - 模板清单撤销漏网修复
 - **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateExtras.cpp`、`TemplatePage.cpp`、`TemplateAccess.cpp`、`src/09界面/节点设置/TemplateBundle.cpp`、`TemplateList.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`
 - **修改类型**: 修改
