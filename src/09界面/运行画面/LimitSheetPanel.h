@@ -18,9 +18,12 @@
 #include <QStringList>   // 20261104 ZJH P3d：一批写入没写成的项
 #include <QWidget>
 #include <functional>
+#include <limits>   // 20261111 ZJH S4 评审 S3：applyTolerance 的基准缺省 NaN
 
 class QDoubleSpinBox;  // 20261031 ZJH 前置声明：「按图集」的边距框
 class QLabel;          // 20261031 ZJH 前置声明：表头说明
+class QMenu;           // 20261111 ZJH S4a：行右键菜单
+class QPoint;          // 20261111 ZJH S4a：右键位置
 class QPushButton;     // 20261031 ZJH 前置声明：「按图集」「撤回」两颗按钮
 class QTableWidget;    // 20261031 ZJH 前置声明：限值总表
 
@@ -76,6 +79,15 @@ public:
     bool rowEmphasized(int nRow) const;              // 20261104 ZJH P3d：这一行检查项格加粗了没有（突出的工具）
     QPushButton* recentButton() const { return m_pBtnRecent; }   // 20261104 ZJH P3d：「按最近 20 件定上下限」
     QString recentNoteText() const;                  // 20261104 ZJH P3d：按钮旁「只有 N 件」那一句（没露 = 空）
+    // ---- 20261111 ZJH S4a（节点设置窗口退役：判定页每行「±」与「按图集」搬进总表）----
+    // 按「±公差」定第 nRow 行的上下限（基准 = 最近一次该项实测的中位数；语义同窗口判定页）：两边一次写入、整批登记成一步撤销（limitsBatchWritten）。
+    // 只读（从机 / 没有改参数权限 / 生产态）、没有基准值、说明行 = 拒绝（总表不变、底栏说原因、pWhy 填原因）。返回真 = 写进去了（值没变也算成功）
+    // 20261111 ZJH S4 评审 S3：dBase 非 NaN = 用户在对话框里看到的基准——写入时这一行此刻的基准与它不一样（期间表刷新了）就拒绝并说原因
+    bool applyTolerance(int nRow, double dTol, bool bPercent, QString* pWhy = nullptr, double dBase = std::numeric_limits<double>::quiet_NaN());
+    // 只给第 nRow 行按图集定限（边距取表下那一格，缺省 10%，口径同「全部按图集」与窗口判定页「按图集」）；一步撤销；拒绝口径同上（没有图集统计也拒绝）
+    bool applyImageSetToRow(int nRow, QString* pWhy = nullptr);
+    QPushButton* toleranceButton() const { return m_pBtnTol; }   // 20261111 ZJH S4a：底部「± 公差…」按钮（作用在选中的那一行）
+    QMenu* makeRowMenu(int nRow);                    // 20261111 ZJH S4a：第 nRow 行的右键菜单（调用方负责释放；空 = 越界）。动作 objectName：limitRowTolerance / limitRowImageSet
 
 signals:
     // 20260925 ZJH 写成功一个键之后发（宿主据此刷新参数页签、别的窗口）；strHint 是给底栏的一句话
@@ -98,6 +110,14 @@ private:
     int writeProposals(const std::function<bool(const LimitSheetRow&, LimitProposal*)>& fnPropose, const QString& strUndoText, QStringList* pFails);
     void applyFocusOrder();                          // 20261104 ZJH P3d：突出的工具的行挪到最前（同一工具内、别的工具之间保持原顺序）
     void refreshRecentButton();                      // 20261104 ZJH P3d：按各行产线实测的件数摆「按最近 20 件」的可用性、悬停与旁边那一句
+    // 20261111 ZJH S4 评审：规则行两个限值一次交宿主（S8）、带工位的身份键与按身份键找行（S3 / S4 / S5）、写入前现问权限（S13）
+    bool writeRuleBoth(int nRow, double dMin, double dMax, QString* pErr);
+    QString identityOf(const LimitSheetRow& r) const;
+    int rowOfIdentity(const QString& strIdentity) const;
+    QString writeDeniedWhy() const;
+    void onTolerance();                              // 20261111 ZJH S4a：「± 公差…」——弹小对话框问公差与绝对 / 百分比，确定后写选中行
+    void refreshToleranceButton();                   // 20261111 ZJH S4a：按选中行与只读摆「± 公差…」的可用性与悬停（灰着说原因）
+    void onRowContextMenu(const QPoint& pos);        // 20261111 ZJH S4a：表上右键：选中点到的行并弹行菜单
     void onRevert();                                 // 「撤回本页改动」
     void refreshRevertButton();                      // 按撤回记录的条数改按钮文字与可用性
 
@@ -122,7 +142,9 @@ private:
     QPushButton*    m_pBtnRevert = nullptr;          // 20261031 ZJH 「撤回本页改动」按钮
     QPushButton*    m_pBtnRecent = nullptr;          // 20261104 ZJH P3d：「按最近 20 件定上下限」按钮
     QLabel*         m_pRecentNote = nullptr;         // 20261104 ZJH P3d：它旁边「只有 N 件，按这 N 件算」（都够 / 一件没有时藏）
-    QString         m_strFocusNode;                  // 20261104 ZJH P3d：突出的工具（选中判定工具开的这一页；空 = 不突出）
+    QPushButton*    m_pBtnTol = nullptr;             // 20261111 ZJH S4a：「± 公差…」按钮（作用在选中的行）
+    QString         m_strReadOnlyNote;               // 20261111 ZJH S4a：setRows 给的只读原因（「± 公差…」灰着时悬停写它）
+    QString         m_strFocusNode;                // 20261104 ZJH P3d：突出的工具（选中判定工具开的这一页；空 = 不突出）
     QHash<QString, int> m_mapOrder;                  // 20261104 ZJH P3d：setRows 给的原顺序（「节点|来源|名称」→ 第几；取消突出按它排回）
     bool            m_bBatch = false;                // 20261104 ZJH P3d：一批限值正在写（见 batching）
 };

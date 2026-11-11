@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 19:16 - 总表±公差与看第几个
+- **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`HalconView.h`、`src/09界面/编辑器/PreviewStrip.h/.cpp`、`FlowEditController.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestLimitSheet.cpp`、`TestUiDesignerUi.cpp`、`TestInstanceViewUi.cpp`（新增）、`TestMain.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 节点设置窗口退役 S4（含评审修复）。④ 判定总表：底部「± 公差…」按钮与行右键菜单，按最近实测（逐个检测取 N 个的中位数）±2%（可选绝对值）一次写上下限、一步撤销，计算 / 判定规则项也支持；右键「本行按图集定限（边距 x%）」；百分比且基准约 0、取整后上下限相等时拒绝并提示；对话框期间基准变了 / 行不在了拒绝；写限值后调机态开着「改了就跑」自动重判。调机图条：逐个检测区里的工具试跑后露出「看第几个」下拉（缺省第一个不合格的），选中后预览与读数看那一个、改参与「只运行本节点」只重跑那一个；只跑一个的结果不进整站结论（总表 / 步骤条 / 卡片仍是上一次整组的，来历记「部分」）；实例图只留正看的那一个；翻调机图不清用户所选
+- **关联功能**: 节点设置窗口退役、判定总表、逐个检测
+
 ### 16:52 - 模板页补齐七项
 - **修改文件**: `src/09界面/模板制作/TemplateExtras.h/.cpp`（新增）、`TemplateExtrasPanel.h/.cpp`（新增）、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplateEntries.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`（新增）、`TestMain.cpp`、`TestSourceRules.cpp`、`src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

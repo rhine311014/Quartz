@@ -8767,6 +8767,519 @@ int scenarioJudgeRecent(const QString& strRoot) {
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
 
+namespace {
+// 20261111 ZJH 守着一个公差对话框：轮询等它出现（最多 5 s，没出现就放弃，不让 exec 永久挂住），出现后先给 fnInspect 看一眼再点「写入」（bAccept）或取消
+void armToleranceDialog(const std::function<void(QDialog*)>& fnInspect, bool bAccept) {
+    auto* pTimer = new QTimer(qApp);   // 20261111 ZJH 轮询计时器（挂在 qApp 上，用完自删）
+    auto* pElapsed = new QElapsedTimer();   // 20261111 ZJH 已等多久
+    pElapsed->start();
+    pTimer->setInterval(40);
+    QObject::connect(pTimer, &QTimer::timeout, qApp, [pTimer, pElapsed, fnInspect, bAccept] {
+        QDialog* pDlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());   // 20261111 ZJH 此刻的模态框
+        if (!pDlg || pDlg->objectName() != QStringLiteral("limitToleranceDialog")) {   // 20261111 ZJH 还没出现
+            if (pElapsed->elapsed() > 5000) { pTimer->stop(); pTimer->deleteLater(); delete pElapsed; }   // 20261111 ZJH 等够了：放弃
+            return;
+        }
+        pTimer->stop();                    // 20261111 ZJH 出现了：只处理这一次
+        if (fnInspect) fnInspect(pDlg);    // 20261111 ZJH 给用例看一眼
+        if (bAccept) { if (auto* pBox = pDlg->findChild<QDialogButtonBox*>()) pBox->button(QDialogButtonBox::Ok)->click(); else pDlg->accept(); }   // 20261111 ZJH 点「写入」
+        else pDlg->reject();               // 20261111 ZJH 取消
+        pTimer->deleteLater();
+        delete pElapsed;
+    });
+    pTimer->start();
+}
+}   // namespace
+
+// ============================================================================
+// 20261111 ZJH S4a（节点设置窗口退役第四段：判定页每行「±」搬进④判定总表）场景 judgetol。S1 = 图像源 → 卡尺 → 判定 / 计算（接方案会话的撤销栈）——
+//   ① 判定页试跑一帧：没选中行时「± 公差…」灰着、悬停说先选一行；选中卡尺「宽度」行：亮
+//   ② 点「± 公差…」：弹小对话框，缺省 ±2、百分比；写入——方案里卡尺 min / max = toleranceRange(最近一次实测, 2, 百分比, 该项小数位)、撤销栈只多一步、撤销两边都退回、重做回来
+//   ③ 绝对模式（对话框里选「绝对值」+ 1.5）、负公差取绝对值
+//   ④ 计算规则项（限值在 rules 原文里）、判定规则项（rule1Min / rule1Max）也能定
+//   ⑤ 没有「修改参数」权限（操作员）：灰着说原因、applyTolerance 被拒、方案与撤销栈不变
+//   ⑥ 单行按图集：右键菜单「本行按图集定限」——只写这一行、值 = proposeLimits(统计, 边距缺省 10%, 小数位)、一步撤销；没有图集统计的行灰着说原因
+//   ⑦ 总表单独核：没有基准值 / 只读 / 说明行的拒绝口径；一次写两个键、先下后上、整批发一个 limitsBatchWritten
+// ============================================================================
+int scenarioJudgeTol(const QString& strRoot) {
+    const QString strImg = p3dWriteBarImage(strRoot);   // 20261111 ZJH 调机图
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺");   // 20261111 ZJH 节点名
+    const QString kJudge = QStringLiteral("判定"), kCalc = QStringLiteral("计算");  // 20261111 ZJH 判定、计算两个工具
+    auto* pRig = new DesignUiRig();   // 20261111 ZJH 故意不释放（进程收尾一把杀）
+    expect(pRig->setUp(true, strRoot, [&](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261111 ZJH S1
+        qv::FlowNode src;                       // 20261111 ZJH 图像源：单张图片
+        src.strName = kSrc;
+        src.strType = QStringLiteral("ImageSource");
+        src.params.set(QStringLiteral("source"), QStringLiteral("file"));
+        src.params.set(QStringLiteral("imageFile"), strImg);
+        qv::FlowNode cal;                       // 20261111 ZJH 卡尺（限值缺省）
+        cal.strName = kCal;
+        cal.strType = QStringLiteral("Caliper");
+        qv::FlowNode judge;                     // 20261111 ZJH 判定工具一条规则（限值键 rule1Min / rule1Max）
+        judge.strName = kJudge;
+        judge.strType = QStringLiteral("Judge");
+        judge.params.set(QStringLiteral("rule1Left"), kCal + QStringLiteral(".value"));
+        judge.params.set(QStringLiteral("rule1Min"), 0.0);
+        judge.params.set(QStringLiteral("rule1Max"), 1000.0);
+        judge.params.set(QStringLiteral("rule1Name"), QStringLiteral("宽度复核"));
+        qv::FlowNode calc;                      // 20261111 ZJH 计算工具一条规则（限值在 rules 原文）
+        calc.strName = kCalc;
+        calc.strType = QStringLiteral("Calc");
+        calc.params.set(QStringLiteral("rules"), QStringLiteral(R"js([{"name": "间距", "expr": "{%1.value}", "min": 0, "max": 1000}])js").arg(kCal));
+        st.flow.nodes << src << cal << judge << calc;
+        st.flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kCal, kJudge} << qv::FlowEdge{kCal, kCalc};
+    }), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();             // 20261111 ZJH 运行画面
+    FlowEditController* pEd = pRig->pEditor.get();  // 20261111 ZJH 编辑器
+    auto* pSession = new UndoSession(pRig->sol);    // 20261111 ZJH 方案会话的撤销栈（故意不释放）
+    pEd->setUndoSession(pSession);
+    pWin->setUndoSession(pSession);
+    pSession->setGateFn([pWin, pEd](QString* pWhy) { return pWin->undoGate(pWhy) && pEd->undoAllowed(pWhy); });
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261111 ZJH 工程师
+    AppSettings::setAutoRunOnChange(false);                                   // 20261111 ZJH 改参不自动重跑
+    AppMode::instance().setMode(AppMode::Mode::Setup);                        // 20261111 ZJH 调机态
+    pump(400);
+    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());   // 20261111 ZJH 工具流程区
+    auto* pSheet = pWin->findChild<LimitSheetPanel*>();                  // 20261111 ZJH 上下限总表
+    StepBar* pSteps = pWin->stepBar();                                   // 20261111 ZJH 步骤条
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());     // 20261111 ZJH 编辑器顶栏
+    expect(pView && pSheet && pBar && pSteps && pSheet->toleranceButton(), "tool flow, limit sheet, editor bar, step bar and the tolerance button found");
+    if (!pView || !pSheet || !pBar || !pSteps || !pSheet->toleranceButton()) return g_nFails;
+    QPushButton* pTolBtn = pSheet->toleranceButton();   // 20261111 ZJH 「± 公差…」
+    auto* pTable = pSheet->findChild<QTableWidget*>();   // 20261111 ZJH 总表里的表格
+    // 20261111 ZJH 方案里某个节点的一个参数（每次现找：撤销会整份换方案）
+    const auto fnParam = [pRig](const QString& strNode, const QString& strKey) {
+        const qv::StationDef* pSt = pRig->sol.station(QStringLiteral("S1"));
+        const qv::FlowNode* pN = pSt ? pSt->flow.node(strNode) : nullptr;
+        return pN ? pN->params.value(strKey) : QVariant();
+    };
+    // 20261111 ZJH 规则原文里某一条的 min / max（没有这一条 = NaN）
+    const auto fnRule = [&fnParam, kCalc](const QString& strRule, const char* szKey) {
+        for (const QJsonValue& v : QJsonDocument::fromJson(fnParam(kCalc, QStringLiteral("rules")).toString().toUtf8()).array()) {
+            if (v.toObject().value(QStringLiteral("name")).toString() == strRule) return v.toObject().value(QString::fromLatin1(szKey)).toDouble(std::numeric_limits<double>::quiet_NaN());
+        }
+        return std::numeric_limits<double>::quiet_NaN();
+    };
+    // 20261111 ZJH 小数位：卡尺 min（跟规格）、判定 rule1Min（跟规格）；计算规则 4 位
+    int nCalDec = 2, nJudgeDec = 2;
+    for (const quartz::abi::ParamSpec& s : pRig->registry.paramSpecs(QStringLiteral("Caliper"))) if (s.strKey == QStringLiteral("min")) nCalDec = s.nDecimals;
+    for (const quartz::abi::ParamSpec& s : pRig->registry.paramSpecs(QStringLiteral("Judge"))) if (s.strKey == QStringLiteral("rule1Min")) nJudgeDec = s.nDecimals;
+    // 20261111 ZJH 重进判定页（先点卡尺换回工作区，再点「判定」：进页那一刻重建总表）
+    const auto fnReenter = [&] {
+        pView->clickNode(kCal);
+        pump(150);
+        pSteps->clickStep(InspectStep::Judge);
+        pump(250);
+    };
+    // 20261111 ZJH 选中总表里含 strA、strB 的那一行（返回行号，没有 = -1）
+    const auto fnSelect = [&](const QString& strA, const QString& strB) {
+        const int nRow = p3dRowOf(pSheet, strA, strB);
+        if (nRow >= 0 && pTable) pTable->setCurrentCell(nRow, 0);
+        return nRow;
+    };
+    // 20261111 ZJH ① 判定页 + 试跑一帧
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step");
+    pump(250);
+    emit pBar->trialRunClicked();
+    expect(p3dUntil([&] { return pSheet->hasRowsFor(kCal) && pSheet->hasRowsFor(kCalc) && pSheet->hasRowsFor(kJudge); }, 20000), "after a trial run the caliper, judge and calc rows are in the sheet", pBar->hintText());
+    double dCalBase = std::numeric_limits<double>::quiet_NaN(), dCalcBase = dCalBase, dJudgeBase = dCalBase;   // 20261111 ZJH 三项最近一次的实测（基准）
+    QString strCalName;   // 20261111 ZJH 卡尺那一项的名字
+    for (const quartz::abi::CheckItem& ci : pEd->trialCheckItems(QStringLiteral("S1"))) {
+        if (ci.strNode == kCal && strCalName.isEmpty()) { strCalName = ci.strName; dCalBase = ci.dValue; }
+        if (ci.strNode == kCalc && ci.strName == QStringLiteral("间距")) dCalcBase = ci.dValue;
+        if (ci.strNode == kJudge && ci.strName == QStringLiteral("宽度复核")) dJudgeBase = ci.dValue;
+    }
+    expect(std::isfinite(dCalBase) && std::isfinite(dCalcBase) && std::isfinite(dJudgeBase), "the trial measured all three items",
+           QStringLiteral("%1 %2 %3").arg(dCalBase).arg(dCalcBase).arg(dJudgeBase));
+    expect(!pTolBtn->isEnabled() && pTolBtn->toolTip().contains(QStringLiteral("先选中一行")), "no row selected: the tolerance button is grey and says to select a row", pTolBtn->toolTip());
+    const int nCalRow = fnSelect(kCal, strCalName);
+    expect(nCalRow >= 0 && pTolBtn->isEnabled(), "selecting the caliper row lights the tolerance button", QString::number(nCalRow));
+    {   // 20261111 ZJH 截图：④ 判定总表带「± 公差…」（选中卡尺行、按钮亮；离屏无中文字体会显示方块，看版式）。要截图时给环境变量 QUARTZ_S4_SHOT_DIR
+        const QString strShot = qEnvironmentVariable("QUARTZ_S4_SHOT_DIR");
+        if (!strShot.isEmpty()) pSheet->grab().save(strShot + QStringLiteral("/s4a_limit.png"));
+    }
+    // 20261111 ZJH ② 点它：对话框缺省 ±2、百分比；确定
+    const QVariant varMin0 = fnParam(kCal, QStringLiteral("min")), varMax0 = fnParam(kCal, QStringLiteral("max"));   // 20261111 ZJH 点之前的方案值
+    // 20261111 ZJH 对话框里按「用户」动作：读缺省、可选地改值与模式、点「写入」（嵌套事件循环里由定时器驱动）
+    struct DlgProbe { bool bSeen = false; bool bDefaultsOk = false; };
+    const auto fnDriveDialog = [](DlgProbe* pProbe, double dValue, bool bAbsolute) {
+        // 20261111 ZJH S4 评审修复：轮询等对话框出现（armToleranceDialog：最多 5 s，没出现就放弃，不让 exec 永久挂住）
+        armToleranceDialog([pProbe, dValue, bAbsolute](QDialog* pDlg) {
+            auto* pSpin = pDlg->findChild<QDoubleSpinBox*>(QStringLiteral("tolSpin"));
+            auto* pAbs = pDlg->findChild<QRadioButton*>(QStringLiteral("tolAbs"));
+            auto* pPct = pDlg->findChild<QRadioButton*>(QStringLiteral("tolPct"));
+            pProbe->bSeen = pSpin && pAbs && pPct;
+            pProbe->bDefaultsOk = pProbe->bSeen && std::abs(pSpin->value() - 2.0) < 1e-9 && pPct->isChecked() && !pAbs->isChecked() && pSpin->prefix().contains(QStringLiteral("±"));
+            if (pProbe->bSeen) {   // 20261111 ZJH 按要求改值与模式
+                pSpin->setValue(dValue);
+                if (bAbsolute) pAbs->setChecked(true);
+            }
+        }, true);
+    };
+    DlgProbe probe;   // 20261111 ZJH 对话框探针
+    const int nIdx0 = pSession->stack()->index();
+    fnDriveDialog(&probe, 2.0, false);
+    pTolBtn->click();   // 20261111 ZJH 与人点同一条路
+    pump(300);
+    expect(probe.bSeen && probe.bDefaultsOk, "the tolerance dialog opens with +-2 and percent as defaults");
+    const ToleranceRange want = toleranceRange(dCalBase, 2.0, true, nCalDec);   // 20261111 ZJH 期望：缺省 ±2%
+    expect(std::abs(fnParam(kCal, QStringLiteral("min")).toDouble() - want.dMin) < 1e-9 && std::abs(fnParam(kCal, QStringLiteral("max")).toDouble() - want.dMax) < 1e-9,
+           "the caliper limits are toleranceRange(latest value, 2, percent, the item's decimals)",
+           QStringLiteral("%1 / %2 vs %3 / %4").arg(fnParam(kCal, QStringLiteral("min")).toDouble()).arg(fnParam(kCal, QStringLiteral("max")).toDouble()).arg(want.dMin).arg(want.dMax));
+    const int nRowNow = p3dRowOf(pSheet, kCal, strCalName);
+    expect(nRowNow >= 0 && pSheet->cellText(nRowNow, 1) == limitCellText(want.dMin, true, nCalDec) && pSheet->cellText(nRowNow, 3) == limitCellText(want.dMax, true, nCalDec),
+           "the sheet shows the new limits", nRowNow >= 0 ? pSheet->cellText(nRowNow, 1) + QStringLiteral(" / ") + pSheet->cellText(nRowNow, 3) : QString());
+    expect(pSession->stack()->index() == nIdx0 + 1, "both limits are one undo step", QString::number(pSession->stack()->index() - nIdx0));
+    pWin->undoRedo(true);   // 20261111 ZJH 撤销一次
+    pump(300);
+    expect(fnParam(kCal, QStringLiteral("min")) == varMin0 && fnParam(kCal, QStringLiteral("max")) == varMax0, "one undo puts both limits back",
+           fnParam(kCal, QStringLiteral("min")).toString() + QStringLiteral(" / ") + fnParam(kCal, QStringLiteral("max")).toString());
+    pWin->undoRedo(false);   // 20261111 ZJH 重做
+    pump(300);
+    expect(std::abs(fnParam(kCal, QStringLiteral("min")).toDouble() - want.dMin) < 1e-9 && std::abs(fnParam(kCal, QStringLiteral("max")).toDouble() - want.dMax) < 1e-9, "redo writes both limits again");
+    pWin->undoRedo(true);   // 20261111 ZJH 再撤回去（后面从原值起）
+    pump(300);
+    // 20261111 ZJH ③ 绝对模式：对话框里选「绝对值」+ 1.5
+    fnSelect(kCal, strCalName);
+    DlgProbe probeAbs;
+    fnDriveDialog(&probeAbs, 1.5, true);
+    pTolBtn->click();
+    pump(300);
+    const ToleranceRange wantAbs = toleranceRange(dCalBase, 1.5, false, nCalDec);
+    expect(probeAbs.bDefaultsOk && std::abs(fnParam(kCal, QStringLiteral("min")).toDouble() - wantAbs.dMin) < 1e-9 && std::abs(fnParam(kCal, QStringLiteral("max")).toDouble() - wantAbs.dMax) < 1e-9,
+           "absolute mode writes base -+ 1.5", QStringLiteral("%1 / %2 vs %3 / %4").arg(fnParam(kCal, QStringLiteral("min")).toDouble()).arg(fnParam(kCal, QStringLiteral("max")).toDouble()).arg(wantAbs.dMin).arg(wantAbs.dMax));
+    pWin->undoRedo(true);
+    pump(300);
+    // 20261111 ZJH ③b 负公差取绝对值（对话框框不给负数，走总表入口）
+    {
+        const int nNeg = p3dRowOf(pSheet, kCal, strCalName);
+        QString strWhy;
+        const int nIdxNeg = pSession->stack()->index();
+        expect(nNeg >= 0 && pSheet->applyTolerance(nNeg, -2.0, false, &strWhy), "a negative tolerance is accepted", strWhy);
+        pump(300);
+        const ToleranceRange wantNeg = toleranceRange(dCalBase, 2.0, false, nCalDec);
+        expect(std::abs(fnParam(kCal, QStringLiteral("min")).toDouble() - wantNeg.dMin) < 1e-9 && std::abs(fnParam(kCal, QStringLiteral("max")).toDouble() - wantNeg.dMax) < 1e-9 && pSession->stack()->index() == nIdxNeg + 1,
+               "a negative tolerance counts as its absolute value, one undo step");
+        pWin->undoRedo(true);
+        pump(300);
+    }
+    // 20261111 ZJH ④ 计算规则项：rules 原文那一条的 min / max，4 位小数，一步撤销
+    {
+        const int nRowC = fnSelect(kCalc, QStringLiteral("间距"));
+        expect(nRowC >= 0 && pTolBtn->isEnabled(), "the calc rule row is selectable and the button is live");
+        const int nIdxC = pSession->stack()->index();
+        DlgProbe probeC;
+        fnDriveDialog(&probeC, 2.0, false);
+        pTolBtn->click();
+        pump(300);
+        const ToleranceRange wantC = toleranceRange(dCalcBase, 2.0, true, 4);
+        expect(std::abs(fnRule(QStringLiteral("间距"), "min") - wantC.dMin) < 1e-9 && std::abs(fnRule(QStringLiteral("间距"), "max") - wantC.dMax) < 1e-9,
+               "the calc rule's min / max in the rules text are toleranceRange(value, 2%, 4 digits)", fnParam(kCalc, QStringLiteral("rules")).toString());
+        expect(pSession->stack()->index() == nIdxC + 1, "the calc rule's two limits are one undo step", QString::number(pSession->stack()->index() - nIdxC));
+        pWin->undoRedo(true);
+        pump(300);
+        expect(std::abs(fnRule(QStringLiteral("间距"), "min") - 0.0) < 1e-9 && std::abs(fnRule(QStringLiteral("间距"), "max") - 1000.0) < 1e-9, "one undo puts the calc rule's limits back", fnParam(kCalc, QStringLiteral("rules")).toString());
+        // 20261111 ZJH 判定规则项：rule1Min / rule1Max
+        const int nRowJ = p3dRowOf(pSheet, kJudge, QStringLiteral("宽度复核"));
+        QString strWhy;
+        const int nIdxJ = pSession->stack()->index();
+        expect(nRowJ >= 0 && pSheet->applyTolerance(nRowJ, 2.0, true, &strWhy), "the judge rule row takes a tolerance", strWhy);
+        pump(300);
+        const ToleranceRange wantJ = toleranceRange(dJudgeBase, 2.0, true, nJudgeDec);
+        expect(std::abs(fnParam(kJudge, QStringLiteral("rule1Min")).toDouble() - wantJ.dMin) < 1e-9 && std::abs(fnParam(kJudge, QStringLiteral("rule1Max")).toDouble() - wantJ.dMax) < 1e-9 && pSession->stack()->index() == nIdxJ + 1,
+               "the judge rule's rule1Min / rule1Max are written in one undo step",
+               fnParam(kJudge, QStringLiteral("rule1Min")).toString() + QStringLiteral(" / ") + fnParam(kJudge, QStringLiteral("rule1Max")).toString());
+        pWin->undoRedo(true);
+        pump(300);
+    }
+    // 20261111 ZJH ⑥ 单行按图集：右键菜单「本行按图集定限」
+    {
+        quartz::ui::ItemStats stat;   // 20261111 ZJH 卡尺「宽度」的一份图集统计
+        stat.strStation = QStringLiteral("S1");
+        stat.strNode = kCal;
+        stat.strName = strCalName;
+        stat.strSource = kCal + QStringLiteral(".value");
+        stat.n = 3;
+        stat.nImages = 3;
+        stat.dMin = 39.0;
+        stat.dMax = 41.0;
+        stat.dMean = 40.0;
+        pWin->setImageSetStats(QStringLiteral("S1"), {stat});
+        pump(100);
+        fnReenter();
+        const int nRowS = p3dRowOf(pSheet, kCal, strCalName);
+        QMenu* pMenu = pSheet->makeRowMenu(nRowS);
+        QAction* pSet = pMenu ? pMenu->findChild<QAction*>(QStringLiteral("limitRowImageSet")) : nullptr;
+        expect(pSet && pSet->isEnabled(), "a row with image-set stats has a live 'this row from the image set' menu entry");
+        const int nRowJ = p3dRowOf(pSheet, kJudge, QStringLiteral("宽度复核"));
+        QMenu* pMenuJ = pSheet->makeRowMenu(nRowJ);
+        QAction* pSetJ = pMenuJ ? pMenuJ->findChild<QAction*>(QStringLiteral("limitRowImageSet")) : nullptr;
+        expect(pSetJ && !pSetJ->isEnabled() && pSetJ->toolTip().contains(QStringLiteral("图集统计")), "a row without stats has the entry grey and says why", pSetJ ? pSetJ->toolTip() : QString());
+        QAction* pTolJ = pMenuJ ? pMenuJ->findChild<QAction*>(QStringLiteral("limitRowTolerance")) : nullptr;
+        expect(pTolJ && pTolJ->isEnabled(), "the row menu also carries the tolerance entry");
+        const QVariant varJMax0 = fnParam(kJudge, QStringLiteral("rule1Max"));   // 20261111 ZJH 别的行：判定规则上限
+        const int nIdxS = pSession->stack()->index();
+        quartz::ui::ItemStats st3 = stat;
+        const LimitProposal wantS = proposeLimits(st3, 10.0, nCalDec);   // 20261111 ZJH 期望：边距缺省 10%
+        if (pSet) pSet->trigger();   // 20261111 ZJH 与人点菜单项同一条路
+        pump(300);
+        expect(std::abs(fnParam(kCal, QStringLiteral("min")).toDouble() - wantS.dMin) < 1e-9 && std::abs(fnParam(kCal, QStringLiteral("max")).toDouble() - wantS.dMax) < 1e-9,
+               "the single row's limits are the image-set algorithm (extremes +- 10% of the range)",
+               QStringLiteral("%1 / %2 vs %3 / %4").arg(fnParam(kCal, QStringLiteral("min")).toDouble()).arg(fnParam(kCal, QStringLiteral("max")).toDouble()).arg(wantS.dMin).arg(wantS.dMax));
+        expect(fnParam(kJudge, QStringLiteral("rule1Max")) == varJMax0, "no other row is touched by the single-row image set");
+        expect(pSession->stack()->index() == nIdxS + 1, "the single-row image set is one undo step", QString::number(pSession->stack()->index() - nIdxS));
+        pWin->undoRedo(true);
+        pump(300);
+        expect(fnParam(kCal, QStringLiteral("min")) == varMin0 && fnParam(kCal, QStringLiteral("max")) == varMax0, "one undo puts the single row back");
+        delete pMenu;
+        delete pMenuJ;
+    }
+    // 20261111 ZJH ⑤ 操作员（没有「修改参数」权限）：灰着说原因、被拒、方案与撤销栈不变
+    {
+        PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+        AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261111 ZJH 登录降权会把界面踢回生产态——强行摆回调机态，看总表对只读的口径（真机上操作员进不来调机态，这是宿主接线的核对）
+        pump(300);
+        fnReenter();
+        const int nRowO = fnSelect(kCal, strCalName);
+        const int nIdxO = pSession->stack()->index();
+        const QVariant varMinO = fnParam(kCal, QStringLiteral("min")), varMaxO = fnParam(kCal, QStringLiteral("max"));
+        expect(nRowO >= 0 && !pTolBtn->isEnabled() && pTolBtn->toolTip().contains(QStringLiteral("权限")), "an operator: the tolerance button is grey and says the permission is missing", pTolBtn->toolTip());
+        QString strWhy;
+        expect(nRowO >= 0 && !pSheet->applyTolerance(nRowO, 2.0, true, &strWhy) && strWhy.contains(QStringLiteral("权限")), "an operator's applyTolerance is refused with the reason", strWhy);
+        QMenu* pMenuO = pSheet->makeRowMenu(nRowO);
+        QAction* pTolO = pMenuO ? pMenuO->findChild<QAction*>(QStringLiteral("limitRowTolerance")) : nullptr;
+        QAction* pSetO = pMenuO ? pMenuO->findChild<QAction*>(QStringLiteral("limitRowImageSet")) : nullptr;
+        expect(pTolO && !pTolO->isEnabled() && pSetO && !pSetO->isEnabled(), "an operator's row menu entries are grey");
+        expect(!pSheet->applyImageSetToRow(nRowO, &strWhy) && strWhy.contains(QStringLiteral("权限")), "an operator's single-row image set is refused", strWhy);
+        pump(200);
+        expect(fnParam(kCal, QStringLiteral("min")) == varMinO && fnParam(kCal, QStringLiteral("max")) == varMaxO && pSession->stack()->index() == nIdxO, "refused: the solution and the undo stack are unchanged");
+        delete pMenuO;
+        PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    }
+    // 20261111 ZJH ⑦ 总表单独核：没有基准 / 只读 / 说明行的拒绝口径；一次写两个键、先下后上、整批发一个 limitsBatchWritten
+    {
+        auto* pLone = new LimitSheetPanel();   // 20261111 ZJH 故意不释放
+        pLone->resize(800, 300);
+        QStringList lstWrites;   // 20261111 ZJH 写入记录「键=值」（按顺序）
+        int nBatches = 0;        // 20261111 ZJH 发了几次 limitsBatchWritten
+        pLone->setWriteFn([&lstWrites](const QString&, const QString&, const QString& strKey, double dValue, double* pWritten, QString*) {
+            lstWrites << QStringLiteral("%1=%2").arg(strKey).arg(dValue);
+            if (pWritten) *pWritten = dValue;
+            return true;
+        });
+        QObject::connect(pLone, &LimitSheetPanel::limitsBatchWritten, [&nBatches](const QString&, const QString&) { ++nBatches; });
+        LimitSheetRow rowA;   // 20261111 ZJH 有基准的一行
+        rowA.strNode = QStringLiteral("A");
+        rowA.strItem = QStringLiteral("项A");
+        rowA.strSource = QStringLiteral("A.v");
+        rowA.keys.strMinKey = QStringLiteral("min");
+        rowA.keys.strMaxKey = QStringLiteral("max");
+        rowA.nDecimals = 1;
+        rowA.dTolBase = 80.3;
+        LimitSheetRow rowB = rowA;   // 20261111 ZJH 没有实测值的一行
+        rowB.strNode = QStringLiteral("B");
+        rowB.strItem = QStringLiteral("项B");
+        rowB.strSource = QStringLiteral("B.v");
+        rowB.dTolBase = std::numeric_limits<double>::quiet_NaN();
+        LimitSheetRow rowC;   // 20261111 ZJH 说明行
+        rowC.strNode = QStringLiteral("C");
+        rowC.strItem = QStringLiteral("说明");
+        rowC.bSelfJudged = true;
+        pLone->setRows(QStringLiteral("S9"), {rowA, rowB, rowC}, QString());
+        pLone->show();
+        pump(50);
+        auto* pLoneTable = pLone->findChild<QTableWidget*>();
+        QPushButton* pLoneBtn = pLone->toleranceButton();
+        pLoneTable->setCurrentCell(1, 0);   // 20261111 ZJH 没有实测值的一行
+        expect(!pLoneBtn->isEnabled() && pLoneBtn->toolTip().contains(QStringLiteral("没有实测值")), "no latest value: the button is grey and says so", pLoneBtn->toolTip());
+        QString strWhyB;
+        expect(!pLone->applyTolerance(1, 2.0, true, &strWhyB) && strWhyB.contains(QStringLiteral("没有实测值")) && lstWrites.isEmpty() && nBatches == 0, "no latest value: refused, nothing written", strWhyB);
+        pLoneTable->setCurrentCell(2, 0);   // 20261111 ZJH 说明行
+        expect(!pLoneBtn->isEnabled() && pLoneBtn->toolTip().contains(QStringLiteral("没有可改的判定限参数")), "a remark row: grey and says there is nothing to change", pLoneBtn->toolTip());
+        pLoneTable->setCurrentCell(0, 0);   // 20261111 ZJH 有基准的一行
+        expect(pLoneBtn->isEnabled(), "a row with a base lights the button");
+        expect(pLone->applyTolerance(0, 2.0, true), "a row with a base takes a tolerance");
+        expect(lstWrites == QStringList({QStringLiteral("min=78.7"), QStringLiteral("max=81.9")}) && nBatches == 1, "min first then max, one batch signal", lstWrites.join(QStringLiteral(",")));
+        pLone->setRows(QStringLiteral("S9"), {rowA, rowB, rowC}, QStringLiteral("没有「修改参数」权限"));   // 20261111 ZJH 只读
+        pLoneTable->setCurrentCell(0, 0);
+        lstWrites.clear();
+        nBatches = 0;
+        QString strWhyRo;
+        expect(!pLoneBtn->isEnabled() && pLoneBtn->toolTip().contains(QStringLiteral("权限")), "read-only: the button is grey and says why", pLoneBtn->toolTip());
+        expect(!pLone->applyTolerance(0, 2.0, true, &strWhyRo) && strWhyRo.contains(QStringLiteral("权限")) && lstWrites.isEmpty() && nBatches == 0, "read-only: refused, nothing written", strWhyRo);
+        pLone->hide();
+    }
+    AppMode::instance().setMode(AppMode::Mode::Run);   // 20261111 ZJH 回生产态收尾
+    pump(100);
+    return g_nFails;   // 20261111 ZJH 失败数（0 = 全过）
+}
+
+// ============================================================================
+// 20261111 ZJH S4 评审修复 场景 judgetol2（总表单独核：不碰方案 / 编辑器，写回函数用记录的假函数）——
+//   S2 逐个检测项的对话框写「N 个的中位数」；S3 对话框开着期间表刷新（基准变了 / 换了工位）：拒绝并说原因、什么都不写；S4 右键菜单按身份键找回行（行序变了也对）；
+//   S5 写入后当前行恢复、按钮仍亮；S7 提示里写的是宿主钳位后的实际值；S8 计算规则行两个限值一次交、只写一次；S13 写入前现问权限；
+//   菜单项文字带当前边距；右键走 customContextMenuRequested、菜单里「按 ± 公差…」真触发
+// ============================================================================
+
+int scenarioJudgeTol2() {
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261111 ZJH 工程师
+    // 20261111 ZJH 一行（两边都有键）
+    const auto fnRow = [](const QString& strNode, const QString& strItem, double dBase, int nDec) {
+        LimitSheetRow row;
+        row.strNode = strNode;
+        row.strItem = strItem;
+        row.strSource = strNode + QStringLiteral(".v");
+        row.keys.strMinKey = QStringLiteral("min");
+        row.keys.strMaxKey = QStringLiteral("max");
+        row.nDecimals = nDec;
+        row.dTolBase = dBase;
+        return row;
+    };
+    auto* pLone = new LimitSheetPanel();   // 20261111 ZJH 故意不释放
+    pLone->resize(900, 360);
+    pLone->show();
+    struct Rec { QStringList lstWrites; QStringList lstHints; int nRuleCalls = 0; double dRuleMin = 0, dRuleMax = 0; double dClamp = 1e18; };
+    auto* pRec = new Rec();   // 20261111 ZJH 写回与提示记录
+    pLone->setWriteFn([pRec](const QString& strSt, const QString& strNode, const QString& strKey, double dValue, double* pWritten, QString*) {
+        if (pWritten) *pWritten = std::min(dValue, pRec->dClamp);   // 20261111 ZJH 宿主钳位
+        pRec->lstWrites << QStringLiteral("%1/%2/%3=%4").arg(strSt, strNode, strKey).arg(std::min(dValue, pRec->dClamp));
+        return true;
+    });
+    pLone->setWriteRuleFn([pRec](const QString&, const QString&, const QString&, double dMin, double dMax, QString*) {
+        ++pRec->nRuleCalls;
+        pRec->dRuleMin = dMin;
+        pRec->dRuleMax = dMax;
+        return true;
+    });
+    QObject::connect(pLone, &LimitSheetPanel::hintRequested, [pRec](const QString& strText, int) { pRec->lstHints << strText; });
+    auto* pTab = pLone->findChild<QTableWidget*>();   // 20261111 ZJH 总表里的表格
+    QPushButton* pBtn = pLone->toleranceButton();     // 20261111 ZJH 「± 公差…」
+
+    // ---- S2：逐个检测的项：对话框写「3 个的中位数」 ----
+    {
+        LimitSheetRow row = fnRow(QStringLiteral("A"), QStringLiteral("宽度"), 12.0, 2);
+        row.bPerInstance = true;
+        row.nTolCount = 3;
+        pLone->setRows(QStringLiteral("S1"), {row}, QString());
+        pTab->setCurrentCell(0, 0);
+        QString strLabel;
+        armToleranceDialog([&strLabel](QDialog* pDlg) { for (QLabel* p : pDlg->findChildren<QLabel*>()) strLabel += p->text() + QLatin1Char('|'); }, false);
+        pBtn->click();
+        expect(strLabel.contains(QStringLiteral("3 个")) && strLabel.contains(QStringLiteral("中位数")), "S2: the dialog says the base is the median of 3 values", strLabel);
+    }
+    // ---- S3a：对话框开着期间表刷新、基准变了：拒绝并说原因、什么都不写 ----
+    {
+        pRec->lstWrites.clear();
+        pRec->lstHints.clear();
+        pLone->setRows(QStringLiteral("S1"), {fnRow(QStringLiteral("A"), QStringLiteral("宽度"), 50.0, 2)}, QString());
+        pTab->setCurrentCell(0, 0);
+        armToleranceDialog([pLone, &fnRow](QDialog*) { pLone->setRows(QStringLiteral("S1"), {fnRow(QStringLiteral("A"), QStringLiteral("宽度"), 99.0, 2)}, QString()); }, true);
+        pBtn->click();
+        expect(pRec->lstWrites.isEmpty() && !pRec->lstHints.isEmpty() && pRec->lstHints.last().contains(QStringLiteral("基准")), "S3a: the base changed while the dialog was open: refused, nothing written",
+               pRec->lstHints.isEmpty() ? QString() : pRec->lstHints.last());
+    }
+    // ---- S3b：对话框开着期间换了工位（同名节点）：不写到另一个工位的同名节点、提示这一行已不在表里 ----
+    {
+        pRec->lstWrites.clear();
+        pRec->lstHints.clear();
+        pLone->setRows(QStringLiteral("S1"), {fnRow(QStringLiteral("A"), QStringLiteral("宽度"), 50.0, 2)}, QString());
+        pTab->setCurrentCell(0, 0);
+        armToleranceDialog([pLone, &fnRow](QDialog*) { pLone->setRows(QStringLiteral("S2"), {fnRow(QStringLiteral("A"), QStringLiteral("宽度"), 50.0, 2)}, QString()); }, true);
+        pBtn->click();
+        expect(pRec->lstWrites.isEmpty() && !pRec->lstHints.isEmpty() && pRec->lstHints.last().contains(QStringLiteral("已不在表里")), "S3b: the station changed while the dialog was open: nothing written to the other station",
+               pRec->lstHints.isEmpty() ? QString() : pRec->lstHints.last());
+    }
+    // ---- S4：右键菜单是嵌套事件循环——行序变了，菜单项按身份键找回原来那一行 ----
+    {
+        pRec->lstWrites.clear();
+        pLone->setRows(QStringLiteral("S1"), {fnRow(QStringLiteral("A"), QStringLiteral("甲"), 10.0, 2), fnRow(QStringLiteral("B"), QStringLiteral("乙"), 20.0, 2)}, QString());
+        QMenu* pMenu = pLone->makeRowMenu(1);   // 20261111 ZJH 乙那一行的菜单
+        QAction* pTol = pMenu ? pMenu->findChild<QAction*>(QStringLiteral("limitRowTolerance")) : nullptr;
+        pLone->setRows(QStringLiteral("S1"), {fnRow(QStringLiteral("B"), QStringLiteral("乙"), 20.0, 2), fnRow(QStringLiteral("A"), QStringLiteral("甲"), 10.0, 2)}, QString());   // 20261111 ZJH 菜单开着期间行序换了
+        QString strTitle;
+        armToleranceDialog([&strTitle](QDialog* pDlg) { strTitle = pDlg->windowTitle(); }, true);
+        if (pTol) pTol->trigger();
+        expect(strTitle.contains(QStringLiteral("乙")) && !pRec->lstWrites.isEmpty() && pRec->lstWrites.first().contains(QStringLiteral("/B/")), "S4: the menu entry finds its row by identity after the rows were reordered",
+               strTitle + QStringLiteral(" ") + pRec->lstWrites.join(QStringLiteral(",")));
+        delete pMenu;
+    }
+    // ---- S5：写入后当前行恢复、「± 公差…」仍亮 ----
+    {
+        pLone->setRows(QStringLiteral("S1"), {fnRow(QStringLiteral("A"), QStringLiteral("甲"), 10.0, 2), fnRow(QStringLiteral("B"), QStringLiteral("乙"), 20.0, 2)}, QString());
+        pTab->setCurrentCell(1, 0);
+        armToleranceDialog({}, true);
+        pBtn->click();
+        expect(pLone->currentRow() == 1 && pBtn->isEnabled(), "S5: after a write the current row is restored and the button stays live", QString::number(pLone->currentRow()));
+    }
+    // ---- S7：提示里写的是宿主钳位之后的实际值 ----
+    {
+        pRec->lstHints.clear();
+        pRec->dClamp = 100.0;
+        pLone->setRows(QStringLiteral("S1"), {fnRow(QStringLiteral("A"), QStringLiteral("甲"), 99.0, 2)}, QString());
+        QString strWhy;
+        expect(pLone->applyTolerance(0, 5.0, true, &strWhy), "S7: the write is accepted", strWhy);   // 20261111 ZJH 99 + 5% = 103.95，宿主钳到 100
+        expect(!pRec->lstHints.isEmpty() && pRec->lstHints.last().contains(QStringLiteral("100")) && !pRec->lstHints.last().contains(QStringLiteral("103.95")), "S7: the hint shows the clamped value, not the computed one",
+               pRec->lstHints.isEmpty() ? QString() : pRec->lstHints.last());
+        pRec->dClamp = 1e18;
+    }
+    // ---- S8：计算规则行：两个限值一次交（一次写、不先写下限再写上限）----
+    {
+        LimitSheetRow row = fnRow(QStringLiteral("C"), QStringLiteral("间距"), 3.0, 4);
+        row.keys.strMinKey = QStringLiteral("rules");
+        row.keys.strMaxKey = QStringLiteral("rules");
+        row.keys.strRuleItem = QStringLiteral("间距");
+        row.dMin = 0.0;
+        row.dMax = 1000.0;
+        pLone->setRows(QStringLiteral("S1"), {row}, QString());
+        pRec->nRuleCalls = 0;
+        QString strWhy;
+        expect(pLone->applyTolerance(0, 2.0, true, &strWhy), "S8: the rule row takes a tolerance", strWhy);
+        expect(pRec->nRuleCalls == 1 && std::abs(pRec->dRuleMin - 2.94) < 1e-9 && std::abs(pRec->dRuleMax - 3.06) < 1e-9, "S8: both limits of a calc rule are handed over in one call",
+               QStringLiteral("%1 calls %2 / %3").arg(pRec->nRuleCalls).arg(pRec->dRuleMin).arg(pRec->dRuleMax));
+    }
+    // ---- S13：写入前现问权限（setRows 之后才降权）----
+    {
+        pRec->lstWrites.clear();
+        pLone->setRows(QStringLiteral("S1"), {fnRow(QStringLiteral("A"), QStringLiteral("甲"), 10.0, 2)}, QString());
+        PermGuard::instance().login(QStringLiteral("op"), Role::Operator);   // 20261111 ZJH 表建好之后降权
+        QString strWhy;
+        expect(!pLone->applyTolerance(0, 2.0, true, &strWhy) && strWhy.contains(QStringLiteral("权限")) && pRec->lstWrites.isEmpty(), "S13: permission is asked at write time: refused after a logout, nothing written", strWhy);
+        PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    }
+    // ---- 菜单项文字带当前边距；右键走 customContextMenuRequested、菜单里「按 ± 公差…」真触发 ----
+    {
+        pRec->lstWrites.clear();
+        LimitSheetRow row = fnRow(QStringLiteral("A"), QStringLiteral("甲"), 10.0, 2);
+        row.bHasImageSet = true;
+        row.imageSet.n = 3;
+        row.imageSet.dMin = 9.0;
+        row.imageSet.dMax = 11.0;
+        row.imageSet.dMean = 10.0;
+        pLone->setRows(QStringLiteral("S1"), {row}, QString());
+        QMenu* pMenu = pLone->makeRowMenu(0);
+        QAction* pSet = pMenu ? pMenu->findChild<QAction*>(QStringLiteral("limitRowImageSet")) : nullptr;
+        expect(pSet && pSet->text().contains(QStringLiteral("边距")) && pSet->text().contains(QStringLiteral("10")), "the image-set entry's text carries the current margin", pSet ? pSet->text() : QString());
+        delete pMenu;
+        // 20261111 ZJH 右键：发 customContextMenuRequested（菜单 exec 是嵌套循环，用定时器在里面点「按 ± 公差…」）
+        bool bMenuSeen = false;   // 20261111 ZJH 弹出过菜单、「按 ± 公差…」亮着
+        QTimer::singleShot(150, qApp, [&bMenuSeen] {
+            auto* pPop = qobject_cast<QMenu*>(QApplication::activePopupWidget());   // 20261111 ZJH 此刻弹着的菜单
+            if (!pPop) return;
+            QAction* pTolAct = pPop->findChild<QAction*>(QStringLiteral("limitRowTolerance"));
+            bMenuSeen = pTolAct && pTolAct->isEnabled();
+            if (pTolAct) pTolAct->trigger();   // 20261111 ZJH 点「按 ± 公差…」
+            pPop->close();                     // 20261111 ZJH 菜单收起（exec 返回）
+        });
+        armToleranceDialog({}, true);
+        emit pTab->customContextMenuRequested(pTab->visualRect(pTab->model()->index(0, 0)).center());
+        pump(200);
+        expect(bMenuSeen && !pRec->lstWrites.isEmpty(), "right-click opens the row menu and its tolerance entry really writes", QStringLiteral("%1 %2").arg(bMenuSeen).arg(pRec->lstWrites.size()));
+    }
+    pLone->hide();
+    return g_nFails;   // 20261111 ZJH 失败数（0 = 全过）
+}
+
 // ============================================================================
 // 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4，原型对照块 13）场景 p4prod：
 // ① 没存过布局（出厂）：生产画面没有左栏工位节点栏，工位画面从左缘铺到右栏、两个工位左右并排，右栏照旧（判定块在上）；窗口最小尺寸不超过 1600 × 900；
@@ -10563,6 +11076,8 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("judgesource")) nRc = scenarioJudgeSource(strRoot);     // 20261104 ZJH P1 评审第 2 条：判定那一步与别的步同源（试跑更新就认试跑）
     else if (strScenario == QStringLiteral("judgepage")) nRc = scenarioJudgePage(strRoot);         // 20261104 ZJH P3d：判定页两个入口、图在上表在下、判定列
     else if (strScenario == QStringLiteral("judgerecent")) nRc = scenarioJudgeRecent(strRoot);     // 20261104 ZJH P3d：按最近 20 件定上下限、一步撤销、突出工具
+    else if (strScenario == QStringLiteral("judgetol")) nRc = scenarioJudgeTol(strRoot);
+    else if (strScenario == QStringLiteral("judgetol2")) nRc = scenarioJudgeTol2();   // 20261111 ZJH S4 评审修复：总表单独核（S2/S3/S4/S5/S7/S8/S13、菜单边距、右键入口）           // 20261111 ZJH S4a：判定总表按 ±公差 / 本行按图集定限
     else if (strScenario == QStringLiteral("p4prod")) nRc = scenarioP4Production(strRoot);         // 20261104 ZJH P4：生产出厂去掉左栏、多工位并排；老布局不动；「界面」能加回
     else if (strScenario == QStringLiteral("newsolchips")) nRc = scenarioNewSolutionChips(strRoot);   // 20261104 ZJH P4：新建方案框相机小签
     else if (strScenario == QStringLiteral("newsolmarks")) nRc = scenarioNewSolutionMarks(strRoot);   // 20261107 ZJH S1：对位行按对位方式 + Mark 数
@@ -10835,6 +11350,24 @@ TEST_CASE("P3d judge recent: set limits from the last 20 line pieces - grey with
     INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261104 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS judgerecent")));   // 20261104 ZJH 结论行
+}
+
+// 20261111 ZJH S4a（节点设置窗口退役第四段）：④ 判定总表按 ±公差 定上下限（缺省 ±2%、绝对 / 百分比、负公差取绝对值、小数位跟该项、计算 / 判定规则项）、一步撤销、没有实测值 / 没权限时灰着说原因、单行按图集
+TEST_CASE("S4a judgetol: the judge sheet sets both limits from a +- tolerance on the latest value (default 2 percent, absolute, negative, item decimals, calc and judge rules), one undo step, grey with a reason without a value or permission; a single row can take the image-set limits") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("judgetol"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS judgetol")));   // 20261111 ZJH 结论行
+}
+
+// 20261111 ZJH S4 评审修复：总表单独核——对话框写个数、期间表刷新（基准变 / 换工位）拒绝、右键菜单按身份键、写入后恢复当前行、提示写钳位后的值、计算规则一次交、写入前现问权限、菜单带边距、右键真触发
+TEST_CASE("S4fix judgetol2: the limit sheet tolerance dialog says how many values the median came from, refuses when the sheet refreshed under it (base changed / station changed), the row menu finds its row by identity, the current row is restored, hints show clamped values, calc rules are written once, permission is asked at write time, and right-click really opens the tolerance entry") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("judgetol2"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS judgetol2")));
 }
 
 // 20261104 ZJH 调机界面重排 P4（原型对照块 13）：生产出厂去掉左栏、工位画面从左缘铺到右栏、两个工位左右并排、右栏不变、窗口最小不超 1600 × 900；

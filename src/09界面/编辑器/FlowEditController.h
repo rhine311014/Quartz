@@ -404,6 +404,12 @@ public:
     // 20261027 ZJH 评审 I6：批跑器第一次挑时才向组合根要（它常驻一条工作线程、可能再装一份模型：不挑就不建）
     using SampleRunnerFn = std::function<BatchRunner*()>;
     void setSampleSupport(SampleSourcesFn fn, SampleRunnerFn fnRunner);  // 20261031 ZJH 接上「从生产里挑」要的生产图来源与批跑器取法
+    // 20261111 ZJH S4b 用例口子：包一层记录每次派出去的试跑请求（看 nOnlyInstance 等）；空函数 = 不记
+    void setRunRequestObserverForTest(std::function<void(const LocalRunRequest&)> fn) { m_fnRunSeen = std::move(fn); }
+    int instanceImageCountForTest() const;   // 20261111 ZJH S4 评审 I5 用例口子：留着图的个数（只留正看的那一个 = 0 或 1）
+    int instanceViewedForTest() const { return m_nInstViewed; }   // 20261111 ZJH S4b 用例口子：正看第几个（0 起，-1 = 没有）
+    QString instanceSourceForTest() const { return m_strInstSource; }   // 20261111 ZJH S4b 用例口子：选中的工具所在逐个检测区的源（空 = 不在区里）
+    HalconCpp::HImage lastResultImageForTest(const QString& strKey) const { return m_mapLastImages.value(strKey); }   // 20261111 ZJH S4b 用例口子：这一轮结果表里某张图（没有 = 未初始化）
     SamplePanel* samplePanelForTest() const;   // 20261027 ZJH 用例口子（20261104 ZJH P3 评审第 5 条：守卫指针，定义在 .cpp）
     bool samplePickingForTest() const { return m_pPick != nullptr; }     // 20261027 ZJH 用例口子：在挑
     // 20261027 ZJH A4 训练（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：执行器（组合根给、不拥有）、产线在不在跑
@@ -536,6 +542,20 @@ private slots:
     // 20260927 ZJH ② 复查 C9/C16：把新引入的引用错误写日志（分类「引用体检」），每条应用路径都走
     void logNewRefErrors(const QVector<vision::RefIssue>& vecNew, const vision::Flow& flowApplied) const;
     void onTrialRunClicked();                           // 「试跑一帧」按钮
+    // 20261111 ZJH S4b（节点设置窗口退役第四段：顶栏「看第几个」搬进调机图条）：用户在「看第几个」里选了第 nInst 个——记下并只跑那一个（改参自动重跑 / 「只运行本节点」也只重跑它）
+    void onInstanceChosen(int nInst);
+    // 20261111 ZJH S4b：按此刻选中的工具重算它在不在逐个检测区里（区的源名记进 m_strInstSource）；换了工具 / 区的源变了就清「看第几个」的状态（同窗口换目标时清；
+    // 同一个工具被重选不清）
+    void updateInstanceSource();
+    // 20261111 ZJH S4b：按最近一次试跑的标量表（个数取「源.rows」、各个的结论取「本工具.oks」、穴位填充取「源.cavityFilled」）重摆「看第几个」下拉与正看哪一个。
+    // pResult 非空且那一轮只跑了一个（report.nOnlyInstance >= 0）：别的个的结论沿用、正看刚跑的那个；否则整份换、缺省看第一个不合格的（用户亲手选的还在就照旧）。pResult 空 = 换选中时按留着的那一轮重摆
+    void refreshInstanceChoices(const LocalRunResult* pResult);
+    // 20261111 ZJH S4b：把正看那一个的逐个图叠进 m_mapLastImages（先摘掉各个共有的图键再放，免得上一个的图留着）；不在逐个区里不动
+    void applyViewedInstanceImages();
+    // 20261111 ZJH S4b：换选中后正看的那一个没有它的图（上一轮只单跑过别的个）：「改了就跑」开着就安静地只跑它一次，补上图
+    void ensureViewedInstanceImages();
+    // 20261111 ZJH S4 评审 I5：各个的图只留正看的那一个，并记下这一轮有没有出图（m_bInstHasImages）
+    void trimInstanceImages();
     void onSaveClicked();                               // 「保存」按钮
     // 20260909 ZJH U1-d Task 6：本槽只剩"本地结果态"这一半（解冻 = 回实时）。Task 4 末尾那句转调控制器的
     void onPropButton(const QString& strKey);           // 属性面板 Button 参数：20260930 起训练 / 编辑掩模 / 编辑负区域都在主界面就地做
@@ -575,7 +595,8 @@ private:
     // 结论只在有错时说（红字点名工具与原因）；执行器忙时不另排（由自动重算自己记「跑完再跑一次」）
     void runLocal(const QString& strStopAfter, const QString& strOnly = QString(),
                   bool bSelectTarget = false, TrialOrigin origin = TrialOrigin::Auto,
-                  const QString& strHintPrefix = QString(), bool bQuiet = false);   // 20260918 ZJH strOnly 非空 = 只跑这一个
+                  const QString& strHintPrefix = QString(), bool bQuiet = false,
+                  bool bAllInstances = false);   // 20260918 ZJH strOnly 非空 = 只跑这一个；20261111 ZJH S4 评审 I3：bAllInstances 真 = 逐个检测的工具各个都跑（补旧 / 选中触发要整组结果）
     // 20260927 ZJH ③ P3：关掉「试跑真发」：先撤销令牌、再丢池、停两个计时器、开关弹起、审计。bBySystem = 系统事件（审计记在「系统」名下）
     // 20260930 ZJH P6d：strWhyAudit 进审计（中文），strWhyShown 上提示条（界面语言）
     void closeTrialSend(const QString& strWhyAudit, const QString& strWhyShown, bool bBySystem);
@@ -784,6 +805,20 @@ private:
     // 20260925 ZJH B2（Ruling B2）：改名前点名其它配方。组合根注入（本类不认识配方目录）；空 = 不查
     std::function<QStringList(const QString& strStation, const QString& strNode)> m_fnRecipesHoldingNode;
     QHash<QString, QVariantList> m_mapLastScalars;   // 20260925 ZJH B2：上一次本地试跑的标量表（「选…」窗的试跑值列）
+    // 20261111 ZJH S4b：「看第几个」（见 onInstanceChosen）。m_strInstSource = 选中的工具所在逐个检测区的源（草稿名；空 = 不在区里，下拉收起）；
+    // m_nInstViewed = 正看第几个（0 起，-1 = 还没有）；m_bInstPicked = 用户在这个工具上亲手选过（换选中时清）；m_lstInstOks = 各个的结论（选项上标 NG 用）；
+    // m_bInstCavity = 源这一轮是固定穴位模式（选项写「k 号穴」）；m_vecInstImages = 最近一次试跑每个的图（下标 = 第几个，没跑的个是空表）
+    QString      m_strInstSource;
+    QString      m_strInstNode;            // 20261111 ZJH S4b：上面这份状态是为哪个工具记的（换了工具才清；同一个工具被重选不清）
+    int          m_nInstViewed = -1;
+    bool         m_bInstPicked = false;
+    QVariantList m_lstInstOks;
+    bool         m_bInstCavity = false;
+    QVector<QHash<QString, HalconCpp::HImage>> m_vecInstImages;   // 20261111 ZJH S4 评审 I5：只留正看那一个的图（别的个是空表）
+    bool         m_bInstHasImages = false;   // 20261111 ZJH S4 评审 I5：最近一次试跑里各个有没有出图（本来就不出图的工具不为补图白跑）
+    QHash<QString, QString> m_mapPartialSig;   // 20261111 ZJH S4 评审 I3：节点 → 「这份来历下只跑过第 k 个」的来历（不进 m_mapRunSig；maybeRunSelected 据此不兜圈重跑）
+    QHash<QString, QVariantList> m_mapFullScalars;   // 20261111 ZJH S4 评审 I3：最近一次整组试跑的标量表（开放结果页只认它；只跑第 k 个的不覆盖）
+    std::function<void(const LocalRunRequest&)> m_fnRunSeen;   // 20261111 ZJH S4b 用例口：每派一次工就调它一回（看发出去的请求）
 
     // 20260926 ZJH B5 后半（阿丘 txcz.png / gdlt.png）：编辑器预览条也能切「底图 | 输入 | 输出」——只在**本地结果态**
     // 有效（画面冻在这次试跑的那一帧上，替身铺在它上面）；退出本地结果态（换工位 / 应用 / 重建）一律扔掉，

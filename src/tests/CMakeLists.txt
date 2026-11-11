@@ -876,6 +876,8 @@ add_executable(quartz_tests
     TestCavityTemplateUi.cpp
     # 20261111 ZJH S3 模板页补齐（子进程 --tplextras-ui-child：存 / 装模板包、标准形状、体检、金字塔层、多模板改名与启停、自动建议、五步主线对照、没权限与精简态）
     TestTemplateExtrasUi.cpp
+    # 20261111 ZJH S4b 逐个检测「看第几个」搬进主界面调机图条（子进程 --instview-ui-child：下拉露 / 藏、个数与缺省、选第 k 个、改参 / 只运行只重跑选中的、试跑全跑、越界、换工具、各排法）
+    TestInstanceViewUi.cpp
     # 20261019 ZJH Q14a 操作员界面设计器的界面子进程用例（--uidesign-ui-child）：生产态自由摆放、设计页
     TestUiDesignerUi.cpp
     # 20261011 ZJH Q2b-T5 工具工作区显示模型（参数 / 结果页签、前后卡片、触发卡片）

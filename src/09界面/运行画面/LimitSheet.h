@@ -71,7 +71,19 @@ struct LimitSheetRow {
     // 20261104 ZJH P3 评审第 6 条：产线快照里最近几件（封顶 kRecentPieces；建表时数一次存在这里，「按最近 20 件」按钮每次刷新不再逐行重数）。
     // -1 = 没数过（手拼的行）：用的地方现数。**尾部追加**
     int       nRecentPieces = -1;
+    // 20261111 ZJH S4a：「±公差」的基准——最近一次这一项有限实测值的中位数（单个 = 那个值；逐个检测 = 本件各个值的中位数，同节点设置窗口判定页）；
+    // 没有有限实测 = NaN（不给定公差）。建表时按 vecLatest 定。**尾部追加**
+    double    dTolBase = std::numeric_limits<double>::quiet_NaN();
+    int       nTolCount = 0;   // 20261111 ZJH S4 评审 S2：基准取自几个有限实测值（逐个检测的项 > 1，对话框写「N 个的中位数」；0 = 没有）。**尾部追加**
 };
+
+// 20261111 ZJH S4a（节点设置窗口退役：判定页每行「±」搬进总表）：按「±公差」给一行算要写的上下限。
+// 语义同窗口 onTolerance：基准 = row.dTolBase，bPercent 时 dTol 是百分数（2 = ±2%），结果按 row.nDecimals 取整（toleranceRange），负公差取绝对值；
+// 单边限的行（只有一边的键）另一边保留行里的现值（不写）。返回假 = 这一行定不了（说明行 / 没有键 / 没有基准）
+// 20261111 ZJH S4 评审 S6：百分比且基准≈0（算出来是点公差）/ 算出的上下限取整后相等而公差 > 0（带宽被小数位压没）——返回假、*pWhy 说明（提示改用绝对值）
+bool toleranceLimitsFor(const LimitSheetRow& row, double dTol, bool bPercent, double* pMin, double* pMax, QString* pWhy = nullptr);
+// 20261111 ZJH S4a：这一行「±公差」不能用的原因（空 = 能用）：说明行 / 没有键 / 最近一次没有实测值（没有基准）。只读由面板另判
+QString toleranceUnavailableWhy(const LimitSheetRow& row);
 
 // 20260925 ZJH P3 复查 R8：按行里现在的限值（dMin/dMax）重算实测那几项：图集优先（只有极值，重算越限标记），
 // 没有图集按 vecLine 用 limitImpact 重算样本数、极值与超限件数；两样都没有 = 未运行。建表、改限、撤回之后都调它
@@ -107,9 +119,9 @@ QString seenCellText(const LimitSheetRow& row);
 
 // ---- 20261104 ZJH P3d 判定列 ----
 // 这一项（节点、来源「节点.字段」、检查项名）在 vecLatest 里过没过（口径见 LatestVerdict）。节点名按 nodeOf 的口径认（算子留空时从来源拆）。
-// pValue 非空时回填第一个有限实测（没有 = NaN）
+// pValue 非空时回填第一个有限实测（没有 = NaN）；20261111 ZJH S4a：pMedian 非空时回填全部有限实测的中位数（「±公差」的基准；没有 = NaN）
 LatestVerdict latestVerdictOf(const QString& strNode, const QString& strSource, const QString& strItem,
-                              const QVector<abi::CheckItem>& vecLatest, double* pValue = nullptr);
+                              const QVector<abi::CheckItem>& vecLatest, double* pValue = nullptr, double* pMedian = nullptr, int* pCount = nullptr);
 QString latestVerdictText(LatestVerdict verdict);   // 20261104 ZJH 判定格的字：OK / NG / 缺值 / —
 
 // ---- 20261104 ZJH P3d「按最近 20 件定上下限」（设计 §4 P3「判定」：数据取产线近期实测（SPC 序列），不够 20 件时按有的算并说明）----

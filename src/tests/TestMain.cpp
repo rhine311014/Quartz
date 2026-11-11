@@ -58,6 +58,8 @@ int runCalcRulesUiChild(int argc, char** argv);
 int runCavityUiChild(int argc, char** argv);
 // 20261111 ZJH S3：模板页补齐（存 / 装模板包、标准形状、体检、金字塔层、多模板改名与启停、自动建议、五步对照）的界面子进程入口（TestTemplateExtrasUi.cpp）。--tplextras-ui-child <场景> <根目录>
 int runTplExtrasUiChild(int argc, char** argv);
+// 20261111 ZJH S4b：逐个检测「看第几个」搬进主界面调机图条的界面子进程入口（TestInstanceViewUi.cpp）。--instview-ui-child <场景> <根目录>
+int runInstViewUiChild(int argc, char** argv);
 
 // 20260902 ZJH 先起一个不跑事件循环的 QCoreApplication：Paths 要用 applicationDirPath()，
 // WorkerHost 测试要用信号槽队列投递
@@ -74,6 +76,7 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--calcrules-ui-child") == 0) return runCalcRulesUiChild(argc, argv);   // 20261111 ZJH S1 计算规则表界面子进程
     if (argc >= 4 && std::strcmp(argv[1], "--cavity-ui-child") == 0) return runCavityUiChild(argc, argv);   // 20261111 ZJH S2 模板页穴位界面子进程
     if (argc >= 4 && std::strcmp(argv[1], "--tplextras-ui-child") == 0) return runTplExtrasUiChild(argc, argv);   // 20261111 ZJH S3 模板页补齐界面子进程
+    if (argc >= 4 && std::strcmp(argv[1], "--instview-ui-child") == 0) return runInstViewUiChild(argc, argv);   // 20261111 ZJH S4b 逐个检测「看第几个」界面子进程
     QCoreApplication app(argc, argv);
     doctest::Context context(argc, argv);
     const int nFailed = context.run();

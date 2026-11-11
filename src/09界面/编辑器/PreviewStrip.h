@@ -143,7 +143,12 @@ public:
     void setSetupBarState(const SetupBarState& state);    // 20261102 ZJH 摆芯片与四颗按钮
     QString setupChipText() const;                        // 20261102 ZJH 用例读：芯片全文
     QString setupChipTip() const;                         // 20261102 ZJH 用例读：芯片悬停
-    bool setupBarShown() const;                           // 20261102 ZJH 用例读：条露着
+    // 20261111 ZJH S4b（节点设置窗口退役第四段：顶栏「看第几个」搬进调机图条）：选中的工具在逐个检测区里、最近一次试跑有实例时，调机图条上露出「看第几个」下拉。
+    // lstLabels = 各个的选项文字（instanceChoiceLabels 拼：「看 #3 · NG」「看 2 号穴」）、nCurrent = 选中第几个（0 起）；空表 = 收起。程序化设值不发 instanceChosen；
+    // 用户在下拉里选了一项才发（activated），宿主据此只重跑那一个
+    void setInstanceChoices(const QStringList& lstLabels, int nCurrent);
+    QComboBox* instancePick() const { return m_pInstPick; }   // 20261111 ZJH S4b 用例读：下拉本体（露没露、选项、选中项；用例设选中项再发 activated = 与用户选同一条路）
+    bool setupBarShown() const;                          // 20261102 ZJH 用例读：条露着
 
     // 20261102 ZJH 钉图 P4b（用户 11-02「我的曲线图你怎么搞没了」）：大图正下方的**幅值曲线**（ProfileChart：灰度剖面 + 全部边候选 + 可拖阈值线，
     // 原来只在节点设置窗口里）。缺省收着；宿主 showProfile 喂一轮的数据才露，hideProfile 收起。拖阈值线松手发 profileThresholdChanged，
@@ -172,6 +177,7 @@ signals:
     void setupStepRequested(int nDelta);   // 20261102 ZJH 钉图 P1：点了「‹ 上一张」（−1）/「下一张 ›」（+1）
     void setupOpenRequested();             // 20261102 ZJH 钉图 P1：点了「从文件打开…」
     void setupLatestRequested();           // 20261102 ZJH 钉图 P1：点了「用最新一帧」
+    void instanceChosen(int nInst);        // 20261111 ZJH S4b：用户在「看第几个」里选了一项（0 起；程序化设值不发）
     void profileThresholdChanged(double dThreshold);   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线上拖阈值线松手（正数）
     void waveClicked(double dT);                       // 20261103 ZJH 卡尺波形图上单击（吸附到峰）：线上位置
 
@@ -260,6 +266,7 @@ private:
     QToolButton* m_pBtnSetupNext  = nullptr;   // 20261102 ZJH 「下一张 ›」
     QToolButton* m_pBtnSetupOpen  = nullptr;   // 20261102 ZJH 「从文件打开…」
     QToolButton* m_pBtnSetupLatest = nullptr;  // 20261102 ZJH 「用最新一帧」
+    QComboBox*   m_pInstPick      = nullptr;   // 20261111 ZJH S4b：「看第几个」下拉（缺省收起；选中的工具在逐个检测区里且有实例时才露）
 
     QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏
     QLabel*      m_pRegionTitle  = nullptr;   // 20261031 ZJH 区域编辑条的标题

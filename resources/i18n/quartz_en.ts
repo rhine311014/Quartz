@@ -25362,6 +25362,10 @@ Turn it on?</translation>
             <source>计算「%1」的规则有没写对的行，已作废（方案里仍是上一份写对的）</source>
             <translation>Calc "%1" had rule rows that were not correct; they were discarded (the recipe still holds the last correct rules)</translation>
         </message>
+        <message>
+            <source>看 %1；</source>
+            <translation>View %1; </translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::FlowListRows</name>
@@ -26520,6 +26524,22 @@ Connection status appears here after starting</translation>
             <source>有的项只有 %1 件，按各自有的算</source>
             <translation>Some items have only %1 parts, each computed from what it has</translation>
         </message>
+        <message>
+            <source>这一项没有可改的判定限参数</source>
+            <translation>This item has no editable judge limit parameters</translation>
+        </message>
+        <message>
+            <source>这一项最近一次没有实测值，没有基准可算公差：先点「试跑一帧」或开线跑一轮</source>
+            <translation>This item has no measured value in the latest run, so there is no base for a tolerance: press "Trial Run" or run the line first</translation>
+        </message>
+        <message>
+            <source>基准值接近 0，按百分比算不出带宽：请改用「绝对值」公差</source>
+            <translation>The base value is close to 0, so a percent tolerance gives no band: use an absolute tolerance instead</translation>
+        </message>
+        <message>
+            <source>公差按 %1 位小数取整后上下限相等：请加大公差或改用绝对值</source>
+            <translation>After rounding to %1 decimals the limits are equal: increase the tolerance or use an absolute one</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::LimitSheetPanel</name>
@@ -26738,6 +26758,118 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>把这一页改过的限值退回到第一次改之前（逐键写回，审计照记）</source>
             <translation>Restore the limits changed on this page to their values before the first change (written back key by key and audited)</translation>
+        </message>
+        <message>
+            <source>± 公差…</source>
+            <translation>± Tolerance…</translation>
+        </message>
+        <message>
+            <source>没有选中的行</source>
+            <translation>No row selected</translation>
+        </message>
+        <message>
+            <source>只读：%1</source>
+            <translation>Read-only: %1</translation>
+        </message>
+        <message>
+            <source>±公差没写：%1</source>
+            <translation>Tolerance not written: %1</translation>
+        </message>
+        <message>
+            <source>按 ± 公差定上下限：%1</source>
+            <translation>Limits from ± tolerance: %1</translation>
+        </message>
+        <message>
+            <source>「%1」按基准 %2 ± %3%4 定为 %5 ~ %6，下一件起生效（未存盘；Ctrl+Z 一步撤回）</source>
+            <translation>"%1": limits set to %5 ~ %6 (base %2 ± %3%4), effective from the next piece (not saved; Ctrl+Z undoes it in one step)</translation>
+        </message>
+        <message>
+            <source>这一项没有可改的判定限参数</source>
+            <translation>This item has no editable judge limit parameters</translation>
+        </message>
+        <message>
+            <source>这一项还没有图集统计：先在第 ② 步对图集「模拟运行」</source>
+            <translation>No image-set statistics for this item yet: run a simulation on the image set in step ② first</translation>
+        </message>
+        <message>
+            <source>按图集定限没写：%1</source>
+            <translation>Limits from image set not written: %1</translation>
+        </message>
+        <message>
+            <source>按图集定上下限：%1</source>
+            <translation>Limits from image set: %1</translation>
+        </message>
+        <message>
+            <source>「%1」已按图集定限（边距 %2%），下一件起生效（未存盘；Ctrl+Z 一步撤回）</source>
+            <translation>"%1": limits set from the image set (margin %2%), effective from the next piece (not saved; Ctrl+Z undoes it in one step)</translation>
+        </message>
+        <message>
+            <source>定公差：%1</source>
+            <translation>Tolerance: %1</translation>
+        </message>
+        <message>
+            <source>当前值 %1（逐个检测各个值的中位数）</source>
+            <translation>Current value %1 (median of the per-instance values)</translation>
+        </message>
+        <message>
+            <source>当前值 %1</source>
+            <translation>Current value %1</translation>
+        </message>
+        <message>
+            <source>绝对值（%1）</source>
+            <translation>Absolute (%1)</translation>
+        </message>
+        <message>
+            <source>同当前值单位</source>
+            <translation>same unit as the current value</translation>
+        </message>
+        <message>
+            <source>百分比（%）</source>
+            <translation>Percent (%)</translation>
+        </message>
+        <message>
+            <source>先选中一行，再按「± 公差…」定这一行的上下限</source>
+            <translation>Select a row first, then press "± Tolerance…" to set its limits</translation>
+        </message>
+        <message>
+            <source>按选中这一行最近一次的实测值 ± 公差（绝对值或百分比）一次定上下限；Ctrl+Z 一步撤回。右键点行也有</source>
+            <translation>Set both limits from the selected row's latest measured value ± a tolerance (absolute or percent) in one go; Ctrl+Z undoes it in one step. Also available by right-clicking a row</translation>
+        </message>
+        <message>
+            <source>按 ± 公差定上下限…</source>
+            <translation>Set limits from ± tolerance…</translation>
+        </message>
+        <message>
+            <source>本行按图集定限</source>
+            <translation>This row: limits from image set</translation>
+        </message>
+        <message>
+            <source>只给这一行按图集里的极值 ± 边距（按极差，边距取表下那一格）定上下限；Ctrl+Z 一步撤回</source>
+            <translation>Set limits for this row only from the image-set extremes ± margin (by range; margin from the box under the table); Ctrl+Z undoes it in one step</translation>
+        </message>
+        <message>
+            <source>基准值变了（表刷新了）：请重新点「± 公差…」</source>
+            <translation>The base value changed (the sheet was refreshed): press "± Tolerance…" again</translation>
+        </message>
+        <message>
+            <source>算不出上下限</source>
+            <translation>Cannot work out the limits</translation>
+        </message>
+        <message>
+            <source>±公差没写：这一行已不在表里（表刷新了）</source>
+            <translation>Tolerance not written: this row is no longer in the sheet (it was refreshed)</translation>
+        </message>
+        <message>
+            <source>当前身份没有「修改参数」权限</source>
+            <translation>The current user has no "Change Parameters" permission</translation>
+        </message>
+        <message>
+            <source>当前值 %1（本件 %2 个的中位数）</source>
+            <translation>Current value %1 (median of this part's %2 values)</translation>
+        </message>
+        <message>
+            <source>本行按图集定限（边距 %1%）</source>
+            <translation>This row: limits from image set (margin %1%)</translation>
         </message>
     </context>
     <context>
@@ -29478,6 +29610,10 @@ Reference warning: %1</translation>
         <message>
             <source>关闭</source>
             <translation>Close</translation>
+        </message>
+        <message>
+            <source>逐个检测：看第几个。改参后只重跑这一个；「试跑一帧」「运行到此」照旧全跑</source>
+            <translation>Per-instance inspection: which one to view. After a parameter change only this one is re-run; "Trial Run" and "Run to Here" still run everything</translation>
         </message>
     </context>
     <context>
