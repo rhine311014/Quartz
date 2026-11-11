@@ -113,8 +113,11 @@ bool ImageSetPanel::loadDirectory(const QString& strDir) {
     int nHinted = 0;                // 20261031 ZJH 带原判定的张数
     for (const ImageSetEntry& e : m_set.vecEntries) if (e.nHint >= 0) ++nHinted;  // 20261031 ZJH 数一数有几张带原判定
     // 20261031 ZJH 汇总：没图说没图，有图说共几张、几张带原判定
-    m_pSummary->setText(m_set.vecEntries.isEmpty() ? tr("这个目录里没有图片")
-                                                   : tr("%1 张图，其中 %2 张带原判定；点「模拟运行」对比").arg(m_set.vecEntries.size()).arg(nHinted));
+    QString strSummary = m_set.vecEntries.isEmpty() ? tr("这个目录里没有图片")
+                                                    : tr("%1 张图，其中 %2 张带原判定；点「模拟运行」对比").arg(m_set.vecEntries.size()).arg(nHinted);   // 20261111 ZJH 汇总文字
+    // 20261111 ZJH 评审 G1：跳过了同组帧就说一句（第二路起的图不进图集，免得统计翻倍）
+    if (m_set.nSkippedPeers > 0) strSummary += tr("（已跳过 %1 张同组帧）").arg(m_set.nSkippedPeers);
+    m_pSummary->setText(strSummary);
     m_pRun->setEnabled(m_pRunner && !m_set.vecEntries.isEmpty());                 // 20261031 ZJH 有执行器且有图才能点模拟运行
     m_pProgress->clear();  // 20261031 ZJH 进度清空
     emit loaded();         // 20261104 ZJH P3a：图集带那一行跟着换张数、目录

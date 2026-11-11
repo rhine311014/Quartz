@@ -33,6 +33,7 @@
 #include <QEventLoop>
 #include <QSignalSpy>
 #include <QFile>
+#include <QImage>   // 20261111 ZJH 评审 G1：列目录用例写小图
 #include <QJsonObject>
 #include <QMutex>
 #include <QRegularExpression>   // 20261104 ZJH P5-6b：认涂抹预览的临时文件名
@@ -85,6 +86,7 @@ struct FakeScript {
     std::atomic<double> dFoundRow{std::numeric_limits<double>::quiet_NaN()};
     std::atomic<double> dFoundCol{std::numeric_limits<double>::quiet_NaN()};
     std::atomic_int  nMultiCalls{0};               // 20261106 ZJH 现场简化 P1b：收集实例的评估被叫了几次
+    std::atomic_int  nLastCollect{0};              // 20261111 ZJH 评审 S2：最近一次评估收到的 nCollectInstances（「0 = 全部」的收集上限核它）
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
     QStringList      lstModelFiles;                // 20261011 ZJH Q2c 评审 F6：评估收到的 modelFile 覆盖
     // 20261015 ZJH Q12c 评审 B-I4：每次评估看到了什么（节点、目标里那一份的参考图、是不是候选、图的平均灰度）；mutex 护
@@ -110,6 +112,7 @@ public:
     explicit FakeEvaluator(std::shared_ptr<FakeScript> p) : m_p(std::move(p)) {}
     EvalOutcome evaluate(const EvalTarget& t, const HImage& img) override {
         ++m_p->nCalls;
+        m_p->nLastCollect = t.nCollectInstances;   // 20261111 ZJH 评审 S2：记下这一次的收集上限
         if (m_p->nSleepMs.load() > 0) QThread::msleep(static_cast<unsigned long>(m_p->nSleepMs.load()));
         if (m_p->bThrow.load()) throw std::runtime_error("plugin training blew up");   // 20261011 ZJH Q2c 评审 F5
         if (t.overrides.contains(QStringLiteral("modelFile"))) {   // 20261011 ZJH Q2c 评审 F6：记下这一回让节点把模型写到哪
@@ -2590,6 +2593,33 @@ TEST_CASE("P1-1 setup image: with no frame a file source reads its picture, a fo
     CHECK(sourceImageDir(p1Station(QString(), QString())).isEmpty());   // 20261101 ZJH 相机来源没有目录
 }
 
+// 20261111 ZJH 多图像源调机图第 3 件：文件夹来源里按名字排第一的那张读不出，不静默「没有图」——按名字序找第一张读得出来的；一张都读不出才没有图并说原因
+TEST_CASE("setup image: a folder whose first picture by name is unreadable falls to the first readable one; nothing readable gives no picture and says why") {
+    QTemporaryDir tmp;                                   // 20261111 ZJH 临时目录
+    REQUIRE(tmp.isValid());
+    const QString strDir = tmp.path() + QStringLiteral("/imgs");   // 20261111 ZJH 图片文件夹
+    QDir().mkpath(strDir);                                          // 20261111 ZJH 建出来
+    QFile bad(strDir + QStringLiteral("/a_00.png"));                // 20261111 ZJH 排第一的：扩展名是 png、内容是文字
+    REQUIRE(bad.open(QIODevice::WriteOnly));
+    bad.write("not an image");                                      // 20261111 ZJH 写一句文字
+    bad.close();                                                    // 20261111 ZJH 落盘
+    grayImage(70).WriteImage("png", 0, (strDir + QStringLiteral("/b_01.png")).toStdString().c_str());   // 20261111 ZJH 排第二的是好图
+    grayImage(90).WriteImage("png", 0, (strDir + QStringLiteral("/c_02.png")).toStdString().c_str());   // 20261111 ZJH 第三张
+    SetupImage si = setupImageOf(p1Station(QStringLiteral("folder"), strDir), QString(), nullptr, nullptr);
+    CHECK(si.pFrame != nullptr);                                                       // 20261111 ZJH 有图
+    CHECK(p1Same(si.strFile, strDir + QStringLiteral("/b_01.png")));                   // 20261111 ZJH 是排下来第一张读得出的
+    CHECK(si.eOrigin == SetupImageOrigin::SourceFile);
+    // 20261111 ZJH 一张读得出的都没有：没有图、说原因
+    QDir().mkpath(tmp.path() + QStringLiteral("/allbad"));                              // 20261111 ZJH 全坏的文件夹
+    QFile bad2(tmp.path() + QStringLiteral("/allbad/z.png"));                           // 20261111 ZJH 唯一一张读不出
+    REQUIRE(bad2.open(QIODevice::WriteOnly));
+    bad2.write("nope");                                                                  // 20261111 ZJH 写一句文字
+    bad2.close();                                                                        // 20261111 ZJH 落盘
+    si = setupImageOf(p1Station(QStringLiteral("folder"), tmp.path() + QStringLiteral("/allbad")), QString(), nullptr, nullptr);
+    CHECK(si.pFrame == nullptr);
+    CHECK_FALSE(si.strProblem.isEmpty());
+}
+
 TEST_CASE("P1-1 template page current image: through the setup image hook the current source shows the image source's own picture by name; with nothing it says how to get one, never 'the station is not running'") {
     CtlRig rig;                                                   // 20261101 ZJH 方案、recipes、审计
     const QString strDir = p1Folder(rig.tmp.path());              // 20261101 ZJH 图片文件夹
@@ -3212,7 +3242,7 @@ TEST_CASE("FieldSimplify P1b controller: no multi-match warning with a single pa
         REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
         CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
         CHECK_FALSE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady, 600));   // 20261106 ZJH 不再有第二次
-        CHECK(rig.pScript->nMultiCalls.load() == 0);
+        CHECK(rig.pScript->nMultiCalls.load() == 1);   // 20261111 ZJH 查找个数 2：主评估自己就收各实例（1 次，原来 0 次），没有第二次多找（上一行）
     }
     {
         CtlRig rig;   // 20261106 ZJH 没找到：补的是全角度，不多找
@@ -3246,6 +3276,284 @@ TEST_CASE("FieldSimplify P1b controller: no multi-match warning with a single pa
         CHECK_FALSE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady, 600));   // 20261106 ZJH 不再有第二次
         CHECK(rig.pScript->nMultiCalls.load() == 0);
     }
+}
+
+
+// 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：节点要找多个（查找个数 ≠ 1）时，主评估本身就收各实例——过门限的记成「找到」（含最高那个，
+// 不是 vecOthers 的警告）、不再多找一次；查找个数 = 1 时 vecFound 为空、多找照旧；0 = 全部同样不多找
+TEST_CASE("NumMatches controller: a node asking for several (or all) collects the passing instances as found in the main evaluation, with no extra multi check; one keeps the old warning path") {
+    {
+        CtlRig rig;   // 20261111 ZJH 查找个数 3、图上两处过门限
+        rig.pScript->bTwin = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("numMatches"), 3);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+        CHECK(rig.pCtl->lastEval().vecFound.size() == 2);   // 20261111 ZJH 0.92 与 0.90 都过门限
+        CHECK(rig.pCtl->foundCount() == 2);
+        CHECK(rig.pCtl->lastEval().vecOthers.isEmpty());    // 20261111 ZJH 要多个：不是「别处也能匹配」的警告
+        CHECK_FALSE(rig.pCtl->currentEffect().bMultiMatch);
+        CHECK(rig.pCtl->currentEffect().strVerdict.contains(QStringLiteral("找到 2 个")));
+        CHECK_FALSE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady, 600));   // 20261111 ZJH 没有第二次
+        CHECK(rig.pScript->nMultiCalls.load() == 1);        // 20261111 ZJH 只有主评估那一次（它收了实例）
+    }
+    {
+        CtlRig rig;   // 20261111 ZJH 查找个数 3、第二处分数在门限下：只有最高那个算找到
+        rig.pScript->bTwinLow = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("numMatches"), 3);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK(rig.pCtl->lastEval().vecFound.size() == 1);
+        CHECK(rig.pCtl->foundCount() == 1);
+    }
+    {
+        CtlRig rig;   // 20261111 ZJH 0 = 全部：同样主评估收实例、不多找
+        rig.pScript->bTwin = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("numMatches"), 0);   // 20261111 ZJH 直接写节点（形状匹配的规格范围是 1..100，这里只验控制器对 0 的口径）
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bMultiPending);
+        CHECK(rig.pCtl->lastEval().vecFound.size() == 2);
+        CHECK(rig.pCtl->lastEval().vecOthers.isEmpty());
+        CHECK_FALSE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady, 600));
+        CHECK(rig.pScript->nMultiCalls.load() == 1);
+    }
+    {
+        CtlRig rig;   // 20261111 ZJH 查找个数 1：vecFound 空、多找照旧（vecOthers 是警告）
+        rig.pScript->bTwin = true;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK(rig.pCtl->lastEval().vecFound.isEmpty());
+        CHECK(rig.pCtl->foundCount() == 1);
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261111 ZJH 多找的那一次
+        CHECK(rig.pCtl->lastEval().vecFound.isEmpty());
+        CHECK(rig.pCtl->lastEval().vecOthers.size() == 1);
+    }
+}
+
+// 20261111 ZJH 用户 11-11：查找个数 ≠ 1 且节点没开逐个检测时模板页提示（numMatchesHintDue）；setPerInstance 就地打开：写方案、一步撤销、撤两步方案逐字节回原样；
+// 逐个检测不在查找期键里（改不了别的）；没权限什么都不动
+TEST_CASE("NumMatches controller: the per-instance hint is due for several found and switch off, setPerInstance writes the node in one undo step; no permission changes nothing") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    qint64 nMs = 0;   // 20261111 ZJH 假钟：两次改动隔开，不合并
+    session.setClockFn([&nMs] { return nMs; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const auto fnPer = [&rig] {   // 20261111 ZJH 节点此刻的逐个检测
+        const FlowNode* p = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        return p && p->params.value(QStringLiteral("perInstance"), false).toBool();
+    };
+    CHECK_FALSE(rig.pCtl->numMatchesHintDue());   // 20261111 ZJH 查找个数 1：不提示
+    const QByteArray ba0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("numMatches"), 3));   // 20261111 ZJH 本页改成 3（进栈第一步）
+    CHECK(rig.pCtl->numMatchesHintDue());          // 20261111 ZJH 个数 3 且逐个检测没开：提示
+    nMs = 3000;
+    QString strErr;
+    REQUIRE(rig.pCtl->setPerInstance(true, &strErr));
+    CHECK(fnPer());
+    CHECK_FALSE(rig.pCtl->numMatchesHintDue());    // 20261111 ZJH 开了：不再提示
+    CHECK(session.stack()->count() == 2);          // 20261111 ZJH 查找个数一步、逐个检测一步
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));                // 20261111 ZJH 撤逐个检测
+    CHECK_FALSE(fnPer());
+    CHECK(rig.pCtl->numMatchesHintDue());
+    REQUIRE(session.undo(&strWhy));                // 20261111 ZJH 再撤查找个数
+    CHECK(session.currentSnapshot() == ba0);       // 20261111 ZJH 方案逐字节回原样
+    REQUIRE_FALSE(rig.pCtl->liveParams().contains(QStringLiteral("perInstance")));   // 20261111 ZJH 逐个检测不进查找期键（右栏不多一行）
+    rig.bPermit = false;   // 20261111 ZJH 没权限：什么都不动
+    CHECK_FALSE(rig.pCtl->setPerInstance(true, &strErr));
+    CHECK(session.currentSnapshot() == ba0);
+}
+
+// 20261111 ZJH 评审 S1：查找个数 3 → 改回 1、重评还没回来时，效果条按「发评估那一刻」的个数说话——不能再说「找到 2 个（查找个数 1）」，旧的绿圈（vecFound）也不挂到新评估上
+TEST_CASE("NumMatches controller: changing the count back to 1 clears the stale found list at once; the effect bar never mixes an old found count with the new wanted count") {
+    CtlRig rig;
+    rig.pScript->bTwin = true;
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    pNode->params.set(QStringLiteral("numMatches"), 3);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(rig.pCtl->lastEval().vecFound.size() == 2);   // 20261111 ZJH 两处过门限
+    CHECK(rig.pCtl->currentEffect().strVerdict.contains(QStringLiteral("找到 2 个（查找个数 3）")));
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("numMatches"), 1));   // 20261111 ZJH 改回 1：新评估已发出、还没回来
+    CHECK(rig.pCtl->lastEval().vecFound.isEmpty());                // 20261111 ZJH 旧绿圈不留
+    CHECK_FALSE(rig.pCtl->currentEffect().strVerdict.contains(QStringLiteral("个（查找个数")));   // 20261111 ZJH 没有「找到 N 个（查找个数 1）」这种拼错的话
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->lastEval().vecFound.isEmpty());                // 20261111 ZJH 回来之后个数 1：仍为空
+    CHECK_FALSE(rig.pCtl->currentEffect().strVerdict.contains(QStringLiteral("个（查找个数")));
+}
+
+// 20261111 ZJH 评审 S2：「0 = 全部」的收集上限取该工具「查找个数」规格的上界（灰度匹配 1000、形状匹配 100），不写死 100
+TEST_CASE("NumMatches controller: zero (= all) collects up to the upper bound of the tool's numMatches spec") {
+    {
+        CtlRig rig;   // 20261111 ZJH 形状匹配：规格上界从注册表读（不在测试里抄数）
+        int nMax = 0;   // 20261111 ZJH 规格上界
+        for (const abi::ParamSpec& s : ctlReg().paramSpecs(QStringLiteral("ShapeMatch"))) {
+            if (s.strKey == QLatin1String("numMatches")) nMax = s.varMax.toInt();
+        }
+        REQUIRE(nMax > 0);
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("numMatches"), 0);   // 20261111 ZJH 0 = 全部（直接写节点，同 NumMatches 例的做法）
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pScript->nLastCollect.load() == nMax);
+    }
+    {
+        QTemporaryDir tmp;   // 20261111 ZJH 灰度匹配：上界 1000（评审 S2 要钉的口径）
+        REQUIRE(tmp.isValid());
+        const QString strRecipes = tmp.path() + QStringLiteral("/recipes");
+        CtlAuditCapture audit(tmp.path() + QStringLiteral("/logs"));
+        Solution sol = Solution::makeEmpty(QStringLiteral("灰度"));
+        StationDef st;
+        st.strName = QStringLiteral("工位1");
+        FlowNode src;
+        src.strName = QStringLiteral("图像源");
+        src.strType = QStringLiteral("ImageSource");
+        FlowNode ncc;
+        ncc.strName = QStringLiteral("灰度");
+        ncc.strType = QStringLiteral("NccMatch");
+        ncc.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/灰度.ref.png"));
+        ncc.params.set(QStringLiteral("modelRoi"), ctlRoi(10, 10, 40, 40));
+        ncc.params.set(QStringLiteral("numMatches"), 0);
+        st.flow.nodes << src << ncc;
+        st.flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("灰度")};
+        sol.stations.push_back(st);
+        QDir().mkpath(strRecipes + QStringLiteral("/assets/工位1"));
+        grayImage(50).WriteImage("png", 0, (strRecipes + QStringLiteral("/assets/工位1/灰度.ref.png")).toStdString().c_str());
+        const std::shared_ptr<FakeScript> pS = std::make_shared<FakeScript>();
+        TemplatePageHooks h;
+        h.fnPermitEdit = []() { return true; };
+        h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
+        h.strRecipesDir = strRecipes;
+        TemplatePageController ctl(sol, ctlReg(), h);
+        ctl.refresh();
+        REQUIRE(ctl.entries().vecEntries.size() == 1);
+        REQUIRE(ctl.select(ctl.entries().vecEntries[0].key()));
+        REQUIRE(waitIdle(&ctl));
+        CHECK(pS->nLastCollect.load() == 1000);
+    }
+}
+
+// 20261111 ZJH 评审 S3：别处（整页右栏下面的参数面板、编辑器属性表）改了选中节点的查找期键 / 搜索框键，页面结果要重评、跟着新；与查找无关的键（建模键）不重评
+TEST_CASE("NumMatches controller: a find-time or search-box key changed elsewhere re-evaluates the page; an unrelated model key does not") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const TrainKeys keys = rig.pCtl->currentKeys();   // 20261111 ZJH 键集
+    REQUIRE(keys.lstLive.contains(QStringLiteral("minScore")));
+    REQUIRE(keys.bSearchBox);
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    const QString strSt = QStringLiteral("工位1"), strNd = QStringLiteral("形状匹配");   // 20261111 ZJH 工位名、节点名
+    int nCalls = rig.pScript->nCalls.load();   // 20261111 ZJH 此刻评估次数
+    pNode->params.set(QStringLiteral("minScore"), 0.6);   // 20261111 ZJH 别处改了最低分数
+    rig.pCtl->onNodeParamsElsewhere(strSt, strNd, QStringLiteral("minScore"));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pScript->nCalls.load() > nCalls);   // 20261111 ZJH 重评了
+    nCalls = rig.pScript->nCalls.load();
+    pNode->params.set(QStringLiteral("angleExtent"), 40.0);   // 20261111 ZJH 别处改了角度窗
+    rig.pCtl->onNodeParamsElsewhere(strSt, strNd, QStringLiteral("angleExtent"));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pScript->nCalls.load() > nCalls);
+    nCalls = rig.pScript->nCalls.load();
+    rig.pCtl->onNodeParamsElsewhere(strSt, strNd, QStringLiteral("searchRoi"));   // 20261111 ZJH 别处改了搜索框
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pScript->nCalls.load() > nCalls);
+    nCalls = rig.pScript->nCalls.load();
+    rig.pCtl->onNodeParamsElsewhere(strSt, strNd, QStringLiteral("numLevels"));   // 20261111 ZJH 建模键：要重训才生效，不重评
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pScript->nCalls.load() == nCalls);
+    rig.pCtl->onNodeParamsElsewhere(strSt, QStringLiteral("别的节点"), QStringLiteral("minScore"));   // 20261111 ZJH 不是选中的节点：不管
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pScript->nCalls.load() == nCalls);
+}
+
+// 20261111 ZJH 评审 S3：训练在途（作业忙）时别处改了查找个数——不读盘、不抢作业、不丢：训练结束后重评的结果是新个数的
+TEST_CASE("NumMatches controller: a count changed elsewhere while training is under way waits and is evaluated afterwards with the new count") {
+    CtlRig rig;
+    rig.pScript->bTwin = true;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    rig.pScript->nSleepMs = 150;   // 20261111 ZJH 拉长作业：训练在途够久
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(rig.pCtl->busy());   // 20261111 ZJH 训练中
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    pNode->params.set(QStringLiteral("numMatches"), 3);   // 20261111 ZJH 别处把查找个数改成 3
+    rig.pCtl->onNodeParamsElsewhere(QStringLiteral("工位1"), QStringLiteral("形状匹配"), QStringLiteral("numMatches"));
+    CHECK(rig.pCtl->busy());   // 20261111 ZJH 没把在途的训练搅掉
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    rig.pScript->nSleepMs = 0;
+    REQUIRE(pumpCtlUntil([&rig] { return rig.pCtl->lastEval().vecFound.size() == 2; }, 15000));   // 20261111 ZJH 空了以后的评估按新个数 3 收实例
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pScript->nLastCollect.load() == 3);
+}
+
+// 20261111 ZJH 评审 S5：涂抹预览那次评估也带 vecFound（查找个数 ≠ 1 时）——不然涂一笔图上「找到」标记与效果条的个数就丢了
+TEST_CASE("NumMatches controller: a mask preview evaluation also collects the passing instances when several are wanted") {
+    CtlRig rig;
+    rig.pScript->bTwin = true;
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    pNode->params.set(QStringLiteral("numMatches"), 3);
+    rig.pCtl->refresh();
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    trainBaseline(rig);
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setMaskCommitIdleForTest(600000);   // 20261111 ZJH 停手不会到点：只有预览
+    HalconCpp::HRegion hoRect;
+    hoRect.GenRectangle1(10, 10, 19, 19);
+    rig.pCtl->setMaskSession(true);
+    rig.pCtl->setMaskLayers(hoRect, HalconCpp::HRegion(), QStringLiteral("涂一笔"));
+    REQUIRE(pumpCtlUntil([&rig] { return rig.pCtl->maskPreviewShown() && !rig.pCtl->maskPreviewPending(); }, 15000));
+    CHECK(rig.pCtl->lastEval().vecFound.size() == 2);   // 20261111 ZJH 预览的结果也带「找到」的两个
+    CHECK(rig.pCtl->foundCount() == 2);
+    CHECK(rig.pCtl->currentEffect().strVerdict.contains(QStringLiteral("找到 2 个（查找个数 3）")));
+    CHECK(rig.pScript->nLastCollect.load() == 3);        // 20261111 ZJH 预览那次发出去时收了实例
+}
+
+// 20261111 ZJH 评审 S7：「测试」找多个时，结果话后面接上排第 1 的实例位置（原来只说个数与最高分）
+TEST_CASE("NumMatches controller: the test result for several found also says where the first one is") {
+    CtlRig rig;
+    rig.pScript->bTwin = true;
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    pNode->params.set(QStringLiteral("numMatches"), 3);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    QString strWhy;
+    REQUIRE_MESSAGE(rig.pCtl->testOnce(&strWhy), strWhy.toStdString());
+    REQUIRE(ctlPumpUntil([&] { return lstMsg.join(QLatin1Char('\n')).contains(QStringLiteral("测试：")); }));
+    const QString strAll = lstMsg.join(QLatin1Char('\n'));
+    CHECK(strAll.contains(QStringLiteral("测试：找到 2 个（查找个数 3），最高分 0.92")));
+    CHECK(strAll.contains(QStringLiteral("位置 (行 20.00, 列 15.00)")));   // 20261111 ZJH 第 1 个实例（假评估器给的 20, 15）
+    REQUIRE(waitIdle(rig.pCtl.get()));
 }
 
 // 20261102 ZJH 第 1 刀 A5：找到了不补；查找范围本来就是整圈也不补（再找一次也一样）
@@ -3554,4 +3862,19 @@ TEST_CASE("model box follows the match 11-10: on an image where the part moved, 
     REQUIRE(rig.pCtl->train());
     REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
     CHECK(fnRoi() == ctlRoi(17, 19, 47, 49));
+}
+
+// 20261111 ZJH 评审 G1：编辑器列目录取图（sourceFolderImages）与图像源算子同口径——同组帧（_C<n>）不收，调机钉的「第一张」才与运行读的一致
+TEST_CASE("sourceFolderImages: peer frames (_C<n>) are skipped like the image-source tool") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    for (const char* szName : {"NG_100000_001_S1.png", "NG_100000_001_S1_C2.png", "NG_100001_001_S2.png"}) {
+        QImage img(4, 4, QImage::Format_Grayscale8);
+        img.fill(0);
+        REQUIRE(img.save(tmp.path() + QLatin1Char('/') + QString::fromLatin1(szName)));
+    }
+    const QStringList lst = sourceFolderImages(tmp.path());
+    REQUIRE(lst.size() == 2);
+    CHECK(lst.at(0).endsWith(QStringLiteral("NG_100000_001_S1.png")));
+    CHECK(lst.at(1).endsWith(QStringLiteral("NG_100001_001_S2.png")));
 }

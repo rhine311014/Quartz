@@ -43,6 +43,9 @@ TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, doubl
 void markEffectWorse(TemplateEffect* pE, const QString& strWorse);
 // 20261106 ZJH 现场简化 P1b：图上还有别处也过门限（vecScores 是那几处的分数；空 = 没有）——标 bMultiMatch、结论后接一句提醒
 void markEffectMulti(TemplateEffect* pE, const QVector<double>& vecScores);
+// 20261111 ZJH 用户 11-11：节点要找多个（查找个数 ≠ 1）时，结论后接「找到 N 个（查找个数 M / 全部）」；nFound = 过门限的个数，nWanted = 节点的查找个数（0 = 全部）；
+// 没有找到的实例（nFound ≤ 0）不接
+void markEffectFound(TemplateEffect* pE, int nFound, int nWanted);
 
 // 20261026 ZJH 角度在刻度上的位置（0 = 左端 −半宽，1 = 右端 +半宽；钳进 [0, 1]）
 double effectAngleFrac(const TemplateEffect& e, double dDeg);

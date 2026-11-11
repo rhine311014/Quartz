@@ -56,6 +56,7 @@ public:
     void beginAssembly(const QString& strRecipe) override;
     void noteStation(const QString& strStation, bool bFileSource, const QStringList& lstCameras) override;  // 20261031 ZJH 登记本地工位：是否文件来源、消费哪些相机
     void noteCamera(const QString& strCamera, bool bSimulated) override;  // 20261031 ZJH 登记相机是否模拟，定来源标记与存图子树
+    void noteStationRoutes(const QString& strStation, const QStringList& lstRouteTags) override;  // 20261111 ZJH 多路存图：登记多图像源工位的各路（帧标签，流程顺序），文件名后缀序号按它定
     int  inFlightReserve() const override;  // 20261031 ZJH 每台相机给落盘出口预留的池块数
     void onRecord(const vision::RunRecord& rec) override;                 // 20261031 ZJH 工位线程上调，绝不阻塞、绝不抛
 
@@ -83,6 +84,7 @@ private:
     mutable QMutex                                  m_asmMutex;
     QString                                         m_strRecipe;        // 20261031 ZJH 本次装配的方案名，写进每一行
     QHash<QString, StationInfo>                     m_mapStations;      // 20261031 ZJH 工位名到登记信息
+    QHash<QString, QStringList>                     m_mapRoutes;        // 20261111 ZJH 多图像源工位 → 各路的帧标签（流程顺序）；与 m_mapStations 分开存：补登工位（notePersistStation）整条覆盖时不冲掉它
     QSet<QString>                                   m_setSimCameras;    // 20261031 ZJH 模拟相机名的集合
     int                                             m_nAssembledK = 0;  // 装配时预留进池块的 K（有效上限取它与当前配置的小者）
     // 20260927 ZJH 抽样计数：工位 → 计数器（同一工位同时只有一条线程在跑；原子只是为了换型前后两条线程交接时的可见性）

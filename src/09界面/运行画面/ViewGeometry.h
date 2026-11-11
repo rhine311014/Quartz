@@ -182,4 +182,18 @@ QVariantMap tuplesToPolygonRoi(const HalconCpp::HTuple& htRows, const HalconCpp:
 // 分布，row = 圆心行 − 半径·cos(2πk/n)，col = 圆心列 + 半径·sin(2πk/n)（HALCON 行列坐标系：行向下、列向右）
 QVariantMap regularPolygonRoi(int nVertices, double dCenterRow, double dCenterCol, double dRadius);
 
+// 20261111 ZJH 按下点相对正在编辑的 ROI 落在哪（用户 11-11「模板页图放大后不能拖动图像」：编辑态空白处左键拖要平移，
+// 按在图形 / 手柄上仍交给 HALCON）。三态，调用方只在 Outside 时才自己接这一下：
+//   Inside  —— 落在图形外接框外扩 dMargin 之内（图形本身、边、手柄都算这一档）
+//   Outside —— 落在外扩之后的外接框以外
+//   Unknown —— 说不清：形状不认识、缺键、顶点对不上、数不是有限值、余量非法——一律不抢，交给 HALCON
+// 外接框口径（宁大勿小，但不能大到把图形外的大片空白算成里面）：rect1 两角；
+// rect2 评审 M1：点转到框自己的方向上，沿 len1 轴的分量 ≤ |len1| + 余量 且 沿 len2 轴的分量 ≤ |len2| + 余量（phi 约定同 HALCON gen_rectangle2：
+//   len1 方向 (行, 列) = (−sinφ, cosφ)、len2 方向 = (−cosφ, −sinφ)；缺 phi 说不清）；
+// circle 中心 ± 半径；ellipse 评审 M1：转过之后的外接框，半高 = √((ra·sinφ)² + (rb·cosφ)²)、半宽 = √((ra·cosφ)² + (rb·sinφ)²)（缺 phi 说不清）；
+// annulus 中心 ± max(内径, 外径)（外圆为准，内圆被拖大也盖住）；polygon 顶点外接框。
+// (dRow, dCol) 是图像坐标（不钳到图内），dMargin 是图像像素（调用方按屏幕缩放与倍率把逻辑像素换过来）
+enum class RoiHit : int { Inside = 0, Outside = 1, Unknown = 2 };
+RoiHit roiHitAt(const QString& strShape, const QVariantMap& roi, double dRow, double dCol, double dMargin);
+
 }

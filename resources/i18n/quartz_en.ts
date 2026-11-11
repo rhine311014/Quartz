@@ -8586,6 +8586,34 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Upstream caliper "%1" found no edge this round (or lacks the selected edge), so nothing can be measured</translation>
         </message>
         <message>
+            <source>上游节点「%1」这一轮没有可测对象（逐个检测的源「%2」这一件一个都没有），没有可用的值</source>
+            <translation>Upstream node "%1" has nothing to measure this round (the per-instance source "%2" has none for this part), so there is no value to use</translation>
+        </message>
+        <message>
+            <source>上游节点「%1」这一轮没有运行（被条件跳过），没有可用的值</source>
+            <translation>Upstream node "%1" did not run this round (skipped by a condition), so there is no value to use</translation>
+        </message>
+        <message>
+            <source>上游节点「%1」这一轮没有输出（被停用、没执行到，或它自己没跑成——看它的报错）</source>
+            <translation>Upstream node "%1" produced no output this round (disabled, not reached, or it failed itself - see its error)</translation>
+        </message>
+        <message>
+            <source>工位未标定，无法按毫米输出：请在工位定义的 calibration 字段指一份 .calib.json，或先在标定页做一次标定；不想换算就把输出单位改回像素</source>
+            <translation>The station is not calibrated, so the result cannot be output in mm: point the station definition's calibration field at a .calib.json, or calibrate once on the calibration page; to skip the conversion, set the output unit back to pixels</translation>
+        </message>
+        <message>
+            <source>卡尺「%1」是单边模式，没有第二边（取卡尺的边请改选「第一边」）</source>
+            <translation>Caliper "%1" is in single-edge mode and has no second edge (choose "First edge" for the caliper edge)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>标定换算失败：像素点 (%1, %2) 映不到世界平面</source>
+            <translation>Calibration conversion failed: pixel (%1, %2) cannot be mapped to the world plane</translation>
+        </message>
+        <message>
             <source>元素 B 退化成一点，没有方向</source>
             <translation>Element B has degenerated into a point and has no direction</translation>
         </message>
@@ -24308,6 +24336,18 @@ Rename anyway?</translation>
             <translation>The stored setup image is missing: %1</translation>
         </message>
         <message>
+            <source>记下的调机图不在当前图像源的文件夹里：%1</source>
+            <translation>The stored setup image is not in the image source's current folder: %1</translation>
+        </message>
+        <message>
+            <source>「%1」已在 CPK 统计里，单位变了：请到 CPK 页核对规格并清掉旧数据</source>
+            <translation>"%1" is already in the CPK statistics and its unit changed: check the specification on the CPK page and clear the old data</translation>
+        </message>
+        <message>
+            <source>毫米值按工位标定换算；这一路的相机与标定用的相机不同时不可信</source>
+            <translation>Millimetre values are converted with the station's calibration; they are not reliable when this route's camera differs from the one the calibration was made with</translation>
+        </message>
+        <message>
             <source>相机帧</source>
             <translation>Camera frame</translation>
         </message>
@@ -24322,6 +24362,26 @@ Rename anyway?</translation>
         <message>
             <source>没有调机图：%1；也可以「从文件打开…」</source>
             <translation>No setup image: %1; you can also use "Open from file..."</translation>
+        </message>
+        <message>
+            <source>调机图（%1）：%2</source>
+            <translation>Setup image (%1): %2</translation>
+        </message>
+        <message>
+            <source>没有调机图（%1）：%2；也可以「从文件打开…」</source>
+            <translation>No setup image (%1): %2; you can also use "Open from file..."</translation>
+        </message>
+        <message>
+            <source>第 2 路起的图像源读盘，没有最新一帧：用翻图或「从文件打开…」</source>
+            <translation>Route 2 and later read from disk and have no latest frame: step through pictures or use "Open from file..."</translation>
+        </message>
+        <message>
+            <source>这一路的图像源不在画布上：调机图换不了</source>
+            <translation>This route's image source is not on the canvas: the setup image cannot be changed</translation>
+        </message>
+        <message>
+            <source>换调机图（%1）：%2</source>
+            <translation>Change setup image (%1): %2</translation>
         </message>
         <message>
             <source>图像源的图读不出</source>
@@ -26103,6 +26163,10 @@ Connection status appears here after starting</translation>
             <translation>No image kept for this part (OK parts are kept by throttling; NG parts are always kept)</translation>
         </message>
         <message>
+            <source>这一路没留图</source>
+            <translation>No image kept for this route</translation>
+        </message>
+        <message>
             <source>件号 %1 · %2 · %3 · 时延 %4 ms</source>
             <translation>Part %1 · %2 · %3 · latency %4 ms</translation>
         </message>
@@ -26149,6 +26213,10 @@ Connection status appears here after starting</translation>
         <message>
             <source>模拟运行</source>
             <translation>Simulate</translation>
+        </message>
+        <message>
+            <source>（已跳过 %1 张同组帧）</source>
+            <translation> (skipped %1 peer frames)</translation>
         </message>
         <message>
             <source>文件</source>
@@ -29809,6 +29877,10 @@ Reference warning: %1</translation>
     </context>
     <context>
         <name>quartz::ui::PropertyModel</name>
+        <message>
+            <source>所选卡尺是单边模式</source>
+            <translation>The selected caliper is in single-edge mode</translation>
+        </message>
         <message>
             <source>键名 %1</source>
             <translation>Key %1</translation>
@@ -33673,6 +33745,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>只有形状匹配能挂多份模板</source>
             <translation>Only shape matching can hold several templates</translation>
         </message>
+        <message>
+            <source>「%1」没有「逐个检测」</source>
+            <translation>"%1" has no "Per-instance inspection"</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateArtifacts</name>
@@ -33939,6 +34015,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>没跑成：%1</source>
             <translation>Did not run: %1</translation>
+        </message>
+        <message>
+            <source>全部</source>
+            <translation>All</translation>
+        </message>
+        <message>
+            <source> · 找到 %1 个（查找个数 %2）</source>
+            <translation> · Found %1 (find count %2)</translation>
         </message>
     </context>
     <context>
@@ -34337,6 +34421,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Drag the search box and change the parameters on the right: takes effect at once</translation>
         </message>
         <message>
+            <source>滚轮缩放；框外空白处按住左键拖动平移图像；画框、涂掩模时用右键或中键拖动平移</source>
+            <translation>Scroll to zoom; hold the left button on empty space outside the box and drag to pan the image; while drawing a box or painting a mask, drag with the right or middle button to pan</translation>
+        </message>
+        <message>
             <source>测试中…</source>
             <translation>Testing...</translation>
         </message>
@@ -34719,6 +34807,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出</source>
             <translation>Rest the mouse on a part to see a model box suggestion (light blue; red = not ideal), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click Sample again to exit</translation>
+        </message>
+        <message>
+            <source>全部</source>
+            <translation>All</translation>
+        </message>
+        <message>
+            <source>找到 #%1 %2</source>
+            <translation>Found #%1 %2</translation>
+        </message>
+        <message>
+            <source>找到多个时，下游工具只量排第 1 的那个；要每个都量，打开「逐个检测」</source>
+            <translation>When several are found, downstream tools measure only the top-ranked one; to measure each one, turn on "Per-instance inspection"</translation>
+        </message>
+        <message>
+            <source>打开逐个检测</source>
+            <translation>Turn on per-instance inspection</translation>
         </message>
     </context>
     <context>
@@ -35282,6 +35386,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>工件</source>
             <translation>Part</translation>
+        </message>
+        <message>
+            <source>全部</source>
+            <translation>All</translation>
+        </message>
+        <message>
+            <source>测试：找到 %1 个（查找个数 %2），最高分 %3</source>
+            <translation>Test: found %1 (find count %2), best score %3</translation>
         </message>
     </context>
     <context>
@@ -37469,6 +37581,10 @@ Recipe result "%2"</translation>
         <message>
             <source>已加入 CPK 统计</source>
             <translation>Added to CPK statistics</translation>
+        </message>
+        <message>
+            <source>加入 CPK 统计（稍等，工具还没同步）</source>
+            <translation>Add to CPK statistics (wait a moment, the tool is not synced yet)</translation>
         </message>
         <message>
             <source>群组「%1」：%2 个工具（%3）</source>

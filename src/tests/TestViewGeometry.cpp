@@ -643,3 +643,129 @@ TEST_CASE("视图几何 09-30: 数值框——各形状的 X/Y/宽/高… 与 RO
     CHECK(roiFields(QStringLiteral("polygon"), {}).isEmpty());
 }
 
+// 20261111 ZJH 用户 11-11「模板页图放大后不能拖动图像」：手柄挂着时按下点相对图形的三态（外接框外扩余量之内 = 里面）。
+// 各形状在边界内外各取点；缺键 / 坏值 / 不认识的形状 / 余量非法 = 说不清
+TEST_CASE("RoiHitAtShapes: inside, outside and unknown around each ROI shape's bounding box plus the handle margin") {
+    const double dM = 5.0;   // 20261111 ZJH 余量 5 个图像像素
+    // 20261111 ZJH rect1：两角 (100,100)-(300,400)；两角写反也一样
+    const QVariantMap r1{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1, 200.0, 250.0, dM) == RoiHit::Inside);    // 20261111 ZJH 框里
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1, 304.0, 404.0, dM) == RoiHit::Inside);    // 20261111 ZJH 右下角外 4（余量里：手柄）
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1, 305.0, 405.0, dM) == RoiHit::Inside);    // 20261111 ZJH 正好在余量边上：算里面
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1, 306.0, 200.0, dM) == RoiHit::Outside);   // 20261111 ZJH 下边外 6
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1, 200.0, 94.0, dM) == RoiHit::Outside);    // 20261111 ZJH 左边外 6
+    const QVariantMap r1Swap{{QStringLiteral("r1"), 300.0}, {QStringLiteral("c1"), 400.0}, {QStringLiteral("r2"), 100.0}, {QStringLiteral("c2"), 100.0}};
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1Swap, 200.0, 250.0, dM) == RoiHit::Inside);   // 20261111 ZJH 两角写反
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1Swap, 200.0, 410.0, dM) == RoiHit::Outside);
+    // 20261111 ZJH rect2：中心 (200,200)、半长 30 / 40、转角 0.7（20261111 ZJH 评审 M1：改按框自己的方向上的半长判，不再用半对角线外接圆）
+    const QVariantMap r2{{QStringLiteral("row"), 200.0}, {QStringLiteral("col"), 200.0}, {QStringLiteral("phi"), 0.7}, {QStringLiteral("len1"), 30.0}, {QStringLiteral("len2"), 40.0}};
+    CHECK(roiHitAt(QStringLiteral("rect2"), r2, 254.0, 200.0, dM) == RoiHit::Inside);    // 20261111 ZJH 沿 len1 方向 34.8（≤ 30 + 5）、沿 len2 方向 41.3（≤ 40 + 5）
+    CHECK(roiHitAt(QStringLiteral("rect2"), r2, 256.0, 200.0, dM) == RoiHit::Outside);   // 20261111 ZJH 沿 len1 方向 36.1（> 35）
+    // 20261111 ZJH 评审 M1：rect2 按框自己的方向判（模型框就是 rect2，框 300×200 时上下的空白不能算「里面」）。
+    // 约定同 HALCON gen_rectangle2：phi 是 len1 相对水平轴逆时针的弧度，图像行向下 → len1 方向 (行, 列) = (−sinφ, cosφ)，len2 方向 = (−cosφ, −sinφ)
+    const auto fnRect2 = [](double dPhi, double dLen1, double dLen2) {   // 20261111 ZJH 中心 (200,300) 的 rect2 表
+        return QVariantMap{{QStringLiteral("row"), 200.0}, {QStringLiteral("col"), 300.0}, {QStringLiteral("phi"), dPhi}, {QStringLiteral("len1"), dLen1}, {QStringLiteral("len2"), dLen2}};
+    };
+    const auto fnLocal = [](double dPhi, double dD1, double dD2) {   // 20261111 ZJH 框局部坐标 (沿 len1, 沿 len2) → 图像点 (行, 列)，中心 (200,300)
+        return QPointF(200.0 - dD1 * std::sin(dPhi) - dD2 * std::cos(dPhi), 300.0 + dD1 * std::cos(dPhi) - dD2 * std::sin(dPhi));
+    };
+    const double dPi = 3.14159265358979323846;   // 20261111 ZJH 圆周率
+    {
+        const QVariantMap b0 = fnRect2(0.0, 150.0, 100.0);   // 20261111 ZJH 转角 0：len1 沿列（宽 300）、len2 沿行（高 200）——模型框的样子
+        CHECK(roiHitAt(QStringLiteral("rect2"), b0, 200.0, 300.0, dM) == RoiHit::Inside);        // 20261111 ZJH 中心
+        CHECK(roiHitAt(QStringLiteral("rect2"), b0, 80.0, 300.0, dM) == RoiHit::Outside);        // 20261111 ZJH 正上方 len2 + 20（老口径半对角线 180 会判里面：这就是死区）
+        CHECK(roiHitAt(QStringLiteral("rect2"), b0, 320.0, 300.0, dM) == RoiHit::Outside);       // 20261111 ZJH 正下方 len2 + 20
+        CHECK(roiHitAt(QStringLiteral("rect2"), b0, 97.0, 300.0, dM) == RoiHit::Inside);         // 20261111 ZJH 正上方 len2 + 3（余量里：手柄）
+        CHECK(roiHitAt(QStringLiteral("rect2"), b0, 200.0, 453.0, dM) == RoiHit::Inside);        // 20261111 ZJH 右边 len1 + 3（余量里）
+        CHECK(roiHitAt(QStringLiteral("rect2"), b0, 200.0, 470.0, dM) == RoiHit::Outside);       // 20261111 ZJH 右边 len1 + 20（老口径方形 180 会判里面）
+        CHECK(roiHitAt(QStringLiteral("rect2"), b0, 80.0, 300.0 + 150.0, dM) == RoiHit::Outside);   // 20261111 ZJH 右上角的正上方 20：外
+        CHECK(roiHitAt(QStringLiteral("rect2"), fnRect2(0.0, -150.0, -100.0), 80.0, 300.0, dM) == RoiHit::Outside);   // 20261111 ZJH 半长为负：按绝对值，同正的
+        CHECK(roiHitAt(QStringLiteral("rect2"), fnRect2(0.0, -150.0, -100.0), 97.0, 300.0, dM) == RoiHit::Inside);
+        const QVariantMap b90 = fnRect2(dPi / 2.0, 150.0, 100.0);   // 20261111 ZJH 转角 π/2：len1 沿行（高 300）、len2 沿列（宽 200）——长短轴互换
+        CHECK(roiHitAt(QStringLiteral("rect2"), b90, 200.0 + 153.0, 300.0, dM) == RoiHit::Inside);    // 20261111 ZJH 正下方 len1 + 3
+        CHECK(roiHitAt(QStringLiteral("rect2"), b90, 200.0 + 170.0, 300.0, dM) == RoiHit::Outside);   // 20261111 ZJH 正下方 len1 + 20
+        CHECK(roiHitAt(QStringLiteral("rect2"), b90, 200.0, 300.0 + 103.0, dM) == RoiHit::Inside);    // 20261111 ZJH 右边 len2 + 3
+        CHECK(roiHitAt(QStringLiteral("rect2"), b90, 200.0, 300.0 + 120.0, dM) == RoiHit::Outside);   // 20261111 ZJH 右边 len2 + 20
+        const QVariantMap b45 = fnRect2(dPi / 4.0, 150.0, 100.0);   // 20261111 ZJH 转角 π/4：框斜着
+        const QPointF ptEnd1 = fnLocal(dPi / 4.0, 145.0, 0.0);      // 20261111 ZJH 沿长轴、端点内侧 5
+        CHECK(roiHitAt(QStringLiteral("rect2"), b45, ptEnd1.x(), ptEnd1.y(), dM) == RoiHit::Inside);
+        const QPointF ptEnd2 = fnLocal(dPi / 4.0, 170.0, 0.0);      // 20261111 ZJH 沿长轴、端点外 20
+        CHECK(roiHitAt(QStringLiteral("rect2"), b45, ptEnd2.x(), ptEnd2.y(), dM) == RoiHit::Outside);
+        const QPointF ptCorner = fnLocal(dPi / 4.0, 170.0, 120.0);  // 20261111 ZJH 角外 (20, 20)
+        CHECK(roiHitAt(QStringLiteral("rect2"), b45, ptCorner.x(), ptCorner.y(), dM) == RoiHit::Outside);
+        const QPointF ptSide = fnLocal(dPi / 4.0, 0.0, 125.0);      // 20261111 ZJH 沿短轴、边外 25（老口径的方形外接框里）
+        CHECK(roiHitAt(QStringLiteral("rect2"), b45, ptSide.x(), ptSide.y(), dM) == RoiHit::Outside);
+        const QPointF ptSideIn = fnLocal(dPi / 4.0, 0.0, 103.0);    // 20261111 ZJH 沿短轴、边外 3（余量里）
+        CHECK(roiHitAt(QStringLiteral("rect2"), b45, ptSideIn.x(), ptSideIn.y(), dM) == RoiHit::Inside);
+        const QVariantMap bNeg = fnRect2(-dPi / 6.0, 150.0, 100.0);   // 20261111 ZJH 转角 −π/6（顺时针 30°）
+        const QPointF ptN1 = fnLocal(-dPi / 6.0, 153.0, 0.0);         // 20261111 ZJH 沿长轴端点外 3
+        CHECK(roiHitAt(QStringLiteral("rect2"), bNeg, ptN1.x(), ptN1.y(), dM) == RoiHit::Inside);
+        const QPointF ptN2 = fnLocal(-dPi / 6.0, 170.0, 0.0);         // 20261111 ZJH 沿长轴端点外 20
+        CHECK(roiHitAt(QStringLiteral("rect2"), bNeg, ptN2.x(), ptN2.y(), dM) == RoiHit::Outside);
+        const QPointF ptN3 = fnLocal(-dPi / 6.0, 0.0, 120.0);         // 20261111 ZJH 沿短轴边外 20
+        CHECK(roiHitAt(QStringLiteral("rect2"), bNeg, ptN3.x(), ptN3.y(), dM) == RoiHit::Outside);
+        const QPointF ptN4 = fnLocal(-dPi / 6.0, 100.0, 90.0);        // 20261111 ZJH 框里偏角的一点
+        CHECK(roiHitAt(QStringLiteral("rect2"), bNeg, ptN4.x(), ptN4.y(), dM) == RoiHit::Inside);
+        // 20261111 ZJH 绝对点钉死转角约定（不经 fnLocal）：phi = π/2 时 len1 沿「行」；phi = 0 时 len1 沿「列」。转角 30°（逆时针）：len1 方向 = (−0.5, 0.866)，
+        // 所以沿 len1 走 150 到 (200 − 75, 300 + 129.9)；再沿同方向走 20 = (−10, +17.3) 外面
+        CHECK(roiHitAt(QStringLiteral("rect2"), fnRect2(dPi / 6.0, 150.0, 100.0), 125.0, 429.9, dM) == RoiHit::Inside);
+        CHECK(roiHitAt(QStringLiteral("rect2"), fnRect2(dPi / 6.0, 150.0, 100.0), 115.0, 447.2, dM) == RoiHit::Outside);
+        CHECK(roiHitAt(QStringLiteral("rect2"), fnRect2(dPi / 6.0, 150.0, 100.0), 330.0, 300.0, dM) == RoiHit::Outside);   // 20261111 ZJH 正下方 130：沿 len2 方向 112.6 > 100 + 5
+        CHECK(roiHitAt(QStringLiteral("rect2"), fnRect2(dPi / 6.0, 150.0, 100.0), 300.0, 300.0, dM) == RoiHit::Inside);    // 20261111 ZJH 正下方 100：沿 len2 方向 86.6、沿 len1 方向 50：框里
+        // 20261111 ZJH 非有限的半长：说不清
+        CHECK(roiHitAt(QStringLiteral("rect2"), fnRect2(0.0, std::numeric_limits<double>::quiet_NaN(), 100.0), 200.0, 300.0, dM) == RoiHit::Unknown);
+    }
+    // 20261111 ZJH circle：中心 (100,120)、半径 40
+    const QVariantMap cir{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 120.0}, {QStringLiteral("radius"), 40.0}};
+    CHECK(roiHitAt(QStringLiteral("circle"), cir, 100.0, 164.0, dM) == RoiHit::Inside);
+    CHECK(roiHitAt(QStringLiteral("circle"), cir, 100.0, 166.0, dM) == RoiHit::Outside);
+    CHECK(roiHitAt(QStringLiteral("circle"), cir, 54.0, 120.0, dM) == RoiHit::Outside);
+    // 20261111 ZJH ellipse：按转过之后的外接框（20261111 ZJH 评审 M1：原来用长半轴的正方形，细长椭圆两侧的空白被判成里面）。
+    // phi = 0：ra 沿列、rb 沿行（rb 比 ra 大也不假定 ra ≥ rb）
+    const QVariantMap ell{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 100.0}, {QStringLiteral("phi"), 0.0}, {QStringLiteral("ra"), 10.0}, {QStringLiteral("rb"), 30.0}};
+    CHECK(roiHitAt(QStringLiteral("ellipse"), ell, 134.0, 100.0, dM) == RoiHit::Inside);    // 20261111 ZJH 沿行 rb + 4
+    CHECK(roiHitAt(QStringLiteral("ellipse"), ell, 136.0, 100.0, dM) == RoiHit::Outside);   // 20261111 ZJH 沿行 rb + 6
+    CHECK(roiHitAt(QStringLiteral("ellipse"), ell, 100.0, 114.0, dM) == RoiHit::Inside);    // 20261111 ZJH 沿列 ra + 4
+    CHECK(roiHitAt(QStringLiteral("ellipse"), ell, 100.0, 134.0, dM) == RoiHit::Outside);   // 20261111 ZJH 沿列 ra + 24（老口径方形 30 会判里面）
+    // 20261111 ZJH 评审 M1：长条椭圆 ra = 60、rb = 20，各转角（同 gen_ellipse：phi 是 ra 轴逆时针的弧度，ra 轴方向 (行, 列) = (−sinφ, cosφ)）
+    const auto fnEll = [](double dPhi) {   // 20261111 ZJH 中心 (100,100) 的椭圆表
+        return QVariantMap{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 100.0}, {QStringLiteral("phi"), dPhi}, {QStringLiteral("ra"), 60.0}, {QStringLiteral("rb"), 20.0}};
+    };
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(0.0), 140.0, 100.0, dM) == RoiHit::Outside);        // 20261111 ZJH 转角 0：正下方 rb + 20（老口径方形 60 判里面）
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(0.0), 123.0, 100.0, dM) == RoiHit::Inside);         // 20261111 ZJH 正下方 rb + 3
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(0.0), 100.0, 163.0, dM) == RoiHit::Inside);         // 20261111 ZJH 沿列 ra + 3
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(3.14159265358979323846 / 2.0), 100.0, 140.0, dM) == RoiHit::Outside);   // 20261111 ZJH 转角 π/2：ra 沿行，正右方 rb + 20
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(3.14159265358979323846 / 2.0), 163.0, 100.0, dM) == RoiHit::Inside);    // 20261111 ZJH 正下方 ra + 3
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(3.14159265358979323846 / 4.0), 100.0 + 44.72 + 3.0, 100.0, dM) == RoiHit::Inside);    // 20261111 ZJH 转角 π/4：外接框半高 = 半宽 = 44.72
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(3.14159265358979323846 / 4.0), 100.0 + 44.72 + 10.0, 100.0, dM) == RoiHit::Outside);   // 20261111 ZJH 外接框外 10（老口径方形 60 + 5 判里面）
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(3.14159265358979323846 / 4.0), 100.0, 100.0 - 44.72 - 10.0, dM) == RoiHit::Outside);   // 20261111 ZJH 左边外接框外 10
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(-3.14159265358979323846 / 6.0), 100.0, 100.0 + 53.9, dM) == RoiHit::Inside);   // 20261111 ZJH 转角 −π/6：半宽 = sqrt((60cos)² + (20sin)²) = 52.9，+ 余量 5 内
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(-3.14159265358979323846 / 6.0), 100.0, 100.0 + 60.0, dM) == RoiHit::Outside);  // 20261111 ZJH 外接框外 7（老口径 65 判里面）
+    CHECK(roiHitAt(QStringLiteral("ellipse"), fnEll(-3.14159265358979323846 / 6.0), 100.0 + 41.0, 100.0, dM) == RoiHit::Outside);  // 20261111 ZJH 半高 = sqrt((60·0.5)² + (20·0.866)²) = 34.6，+ 余量 5 之外
+    // 20261111 ZJH annulus：外圆为准；内圆被拖得比外圆大时取大的
+    const QVariantMap ann{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 100.0}, {QStringLiteral("rIn"), 20.0}, {QStringLiteral("rOut"), 40.0}};
+    CHECK(roiHitAt(QStringLiteral("annulus"), ann, 100.0, 100.0, dM) == RoiHit::Inside);   // 20261111 ZJH 圆心（内圆里也算里面：内圆手柄在那儿）
+    CHECK(roiHitAt(QStringLiteral("annulus"), ann, 144.0, 100.0, dM) == RoiHit::Inside);
+    CHECK(roiHitAt(QStringLiteral("annulus"), ann, 146.0, 100.0, dM) == RoiHit::Outside);
+    const QVariantMap annBig{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 100.0}, {QStringLiteral("rIn"), 60.0}, {QStringLiteral("rOut"), 40.0}};
+    CHECK(roiHitAt(QStringLiteral("annulus"), annBig, 164.0, 100.0, dM) == RoiHit::Inside);   // 20261111 ZJH 内圆拖大了：按内圆
+    // 20261111 ZJH polygon：顶点外接框
+    const QVariantMap poly{{QStringLiteral("rows"), QVariantList{10.0, 50.0, 30.0}}, {QStringLiteral("cols"), QVariantList{20.0, 20.0, 80.0}}};
+    CHECK(roiHitAt(QStringLiteral("polygon"), poly, 30.0, 50.0, dM) == RoiHit::Inside);
+    CHECK(roiHitAt(QStringLiteral("polygon"), poly, 54.0, 84.0, dM) == RoiHit::Inside);
+    CHECK(roiHitAt(QStringLiteral("polygon"), poly, 56.0, 50.0, dM) == RoiHit::Outside);
+    CHECK(roiHitAt(QStringLiteral("polygon"), poly, 30.0, 14.0, dM) == RoiHit::Outside);
+    // 20261111 ZJH 说不清：缺键、坏值、行列个数对不上、没顶点、不认识的形状、按下点或余量非法
+    const double dNan = std::numeric_limits<double>::quiet_NaN();   // 20261111 ZJH 非数
+    CHECK(roiHitAt(QStringLiteral("rect1"), QVariantMap{{QStringLiteral("r1"), 1.0}}, 0.0, 0.0, dM) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("circle"), QVariantMap{{QStringLiteral("row"), 1.0}, {QStringLiteral("col"), 1.0}}, 500.0, 500.0, dM) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("circle"), QVariantMap{{QStringLiteral("row"), dNan}, {QStringLiteral("col"), 1.0}, {QStringLiteral("radius"), 3.0}}, 500.0, 500.0, dM) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("rect1"), QVariantMap{{QStringLiteral("r1"), QStringLiteral("x")}, {QStringLiteral("c1"), 0.0}, {QStringLiteral("r2"), 9.0}, {QStringLiteral("c2"), 9.0}}, 500.0, 500.0, dM) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("polygon"), QVariantMap{{QStringLiteral("rows"), QVariantList{1.0, 2.0}}, {QStringLiteral("cols"), QVariantList{1.0}}}, 500.0, 500.0, dM) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("polygon"), QVariantMap{}, 500.0, 500.0, dM) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("freehand"), r1, 500.0, 500.0, dM) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1, dNan, 500.0, dM) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1, 500.0, 500.0, -1.0) == RoiHit::Unknown);
+    CHECK(roiHitAt(QStringLiteral("rect1"), r1, 500.0, 500.0, dNan) == RoiHit::Unknown);
+}
+

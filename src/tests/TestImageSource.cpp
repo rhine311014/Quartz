@@ -474,3 +474,37 @@ TEST_CASE("pin P1 image source setupImage: a hidden file-type key, empty by defa
     pOther->save(o2);                                  // 20261102 ZJH 写出
     CHECK(o2 == o);                                    // 20261102 ZJH 恒等
 }
+
+// 20261111 ZJH 评审 G1：文件夹来源不收同组帧（_C<n>）——游标只在主帧之间前进，件数不翻倍
+TEST_CASE("image source folder: peer frames (_C<n>) are not played, the cursor only walks the main frames") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
+    REQUIRE(pTool);
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    // 20261111 ZJH 两件：每件一张主帧加一张同组帧（名字相邻）
+    for (const char* szName : {"NG_100000_001_P1_S1.bmp", "NG_100000_001_P1_S1_C2.bmp", "NG_100001_001_P2_S2.bmp", "NG_100001_001_P2_S2_C2.bmp"}) {
+        QImage img(8, 8, QImage::Format_Grayscale8);
+        img.fill(0);
+        REQUIRE(img.save(tmp.path() + QLatin1Char('/') + QString::fromLatin1(szName)));
+    }
+    ParamSet ps;
+    ps.set(QStringLiteral("source"), QStringLiteral("folder"));
+    ps.set(QStringLiteral("imageFile"), tmp.path());
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    auto pFrame = std::make_shared<Frame>();
+    pFrame->hoImage.GenImageConst("byte", 64, 48);
+    ResultTable table;
+    RunContext rc; rc.frame = pFrame; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "图像源";
+    // 20261111 ZJH 跑 4 轮：只在两张主帧间循环（S1、S2、S1、S2），一次都不出 _C2
+    const QStringList lstWant{QStringLiteral("_S1.bmp"), QStringLiteral("_S2.bmp"), QStringLiteral("_S1.bmp"), QStringLiteral("_S2.bmp")};
+    for (const QString& strWant : lstWant) {
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+        const QString strFile = table.scalar("图像源.sourceFile")[0].toString();
+        INFO(strFile.toStdString());
+        CHECK(strFile.endsWith(strWant));
+        CHECK_FALSE(strFile.contains(QStringLiteral("_C2")));
+    }
+}

@@ -625,9 +625,11 @@ bool Solution::useCameraSource(const QString& strStation, QString* pErr) {
     StationDef* pDef = station(strStation);   // 20261004 ZJH 未知工位：同 setStationCameras，拒绝并说明
     // 20261031 ZJH 工位不存在：拒
     if (!pDef) { if (pErr) *pErr = QCoreApplication::translate("Solution", "工位不存在：%1").arg(strStation); return false; }
-    // 与 frameSourceOf 同一口径：只看**第一个**图像源节点；它说了算
+    // 20261111 ZJH 与 frameSourceOf 同一口径：认来源的是「第一个启用的图像源」（全停用才退回第一个）；写也写它，不写被停用的第一个
+    const QString strSourceNode = frameSourceOf(*pDef).strNode;   // 20261111 ZJH 认定来源的图像源节点名（空 = 没有图像源 / 装配工位：退回按第一个图像源找）
     for (FlowNode& node : pDef->flow.nodes) {
         if (node.strType != QStringLiteral("ImageSource")) continue;                     // 20261031 ZJH 不是图像源：看下一个
+        if (!strSourceNode.isEmpty() && node.strName != strSourceNode) continue;         // 20261111 ZJH 不是认定来源的那个：看下一个
         const QString strOld = node.params.value(QStringLiteral("source")).toString();   // 原来的来源（file / folder / camera / 缺键）
         if (strOld != QStringLiteral("file") && strOld != QStringLiteral("folder")) return true;   // 已经按相机采集：不动
         node.params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 只改来源；路径、帧率原样留着（改回文件来源时还用得上）
@@ -650,8 +652,10 @@ bool Solution::setFrameSourceKey(const QString& strStation, const QString& strKe
     StationDef* pDef = station(strStation);   // 未知工位：同 setStationCameras，拒绝并说明
     // 20261031 ZJH 工位不存在：拒
     if (!pDef) { if (pErr) *pErr = QCoreApplication::translate("Solution", "工位不存在：%1").arg(strStation); return false; }
-    for (FlowNode& node : pDef->flow.nodes) {   // 与 frameSourceOf 同一口径：第一个图像源节点
+    const QString strSourceNode = frameSourceOf(*pDef).strNode;   // 20261111 ZJH 认定来源的图像源节点名（第一个启用的；空 = 没有图像源 / 装配工位）
+    for (FlowNode& node : pDef->flow.nodes) {   // 与 frameSourceOf 同一口径：认定来源的那个图像源节点
         if (node.strType != QStringLiteral("ImageSource")) continue;                     // 20261031 ZJH 不是图像源：看下一个
+        if (!strSourceNode.isEmpty() && node.strName != strSourceNode) continue;         // 20261111 ZJH 不是认定来源的那个：看下一个
         const QString strOld = node.params.value(QStringLiteral("source")).toString();   // 原来的来源
         if (strOld == strKey) return true;                                                // 没变：不动
         node.params.set(QStringLiteral("source"), strKey);  // 20261031 ZJH 写新来源

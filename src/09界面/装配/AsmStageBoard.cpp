@@ -12,6 +12,7 @@
 #include "IconNames.h"       // 20261028 ZJH P3-b：锁、门段箭头、挂卡槽加号的图标名
 #include "Icons.h"           // 20261028 ZJH P3-b：themedIcon / iconImage
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-h：主干说明收进 ⓘ（InfoTip）
+#include "ThemedStyle.h"     // 20261111 ZJH bindThemedStyle：提示行字色随主题重设
 #include "ToolCatalog.h"     // 20261011 ZJH Q2a-T11 挂卡槽的工具目录
 
 #include <QComboBox>         // 卡槽就地编辑行的工具 / 位置下拉（20261102 ZJH 品种下拉已去掉）
@@ -780,10 +781,11 @@ void AsmStageBoard::setSelectedNode(const QString& strNode) {
 
 // 20261031 ZJH 提示行：摆字与悬停，按语气上色，5 秒后清
 void AsmStageBoard::setHint(const QString& strText, bool bError) {
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261010 ZJH 主题
     m_pHint->setChipText(strText);                       // 20261031 ZJH 摆字（窄了会让路）
     m_pHint->setToolTip(strText);                        // 20261031 ZJH 悬停看全文
-    m_pHint->setStyleSheet(colorCss(bError ? t.colorNgText : t.colorTextDim));  // 20261031 ZJH 出错 NG 色，否则次要色
+    // 20261031 ZJH 出错 NG 色，否则次要色（20261111 ZJH 主题令牌改在下面的生成函数里取）
+    // 20261111 ZJH 登记成「按令牌生成」：提示行留 5 秒，期间切主题原来挂着上一套主题的字色
+    bindThemedStyle(m_pHint, [bError](const ThemeTokens& tk) { return colorCss(bError ? tk.colorNgText : tk.colorTextDim); });
     m_pHintTimer->start();   // 20261010 ZJH 5 秒后清（每次重新计时）
 }
 

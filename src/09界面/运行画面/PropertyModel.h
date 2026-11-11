@@ -26,7 +26,12 @@ struct PropertyRow {
     // 20260925 ZJH B2：本行是对别的节点的引用（nodeA、useNodes、判定规则字段、发送模板）——面板给一颗「选…」。
     // 值是 vision::NodeRefFormat 的整数；-1 = 不是引用（或已有别的编辑器，如输入图键的下拉）
     int              nRefFormat = -1;
+    // 20261111 ZJH 下拉里列着但此刻不可选的取值（几何运算 edgeA / edgeB：所选卡尺是单边模式时「第二边 / 两边中点」）；strEnumOffWhy = 悬停说明（灰项为什么灰）。**尾部追加**
+    QStringList      lstEnumOff;
+    QString          strEnumOffWhy;
 };
+// 20261111 ZJH 灰项的悬停说明「所选卡尺是单边模式」（属性表与工作区两套下拉共用同一句，按界面语言译）
+QString geoCalcEdgeOffWhy();
 
 // 20260923 ZJH 把「当前这串逗号分隔的键」与「这条流程里的候选键」合成选择器要的两份数据：
 //   · 返回值 = **已选的键，严格按串里的原顺序**。顺序有语义（景深融合的对焦次序、

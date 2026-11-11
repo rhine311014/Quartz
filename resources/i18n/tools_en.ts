@@ -808,6 +808,10 @@
             <translation>When an upstream node fails, the result table has no such field. By default the whole write fails — filling in zero would send the PLC a normal-looking 0</translation>
         </message>
         <message>
+            <source>上游节点是卡尺时才用：当「点」取这条边抓到的边点，当「线」取过这个点、垂直于量测方向的直线。第二边与两边中点只有卡尺在边对模式下才有（单边模式只有第一边，选了第二边或两边中点会报「是单边模式，没有第二边」）</source>
+            <translation>Only used when the upstream node is a caliper: as a point, takes the edge point found; as a line, takes the line through that point perpendicular to the measuring direction. Second edge and midpoint exist only in edge-pair mode (single-edge mode has only the first edge; choosing the second edge or the midpoint reports "single-edge mode, no second edge").</translation>
+        </message>
+        <message>
             <source>上限</source>
             <translation>Upper limit</translation>
         </message>
@@ -930,6 +934,10 @@
         <message>
             <source>两种都试</source>
             <translation>Try both</translation>
+        </message>
+        <message>
+            <source>两边中点</source>
+            <translation>Midpoint of both edges</translation>
         </message>
         <message>
             <source>两边都是数就按数比（1 与 1.0 相等）；否则按文字比，区分大小写——模板名要与匹配节点里的写法一字不差</source>
@@ -1252,6 +1260,10 @@
             <translation>Pixel to Physical</translation>
         </message>
         <message>
+            <source>像素（px）</source>
+            <translation>Pixels (px)</translation>
+        </message>
+        <message>
             <source>像素；0 = 不允许形变</source>
             <translation>Pixels; 0 = no deformation allowed</translation>
         </message>
@@ -1268,44 +1280,16 @@
             <translation>Element A: caliper edge</translation>
         </message>
         <message>
-            <source>元素 B 取卡尺的边</source>
-            <translation>Element B: caliper edge</translation>
-        </message>
-        <message>
-            <source>第一边</source>
-            <translation>First edge</translation>
-        </message>
-        <message>
-            <source>第二边</source>
-            <translation>Second edge</translation>
-        </message>
-        <message>
-            <source>两边中点</source>
-            <translation>Midpoint of both edges</translation>
-        </message>
-        <message>
-            <source>上游节点是卡尺时才用：当「点」取这条边抓到的边点，当「线」取过这个点、垂直于量测方向的直线。第二边与两边中点只有卡尺在边对模式下才有（单边模式没有第二条边，会按没抓到边处理）</source>
-            <translation>Only used when the upstream node is a caliper: as a point, takes the edge point found; as a line, takes the line through that point perpendicular to the measuring direction. Second edge and midpoint exist only in edge-pair mode (single-edge mode has no second edge and is treated as no edge found).</translation>
-        </message>
-        <message>
-            <source>边线方向行分量</source>
-            <translation>Edge line direction (row)</translation>
-        </message>
-        <message>
-            <source>边线方向列分量</source>
-            <translation>Edge line direction (column)</translation>
-        </message>
-        <message>
-            <source>边线半长</source>
-            <translation>Edge line half length</translation>
-        </message>
-        <message>
             <source>元素 A 类型</source>
             <translation>Element A type</translation>
         </message>
         <message>
             <source>元素 A 节点</source>
             <translation>Element A node</translation>
+        </message>
+        <message>
+            <source>元素 B 取卡尺的边</source>
+            <translation>Element B: caliper edge</translation>
         </message>
         <message>
             <source>元素 B 类型</source>
@@ -4820,6 +4804,14 @@
             <translation>Millimeter mm</translation>
         </message>
         <message>
+            <source>毫米（mm）</source>
+            <translation>Millimeters (mm)</translation>
+        </message>
+        <message>
+            <source>毫米：先把参与运算的点（线取两端点、圆取圆心与半径）经本工位的标定换算到物理坐标，再做几何运算——不是「像素距离 × 一个比例」，各向比例不同或有畸变时才算得对；下限与上限也按毫米填。只对距离 / 垂距 / 同心度 / 平行度 / 垂直度有效，夹角、交点与构造不受影响。工位没标定时本节点报错，不会静默退回像素</source>
+            <translation>Millimeters: the points taking part (a line uses its two end points, a circle its center and radius) are first converted to physical coordinates through this station's calibration, and the geometry is computed afterwards — not "pixel distance x one scale", which is wrong when the scale differs by direction or the lens is distorted. Fill the lower and upper limits in millimeters too. Only applies to distance / signed distance / concentricity / parallelism / perpendicularity; angle, intersection and constructions are unaffected. If the station is not calibrated this node reports an error instead of silently falling back to pixels.</translation>
+        </message>
+        <message>
             <source>求精时正反转的角度</source>
             <translation>Angle to rotate each way during refinement</translation>
         </message>
@@ -5584,6 +5576,10 @@
             <translation>The first round always moves; after that each round snaps the object and computes the deviation, finishing once within precision (set in "Limit and Precision Check"); if still not within precision after this many moves, it is judged not converged</translation>
         </message>
         <message>
+            <source>第一边</source>
+            <translation>First edge</translation>
+        </message>
+        <message>
             <source>第二张图</source>
             <translation>Second image</translation>
         </message>
@@ -5594,6 +5590,10 @@
         <message>
             <source>第二节点</source>
             <translation>Second node</translation>
+        </message>
+        <message>
+            <source>第二边</source>
+            <translation>Second edge</translation>
         </message>
         <message>
             <source>第几个值</source>
@@ -6646,6 +6646,18 @@
         <message>
             <source>边的响应要超过「门槛 × 局部噪声」才算可靠（波形上红虚线）；局部噪声含纹理，随位置起伏</source>
             <translation>An edge counts as reliable only when its response exceeds gate × local noise (red dashed line on the waveform); local noise includes texture and varies along the box</translation>
+        </message>
+        <message>
+            <source>边线半长</source>
+            <translation>Edge line half length</translation>
+        </message>
+        <message>
+            <source>边线方向列分量</source>
+            <translation>Edge line direction (column)</translation>
+        </message>
+        <message>
+            <source>边线方向行分量</source>
+            <translation>Edge line direction (row)</translation>
         </message>
         <message>
             <source>边缘占比</source>

@@ -6,6 +6,7 @@
 #include "PluginHost.h"
 #include "Solution.h"
 #include "Station.h"
+#include "StationFrameSource.h"   // 20261111 ZJH routeFrameTag
 #include "ToolRegistry.h"
 #include <doctest/doctest.h>
 #include <QCoreApplication>
@@ -404,4 +405,144 @@ TEST_CASE("FieldSimplify P3 merged tile: the other positions' fresh overlays are
     CHECK(mergeTileShots(strT2, nullptr, vecOthers, 1500, 3000) == nullptr);
     CHECK(positionNameOf(strT1) == QStringLiteral("目标1"));
     CHECK(positionNameOf(QStringLiteral("检测1")) == QStringLiteral("检测1"));
+}
+
+// ================================ 20261111 ZJH 多图像源（文件 / 文件夹）工位：每一路一格 ================================
+namespace {
+// 20261111 ZJH 文件 / 文件夹多源工位：两个图像源（流程顺序 Z源、A源）+ 各自下游一个卡尺 + 一个接在 A 路卡尺后面的判定
+vision::StationDef mkRouteStation(const QString& strName) {
+    vision::StationDef st = mkStation(strName, {});   // 20261111 ZJH 文件来源：工位相机表空
+    vision::FlowNode nZ = mkNode(QStringLiteral("Z源"), QStringLiteral("ImageSource"));
+    nZ.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    vision::FlowNode nA = mkNode(QStringLiteral("A源"), QStringLiteral("ImageSource"));
+    nA.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    vision::FlowNode nCalZ = mkNode(QStringLiteral("卡尺Z"), QStringLiteral("Caliper"));
+    vision::FlowNode nCalA = mkNode(QStringLiteral("卡尺A"), QStringLiteral("Caliper"));
+    vision::FlowNode nJudge = mkNode(QStringLiteral("判定"), QStringLiteral("Judge"));   // 20261111 ZJH 接在 A 路卡尺后面：跟着 A 路走
+    st.flow.nodes << nZ << nA << nCalZ << nCalA << nJudge;
+    st.flow.edges << vision::FlowEdge{QStringLiteral("Z源"), QStringLiteral("卡尺Z"), QString()}
+                  << vision::FlowEdge{QStringLiteral("A源"), QStringLiteral("卡尺A"), QString()}
+                  << vision::FlowEdge{QStringLiteral("卡尺A"), QStringLiteral("判定"), QString()};
+    return st;
+}
+}   // namespace
+
+TEST_CASE("Routes planGridTiles: a station with two file/folder image sources gets one tile per route (first keyed by the station with the first source in the header, the other keyed station - node with its route tag); a single file source stays one tile; camera stations are unchanged") {
+    vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("路网格"));
+    sol.stations.push_back(mkRouteStation(QStringLiteral("双源")));
+    const auto fnTrig = [](const vision::StationDef& st) { return QStringLiteral("T(") + st.strName + QStringLiteral(")"); };
+    const QVector<GridTile> vec = planGridTiles(sol, fnTrig);
+    REQUIRE(vec.size() == 2);
+    CHECK(vec.at(0) == (GridTile{QStringLiteral("双源"), QStringLiteral("双源"), QString(), QStringLiteral("Z源 · T(双源)")}));   // 20261111 ZJH 第一格：键 = 工位名、标题写第一路图像源名
+    CHECK(vec.at(1) == (GridTile{QStringLiteral("双源 · A源"), QStringLiteral("双源"), vision::routeFrameTag(QStringLiteral("A源")), QStringLiteral("T(双源)")}));
+    // 20261111 ZJH 停用第二路：只剩一路，退回一格、标题原样
+    vision::Solution solOne = sol;
+    solOne.stations[0].flow.nodes[1].bEnabled = false;
+    const QVector<GridTile> vecOne = planGridTiles(solOne, fnTrig);
+    REQUIRE(vecOne.size() == 1);
+    CHECK(vecOne.at(0) == (GridTile{QStringLiteral("双源"), QStringLiteral("双源"), QString(), QStringLiteral("T(双源)")}));
+    // 20261111 ZJH 副格键撞上已有工位名：那一路不单摆格子
+    vision::Solution solClash = sol;
+    solClash.stations.push_back(mkStation(QStringLiteral("双源 · A源"), {QStringLiteral("CamQ")}));
+    const QVector<GridTile> vecClash = planGridTiles(solClash, {});
+    QStringList lstKeys;   // 20261111 ZJH 格子键
+    for (const GridTile& t : vecClash) lstKeys << t.strKey;
+    CHECK(lstKeys == (QStringList{QStringLiteral("双源"), QStringLiteral("双源 · A源")}));   // 20261111 ZJH 第二个键是那个工位自己的，不是路格
+    CHECK(vecClash.last().strStation == QStringLiteral("双源 · A源"));
+    // 20261111 ZJH 路的相机表：多源 = 各路标签（流程顺序）；单源照旧空；相机 >= 2 台照旧是相机名
+    CHECK(tileRoutesOf(sol.stations[0]) == (QStringList{vision::routeFrameTag(QStringLiteral("Z源")), vision::routeFrameTag(QStringLiteral("A源"))}));
+    CHECK(tileRoutesOf(solOne.stations[0]).isEmpty());
+    CHECK(tileRoutesOf(mkStation(QStringLiteral("多"), {QStringLiteral("CamA"), QStringLiteral("CamB")})) == (QStringList{QStringLiteral("CamA"), QStringLiteral("CamB")}));
+}
+
+TEST_CASE("Routes overlayRouteOf: nodes map to the route tag of the image source they hang under (downstream nodes follow their source); camera stations delegate to overlayCameraOf; a station left with one source maps nothing") {
+    const vision::StationDef st = mkRouteStation(QStringLiteral("双源"));
+    const QHash<QString, QString> m = overlayRouteOf(st, reg());
+    const QString strTagZ = vision::routeFrameTag(QStringLiteral("Z源"));   // 20261111 ZJH Z 路标签
+    const QString strTagA = vision::routeFrameTag(QStringLiteral("A源"));   // 20261111 ZJH A 路标签
+    CHECK(m.value(QStringLiteral("Z源")) == strTagZ);
+    CHECK(m.value(QStringLiteral("卡尺Z")) == strTagZ);
+    CHECK(m.value(QStringLiteral("A源")) == strTagA);
+    CHECK(m.value(QStringLiteral("卡尺A")) == strTagA);
+    CHECK(m.value(QStringLiteral("判定")) == strTagA);   // 20261111 ZJH 判定接在 A 路卡尺后面：图元跟 A 路
+    // 20261111 ZJH 只剩一路（第二路停用）：不拆
+    vision::StationDef stOne = st;
+    stOne.flow.nodes[1].bEnabled = false;
+    CHECK(overlayRouteOf(stOne, reg()).isEmpty());
+    // 20261111 ZJH 相机工位：同 overlayCameraOf
+    vision::StationDef stCam = mkStation(QStringLiteral("多"), {QStringLiteral("CamA"), QStringLiteral("CamB")});
+    vision::FlowNode nB = mkNode(QStringLiteral("图像源2"), QStringLiteral("ImageSource"));
+    nB.params.set(QStringLiteral("camera"), QStringLiteral("CamB"));
+    stCam.flow.nodes << nB;
+    CHECK(overlayRouteOf(stCam, reg()) == overlayCameraOf(stCam, reg()));
+    CHECK(overlayRouteOf(stCam, reg()).value(QStringLiteral("图像源2")) == QStringLiteral("CamB"));
+}
+
+TEST_CASE("Routes recordViewForTile: each route's tile takes its own route's frame (main frame, outlet-reduced peer image or the main frame's peer); the main frame replaced by the second route leaves the first tile empty; an empty strFrameCamera means the first route; overlays split by route") {
+    const QString strTagZ = vision::routeFrameTag(QStringLiteral("Z源"));   // 20261111 ZJH Z 路标签（流程第一路）
+    const QString strTagA = vision::routeFrameTag(QStringLiteral("A源"));   // 20261111 ZJH A 路标签
+    const QStringList lstRoutes{strTagZ, strTagA};
+    auto pMainMut = std::make_shared<abi::Frame>();   // 20261111 ZJH 主帧（Z 路）挂 A 路的同组帧
+    pMainMut->strCamera = strTagZ;
+    pMainMut->nPartNo = 5;
+    const abi::FramePtr pPeerA = mkFrame(strTagA);
+    pMainMut->vecPeers.push_back(pPeerA);
+    const abi::FramePtr pMain = pMainMut;
+    auto pPack = std::make_shared<vision::DisplayPack>();   // 20261111 ZJH 图元：Z 路、A 路、不在表里（杂项）各一条
+    pPack->overlays << mkOverlay(QStringLiteral("卡尺Z")) << mkOverlay(QStringLiteral("卡尺A")) << mkOverlay(QStringLiteral("杂项"));
+    RecordView v;
+    v.strStation = QStringLiteral("双源");
+    v.bHasFrame = true;
+    v.pFrame = pMain;
+    v.pDisplay = pPack;
+    v.nPartNo = 5;
+    v.strFrameCamera = strTagZ;
+    const QHash<QString, QString> mapNodeRoute{{QStringLiteral("卡尺Z"), strTagZ}, {QStringLiteral("卡尺A"), strTagA}};
+    const GridTile tMain{QStringLiteral("双源"), QStringLiteral("双源"), QString(), QString()};
+    const GridTile tA{QStringLiteral("双源 · A源"), QStringLiteral("双源"), strTagA, QString()};
+    // 20261111 ZJH 没经过出口：主格 = 主帧 + Z 路与不在表里的图元；A 格 = 主帧的同组帧 + A 路的图元
+    const RecordView rMain = recordViewForTile(v, tMain, lstRoutes, mapNodeRoute);
+    CHECK(rMain.pFrame == pMain);
+    CHECK(overlayNodes(rMain) == (QStringList{QStringLiteral("卡尺Z"), QStringLiteral("杂项")}));
+    const RecordView rA = recordViewForTile(v, tA, lstRoutes, mapNodeRoute);
+    CHECK(rA.pFrame == pPeerA);
+    CHECK(overlayNodes(rA) == QStringList{QStringLiteral("卡尺A")});
+    CHECK(rA.nPartNo == 5);
+    // 20261111 ZJH strFrameCamera 为空：当第一路
+    RecordView vEmpty = v;
+    vEmpty.strFrameCamera.clear();
+    CHECK(recordViewForTile(vEmpty, tMain, lstRoutes, mapNodeRoute).pFrame == pMain);
+    CHECK(recordViewForTile(vEmpty, tA, lstRoutes, mapNodeRoute).pFrame == pPeerA);
+    // 20261111 ZJH 经过显示出口：主帧放掉，主格拿缩图、A 格拿出口缩的那张
+    RecordView vOut = v;
+    vOut.pFrame.reset();
+    auto pRedMain = std::make_shared<DisplayImage>();
+    auto pRedA = std::make_shared<DisplayImage>();
+    vOut.pReduced = pRedMain;
+    vOut.vecPeers.push_back(RecordView::PeerImage{strTagA, nullptr, pRedA});
+    CHECK(recordViewForTile(vOut, tMain, lstRoutes, mapNodeRoute).pReduced == pRedMain);
+    const RecordView rOutA = recordViewForTile(vOut, tA, lstRoutes, mapNodeRoute);
+    CHECK(rOutA.pReduced == pRedA);
+    CHECK_FALSE(rOutA.pFrame);
+    CHECK(rOutA.vecPeers.isEmpty());
+    // 20261111 ZJH 主帧被 A 路顶替（Z 路这一轮读图失败）：主帧是 A 的图——A 格拿主帧 / 主帧的缩图，Z 格什么图都没有
+    RecordView vSwap = v;
+    auto pSwapMut = std::make_shared<abi::Frame>();
+    pSwapMut->strCamera = strTagA;
+    const abi::FramePtr pSwap = pSwapMut;
+    vSwap.pFrame = pSwap;
+    vSwap.strFrameCamera = strTagA;
+    const RecordView rSwapMain = recordViewForTile(vSwap, tMain, lstRoutes, mapNodeRoute);
+    CHECK_FALSE(rSwapMain.pFrame);                  // 20261111 ZJH Z 格：没图（不能把 A 的图画在 Z 格上）
+    CHECK_FALSE(rSwapMain.pReduced);
+    CHECK(recordViewForTile(vSwap, tA, lstRoutes, mapNodeRoute).pFrame == pSwap);
+    RecordView vSwapOut = vSwap;                    // 20261111 ZJH 同上，经过出口（主帧放掉、只剩缩图）
+    vSwapOut.pFrame.reset();
+    vSwapOut.pReduced = pRedMain;
+    CHECK_FALSE(recordViewForTile(vSwapOut, tMain, lstRoutes, mapNodeRoute).pReduced);
+    CHECK(recordViewForTile(vSwapOut, tA, lstRoutes, mapNodeRoute).pReduced == pRedMain);
+    // 20261111 ZJH 没有显示包：不崩
+    RecordView vNoPack = v;
+    vNoPack.pDisplay.reset();
+    CHECK_FALSE(recordViewForTile(vNoPack, tA, lstRoutes, mapNodeRoute).pDisplay);
 }

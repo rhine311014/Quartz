@@ -1439,3 +1439,67 @@ TEST_CASE("P3c caliper readouts: single-edge mode shows the value and edge 1 row
     CHECK_FALSE(wsSameShape(mN1, mN3));
     CHECK_FALSE(wsSameShape(mN1, mPos));   // 20261104 ZJH 多了一项
 }
+
+// 20261111 ZJH 几何运算「取卡尺的边」：所选卡尺是单边模式时，第二边 / 两边中点在下拉里置灰（数据层：helper 与工作区页签）
+namespace {
+// 20261111 ZJH 图像源 → 卡尺单（单边找位）/ 卡尺对（边对量宽，不写 mode = 缺省）/ 斑点 → 几何运算 nodeA = 卡尺单、nodeB = 卡尺对
+Flow geoEdgeFlow() {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺单"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("卡尺对"), QStringLiteral("Caliper")) << mk(QStringLiteral("斑点"), QStringLiteral("Blob"))
+            << mk(QStringLiteral("几何运算"), QStringLiteral("GeoCalc"));
+    f.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pos"));
+    f.nodes[4].params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺单"));
+    f.nodes[4].params.set(QStringLiteral("nodeB"), QStringLiteral("卡尺对"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("卡尺单"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("卡尺对"));
+    link(f, QStringLiteral("卡尺单"), QStringLiteral("几何运算"));
+    link(f, QStringLiteral("卡尺对"), QStringLiteral("几何运算"));
+    return f;
+}
+const WsParamTab* tabOfKey(const WsModel& m, const QString& strKey) {
+    for (const WsParamTab& t : m.vecParams) {
+        if (t.strKey == strKey) return &t;
+    }
+    return nullptr;
+}
+}
+
+TEST_CASE("GeoCalc edge drop-down: a single-edge caliper greys out second edge and midpoint, a pair-mode caliper greys nothing, the current value is never rewritten") {
+    Flow f = geoEdgeFlow();
+    const QStringList lstOff{QStringLiteral("edge2"), QStringLiteral("mid")};
+    // 20261111 ZJH helper：单边 → 两项；边对（缺省 mode）→ 空；不是卡尺 / 键不对 / 节点不在 → 空
+    FlowNode& geo = f.nodes[4];
+    CHECK(geoCalcEdgeOffValues(f, geo, QStringLiteral("edgeA"), &reg()) == lstOff);
+    CHECK(geoCalcEdgeOffValues(f, geo, QStringLiteral("edgeB"), &reg()).isEmpty());
+    CHECK(geoCalcEdgeOffValues(f, geo, QStringLiteral("kindA"), &reg()).isEmpty());
+    geo.params.set(QStringLiteral("nodeA"), QStringLiteral("斑点"));
+    CHECK(geoCalcEdgeOffValues(f, geo, QStringLiteral("edgeA"), &reg()).isEmpty());
+    geo.params.set(QStringLiteral("nodeA"), QStringLiteral("没有这个节点"));
+    CHECK(geoCalcEdgeOffValues(f, geo, QStringLiteral("edgeA"), &reg()).isEmpty());
+    geo.params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺单"));
+    CHECK(geoCalcEdgeOffValues(f, f.nodes[3], QStringLiteral("edgeA"), &reg()).isEmpty());   // 20261111 ZJH 不是几何运算节点
+    // 20261111 ZJH 工作区页签：edgeA 灰两项并带说明；edgeB 不灰
+    const WsModel m = buildWorkspace(f, reg(), QStringLiteral("几何运算"), {}, {}, lastValue, WsLayout::Field);
+    const WsParamTab* pA = tabOfKey(m, QStringLiteral("edgeA"));
+    const WsParamTab* pB = tabOfKey(m, QStringLiteral("edgeB"));
+    REQUIRE(pA != nullptr);
+    REQUIRE(pB != nullptr);
+    CHECK(pA->lstEnumOff == lstOff);
+    CHECK_FALSE(pA->strEnumOffWhy.isEmpty());
+    CHECK(pB->lstEnumOff.isEmpty());
+    // 20261111 ZJH 当前值已是 edge2：照旧是 edge2（不自动改），灰项照样灰
+    f.nodes[4].params.set(QStringLiteral("edgeA"), QStringLiteral("edge2"));
+    const WsModel mKeep = buildWorkspace(f, reg(), QStringLiteral("几何运算"), {}, {}, lastValue, WsLayout::Field);
+    const WsParamTab* pKeep = tabOfKey(mKeep, QStringLiteral("edgeA"));
+    REQUIRE(pKeep != nullptr);
+    CHECK(pKeep->varValue.toString() == QStringLiteral("edge2"));
+    CHECK(pKeep->lstEnumOff == lstOff);
+    // 20261111 ZJH 卡尺改成边对模式：不再灰
+    f.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pairs"));
+    const WsModel mPairs = buildWorkspace(f, reg(), QStringLiteral("几何运算"), {}, {}, lastValue, WsLayout::Field);
+    const WsParamTab* pPairs = tabOfKey(mPairs, QStringLiteral("edgeA"));
+    REQUIRE(pPairs != nullptr);
+    CHECK(pPairs->lstEnumOff.isEmpty());
+    CHECK_FALSE(mKeep == mPairs);   // 20261111 ZJH 灰项变了：模型不相等（面板据此重建）
+}

@@ -110,6 +110,14 @@ void markEffectMulti(TemplateEffect* pE, const QVector<double>& vecScores) {
     }
 }
 
+// 20261111 ZJH 用户 11-11：要找多个时结论后接「找到 N 个（查找个数 M / 全部）」（见头文件）
+void markEffectFound(TemplateEffect* pE, int nFound, int nWanted) {
+    if (!pE || !pE->bShown || nFound <= 0) return;   // 20261111 ZJH 没有结论 / 没找到实例：不接
+    // 20261111 ZJH 查找个数的说法：0 = 全部
+    const QString strWant = nWanted <= 0 ? QCoreApplication::translate("quartz::ui::TemplateEffect", "全部") : QString::number(nWanted);
+    pE->strVerdict += QCoreApplication::translate("quartz::ui::TemplateEffect", " · 找到 %1 个（查找个数 %2）").arg(nFound).arg(strWant);   // 20261111 ZJH 接在结论后
+}
+
 // 20261031 ZJH 角度换成刻度上的相对位置（0 到 1）
 double effectAngleFrac(const TemplateEffect& e, double dDeg) {
     const double dHalf = std::max(1e-9, e.dScaleHalfDeg);   // 20261026 ZJH 半宽

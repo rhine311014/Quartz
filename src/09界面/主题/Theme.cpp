@@ -222,8 +222,7 @@ void Theme::apply(ThemeKind kind) {
         // 20261022 ZJH 界面 P1-a（审核 V1）：正文字体走应用字体而不是样式表——样式表里的字号会压掉控件自己的 setFont。
         // 先设字体再设样式表：设样式表时各控件重新 polish，拿到的就是新的应用字体
         pApp->setFont(appFont(m_tokens));
-        // 20260906 ZJH QSS 覆盖大多数自绘/常规控件的外观
-        pApp->setStyleSheet(buildStyleSheet(m_tokens));
+        // 20261111 ZJH 样式表挪到调色板之后设（见本段末尾 setStyleSheet 处的说明）
 
         // 20260906 ZJH QPalette 兜底：部分原生绘制的控件片段（如某些系统对话框按钮、未命中 QSS 选择器的角色）
         // 仍然读 QPalette 取色，两条腿走路才不会露出没换肤的 Qt 默认灰
@@ -254,6 +253,14 @@ void Theme::apply(ThemeKind kind) {
         pal.setColor(QPalette::Disabled, QPalette::Text, m_tokens.colorTextFaint);         // 20261028 ZJH 禁用普通字：禁用字令牌
         pal.setColor(QPalette::Disabled, QPalette::ButtonText, m_tokens.colorTextFaint);   // 20261028 ZJH 禁用按钮字：禁用字令牌
         pApp->setPalette(pal);  // 20261031 ZJH 调色板整份交给应用
+        // 20260906 ZJH QSS 覆盖大多数自绘/常规控件的外观
+        // 20261111 ZJH 必须排在 setPalette 之后（用户 11-11 实机报：切主题后右栏滚动区底色停在上一套主题）。根因：套了应用样式表后，
+        // 每个控件都带 WA_StyleSheet，应用调色板一换，Qt 只通知顶层窗口（QApplicationPrivate::handlePaletteChanged 用
+        // inherits(nullptr) 过滤，一个子控件都不发），顶层往下传播又跳过带 WA_StyleSheet 的子控件——子控件的调色板只在样式表 repolish 时
+        // 按「此刻的应用调色板」重取。原来先设样式表后设调色板，repolish 取到的是**上一套**主题的调色板，之后再没人刷新；
+        // 自己按调色板 Window 填底、样式表又管不着的控件（滚动区视口：Qt 把视口当成滚动区的一部分，样式表规则落不到它身上）
+        // 就一直画上一套主题的页面色。先换调色板再设样式表，repolish 时每个控件拿到的就是这一套
+        pApp->setStyleSheet(buildStyleSheet(m_tokens));
     }
 
     // 20260906 ZJH 设置持久化：不管有没有 QApplication 都要写——headless/测试进程一样需要"记住上次选择"，

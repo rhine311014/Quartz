@@ -1686,3 +1686,41 @@ TEST_CASE("P3 cpk quick add: one-sided and reversed node limits") {
     CHECK(bAdded);
     CHECK(cpkSpecsOf(sol).isEmpty());   // 20261110 ZJH 写反的限不带过去
 }
+
+// 20261111 ZJH 计算节点的 value1..8 ↔ rules 里第 1..8 条：「加入 CPK 统计」把对应那条规则的 min / max 带过去当规格（缺一边的另一边不限、写反的不带过去）
+TEST_CASE("P3 cpk quick add: calc value slots carry the matching rule's min / max as the spec (one-sided kept, reversed dropped, no rule means no limits)") {
+    Solution sol = quickAddSolution();
+    FlowNode* pCalc = sol.stations[0].flow.node(QStringLiteral("计算"));
+    REQUIRE(pCalc);
+    // 20261111 ZJH 三条规则：① 双边 [1,2]；② 只有上限 5；③ 写反（下限 9 > 上限 4）
+    pCalc->params.set(QStringLiteral("rules"),
+                      QStringLiteral("[{\"name\":\"a\",\"expr\":\"1\",\"min\":1,\"max\":2},"
+                                     "{\"name\":\"b\",\"expr\":\"2\",\"max\":5},"
+                                     "{\"name\":\"c\",\"expr\":\"3\",\"min\":9,\"max\":4}]"));
+    double dLsl = 0.0, dUsl = 0.0;
+    CHECK(cpkNodeLimits(*pCalc, cpkRegistry(), QStringLiteral("value1"), &dLsl, &dUsl));
+    CHECK(std::abs(dLsl - 1.0) < 1e-9);
+    CHECK(std::abs(dUsl - 2.0) < 1e-9);
+    CHECK(cpkNodeLimits(*pCalc, cpkRegistry(), QStringLiteral("value2"), &dLsl, &dUsl));   // 20261111 ZJH 缺下限：这一边不限
+    CHECK(dLsl <= -kCpkUnlimited);
+    CHECK(std::abs(dUsl - 5.0) < 1e-9);
+    CHECK_FALSE(cpkNodeLimits(*pCalc, cpkRegistry(), QStringLiteral("value4"), &dLsl, &dUsl));   // 20261111 ZJH 没有第 4 条规则：没有限
+    bool bAdded = false;
+    QString strWhy;
+    const QString strSt = QStringLiteral("S1");
+    REQUIRE(addToolFieldToCpk(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("value1"), QString(), &bAdded, &strWhy));
+    REQUIRE(addToolFieldToCpk(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("value2"), QString(), &bAdded, &strWhy));
+    REQUIRE(addToolFieldToCpk(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("value3"), QString(), &bAdded, &strWhy));
+    REQUIRE(addToolFieldToCpk(sol, cpkRegistry(), strSt, QStringLiteral("计算"), QStringLiteral("value4"), QString(), &bAdded, &strWhy));
+    const QVector<CpkItem> vecItems = cpkItemsOf(*sol.station(strSt));
+    REQUIRE(vecItems.size() == 4);
+    const CpkSpecMap specs = cpkSpecsOf(sol);
+    REQUIRE(specs.contains(vecItems.at(0).strId));
+    CHECK(std::abs(specs.value(vecItems.at(0).strId).dLsl - 1.0) < 1e-9);
+    CHECK(std::abs(specs.value(vecItems.at(0).strId).dUsl - 2.0) < 1e-9);
+    REQUIRE(specs.contains(vecItems.at(1).strId));
+    CHECK(specs.value(vecItems.at(1).strId).dLsl <= -kCpkUnlimited);
+    CHECK(std::abs(specs.value(vecItems.at(1).strId).dUsl - 5.0) < 1e-9);
+    CHECK_FALSE(specs.contains(vecItems.at(2).strId));   // 20261111 ZJH 写反的限不带过去
+    CHECK_FALSE(specs.contains(vecItems.at(3).strId));   // 20261111 ZJH 没有对应规则：不写规格
+}

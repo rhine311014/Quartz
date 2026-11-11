@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <algorithm>
+#include <vector>
 
 namespace quartz::app {
 
@@ -217,6 +218,7 @@ void PersistService::beginAssembly(const QString& strRecipe) {
     QMutexLocker locker(&m_asmMutex);      // 20261031 ZJH 下面改登记表，持装配锁
     m_strRecipe = strRecipe;               // 20261031 ZJH 记下这次装配的方案名
     m_mapStations.clear();                 // 20261031 ZJH 清掉上次登记的工位
+    m_mapRoutes.clear();                   // 20261111 ZJH 清掉上次登记的各路帧标签
     m_setSimCameras.clear();               // 20261031 ZJH 清掉上次登记的模拟相机
     m_nAssembledK = nK;                    // 20261031 ZJH 记下装配时预留进池块的上限
 }
@@ -226,6 +228,13 @@ void PersistService::noteStation(const QString& strStation, bool bFileSource, co
     QMutexLocker locker(&m_asmMutex);  // 20261031 ZJH 持装配锁改登记表
     m_mapStations.insert(strStation, StationInfo{bFileSource, lstCameras});  // 20261031 ZJH 记下来源类型与消费的相机
     if (!m_mapSampleCounters.contains(strStation)) m_mapSampleCounters.insert(strStation, std::make_shared<std::atomic<quint64>>(0));  // 20261031 ZJH 抽样计数器只增不删，换型后接着数
+}
+
+// 20261111 ZJH 多路存图：登记多图像源工位的各路帧标签（流程顺序），文件名后缀序号按它在表里的位置定
+void PersistService::noteStationRoutes(const QString& strStation, const QStringList& lstRouteTags) {
+    QMutexLocker locker(&m_asmMutex);  // 20261111 ZJH 持装配锁改登记表
+    if (lstRouteTags.isEmpty()) m_mapRoutes.remove(strStation);      // 20261111 ZJH 空表 = 不分路：撤掉旧登记
+    else m_mapRoutes.insert(strStation, lstRouteTags);                // 20261111 ZJH 记下各路帧标签（同名工位覆盖）
 }
 
 // 20261031 ZJH 登记一台相机，只记模拟的那些
@@ -299,6 +308,8 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
     int nAssembledK = 0;  // 20261031 ZJH 装配时预留的每相机在途上限
     bool bCamSim = false;  // 20261031 ZJH 这条记录是否来自模拟相机
     std::shared_ptr<std::atomic<quint64>> pCounter;  // 20261031 ZJH 本工位的抽样计数器
+    QStringList lstSlots;      // 20261111 ZJH 多路存图：这个工位各路的固定位置表（路工位 = 登记的帧标签；相机工位 = 它消费的相机，去重保序）
+    bool bRouteStation = false;  // 20261111 ZJH 是否登记过路表（多图像源工位）：主帧也按自己在表里的位置给后缀
     {
         QMutexLocker locker(&m_asmMutex);            // 20261031 ZJH 持装配锁读登记表
         si = m_mapStations.value(rec.strStation);    // 20261031 ZJH 本工位的登记信息，没登记就是缺省值
@@ -316,6 +327,14 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
             }
         }
         pCounter = m_mapSampleCounters.value(rec.strStation);            // 20261031 ZJH 取本工位的抽样计数器，可能为空
+        lstSlots = m_mapRoutes.value(rec.strStation);                    // 20261111 ZJH 多图像源工位登记的路表
+        bRouteStation = !lstSlots.isEmpty();                             // 20261111 ZJH 登记过路表就是路工位
+        if (!bRouteStation) {   // 20261111 ZJH 相机工位：用它消费的相机表（去重保序）当位置表
+            for (const QString& strCam : si.lstCameras) {   // 20261111 ZJH 逐台相机
+                // 20261111 ZJH 评审：空名不占位置（与 stationTriggerCameras 同口径：非空且没出现过才收），否则 {"", A, B} 里 B 会跳成 _C3
+                if (!strCam.isEmpty() && !lstSlots.contains(strCam)) lstSlots << strCam;   // 20261111 ZJH 同一台相机只占一个位置
+            }
+        }
     }
     const QString strOrigin = si.bFileSource ? QStringLiteral("file") : (bCamSim ? QStringLiteral("sim") : QStringLiteral("camera"));  // 20261031 ZJH 来源：文件、模拟或真相机
     const bool bReplay = strOrigin != QStringLiteral("camera");          // 20261031 ZJH 不是真相机的都算回放
@@ -333,6 +352,8 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
     ImageState state = ImageState::None;    // 20261031 ZJH 图的最终状态，缺省不存
     QString strRel;  // 20261031 ZJH 图相对数据根的路径
     vision::ImageWriteJob job;              // 20261031 ZJH 交给写图线程的任务
+    bool bGateOpen = true;   // 20261111 ZJH 清盘的闸开着没有（同组帧也看它；没要存图时无意义）
+    int nMainRoute = 0;      // 20261111 ZJH 主帧这一路在工位里的固定位置（路工位按帧标签查路表；相机工位主帧恒为第一台 = 0）
     if (d.bSave) {   // 20261031 ZJH 策略说要存
         // 20260929 ZJH 16 位图：先按这一帧的图定实际能存的格式（bmp / jpeg 装不下 16 位时改 png），再算路径——
         // 库里记的路径与盘上的文件必须是同一个扩展名（d.bSave 为真时帧一定在，见 decideImage 的入参）
@@ -340,9 +361,11 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
         QString strHalcon, strExt;  // 20261031 ZJH HALCON 格式名与扩展名
         vision::ImageWriter::formatSpec(strFormat, d.nJpegQuality, &strHalcon, &strExt);  // 20261031 ZJH 按格式取 HALCON 的写法与扩展名
         // 20261031 ZJH 按产线或回放子树、日期、工位、判定、件号与轮次拼出相对路径
+        // 20261111 ZJH 多路存图：路工位的主帧可能不是第一路（第一路这一拍没图，下一路顶上），后缀按帧标签在路表里的固定位置给，保证同一路每件的后缀稳定
+        if (bRouteStation) nMainRoute = std::max(0, static_cast<int>(lstSlots.indexOf(rec.pFrame->strCamera)));   // 20261111 ZJH 标签不在表里按第一路
         strRel = vision::imageRelPath(QLatin1String(bReplay ? vision::kImageTreeReplay : vision::kImageTreeProd), nWallMs, rec.strStation,
-                                      rec.bOk, rec.nPartNo, rec.nRunSeq, strExt);
-        const bool bGateOpen = rec.bOk ? m_pJanitor->okOpen() : m_pJanitor->ngOpen();     // 20261031 ZJH 按判定看清盘的 OK 闸或 NG 闸
+                                      rec.bOk, rec.nPartNo, rec.nRunSeq, strExt, nMainRoute);
+        bGateOpen = rec.bOk ? m_pJanitor->okOpen() : m_pJanitor->ngOpen();     // 20261031 ZJH 按判定看清盘的 OK 闸或 NG 闸
         if (!bGateOpen) {  // 20261031 ZJH 闸关着（盘紧张）：不存
             state = ImageState::Gated;  // 20261031 ZJH 记成被闸拦下
             ++m_nImagesGated;           // 20261031 ZJH 计数
@@ -358,7 +381,11 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
             } else {        // 20261031 ZJH 取到令牌：组写图任务
                 state = ImageState::Queued;    // 20261031 ZJH 记成已入队
                 job.pToken = std::move(pToken);  // 20261031 ZJH 令牌跟着任务走，写完析构就还格
-                job.pKeepAlive = rec.pFrame;     // 20261031 ZJH 帧的保活指针，写完前池块不放
+                // 20261111 ZJH 评审：保活用「清空了同组帧的外壳帧」——整组 rec.pFrame 会顺带钉住同组各相机的池块，而同组帧现在各有自己的写图任务（各自保活）。
+                // 外壳只拷句柄（pKeepAlive 池引用 + HImage 句柄共享像素、不拷像素），仍持住主帧自己的池块与像素
+                auto pShell = std::make_shared<abi::Frame>(*rec.pFrame);   // 20261111 ZJH 主帧的外壳拷贝
+                pShell->vecPeers.clear();                                  // 20261111 ZJH 不再带同组帧
+                job.pKeepAlive = pShell;         // 20261031 ZJH 帧的保活指针，写完前池块不放
                 job.hoImage = rec.pFrame->hoImage;  // 20261031 ZJH 要写的图
                 job.strPath = m_strDataRoot + QLatin1Char('/') + strRel;  // 20261031 ZJH 绝对路径：数据根拼相对路径
                 job.strFormat = strFormat;   // 20260929 ZJH 16 位图：与算路径用的是同一个
@@ -382,6 +409,56 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
                     }
                 };
             }
+        }
+    }
+
+    // ---- 多路存图：同组帧各提交一个写图任务（存不存只看上面对这一件的那一次决定，各路同存同不存；抽样计数不再前进）----
+    // 20261111 ZJH 主路被令牌 / 队列拒绝不影响同组帧；清盘闸关着（主路记成停存）时同组帧也不存。每一路按自己的 strCamera 取在途令牌，各自受限
+    std::vector<vision::ImageWriteJob> vecPeerJobs;   // 20261111 ZJH 同组帧的写图任务，行插完后随主路一起提交
+    if (d.bSave && bGateOpen && rec.pFrame && !rec.pFrame->vecPeers.empty()) {
+        QSet<int> setUsedRoutes;           // 20261111 ZJH 已占用的路序号（主路先占），同一序号不写两次
+        setUsedRoutes.insert(nMainRoute);  // 20261111 ZJH 主路的序号
+        int nFallbackRoute = std::max(1, static_cast<int>(lstSlots.size()));   // 20261111 ZJH 标签不在位置表里的同组帧排在表后面（不会撞上表内的序号）
+        const int nK = std::min(nAssembledK, cfg.nInFlightPerCamera);   // 20261111 ZJH 与主路同一个在途上限口径
+        const int nLimit = rec.bOk && nK >= 2 ? nK - 1 : nK;            // 20261111 ZJH OK 图最多占 K-1 格
+        const QLatin1String strTree(bReplay ? vision::kImageTreeReplay : vision::kImageTreeProd);   // 20261111 ZJH 与主路同一棵子树
+        for (const abi::FramePtr& pPeer : rec.pFrame->vecPeers) {   // 20261111 ZJH 逐个同组帧
+            if (!pPeer || !pPeer->hoImage.IsInitialized()) continue;   // 20261111 ZJH 空帧 / 没像素的帧：这一路这一拍没图，不存
+            int nRoute = static_cast<int>(lstSlots.indexOf(pPeer->strCamera));   // 20261111 ZJH 这一路在工位里的固定位置（不是它在 vecPeers 里的下标）
+            if (nRoute < 0) nRoute = nFallbackRoute++;   // 20261111 ZJH 认不出的标签：排在表后面
+            if (setUsedRoutes.contains(nRoute)) continue;   // 20261111 ZJH 序号已被占（同一路出现两次）：不重复写
+            setUsedRoutes.insert(nRoute);   // 20261111 ZJH 占住这个序号
+            const QString strPeerFormat = vision::ImageWriter::storableFormat(d.strFormat, pPeer->hoImage);   // 20261111 ZJH 16 位图改 png：每一路各按自己的图定
+            QString strPeerHalcon, strPeerExt;   // 20261111 ZJH HALCON 格式名与扩展名（格式名这里用不上）
+            vision::ImageWriter::formatSpec(strPeerFormat, d.nJpegQuality, &strPeerHalcon, &strPeerExt);   // 20261111 ZJH 取扩展名
+            const QString strPeerRel = vision::imageRelPath(strTree, nWallMs, rec.strStation, rec.bOk, rec.nPartNo, rec.nRunSeq, strPeerExt, nRoute);   // 20261111 ZJH 这一路的相对路径
+            // 20261111 ZJH 令牌键：相机来源按相机名；文件来源按「工位 + 路标签」（路标签只在工位内唯一，不同工位的同名图像源节点不能共用一格）
+            const QString strPeerKey = si.bFileSource ? QStringLiteral("station:") + rec.strStation + QLatin1Char('|') + pPeer->strCamera : pPeer->strCamera;
+            std::shared_ptr<void> pPeerToken = acquireToken(strPeerKey, nLimit);   // 20261111 ZJH 取这一路的在途令牌
+            if (!pPeerToken) {   // 20261111 ZJH 这一路在途已满：只丢这一路，计入被拒统计，主路与库行不受影响
+                ++m_nImagesRejected;   // 20261111 ZJH 计数
+                continue;              // 20261111 ZJH 看下一路
+            }
+            vision::ImageWriteJob peerJob;   // 20261111 ZJH 这一路的写图任务
+            peerJob.pToken = std::move(pPeerToken);   // 20261111 ZJH 令牌跟着任务走
+            peerJob.pKeepAlive = pPeer;               // 20261111 ZJH 同组帧自己的保活指针：帧外壳持着它的池块 / 像素，写完前不放
+            peerJob.hoImage = pPeer->hoImage;         // 20261111 ZJH 要写的图（只拷句柄，工位线程上不拷像素）
+            peerJob.strPath = m_strDataRoot + QLatin1Char('/') + strPeerRel;   // 20261111 ZJH 绝对路径
+            peerJob.strFormat = strPeerFormat;        // 20261111 ZJH 与算路径用的同一个格式
+            peerJob.nJpegQuality = d.nJpegQuality;    // 20261111 ZJH JPEG 质量
+            DiskJanitor* pPeerJan = m_pJanitor.get();   // 20261111 ZJH 清盘，写成后记账用
+            // 20261111 ZJH 写完回调（写图线程上）：写成 → 清盘记账；失败 → 只计数并记最近错误。库里的 image 只记主路，同组帧不碰库行
+            peerJob.fnDone = [this, pPeerJan, strPeerRel](bool bOk, const QString&, qint64 nBytes, const QString& strErr) {
+                if (bOk) {   // 20261111 ZJH 写成
+                    ++m_nImagesWritten;   // 20261111 ZJH 写成计数
+                    pPeerJan->noteWritten(strPeerRel, nBytes);   // 20261111 ZJH 告诉清盘这张图的大小，计入占用
+                } else {     // 20261111 ZJH 写失败
+                    ++m_nImagesFailed;   // 20261111 ZJH 失败计数
+                    QMutexLocker locker(&m_statMutex);   // 20261111 ZJH 护最近错误
+                    m_strLastImageError = strErr;        // 20261111 ZJH 记下最近一次失败原因
+                }
+            };
+            vecPeerJobs.push_back(std::move(peerJob));   // 20261111 ZJH 收下，行插完后提交
         }
     }
 
@@ -434,6 +511,17 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
         }
     }
 
+    // 20261111 ZJH 多路存图：同组帧的写图任务提交（主路已先提交；行里的图状态只跟主路，被拒只计数、不改库）
+    int nPeerQueued = 0;   // 20261111 ZJH 入队成功的同组帧张数，今日计数用
+    for (vision::ImageWriteJob& peerJob : vecPeerJobs) {   // 20261111 ZJH 逐路提交
+        if (m_pWriter->submit(std::move(peerJob))) {   // 20261111 ZJH 入队成功
+            ++m_nImagesQueued;   // 20261111 ZJH 入队计数
+            ++nPeerQueued;       // 20261111 ZJH 今日图数也要加
+        } else {                 // 20261111 ZJH 写图队列满被拒：任务析构时令牌自动还格
+            ++m_nImagesRejected;   // 20261111 ZJH 被拒计数
+        }
+    }
+
     // ---- 今日计数（状态面板）----
     const QString strDay = vision::dayString(nWallMs);
     QMutexLocker locker(&m_statMutex);  // 20261031 ZJH 护今日计数
@@ -444,6 +532,7 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
     }
     if (cfg.bRecords) ++m_nTodayRows;   // 20261031 ZJH 开着写库：今日行数加 1
     if (state == ImageState::Queued) ++m_nTodayImages;  // 20261031 ZJH 图入队了：今日图数加 1
+    m_nTodayImages += static_cast<quint64>(nPeerQueued);  // 20261111 ZJH 同组帧入队的也算
 }
 
 // 20261031 ZJH 汇总三条线程与计数器，给状态面板一份快照

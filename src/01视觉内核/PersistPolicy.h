@@ -44,11 +44,21 @@ QString dayString(qint64 nMsEpoch);
 
 // 20260927 ZJH 相对数据根的图路径（正斜杠，**带扩展名**），例如 images/2026-09-27/工位1/NG/NG_142305_017_P42_S1234.bmp；
 // strTree 是 kImageTreeProd 或 kImageTreeReplay
+// 20261111 ZJH 多路存图：nRoute 是这一路在工位里的固定位置（0 = 第一路 / 主路，文件名与老版逐字相同；>= 1 的在扩展名前加 _C<nRoute+1>，
+// 即第一条同组帧是 _C2）。**不**把相机名 / 路标签写进文件名（路标签含 /）：同一件各路的文件名前缀相同、按名排序时相邻，清盘一视同仁
 QString imageRelPath(const QString& strTree, qint64 nMsEpoch, const QString& strStation, bool bOk, quint64 nPartNo, quint64 nRunSeq,
-                     const QString& strExt);
+                     const QString& strExt, int nRoute = 0);
+// 20261111 ZJH 由某一路的相对路径推同一件第 nRoute 路的相对路径（已带 _C<n> 的先去掉再按 nRoute 重加，0 不加；目录与扩展名原样）。
+// 界面 / 追溯按它找同组帧的文件；认不出路径形状（空串、别人的文件）交回空串。
+// 20261111 ZJH 评审：只按命名约定拼路径，扩展名沿用主路；16 位图改存 png 时同组帧的实际扩展名可能与主路不同，调用方需核对文件存在
+QString peerImageRelPath(const QString& strMainRel, int nRoute);
 
-// 20260927 ZJH 清盘认不认：文件名是不是本出口写的（<OK|NG>_HHmmss_zzz[_P<n>]_S<n>.<bmp|png|tif|tiff|jpg|jpeg>，扩展名不分大小写）
+// 20260927 ZJH 清盘认不认：文件名是不是本出口写的（<OK|NG>_HHmmss_zzz[_P<n>]_S<n>[_C<n>].<bmp|png|tif|tiff|jpg|jpeg>，扩展名不分大小写）
 bool isPersistImageName(const QString& strFileName);
+// 20261111 ZJH 评审 G1：是不是**同组帧**文件（带 _C<n> 后缀的那种，第二路起）。文件夹回放 / 图集 / 编辑器列目录取图都跳过它们：
+// 否则 …_S12.bmp 与 …_S12_C2.bmp 相邻，复跑时第一路会交替吃到第二路的图、件数翻 N 倍。
+// 判据放在 abi/PeerImageName.h（算子 DLL 只链 abi，链不到内核）；这里是内核一侧的同名入口
+bool isPersistPeerImageName(const QString& strFileName);
 // 20260927 ZJH 目录名是不是一个真实的日期（yyyy-MM-dd 且是有效日历日）
 bool isDayDirName(const QString& strName);
 

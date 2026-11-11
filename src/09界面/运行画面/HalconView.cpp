@@ -202,6 +202,7 @@ void HalconView::clear() {
     m_nImgW = 0;         // 20261031 ZJH 图幅宽归零
     m_nImgH = 0;         // 20261031 ZJH 图幅高归零
     m_bPartValid = false;                   // 20261031 ZJH 视野作废，下次重新适配
+    m_bEditPan = false;                     // 20261111 ZJH 评审 S4：画面归零（换工位 / 清空）：编辑态左键平移的标记也清，不带到下一幅图
     m_bStatic = false;                      // 20261031 ZJH 退出静态图模式
     m_hoStatic = HalconCpp::HImage();       // 20260907 ZJH 释放静态底图持有的 HALCON 对象，不留着已经不代表任何东西的老图
     m_vecStaticOverlays.clear();            // 20261031 ZJH 清掉静态叠加
@@ -446,7 +447,7 @@ void HalconView::beginPolygonDraw() {
     if (m_bRoiEditing) endRoiEdit(false);         // 20261104 ZJH 手柄挂着：先收掉
     cancelRoiDraw();                              // 20261104 ZJH 拖框中：退出
     cancelStamp();                                // 20261104 ZJH 等粘贴落点：退出
-    if (hasDisplayOverride()) {                   // 20261104 ZJH 画在底图上（同 beginRoiDraw）
+    if (hasDisplayOverride() && !m_bRoiKeepsOverride) {   // 20261104 ZJH 画在底图上（同 beginRoiDraw）；20261111 ZJH 宿主说画在这张替身上的不撤
         clearDisplayOverride();
         emit displayOverrideCleared();
     }
@@ -492,35 +493,9 @@ void HalconView::cancelStamp() {
 bool HalconView::chainDrawAt(const QPoint& ptWidget) {
     if (!m_bRoiEditing || m_strChainShape.isEmpty() || m_bFreehand) return false;   // 20261104 ZJH 没挂手柄 / 不接 / 画笔
     QPointF pt;                                   // 20261104 ZJH 按下点的图像坐标（x = 行、y = 列）
-    if (!freehandPointAt(ptWidget, &pt)) return false;   // 20261104 ZJH 换算不出（没图）
-    QVariantMap roi;                              // 20261104 ZJH 手柄此刻框着哪里
-    if (!readDrawingRoi(&roi, false)) return false;   // 20261104 ZJH 读不出：交给 HALCON
-    const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };
-    double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;   // 20261104 ZJH 外接框
-    if (m_strRoiShape == QStringLiteral("rect1")) {
-        dR1 = v("r1"); dC1 = v("c1"); dR2 = v("r2"); dC2 = v("c2");
-    } else if (m_strRoiShape == QStringLiteral("ellipse") || m_strRoiShape == QStringLiteral("circle") || m_strRoiShape == QStringLiteral("rect2")) {
-        // 20261104 ZJH 中心加最长的半轴（旋转矩形取半对角线）
-        const double dR = m_strRoiShape == QStringLiteral("circle") ? v("radius")
-                        : m_strRoiShape == QStringLiteral("ellipse") ? std::max(v("ra"), v("rb"))
-                                                                    : std::hypot(v("len1"), v("len2"));
-        dR1 = v("row") - dR; dR2 = v("row") + dR; dC1 = v("col") - dR; dC2 = v("col") + dR;
-    } else if (m_strRoiShape == QStringLiteral("polygon")) {
-        const QVariantList lstR = roi.value(QStringLiteral("rows")).toList();   // 20261104 ZJH 顶点行
-        const QVariantList lstC = roi.value(QStringLiteral("cols")).toList();   // 20261104 ZJH 顶点列
-        if (lstR.isEmpty() || lstR.size() != lstC.size()) return false;
-        dR1 = dR2 = lstR.first().toDouble(); dC1 = dC2 = lstC.first().toDouble();
-        for (int i = 1; i < lstR.size(); ++i) {   // 20261104 ZJH 逐个顶点撑开外接框
-            dR1 = std::min(dR1, lstR.at(i).toDouble()); dR2 = std::max(dR2, lstR.at(i).toDouble());
-            dC1 = std::min(dC1, lstC.at(i).toDouble()); dC2 = std::max(dC2, lstC.at(i).toDouble());
-        }
-    } else {
-        return false;                             // 20261104 ZJH 别的形状不接
-    }
-    const QSize szDev = deviceExtent();           // 20261104 ZJH 物理像素尺寸
-    const double dScale = szDev.height() > 0 ? m_part.height() / static_cast<double>(szDev.height()) : 1.0;   // 20261104 ZJH 每个物理像素多少图像像素
-    const double dMargin = 12.0 * devicePixelRatioF() * dScale;   // 20261104 ZJH 手柄那一圈（12 逻辑像素）
-    if (pt.x() >= dR1 - dMargin && pt.x() <= dR2 + dMargin && pt.y() >= dC1 - dMargin && pt.y() <= dC2 + dMargin) return false;   // 20261104 ZJH 按在图形上 / 手柄上
+    // 20261111 ZJH 外接框判定抽成 roiHitAtWidget（与编辑态左键平移共用，口径不变：按下点钳到图内、手柄那一圈 12 逻辑像素）。
+    // 只有「外面」才接着画；按在图形 / 手柄上、或说不清（换算不出、读不出手柄、别的形状）都交给 HALCON
+    if (roiHitAtWidget(ptWidget, 12.0, true, &pt) != RoiHit::Outside) return false;
     const QString strShape = m_strChainShape;     // 20261104 ZJH 接着画什么（endRoiEdit 里宿主可能改它）
     endRoiEdit(true);                             // 20261104 ZJH 先按「确定」收起（交出 roiEdited：宿主按最后的手柄位置定这一笔）
     if (strShape == QStringLiteral("polygon")) {  // 20261104 ZJH 多边形：从这一点起逐点画
@@ -534,6 +509,29 @@ bool HalconView::chainDrawAt(const QPoint& ptWidget) {
         m_bDrawDragging = true;                   // 20261104 ZJH 已经按下：直接进拖
     }
     return true;                                  // 20261104 ZJH 接上了
+}
+
+// 20261111 ZJH 按下点相对正在编辑的图形落在哪（见头文件）
+RoiHit HalconView::roiHitAtWidget(const QPoint& ptWidget, double dMarginLogical, bool bClamp, QPointF* pPtImage) const {
+    if (!m_bRoiEditing || !m_pDrawing || m_bFreehand) return RoiHit::Unknown;   // 20261111 ZJH 没挂手柄 / 画笔态：说不清
+    QPointF pt;                                   // 20261111 ZJH 按下点的图像坐标（x = 行、y = 列）
+    if (bClamp) {                                 // 20261111 ZJH 钳到图内（chainDrawAt 的原口径：接着画的起点要落在图上）
+        if (!freehandPointAt(ptWidget, &pt)) return RoiHit::Unknown;   // 20261111 ZJH 换算不出（没图）
+    } else {                                      // 20261111 ZJH 不钳：图边外的灰底按实际位置算（贴边的框，外面那一圈才算得出「外面」）
+        const QSize szView = size();              // 20261111 ZJH 控件尺寸（逻辑像素，同 freehandPointAt）
+        if (m_nImgW <= 0 || m_nImgH <= 0 || szView.width() <= 0 || szView.height() <= 0) return RoiHit::Unknown;   // 20261111 ZJH 没图 / 没铺开
+        double dRow = 0.0, dCol = 0.0;            // 20261111 ZJH 换算出的行、列
+        widgetToImage(m_part, szView.width(), szView.height(), ptWidget.x(), ptWidget.y(), &dRow, &dCol);   // 20261111 ZJH 按当前视野换算
+        pt = QPointF(dRow, dCol);                 // 20261111 ZJH 记下
+    }
+    if (pPtImage) *pPtImage = pt;                 // 20261111 ZJH 调用方要按下点（接着画的起点）
+    QVariantMap roi;                              // 20261111 ZJH 手柄此刻框着哪里
+    if (!readDrawingRoi(&roi, false)) return RoiHit::Unknown;   // 20261111 ZJH 读不出（圆环内圆比外圆大等）：说不清
+    const QSize szDev = deviceExtent();           // 20261111 ZJH 物理像素尺寸
+    if (szDev.height() <= 0 || m_part.height() <= 0.0) return RoiHit::Unknown;   // 20261111 ZJH 没铺开 / 视野还没有：余量换算不了
+    const double dScale = m_part.height() / static_cast<double>(szDev.height());   // 20261111 ZJH 每个物理像素多少图像像素
+    const double dMargin = dMarginLogical * devicePixelRatioF() * dScale;          // 20261111 ZJH 手柄那一圈换成图像像素（放得越大，一圈越窄）
+    return roiHitAt(m_strRoiShape, roi, pt.x(), pt.y(), dMargin);   // 20261111 ZJH 交回三态
 }
 
 // 20261104 ZJH 从上一点平移到 ptNow（左键平移与右键 / 中键平移共用；原样从 mouseMoveEvent 抽出）
@@ -567,7 +565,7 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
     if (m_pDrawing) endRoiEdit(false);
     // 20260925 ZJH B5：ROI 一律画在底图上（训练、算子读的都是它）。画面此刻若是替身（输入/输出图），先撤回底图
     // ——图幅可能不同，要按底图重新适配，所以走会重画的 clearDisplayOverride，而不是只清字段
-    if (hasDisplayOverride()) {
+    if (hasDisplayOverride() && !m_bRoiKeepsOverride) {   // 20261111 ZJH 宿主说画在这张替身上的（第 2 路起的图）不撤
         clearDisplayOverride();  // 20261031 ZJH 撤掉替身（会按底图重新适配）
         emit displayOverrideCleared();  // 20261031 ZJH 告诉宿主切换器回到「底图」
     }
@@ -773,6 +771,7 @@ bool HalconView::readDrawingRoi(QVariantMap* pOut, bool bLog) const {
 
 // 20261031 ZJH 结束 ROI 编辑：确定时读框发 roiEdited，否则发取消，摘掉绘制对象并重画
 void HalconView::endRoiEdit(bool bAccept) {
+    m_bEditPan = false;   // 20261111 ZJH 评审 S4：手柄收掉时编辑态左键平移一并结束（按着左键平移的当口被外部收手柄：之后的移动 / 松手不再续平移）
     // 20260922 ZJH **画笔态要单独收尾**（用户 09-22：「节点界面长按鼠标左键无法拖动」）。
     // 画笔不建 drawing object（一笔笔迹没有可拖的手柄），于是下面那句 `if (!m_pDrawing) return;`
     // 会把整个收尾跳过 —— m_bRoiEditing 与 m_bFreehand 永远清不掉。两个后果都很难查：
@@ -825,7 +824,7 @@ void HalconView::beginRoiDraw(const QString& strShape) {
     cancelPolygonDraw();                    // 20261104 ZJH P5-6 逐点画多边形中：退出
     cancelStamp();                          // 20261104 ZJH P5-6 等粘贴落点：退出
     // ROI 一律画在底图上（训练、算子读的都是它）：画面此刻若是「输入 / 输出」替身，先撤回底图（理由同 beginRoiEdit）
-    if (hasDisplayOverride()) {
+    if (hasDisplayOverride() && !m_bRoiKeepsOverride) {   // 20261111 ZJH 宿主说画在这张替身上的（第 2 路起的图）不撤
         clearDisplayOverride();             // 20261031 ZJH 撤掉替身
         emit displayOverrideCleared();      // 20261031 ZJH 告诉宿主切换器回到「底图」
     }
@@ -1124,6 +1123,7 @@ bool HalconView::freehandPointAt(const QPoint& ptWidget, QPointF* pOut) const {
 
 // 20261031 ZJH 按下：画笔开始收点、画框记起点，否则记下按下点准备平移或判点击
 void HalconView::mousePressEvent(QMouseEvent* pEvent) {
+    m_bEditPan = false;   // 20261111 ZJH 评审 S4：任何键按下都重新判定编辑态平移（上一次的标记不残留：松手 / 收手柄事件丢了、两个键先后按下都不会让旧平移续上）
     // 20261104 ZJH P5-6 右键 / 中键按住拖 = 平移（任何模式下都行：画笔、拖框、逐点画时左键只管画，看不到别处就用右键挪）
     if ((pEvent->button() == Qt::RightButton || pEvent->button() == Qt::MiddleButton) && m_pWindow && (m_pFrame || m_bStatic)) {
         m_bSidePan = true;                            // 20261104 ZJH 右键平移开始
@@ -1174,6 +1174,18 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
         pEvent->accept();            // 20261031 ZJH 事件到此为止
         return;                      // 20261031 ZJH 不走下面的平移
     }
+    // 20261111 ZJH 用户 11-11「模板页图放大后只看得到一部分，不能拖动图像」：手柄挂着（ROI 编辑态）时，按在图形外接框外扩一圈
+    // （16 逻辑像素，比接着画的 12 更宽：宁可拖不动图，也不能想抓手柄却把图拖走）之外的空白处 = 左键平移。
+    // 只在判定为「外面」时接；「里面」或「说不清」照旧交给 HALCON。设了「接着画」时外面按下归接着画（上面 chainDrawAt 已接走，
+    // 这里再拦一道：两边钳位口径不同，图边外的灰底也不抢），那时平移靠右键 / 中键。
+    // 不置 m_bDragging：编辑态松手照旧不发 viewClicked / pixelClicked / touchClicked
+    if (pEvent->button() == Qt::LeftButton && m_bRoiEditing && !m_bFreehand && m_strChainShape.isEmpty() && m_pWindow && (m_pFrame || m_bStatic)
+        && roiHitAtWidget(pEvent->position().toPoint(), 16.0, false, nullptr) == RoiHit::Outside) {
+        m_bEditPan = true;                            // 20261111 ZJH 编辑态左键平移开始
+        m_ptDragFrom = pEvent->position().toPoint();  // 20261111 ZJH 从按下点算增量
+        pEvent->accept();                             // 20261111 ZJH 事件到此为止
+        return;                                       // 20261111 ZJH 不走下面的判点击
+    }
     // 20260904 ZJH ROI 编辑中：交互全部交给 HALCON 的 drawing object（它自己响应鼠标改手柄），本控件不能抢
     // 事件，否则用户拖不动 ROI 手柄
     if (!m_bRoiEditing && pEvent->button() == Qt::LeftButton) {
@@ -1196,6 +1208,12 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
         if (m_pWindow && (m_pFrame || m_bStatic) && height() > 0) panStep(pEvent->position().toPoint());
         pEvent->accept();
         return;
+    }
+    if (m_bEditPan && !(pEvent->buttons() & Qt::LeftButton)) m_bEditPan = false;   // 20261111 ZJH 编辑态左键平移：松手事件丢了，复位（同上）
+    if (m_bEditPan) {                                     // 20261111 ZJH 编辑态空白处左键平移
+        if (m_pWindow && (m_pFrame || m_bStatic) && height() > 0) panStep(pEvent->position().toPoint());   // 20261111 ZJH 有图可挪才挪
+        pEvent->accept();                                 // 20261111 ZJH 事件到此为止
+        return;                                           // 20261111 ZJH 不走下面的画框 / 画笔分支
     }
     if (m_bPolyDrawing || m_bStamp) {                     // 20261104 ZJH P5-6 逐点画的橡皮线 / 粘贴预览框跟着光标
         QPointF pt;                                       // 20261104 ZJH 光标的图像坐标
@@ -1352,6 +1370,11 @@ void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
         m_bSidePan = false;
         pEvent->accept();
         return;
+    }
+    if (m_bEditPan && pEvent->button() == Qt::LeftButton) {   // 20261111 ZJH 编辑态左键平移收尾：不判点击、不读手柄（这一下没碰手柄）
+        m_bEditPan = false;                                   // 20261111 ZJH 平移结束
+        pEvent->accept();                                     // 20261111 ZJH 事件到此为止
+        return;                                               // 20261111 ZJH 不走下面
     }
     // 20260921 ZJH 自由路径：松手收尾，把轨迹当**多边形顶点**报出去（首尾自动相接，与多边形同构）
     if (m_bFreehand && pEvent->button() == Qt::LeftButton) {

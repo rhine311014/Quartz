@@ -252,6 +252,23 @@ QString effectiveRefValue(const QString& strType, const abi::ParamSet& params, c
     return strValue;  // 20261031 ZJH 交回有效值
 }
 
+// 20261111 ZJH 几何运算 edgeA / edgeB 下拉里此刻不可选的取值（见头文件）
+QStringList geoCalcEdgeOffValues(const Flow& flow, const FlowNode& geo, const QString& strEdgeKey, const ToolRegistry* pRegistry) {
+    if (geo.strType != QLatin1String("GeoCalc")) return {};  // 20261111 ZJH 只管几何运算节点
+    // 20261111 ZJH 边下拉对应读哪个节点：edgeA ↔ nodeA、edgeB ↔ nodeB，别的键不管
+    QString strNodeKey;
+    if (strEdgeKey == QLatin1String("edgeA")) strNodeKey = QStringLiteral("nodeA");
+    else if (strEdgeKey == QLatin1String("edgeB")) strNodeKey = QStringLiteral("nodeB");
+    else return {};  // 20261111 ZJH 不是边下拉
+    const QString strUp = effectiveRefValue(geo.strType, geo.params, strNodeKey, pRegistry).trimmed();  // 20261111 ZJH 所选上游节点名（有效值）
+    if (strUp.isEmpty()) return {};  // 20261111 ZJH 没选节点
+    const FlowNode* pUp = flow.node(strUp);  // 20261111 ZJH 它在流程里的节点
+    if (!pUp || pUp->strType != QLatin1String("Caliper")) return {};  // 20261111 ZJH 不在 / 不是卡尺：边的取法不受限
+    // 20261111 ZJH 卡尺的量测模式（有效值）：单边找位 pos 只有第一边，第二边与两边中点没有数据
+    if (effectiveRefValue(pUp->strType, pUp->params, QStringLiteral("mode"), pRegistry) != QLatin1String("pos")) return {};
+    return {QStringLiteral("edge2"), QStringLiteral("mid")};  // 20261111 ZJH 这两项置灰
+}
+
 // 20261031 ZJH 按改名映射改写节点参数里的引用，交回真改了的键
 QStringList rewriteNodeRefs(const QString& strType, abi::ParamSet& params, const NodeNameMap& mapName, const ToolRegistry* pRegistry) {
     QStringList lstChanged;  // 20261031 ZJH 改过的参数键

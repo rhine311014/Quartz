@@ -29,6 +29,8 @@ public:
     // 编辑器给「这个工位的调机图（按图像源转灰度）」，让「建模的图 = 试跑的图 = 眼前的图」。次序：静态工作图（20261102 ZJH 节点设置窗口给的）→ 这个取法 →
     // 预览条当前帧（老路：取法交回未初始化的图时，比如相机来源还没出过图）。取法交回的图不在相机池块上（调机图是读盘的或深拷贝过的）
     void setWorkingImageFn(std::function<HalconCpp::HImage()> fn) { m_fnWork = std::move(fn); }
+    // 20261111 ZJH 仅测试用：只问宿主交来的取法（不退回预览条当前帧）——没给取法或它交空都是未初始化的空图
+    HalconCpp::HImage hostWorkingImageForTest() const { return m_fnWork ? m_fnWork() : HalconCpp::HImage(); }
 
     // 20260909 ZJH 工作图 = 预览条当前那一帧的图的**深拷贝**（修复轮 1 / I3：不钉相机池块，可跨帧持有，
     // 契约见 ISetupView.h 与 Frame::pKeepAlive 的注释）；没有帧（还没跑过 / 刚清空）返回一张**未初始化**的 HImage，

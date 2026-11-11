@@ -149,7 +149,8 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
     k.strScore = QStringLiteral("score");                      // 20261031 ZJH 结果里的分数字段
     if (strType == QLatin1String("ShapeMatch")) {              // 20261031 ZJH 形状匹配
         // 20261011 ZJH 形状匹配：角度窗是查找期（ShapeMatchTool 摘要注释：minScore / angleStart / greediness 改了不需要重训）
-        k.lstLive = keep(specs, {QStringLiteral("minScore"), QStringLiteral("scoreMin"), QStringLiteral("angleStart"), QStringLiteral("angleExtent")});
+        // 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：查找个数（numMatches）也是查找期键，进模板页右栏
+        k.lstLive = keep(specs, {QStringLiteral("minScore"), QStringLiteral("scoreMin"), QStringLiteral("angleStart"), QStringLiteral("angleExtent"), QStringLiteral("numMatches")});
         k.lstModel = keep(specs, shapeModelKeys());                        // 20261031 ZJH 建模键：只留规格里真有的
         k.strScores = QStringLiteral("scores");  // 20261031 ZJH 结果表里多实例时的分数字段
         k.strMaskKey = keepOne(specs, QStringLiteral("maskFile"));         // 20261031 ZJH 掩模文件
@@ -159,13 +160,15 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
         return k;                  // 20261031 ZJH 形状匹配到此为止
     }
     if (strType == QLatin1String("NccMatch")) {  // 20261031 ZJH 灰度匹配
-        k.lstLive = keep(specs, {QStringLiteral("minScore"), QStringLiteral("scoreMin")});   // 20261011 ZJH 角度窗是建模输入，不在这里
+        // 20261011 ZJH 角度窗是建模输入，不在这里；20261111 ZJH 查找个数（0 = 全部）是查找期键
+        k.lstLive = keep(specs, {QStringLiteral("minScore"), QStringLiteral("scoreMin"), QStringLiteral("numMatches")});
         k.lstModel = keep(specs, nccModelKeys());  // 20261031 ZJH 建模键含角度窗
         k.bSearchBox = keep(specs, {QStringLiteral("searchMode"), QStringLiteral("searchRoi")}).size() == 2;   // 20261106 ZJH 现场简化 P1c：同形状匹配
         return k;  // 20261031 ZJH 灰度匹配到此为止
     }
     if (strType == QLatin1String("DeformableMatch")) {  // 20261031 ZJH 形变匹配：角度窗是查找期
-        k.lstLive = keep(specs, {QStringLiteral("minScore"), QStringLiteral("scoreMin"), QStringLiteral("angleStart"), QStringLiteral("angleExtent")});  // 20261031 ZJH 查找期键：门限与角度窗
+        // 20261031 ZJH 查找期键：门限与角度窗；20261111 ZJH 加查找个数（0 = 全部）
+        k.lstLive = keep(specs, {QStringLiteral("minScore"), QStringLiteral("scoreMin"), QStringLiteral("angleStart"), QStringLiteral("angleExtent"), QStringLiteral("numMatches")});
         k.lstModel = keep(specs, deformModelKeys());    // 20261031 ZJH 建模键
         return k;  // 20261031 ZJH 形变匹配到此为止
     }
