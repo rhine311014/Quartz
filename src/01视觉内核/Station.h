@@ -82,7 +82,17 @@ struct StationDef {
     int         nBudgetMs = 0;
     int         nQueueCapacity = kDefaultFrameQueueCapacity;  // 20261031 ZJH 帧队列容量，满了丢最旧的
     qint64      nQueueMaxAgeMs = kDefaultFrameMaxAgeMs;       // 20261031 ZJH 帧在队列里最多放多久（毫秒），过期丢掉
-    QString     strCalibration;  // 20261031 ZJH 引用的标定名，空 = 不用标定
+    QString     strCalibration;  // 20261031 ZJH 引用的标定名，空 = 不用标定。20261111 ZJH P4：这是**主相机**（lstCameras 第一台 / 图像源 camera 为空那一路）的那一份
+    // 20261111 ZJH P4（用户 11-11：多路检测工位每台相机各自一份标定）：其余相机各自的标定文件（相机名 → 相对 recipes 的路径），
+    // JSON 键 cameraCalibrations **只在非空时写**——单相机工位与老方案存盘逐字节不变；老程序读到它当未知键原样保留。
+    // 按**相机**归属（不按图像源节点：两路共用一台相机就只有一份）。不自动复制：没做的那一路就是没标定
+    QMap<QString, QString> mapCameraCalibrations;
+    // 20261111 ZJH P4：相机名规整成标定键：空 / 就是主相机（lstCameras 第一台）= 空串（主相机那一份），其余原名
+    QString     calibKeyOf(const QString& strCamera) const;
+    // 20261111 ZJH P4：这台相机的标定文件（空 / 主相机 = strCalibration，其余查 mapCameraCalibrations；没有 = 空串）
+    QString     calibrationOf(const QString& strCamera) const;
+    // 20261111 ZJH P4：写这台相机的标定文件（空路径 = 删掉这一份）
+    void        setCalibrationOf(const QString& strCamera, const QString& strPath);
     Flow        flow;            // 20261031 ZJH 本工位的流程（节点与连线）
     QJsonObject extra;           // 20261031 ZJH 未知键原样保留，存盘时写回
 

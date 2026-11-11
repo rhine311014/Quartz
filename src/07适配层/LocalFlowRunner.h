@@ -10,10 +10,12 @@
 #include "FlowEngine.h"   // 20260908 ZJH LocalRunResult::report 是 vision::RunReport 的值成员，需要完整类型（不能只前置声明）
 #include "Frame.h"
 #include "RecordView.h"
+#include "Station.h"   // 20261111 ZJH P4：applyStationCalibration 读工位的各相机标定文件
 #include "ToolRegistry.h"
 #include "TrialComm.h"   // 20260927 ZJH ③：请求带试跑通信安排、结果带回通信记录
 #include <QMetaType>
 #include <QObject>
+#include <QMap>
 #include <QString>
 #include <atomic>
 
@@ -26,6 +28,10 @@ namespace quartz::ui {
 // 当 LocalFlowRunner 的私有嵌套类，moc 直接报错「Meta object features not supported for nested classes」——
 // Qt moc 不支持 Q_OBJECT 用在嵌套类上（不管访问级别），只能是命名空间作用域的顶层类，故改成这样
 class LocalFlowRunnerWorker;
+
+struct LocalRunRequest;
+// 20261111 ZJH P4：把工位的全部相机标定（主相机 strCalibration + 其余 mapCameraCalibrations）、主相机名与相机数抄进试跑请求——所有开试跑的地方一律走它，口径与产线同一份
+void applyStationCalibration(LocalRunRequest* pReq, const vision::StationDef& def);
 
 // 20260908 ZJH 一次本地试跑的输入：flow 是草稿流程快照（可能还没存盘，编辑器改了参数/连线之后直接拿当前内存态来跑）；
 // pFrame 非空时把它当这一轮的帧（相机来源必须给，否则报错不执行）；为空时文件/文件夹来源自己从盘上读，帧只当节拍；
@@ -48,6 +54,11 @@ struct LocalRunRequest {
     // 20260927 ZJH ③ P4：本工位的标定文件（StationDef::strCalibration，与产线 StationRunner 装的是同一个字符串）。
     // 原先试跑从不注入 rc.pCalib，工位明明标定过，像素转物理在试跑里也必报「本工位没有标定」。空 = 这个工位没标定
     QString       strCalibration;
+    // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：其余相机各自的标定文件（StationDef::mapCameraCalibrations）、主相机名（lstCameras 第一台）、相机总数——
+    // 试跑按「节点 → 来源相机」取标定，口径与产线 StationRunner 同一份（CalibSet）。缺省（旧调用方 / 单相机）= 只有 strCalibration 那一份，行为不变
+    QMap<QString, QString> mapCameraCalibrations;
+    QString       strPrimaryCamera;
+    int           nCameras = 0;
     // 20260928 ZJH ⑤b P4（R14）：单跑的目标在逐个检测区里时只跑第几个（0 起，节点设置窗口「看 #3」时的改参自动单跑）；-1 = 全部。
     // 引擎是否真这么跑了看结果里的 report.nOnlyInstance（单跑被退化成运行到此、个数越界时都不生效）
     int           nOnlyInstance = -1;

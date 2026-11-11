@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 14:00 - 检测工位标定：分层、分相机、手填当量
+- **修改文件**: `src/01视觉内核/CalibTable.h/.cpp`、`CalibSolver.h/.cpp`、`CalibSet.h/.cpp`（新增）、`Station.h/.cpp`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`abi/ICalibView.h`、`abi/RunContext.h`、`abi/ToolPluginAbi.h`、`src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`、`22几何校正/RectifyTool.cpp`、`13几何运算/GeoCalcTool.cpp`、`README.md`、`src/07适配层/LocalFlowRunner.*`、`BatchRunner.*`、`TemplateEval.*`、`AsmTuneJob.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.*`、`SourceCameraPanel.*`、`SourceCameraEdit.h`、`模板制作/TemplatePageController.cpp`、`节点设置/NodeSetupWindow.cpp`、`运行画面/RunWindow.*`、`src/10应用/main.cpp`、`PrecisionWiring.*`、`StationEdit.cpp`、`StationRename.*`、`src/tests/TestCalibLayers.cpp`（新增）、`TestCalibPerCamera.cpp`（新增）、`TestCalibTable.cpp`、`TestCalibWizardLogic.cpp`、`TestPixelToPhysical.cpp`、`TestLocalFlowRunner.cpp`、`TestPrecisionWiring.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`TestAbi.cpp`、`TestSourceRules.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 11-11 四件事一起做。① 比例标定能直接填像素当量，X、Y 分开。② 标定拆成内参层（标定板）与映射层（比例或九点），各存各的、做一种不覆盖另一种，每层可单独清除并可撤销；老文件照读，能用旧格式表达的仍写旧格式。③ 运行时按层取用：映射基于去畸变像素且内参指纹一致就先去畸变再套映射；内参变了映射没重做明确报错；几何校正只看内参层；校正后的图再接像素转物理不再重复去畸变。④ 多相机工位每台相机各一份标定：按相机归属、老的单份归主相机、这一路没标定明确报错不借用别的路、输入跨相机报配置错误；向导带相机打开，可「从其它相机复制标定」并标明来源。接口版本 5 → 6。评审重要 6 条已修
+- **关联功能**: 标定向导、像素转物理、几何校正、图像源页
+
 ### 00:46 - 评审修复与全量
 - **修改文件**: `src/09界面/工具流程/ToolConnect.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/编辑器/NodeImageViews.cpp/.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestGeoCalc.cpp`、`TestAsmUi.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 修改

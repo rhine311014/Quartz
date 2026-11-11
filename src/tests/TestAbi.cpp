@@ -47,7 +47,7 @@ TEST_CASE("Abi 规范审查 P0-8: guardRegistration 接住注册体抛出的一�
 // 尺寸一变而没升 kAbiVersion，旧插件就在未定义行为里跑（ToolPluginAbi.h 里 kAbiVersion 的 v3 注释记过一次漏升）。
 // 这条红了：确认是有意改动 → 同一个提交里 kAbiVersion + 1、把新尺寸抄进来；不是有意的 → 去查谁动了布局
 TEST_CASE("Abi 规范审查 P0-7: 跨 DLL 结构的尺寸快照（变了必须同时升 kAbiVersion）") {
-    CHECK(kAbiVersion == 5u);   // 20260930 ZJH v4：Frame 追加设备时间戳与帧组数（合 main 时对上本快照）；20261026 ZJH v5：Frame 追加 vecPeers（P2-c1）
+    CHECK(kAbiVersion == 6u);   // 20260930 ZJH v4：Frame 追加设备时间戳与帧组数（合 main 时对上本快照）；20261026 ZJH v5：Frame 追加 vecPeers（P2-c1）；20261111 ZJH v6：RunContext 追加 pCalibs（标定 P4）
 #if defined(_DEBUG)
     // 20260929 ZJH 以下尺寸取自 abi v3、MSVC x64 **Debug**（2026-09-29 实测）。只在 Debug 下核：MSVC 标准库容器
     // 在 Debug 下带迭代器调试字段，Release 尺寸不同；项目闸门（run_tests.ps1）跑的就是 Debug
@@ -55,7 +55,7 @@ TEST_CASE("Abi 规范审查 P0-7: 跨 DLL 结构的尺寸快照（变了必须�
     CHECK(sizeof(FieldDesc) == 112u);
     CHECK(sizeof(ParamSpec) == 376u);
     CHECK(sizeof(ToolContext) == 80u);
-    CHECK(sizeof(RunContext) == 96u);
+    CHECK(sizeof(RunContext) == 104u);   // 20261111 ZJH v6：96 → 104（pCalibs，末尾追加）
     CHECK(sizeof(Frame) == 136u);   // 20260930 ZJH v4：88 → 104（nDeviceTsUs + nGroupFrames，末尾追加）；20261026 ZJH v5：104 → 136（vecPeers，末尾追加）
 #else
     MESSAGE("Release 构建不核尺寸快照（标准库容器 Debug / Release 尺寸不同），以 Debug 闸门为准");
@@ -66,7 +66,7 @@ TEST_CASE("Abi: 指纹字段来自编译期宏") {
     const ToolPluginAbi fp = makeFingerprint("test", "0.1");
     CHECK(fp.nStructSize == static_cast<quint32>(sizeof(ToolPluginAbi)));
     CHECK(fp.nAbiVersion == kAbiVersion);
-    CHECK(kAbiVersion == 5u);   // 20260903 ZJH 钉住本切片升版：abi v2（S0-b3 Task 1）；20260928 ZJH ⑤a：v3（FieldDesc 追加 nElemType / strAxis）；20260930 ZJH v4（Frame 追加两个字段）；20261026 ZJH v5（Frame 追加 vecPeers）
+    CHECK(kAbiVersion == 6u);   // 20261111 ZJH v6（RunContext 追加 pCalibs，标定 P4）；20260903 ZJH 钉住本切片升版：abi v2（S0-b3 Task 1）；20260928 ZJH ⑤a：v3（FieldDesc 追加 nElemType / strAxis）；20260930 ZJH v4（Frame 追加两个字段）；20261026 ZJH v5（Frame 追加 vecPeers）
     CHECK(fp.nMsvcVersion == static_cast<quint32>(_MSC_VER));
     CHECK(fp.nQtVersion == static_cast<quint32>(QT_VERSION));
     CHECK(fp.nHalconMajor == 26u);

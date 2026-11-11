@@ -22,6 +22,7 @@
 
 namespace quartz::vision {
 class Solution;  // 20261031 ZJH 方案（前置声明，本头只存引用）
+class CalibTable; struct CalibResidual;   // 20261111 ZJH 评审 I2：precisionResidualOf 的签名
 }
 namespace quartz::app {
 
@@ -29,6 +30,10 @@ class AssemblyAssembler;  // 20261031 ZJH 装配组合根（前置声明，本�
 class SolutionAssembler;  // 20261031 ZJH 装配器（前置声明，本头只存引用）
 
 // 20261031 ZJH 精度体检的组合根接线：给页面钩子与作业钩子，拆工位前先停体检
+// 20261111 ZJH 评审 I2：检测工位标定里「精度体检第 6 步要的残差」——有内参层取内参层的重投影残差（来源写 plate），否则取主层的（来源写模式名）。
+// 页面适用性判断与作业线程取数共用这一个口径（两处原来各取各的，两层都有时页面说有、作业说没存）
+const vision::CalibResidual& precisionResidualOf(const vision::CalibTable& tab, QString* pSource);
+
 class PrecisionWiring {
 public:
     // 20261012 ZJH 参数: sa - 装配器（活得比本对象久）；pAsm - 装配组合根（可空：没有装配工位的程序）；sol - 方案（界面线程读）；

@@ -444,6 +444,7 @@ TEST_CASE("Q6R-A wiring residual keys and inspection calibration context") {
     const QString strScale = dir.filePath(QStringLiteral("scale.calib.json"));
     const QString strCoded = dir.filePath(QStringLiteral("coded.calib.json"));
     const QString strHalcon = dir.filePath(QStringLiteral("halcon.calib.json"));
+    const QString strBoth = dir.filePath(QStringLiteral("both.calib.json"));   // 20261111 ZJH 两层共存：内参层（带残差）+ 映射层（比例，没有残差）
     {
         quartz::vision::CalibTable tab;
         REQUIRE(tab.setScale(0.01, &strErr));
@@ -453,18 +454,26 @@ TEST_CASE("Q6R-A wiring residual keys and inspection calibration context") {
         quartz::vision::CalibTable tab;
         plate.strPlateDescr = QStringLiteral("DataMatrix 编码棋盘格，格距 2 mm");
         REQUIRE_MESSAGE(tab.setPlate(plate, &strErr), strErr.toStdString());
-        tab.setResidual(res);
+        tab.setIntrinsicsResidual(res);
         REQUIRE(tab.save(strCoded, &strErr));
     }
     {
         quartz::vision::CalibTable tab;
         plate.strPlateDescr = QStringLiteral("caltab_650um.descr");
         REQUIRE(tab.setPlate(plate, &strErr));
-        tab.setResidual(res);
+        tab.setIntrinsicsResidual(res);
         REQUIRE(tab.save(strHalcon, &strErr));
     }
-    const QStringList lstNames = {QStringLiteral("Scale"), QStringLiteral("Coded"), QStringLiteral("Halcon"), QStringLiteral("Missing")};
-    const QStringList lstFiles = {strScale, strCoded, strHalcon, dir.filePath(QStringLiteral("no_such.calib.json"))};
+    {
+        quartz::vision::CalibTable tab;
+        plate.strPlateDescr = QStringLiteral("caltab_650um.descr");
+        REQUIRE(tab.setPlate(plate, &strErr));
+        tab.setIntrinsicsResidual(res);
+        REQUIRE(tab.setScaleXY(0.05, 0.02, &strErr));
+        REQUIRE(tab.save(strBoth, &strErr));
+    }
+    const QStringList lstNames = {QStringLiteral("Scale"), QStringLiteral("Coded"), QStringLiteral("Halcon"), QStringLiteral("Missing"), QStringLiteral("Both")};
+    const QStringList lstFiles = {strScale, strCoded, strHalcon, dir.filePath(QStringLiteral("no_such.calib.json")), strBoth};
     for (int i = 0; i < lstNames.size(); ++i) {
         quartz::vision::StationDef st;
         st.strName = lstNames.at(i);
@@ -515,6 +524,27 @@ TEST_CASE("Q6R-A wiring residual keys and inspection calibration context") {
     CHECK(cMissing.bHasCalib);
     CHECK_FALSE(cMissing.bPlateCalib);
     CHECK(cMissing.bCalibResidual);       // 读不出来：不冒充「没存残差」
+    // 20261111 ZJH 两层共存：有内参层就是板标定方式（不论还有映射层），残差看内参层的（映射层是比例、没有残差也不能说成没存）
+    {   // 20261111 ZJH 评审 I2 / T6：页面适用性与作业线程取数共用 precisionResidualOf——两层都有（内参 + 比例）取内参层的残差、来源写 plate
+        quartz::vision::CalibTable bothTab;
+        REQUIRE(bothTab.load(strBoth, &strErr));
+        QString strSrc;
+        const quartz::vision::CalibResidual& rr = quartz::app::precisionResidualOf(bothTab, &strSrc);
+        CHECK(rr.valid());
+        CHECK(rr.nCount == 12);
+        CHECK(rr.dRmsMm == doctest::Approx(0.002).epsilon(1e-9));
+        CHECK(strSrc == QStringLiteral("plate"));
+        quartz::vision::CalibTable mapOnly;
+        QVector<quartz::vision::CalibPointPair> vecP = {{0, 0, 0, 0}, {0, 100, 1, 0}, {100, 0, 0, 1}, {100, 100, 1, 1}};
+        REQUIRE(mapOnly.setNPoint(vecP, false, &strErr));
+        CHECK(quartz::app::precisionResidualOf(mapOnly, &strSrc).valid());   // 只有映射层：取九点自己的残差
+        CHECK(strSrc == QStringLiteral("nPoint"));
+    }
+    const PrecisionContext cBoth = ctxOf(QStringLiteral("Both"));
+    CHECK(cBoth.bHasCalib);
+    CHECK(cBoth.bPlateCalib);
+    CHECK(cBoth.bPlateHalcon);
+    CHECK(cBoth.bCalibResidual);
 }
 
 // 20261012 ZJH Q6 评审 B-S2：走位前核装配工位的单次移动防撞限位（缺省 ±5 mm / ±5°）——超了一下都不走、平台不动、中枢还了；

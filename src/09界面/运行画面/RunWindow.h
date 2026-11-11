@@ -225,7 +225,8 @@ public:
     // 同一工位已在等一次：留着那一份，它的「改前」更早）。交回 fnFire 的结论
     bool watchCalibForUndo(const QString& strStation, const std::function<bool()>& fnFire);
     // 20261026 ZJH P2-c3 评审 I5：要做这个工位的标定——两道闸（调机态、标定权限）过了才发 calibRequested。顶栏「标定」与图像源页「去标定…」共用
-    void requestCalibration(const QString& strStation);
+    // 20261111 ZJH P4（每台相机各自一份标定）：strCamera = 要标的相机；空且工位有多台相机时弹窗先选（顶栏「标定」走这条）；单相机工位忽略
+    void requestCalibration(const QString& strStation, const QString& strCamera = QString());
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
     void setTemplatePage(TemplatePage* pPage);
     // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作；2 新建装配工位、3 精度体检、20261019 ZJH Q14a：4 界面设计——开着才去得了，离开第 4 页 = 完成）。切页只换摆法，不换父
@@ -377,7 +378,7 @@ signals:
     // 20261027 ZJH P2-h4（裁定 h-10）：「模板设置」与图集双击不再发它（就地调）；只剩调机态工作区「更多设置…」——只在窗口里有的那几页
     void nodeSetupRequested(const QString& strStation, const QString& strNode);
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
-    void calibRequested(const QString& strStation);
+    void calibRequested(const QString& strStation, const QString& strCamera);   // 20261111 ZJH P4：带上要标的相机（空 = 单相机 / 主相机）
     void deviceRequested();   // 20260929 ZJH M9 C4b：过了「调机态 + 设备设置权限」两道闸，请组合根开设备窗口
     // 20260915 ZJH 主窗口真的关了（closeEvent 已 accept、方案已按脏则存处理）。编辑器/节点设置窗口与本窗口没有父子关系
     // （各自独立开关，见 FlowEditController.h 的理由），它们若还开着 quitOnLastWindowClosed 就不会触发，进程留在后台——

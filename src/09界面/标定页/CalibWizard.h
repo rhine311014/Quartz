@@ -71,6 +71,21 @@ public:
     bool addImageDirectory(const QString& strDir, QString* pErr);
     QStringList imagePaths() const;   // 20261107 ZJH 板图列表（求解按这个顺序；用例读）
     QString calibImageDir() const;    // 20261107 ZJH 采来的图放哪：recipes/<工位>.calibimages 的绝对路径
+    // 20261111 ZJH P2（两层共存）：单独清除已有标定的一层——把「去掉这一层」的标定写成工位的标定文件、记下路径、关掉对话框（Accepted），
+    // 宿主据此写方案、重装工位并登记撤销（同保存向导：标定文件字节变了就是一步可撤销）。界面按钮点了先弹确认再调它；用例直接调。失败时写原因交回假
+    bool clearLayer(vision::CalibLayer eLayer, QString* pErr);
+    // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：这次标的是哪台相机、存到哪个文件（相对 recipes/；空 = <工位>.calib.json）。exec 之前调；
+    // 标题与第 ① 步写明在标哪台相机，从相机采图缺省选这台
+    void setCameraTarget(const QString& strCamera, const QString& strSaveRel);
+    QString savedTarget() const;   // 20261111 ZJH 保存 / 清除 / 复制要写的文件（相对 recipes/）
+    // 20261111 ZJH P4 手动复制：别的相机已标定的文件（相机名 + 相对路径）；非空时第 ① 步露「从其它相机复制标定…」。exec 之前调
+    struct CopySource { QString strCamera; QString strFile; };
+    void setCopySources(const QVector<CopySource>& vecSources);
+    // 20261111 ZJH P4：把某台相机的标定（两层）整份复制成这一路的并保存、关闭向导（Accepted）；标明「复制自 相机X（时间）」。按钮点了先弹确认再调它；用例直接调。失败写原因交回假
+    bool copyFrom(const QString& strSourceCamera, QString* pErr);
+    QString copiedFromCamera() const { return m_strCopiedFrom; }   // 20261111 ZJH P4：accept() 之后：这次是复制来的（宿主记审计）；空 = 不是
+    // 20261111 ZJH 评审 I3：打开时已有标定文件读不出的原因（空 = 读得出 / 没有文件）
+    QString existingError() const { return m_strExistingErr; }
 
 protected:
     void showEvent(QShowEvent* pEvent) override;                   // 20261031 ZJH 首次显示之后才能给图像视图设静态底图
@@ -120,6 +135,11 @@ private:
     QWidget* buildVerifyPage();  // 20261031 ZJH 建第 ④ 步：留出法与实物校验
     QWidget* buildSavePage();    // 20261031 ZJH 建第 ⑤ 步：保存说明
     void     goTo(int nStep);    // 20261031 ZJH 切到第 nStep 步（0 起），刷新标题、按钮与提示
+    void     updateScaleMethodRows();      // 20261111 ZJH P1：按输入方式藏 / 露比例页的行
+    void     updateLayerInfo();            // 20261111 ZJH P2：刷新第 ① 步的已有层说明与按钮可用性
+    void     onCopyClicked();              // 20261111 ZJH P4：点了「从其它相机复制标定…」：选相机、弹确认，确认了才调 copyFrom
+    void     selectGrabCamera();           // 20261111 ZJH P4：从相机采图的下拉缺省选这台相机
+    void     onClearLayerClicked(vision::CalibLayer eLayer);   // 20261111 ZJH P2：点了「清除某一层」：弹确认，确认了才调 clearLayer
     bool     collectInput(QString* pErr);  // 20261031 ZJH 从输入页收集输入，不合法时写原因交回假
     void     onPixelClicked(double dRow, double dCol);  // 20261031 ZJH 图上点了一下：按点选状态填像素或量长度
     void     runSolve();                   // 20261031 ZJH 第 ③ 步：收集输入并求解
@@ -133,7 +153,8 @@ private:
     QString         m_strExisting;         // 20261031 ZJH 方案里已有的标定文件（可空，只用来提示会覆盖）
     QString         m_strSavedPath;        // 20261031 ZJH 保存成功后的相对路径，宿主读去写进方案
     CalibWizardInput      m_input;         // 20261031 ZJH 各输入页收集来的输入
-    vision::CalibTable    m_table;         // 20261031 ZJH 求解出的标定表，保存时写盘
+    vision::CalibTable    m_table;         // 20261031 ZJH 求解出的标定表，保存时写盘（20261111 ZJH P2：已有标定 + 这次新解的那一层，另一层原样保留）
+    vision::CalibTable    m_tableBase;     // 20261111 ZJH P2：打开向导时工位已有的标定（读不出 / 没有 = 空表）；求解从它出发，只换自己那一层
     CalibWizardOutcome    m_outcome;       // 20261031 ZJH 最近一次求解的结果与摘要
     bool                  m_bSolved = false;  // 20261031 ZJH 算成了没有：没算成不让往下走、不让保存
 
@@ -145,9 +166,29 @@ private:
     HalconView*     m_pView = nullptr;        // 20261031 ZJH 右侧图像视图，点选像素用
     // ① 模式
     QRadioButton *m_pRadScale = nullptr, *m_pRadNPoint = nullptr, *m_pRadPlate = nullptr;
+    // 20261111 ZJH P2：已有标定的两层说明 + 「这次替换哪层、保留哪层」+ 单独清除某一层的按钮
+    QLabel*      m_pLayerInfo = nullptr;    // 20261111 ZJH 已有的层与这次的处置（随所选模式刷新）
+    QPushButton* m_pClearIntr = nullptr;    // 20261111 ZJH 「清除内参层…」（没有内参层灰着）
+    QPushButton* m_pClearMap = nullptr;     // 20261111 ZJH 「清除映射层…」（没有映射层灰着）
+    QPushButton* m_pCopyFrom = nullptr;     // 20261111 ZJH P4：「从其它相机复制标定…」（没有可复制的相机藏起）
+    QString      m_strCamera;               // 20261111 ZJH P4：这次标的相机名（空 = 单相机工位 / 没指定）
+    QString      m_strSaveRel;              // 20261111 ZJH P4：存到哪个文件（空 = <工位>.calib.json）
+    QVector<CopySource> m_vecCopySources;   // 20261111 ZJH P4：可复制的相机
+    QString      m_strCopiedFrom;           // 20261111 ZJH P4：这次复制自哪台相机（空 = 没复制）
+    QString      m_strExistingErr;          // 20261111 ZJH 评审 I3：已有标定文件读不出的原因
+    QLabel*      m_pUndistHintLen = nullptr;   // 20261111 ZJH 裁定 2：有内参层时，像素长度框旁的「按去畸变像素理解」
+    QLabel*      m_pUndistHintEq = nullptr;    // 20261111 ZJH 裁定 2：同上，像素当量框旁
+    bool         m_bSettingPixelLen = false;   // 20261111 ZJH 评审 m5：程序在填像素长度框（点两点）时不清点选回显
     // 20261107 ZJH 原「编码棋盘格」卡（m_pRadCoded）并进「标定板」卡：板型下拉里选 DM 码棋盘格
     // ② 输入
     QStackedWidget* m_pInputStack = nullptr;
+    // 20261111 ZJH P1：比例的两种输入方式（量已知长度 / 直接填像素当量 X、Y 分开）
+    QFormLayout*    m_pScaleForm = nullptr;     // 20261111 ZJH 比例页的表单（按输入方式藏 / 露行）
+    QComboBox*      m_pScaleMethod = nullptr;   // 20261111 ZJH 输入方式下拉（项数据 0 = 量已知长度、1 = 直接填）
+    QDoubleSpinBox* m_pPixelEqX = nullptr;      // 20261111 ZJH 直接填：X 方向（横向，沿列）mm/px
+    QDoubleSpinBox* m_pPixelEqY = nullptr;      // 20261111 ZJH 直接填：Y 方向（纵向，沿行）mm/px
+    QCheckBox*      m_pPixelEqSame = nullptr;   // 20261111 ZJH 直接填：X、Y 相同（只填 X，Y 跟着）
+    QLabel*         m_pPixelEqHint = nullptr;   // 20261111 ZJH 直接填：换成 µm/px 的回显
     QDoubleSpinBox* m_pKnownMm = nullptr;  // 20261031 ZJH 比例：已知长度（mm）
     QDoubleSpinBox* m_pPixelLen = nullptr;  // 20261031 ZJH 比例：像素长度，可手填或点两点得出
     QLabel*         m_pScalePts = nullptr;  // 20261031 ZJH 比例：点的两点坐标与长度回显

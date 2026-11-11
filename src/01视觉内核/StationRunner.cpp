@@ -56,20 +56,9 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
     // 其余工位（很多是不需要物理单位的，比如只读码、只判有无）照样该能跑。真正受影响的是
     // 像素转物理这类节点——它们拿不到标定会各自报 ConfigError，那句话直接指向病因，
     // 比在装配期给一句笼统的「方案加载失败」有用得多
-    if (!def.strCalibration.isEmpty()) {
-        auto pCalib = std::make_unique<CalibTable>();  // 20261031 ZJH 标定表，加载成功才收下
-        QString strErr;  // 20261031 ZJH 加载失败的原因
-        if (pCalib->load(def.strCalibration, &strErr)) {  // 20261031 ZJH 按工位引用的标定名加载
-            m_pCalib = std::move(pCalib);                 // 20261031 ZJH 加载成功：收下
-            QZ_LOGI("Station", QStringLiteral("工位 %1 标定已加载：%2（%3 mm/px%4）")  // 20261031 ZJH 记一条信息：标定名、比例、是否含畸变校正
-                                   .arg(def.strName, def.strCalibration)
-                                   .arg(m_pCalib->mmPerPixel())
-                                   .arg(m_pCalib->nonlinear() ? QStringLiteral("，含畸变校正") : QString()));
-        } else {  // 20261031 ZJH 加载失败：只警告，不让装配失败
-            QZ_LOGW("Station", QStringLiteral("工位 %1 标定加载失败，本站的物理单位换算将报配置错：%2")  // 20261031 ZJH 说明物理单位换算会报配置错
-                                   .arg(def.strName, strErr));
-        }
-    }
+    // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：按相机装全部标定文件（主相机 = strCalibration，其余 = mapCameraCalibrations），
+    // 并沿流程算出每个节点的来源相机；加载失败 / 不可用只记日志，不让装配失败（日志在 CalibSet::assemble 里）
+    m_calibs.assemble(def);
     // 20261015 ZJH Q13c-T2（设计 R7）：开放结果清单从本工位流程读出——放构造函数：凡是从工位定义建的运行器都有，不靠装配器每处记得注入；
     // 之后改开放标记由装配器经方案回调热换（setExposedResults）
     QStringList lstExposeWarn;   // 20261015 ZJH Q13c 评审 B-I3：读不了的开放项（以后版本写的、手改坏的）——记日志，不再静默
@@ -89,7 +78,11 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
     }
 }
 
-const abi::ICalibView* StationRunner::calibration() const { return m_pCalib.get(); }  // 20261031 ZJH 本工位标定，没有为空
+const abi::ICalibView* StationRunner::calibration() const { return m_calibs.primary(); }  // 20261031 ZJH 本工位标定（20261111 ZJH P4：主相机那一份），没有为空
+// 20261111 ZJH P4：某台相机的标定（空 / 主相机 = 主相机那一份），没有为空
+const abi::ICalibView* StationRunner::calibrationOf(const QString& strCamera) const { return m_calibs.tableOf(m_def.calibKeyOf(strCamera)); }
+// 20261111 ZJH P4：某个节点此刻该用的标定绑定（来源相机、标定、不能给的原因）
+abi::CalibBinding StationRunner::calibBindingOf(const QString& strNode) const { return m_calibs.bindingOf(strNode); }
 
 StationRunner::~StationRunner() { stop(); }      // 20261031 ZJH 析构先停工作线程
 
@@ -864,7 +857,8 @@ void StationRunner::runOne(const abi::FramePtr& pFrame, quint64 nTriggerPartNo) 
     // 20260913 ZJH M5：把本工位的标定交给算子（像素转物理等按它换算物理单位）。
     // 没有标定时是 nullptr，算子那边报 ConfigError——**不给一个「1 mm/px 的假标定」**：
     // 那会让读数量纲看着对、数值全错，且没有任何信息指向病因
-    rc.pCalib = m_pCalib.get();
+    rc.pCalib = m_calibs.primary();   // 20261111 ZJH P4：主相机那一份（老算子照旧用它）
+    rc.pCalibs = &m_calibs;           // 20261111 ZJH P4：按节点问「本节点那台相机的标定」
     rc.strStation = m_def.strName;  // 20261031 ZJH 工位名，日志与记录用
     rc.nRunSeq = m_nRunSeq.fetch_add(1) + 1;  // 20261031 ZJH 轮次号先加一再取，从 1 起
     // 20260913 ZJH M4-P4：把通道池交给算子（PLC 读/写、发送结果按通道名寻址）。

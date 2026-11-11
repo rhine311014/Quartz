@@ -553,3 +553,112 @@ TEST_CASE("③ 修复 像素转物理: 取值字段缺省是 value（卡尺的�
     REQUIRE_MESSAGE(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::Ok, strErr.toStdString());
     CHECK(scalarOf(table, "value") == doctest::Approx(200.0 * 0.05).epsilon(1e-6));
 }
+
+// ============================================================================
+// ⑦ 20261111 P1：手填像素当量（比例标定 X ≠ Y）走完整个节点——长度 / 直径 / 面积 / 点
+// ============================================================================
+TEST_CASE("像素转物理 ⑦ P1: 比例标定 X ≠ Y——两点距离按方向、圆直径取两弦平均、面积乘 sx·sy、点各乘各的") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    CalibTable calib;
+    QString strErr;
+    REQUIRE_MESSAGE(calib.setScaleXY(0.05, 0.02, &strErr), strErr.toStdString());   // X 沿列 0.05、Y 沿行 0.02 mm/px
+
+    {   // 两点距离：Δrow = 100、Δcol = 200 → hypot(200·0.05, 100·0.02)
+        ResultTable table;
+        putScalar(table, "线", "row1", 10.0); putScalar(table, "线", "col1", 20.0);
+        putScalar(table, "线", "row2", 110.0); putScalar(table, "线", "col2", 220.0);
+        ParamSet ps;
+        ps.set("kind", QStringLiteral("twoPoints"));
+        ps.set("nodeA", node("线"));
+        ps.set("unit", QStringLiteral("mm"));
+        REQUIRE_MESSAGE(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::Ok, strErr.toStdString());
+        CHECK(scalarOf(table, "value") == doctest::Approx(std::hypot(200.0 * 0.05, 100.0 * 0.02)).epsilon(1e-9));
+        CHECK(scalarOf(table, "mmPerPixel") == doctest::Approx(std::sqrt(0.05 * 0.02)).epsilon(1e-12));   // 标称比例 = 几何平均
+        CHECK_FALSE(table.scalar(ResultTable::keyOf(node("换算"), QStringLiteral("nonlinear")))[0].toBool());
+    }
+    {   // 圆直径：两条对径弦（横 200 px → 10 mm、竖 200 px → 4 mm）平均 = 7 mm
+        ResultTable table;
+        putScalar(table, "找圆", "row", 200.0); putScalar(table, "找圆", "col", 300.0); putScalar(table, "找圆", "radius", 100.0);
+        ParamSet ps;
+        ps.set("kind", QStringLiteral("circle"));
+        ps.set("nodeA", node("找圆"));
+        ps.set("unit", QStringLiteral("mm"));
+        REQUIRE_MESSAGE(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::Ok, strErr.toStdString());
+        CHECK(scalarOf(table, "value") == doctest::Approx(7.0).epsilon(1e-9));
+    }
+    {   // 面积：1000 px² × sx·sy
+        ResultTable table;
+        putScalar(table, "斑点", "area", 1000.0); putScalar(table, "斑点", "row", 50.0); putScalar(table, "斑点", "col", 60.0);
+        ParamSet ps;
+        ps.set("kind", QStringLiteral("area"));
+        ps.set("nodeA", node("斑点"));
+        ps.set("valueField", QStringLiteral("area"));
+        ps.set("unit", QStringLiteral("mm"));
+        REQUIRE_MESSAGE(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::Ok, strErr.toStdString());
+        CHECK(scalarOf(table, "value") == doctest::Approx(1000.0 * 0.05 * 0.02).epsilon(1e-9));
+    }
+    {   // 点：x = 列 × 0.05、y = 行 × 0.02；value = 离原点距离
+        ResultTable table;
+        putScalar(table, "点", "row", 200.0); putScalar(table, "点", "col", 100.0);
+        ParamSet ps;
+        ps.set("kind", QStringLiteral("point"));
+        ps.set("nodeA", node("点"));
+        ps.set("unit", QStringLiteral("mm"));
+        REQUIRE_MESSAGE(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::Ok, strErr.toStdString());
+        CHECK(scalarOf(table, "x") == doctest::Approx(5.0).epsilon(1e-9));
+        CHECK(scalarOf(table, "y") == doctest::Approx(4.0).epsilon(1e-9));
+        CHECK(scalarOf(table, "value") == doctest::Approx(std::hypot(5.0, 4.0)).epsilon(1e-9));
+    }
+}
+
+// ============================================================================
+// ⑧ 20261111 P3：两层共存——映射叠用内参去畸变；映射基于旧内参、内参变了就不许算
+// ============================================================================
+TEST_CASE("像素转物理 ⑧ P3: 映射叠用内参去畸变时两点距离是真长度；内参变了（映射过期）报配置错并说人话原因，不静默算") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTool(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    CalibTable truth = distortedCalib();   // 只有内参层：板标定的精确映射（κ = −1000）
+    // 叠用：同一份内参 + 比例在去畸变后的像素上建立（正对针孔：0.2775 mm/px）
+    CalibTable calib = distortedCalib();
+    REQUIRE_MESSAGE(calib.setScaleXY(7.4e-6 * 0.3 / 0.008 * 1000.0, 7.4e-6 * 0.3 / 0.008 * 1000.0, &strErr, true), strErr.toStdString());
+
+    ResultTable table;
+    putScalar(table, "线", "row1", 10.0); putScalar(table, "线", "col1", 12.0);
+    putScalar(table, "线", "row2", 20.0); putScalar(table, "线", "col2", 600.0);   // 角上到角上：畸变最大处
+    ParamSet ps;
+    ps.set("kind", QStringLiteral("twoPoints"));
+    ps.set("nodeA", node("线"));
+    ps.set("unit", QStringLiteral("mm"));
+    REQUIRE_MESSAGE(runTool(*pTool, table, &calib, ps, &strErr) == ToolStatus::Ok, strErr.toStdString());
+    double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;
+    REQUIRE(truth.pixelToWorldMm(10.0, 12.0, &dX1, &dY1));
+    REQUIRE(truth.pixelToWorldMm(20.0, 600.0, &dX2, &dY2));
+    CHECK(scalarOf(table, "value") == doctest::Approx(std::hypot(dX2 - dX1, dY2 - dY1)).epsilon(1e-6));   // 叠用：与板标定真值一致
+    CHECK(table.scalar(ResultTable::keyOf(node("换算"), QStringLiteral("nonlinear")))[0].toBool());          // 含畸变校正
+
+    // 内参重做过（κ 换了）：映射还是按旧内参去畸变后做的 → 不可用
+    CalibPlateData plate2;
+    plate2.strCameraType = QStringLiteral("area_scan_division");
+    plate2.vecCamPar = {0.008, -2000.0, 7.4e-6, 7.4e-6, 326.0, 247.0, 652.0, 494.0};
+    plate2.vecPose = {0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0};
+    plate2.nImageWidth = 652;
+    plate2.nImageHeight = 494;
+    REQUIRE(calib.setPlate(plate2, &strErr));
+    ResultTable table2;
+    putScalar(table2, "线", "row1", 10.0); putScalar(table2, "线", "col1", 12.0);
+    putScalar(table2, "线", "row2", 20.0); putScalar(table2, "线", "col2", 600.0);
+    const ToolStatus st = runTool(*pTool, table2, &calib, ps, &strErr);
+    CHECK(st == ToolStatus::ConfigError);
+    CHECK(strErr.contains(QStringLiteral("内参变了，映射要重做")));      // 人话原因，不是笼统的「没有标定」
+    CHECK(std::isnan(scalarOf(table2, "value")));                       // 不写任何读数
+    // 对照：真的没有标定，仍是原来那句
+    ResultTable table3;
+    putScalar(table3, "线", "row1", 10.0); putScalar(table3, "线", "col1", 12.0);
+    putScalar(table3, "线", "row2", 20.0); putScalar(table3, "线", "col2", 600.0);
+    CHECK(runTool(*pTool, table3, nullptr, ps, &strErr) == ToolStatus::ConfigError);
+    CHECK(strErr.contains(QStringLiteral("本工位没有标定")));
+}

@@ -62,7 +62,7 @@ void AsmTuneJob::runNext() {
         req.strStation = strSt;                      // 20261031 ZJH 工位名
         req.pFrame = pFrame;   // 20261031 ZJH 喂的就是这一帧
         req.nBudgetMs = pDef->nBudgetMs;             // 20261031 ZJH 与产线同一份时间预算
-        req.strCalibration = pDef->strCalibration;   // 20261012 ZJH 与产线同一份标定（像素转物理之类的节点照常跑）
+        applyStationCalibration(&req, *pDef);   // 20261111 ZJH P4：各相机的标定（20261012 ZJH 与产线同一份标定（像素转物理之类的节点照常跑）
         m_vecKeep << pFrame;   // 20261012 ZJH 帧留到调完
         m_strRunning = strSt;    // 20261031 ZJH 记下正在等的工位
         m_pRunner->start(req);   // 20261012 ZJH 工作线程跑，完成经 finished 回来

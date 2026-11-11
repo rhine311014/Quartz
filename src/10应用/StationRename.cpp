@@ -550,10 +550,13 @@ bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAft
     }
     // 20261024 ZJH ⑤ 评审 8：标定文件——工位的 calibration 正是标定向导给它起的 <原名>.calib.json 时跟着改名；
     // 不改的话以后再建一个同名的旧名工位、标定一次，就把改名工位还指着的那份盖掉。别的写法（手工指定的路径）不动
-    const QString strCalOld = ui::calibFileFor(strOld);   // 20261024 ZJH 标定向导的写法（相对 recipes）
+    // 20261111 ZJH P4：每台相机各一份标定——主相机（空键）<原名>.calib.json，其余 <原名>.<相机>.calib.json；逐份判、逐份搬，
+    // 不然改名后某台相机的标定文件还留在旧名下，以后再建同名旧名工位就把它盖掉。*pNewPath 写这一份的新路径（没动 = 不写）
+    const auto fnMoveCalib = [&](const QString& strCam, const QString& strCurPath, QString* pNewPath) -> bool {
+    const QString strCalOld = ui::calibFileFor(strOld, strCam);   // 20261024 ZJH 标定向导的写法（相对 recipes）
     // 20261031 ZJH 工位确实用着标定向导起名的那份标定文件且文件在
-    if (!in.strCalibration.isEmpty() && normalizedRel(in.strCalibration) == strCalOld && QFileInfo(dirRecipes.filePath(strCalOld)).isFile()) {
-        const QString strCalNew = ui::calibFileFor(strNew);  // 20261031 ZJH 新名对应的标定文件（相对 recipes）
+    if (!strCurPath.isEmpty() && normalizedRel(strCurPath) == strCalOld && QFileInfo(dirRecipes.filePath(strCalOld)).isFile()) {
+        const QString strCalNew = ui::calibFileFor(strNew, strCam);  // 20261031 ZJH 新名对应的标定文件（相对 recipes）
         const bool bCaseOnly = strCalOld.compare(strCalNew, Qt::CaseInsensitive) == 0;  // 20261031 ZJH 只改大小写
         // 20261031 ZJH 目标标定文件已在
         if (!bCaseOnly && QFileInfo::exists(dirRecipes.filePath(strCalNew))) {
@@ -569,7 +572,18 @@ bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAft
             plan.vecDirs.push_back({dirRecipes.filePath(strCalOld), dirRecipes.filePath(strCalNew), in.bCopyDirs && !bCaseOnly, true});   // 20261024 ZJH 别的方案也有同名工位：拷
             plan.lstTouched << strCalOld + QStringLiteral(" → ") + strCalNew;   // i18n: skip（箭头）
         }
-        plan.strNewCalibration = strCalNew;  // 20261031 ZJH 工位的 calibration 要换成它
+        *pNewPath = strCalNew;  // 20261031 ZJH 工位的这一份标定要换成它
+    }
+    return true;   // 20261111 ZJH 这一份处理完（没动也算）
+    };
+    QString strNewMain;   // 20261111 ZJH 主相机那一份的新路径
+    if (!fnMoveCalib(QString(), in.strCalibration, &strNewMain)) return false;   // 20261111 ZJH 主相机：失败（目标被占）整体拒
+    plan.strNewCalibration = strNewMain;   // 20261031 ZJH 工位的 calibration 要换成它（空 = 没动）
+    // 20261111 ZJH P4：其余相机逐台
+    for (auto it = in.mapCameraCalibrations.constBegin(); it != in.mapCameraCalibrations.constEnd(); ++it) {
+        QString strNewCam;   // 20261111 ZJH 这台相机那一份的新路径
+        if (!fnMoveCalib(it.key(), it.value(), &strNewCam)) return false;   // 20261111 ZJH 失败：整体拒、盘上不动
+        if (!strNewCam.isEmpty()) plan.mapNewCameraCalibrations.insert(it.key(), strNewCam);   // 20261111 ZJH 记下
     }
     if (pPlan) *pPlan = plan;                // 20261031 ZJH 回填计划
     if (pNames) *pNames = names;             // 20261031 ZJH 回填新旧名对照

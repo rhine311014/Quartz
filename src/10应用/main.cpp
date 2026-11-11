@@ -64,6 +64,7 @@
 #include <QDoubleSpinBox>
 #include "RailBar.h"       // 20260930 ZJH 同上：按类型找到左栏工位/节点栏
 #include "Paths.h"
+#include "PathExpand.h"   // 20261111 ZJH P4：abi::resolveRecipePath（复制来源标定文件在不在）
 #include "ProcessQos.h"   // 20261014 ZJH Q12a-T3 C1：起程序就退出 Windows 节能调度
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 #include "PrecisionWiring.h"      // 20261012 ZJH Q6-T7：精度体检的组合根接线
@@ -987,6 +988,10 @@ int main(int argc, char* argv[]) {
             pSampleRunner->setCalibrationProvider([&solution](const QString& strStation) {
                 const quartz::vision::StationDef* pDef = solution.station(strStation);                    // 20261031 ZJH 方案里的这个工位
                 return pDef ? pDef->strCalibration : QString();  // 20261031 ZJH 有就给标定文件，否则空
+            });
+            // 20261111 ZJH P4：各相机的标定也抄进请求
+            pSampleRunner->setCalibrationFiller([&solution](const QString& strStation, quartz::ui::LocalRunRequest* pReq) {
+                if (const quartz::vision::StationDef* pDef = solution.station(strStation)) quartz::ui::applyStationCalibration(pReq, *pDef);
             });
         }
         return pSampleRunner.get();  // 20261031 ZJH 交回批跑器
@@ -2072,12 +2077,16 @@ int main(int argc, char* argv[]) {
         setup.close();  // 20261031 ZJH 节点设置窗口一起关
     });
     // 20261031 ZJH 运行画面请求标定某个工位：开标定向导，保存后写进方案、重装工位并登记撤销
-    QObject::connect(&window, &quartz::ui::RunWindow::calibRequested, &window, [&](const QString& strStation) {
+    // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：带上要标的相机（空 = 单相机工位 / 主相机）
+    QObject::connect(&window, &quartz::ui::RunWindow::calibRequested, &window, [&](const QString& strStation, const QString& strCameraReq) {
         const quartz::vision::StationDef* pDef = solution.station(strStation);  // 20261031 ZJH 方案里的这个工位
         if (!pDef) return;  // 20261031 ZJH 工位不存在：不做
+        const QString strCamKey = pDef->calibKeyOf(strCameraReq);   // 20261111 ZJH P4：标定键（主相机 = 空，沿用老文件名与老键）
+        // 20261111 ZJH P4：多相机工位才在向导里说「标哪台」（单相机沿用老样子）；主相机也写真名
+        const QString strCamName = pDef->lstCameras.size() >= 2 ? (strCamKey.isEmpty() ? pDef->lstCameras.value(0) : strCamKey) : QString();
         // 20261025 ZJH P2-b5c：「保存」是撤销栈里的一步——向导开之前记下标定文件的字节与方案里的路径（调机态才登记）
-        const QString strCalibFile = quartz::foundation::Paths::recipes() + QLatin1Char('/') + quartz::ui::calibFileFor(strStation);   // 20261025 ZJH 向导写的那个文件
-        const QString strOldCalibPath = pDef->strCalibration;   // 20261025 ZJH 方案里原来的路径
+        const QString strCalibFile = quartz::foundation::Paths::recipes() + QLatin1Char('/') + quartz::ui::calibFileFor(strStation, strCamKey);   // 20261025 ZJH 向导写的那个文件（20261111 ZJH P4：这台相机那一份）
+        const QString strOldCalibPath = pDef->calibrationOf(strCamKey);   // 20261025 ZJH 方案里原来的路径（20261111 ZJH P4：这台相机的）
         const bool bRecordCalib = !window.undoStepBegin().isEmpty();   // 20261025 ZJH 调机态、接了会话、不在撤 / 重做途中（顺带先核栈外写入）
         QFile fOldCalib(strCalibFile);               // 20261031 ZJH 向导写的标定文件
         const bool bHadCalib = fOldCalib.exists();   // 20261025 ZJH 原来有没有
@@ -2087,8 +2096,24 @@ int main(int argc, char* argv[]) {
         fOldCalib.close();  // 20261031 ZJH 读完就关
         if (bRecordCalib && !bOldReadable) QZ_LOGW("main", QStringLiteral("工位「%1」的标定文件读不开（被占用？）：这一次标定不进撤销").arg(strStation));  // 20261031 ZJH 读不开：记一句这次不进撤销
         // 20261101 ZJH P1-1：底图改取工位的调机当前图（与模板页同一口径：编辑器预览帧 / 运行格子帧取新的，都没有且图像源读盘时读它的图）——原来只取运行格子，没开线就没图
-        const quartz::abi::FramePtr pCalibFrame = quartz::ui::setupImageOf(*pDef, editor.currentStation(), editor.previewFrame(), window.currentFrame(strStation)).pFrame;
-        quartz::ui::CalibWizard dlg(strStation, pCalibFrame, pDef->strCalibration, &window);               // 20261031 ZJH 标定向导，底图取这个工位的调机当前图
+        const quartz::abi::FramePtr pStationFrame = quartz::ui::setupImageOf(*pDef, editor.currentStation(), editor.previewFrame(), window.currentFrame(strStation)).pFrame;
+        // 20261111 ZJH P4：底图取这一路相机的帧（调机图这一帧带同组其它相机的帧时挑它的；对不上退回主帧，向导里的点选照旧能用）
+        bool bFrameFallback = false;   // 20261111 ZJH 这一轮没有这台相机的图
+        const quartz::abi::FramePtr pCalibFrame = strCamName.isEmpty() ? pStationFrame : quartz::ui::calibFrameOfCamera(pStationFrame, strCamName, &bFrameFallback);
+        if (bFrameFallback) QZ_LOGW("main", QStringLiteral("工位「%1」标定相机「%2」：调机图里没有它的帧，底图退回主帧").arg(strStation, strCamName));   // 20261111 ZJH 记一句
+        quartz::ui::CalibWizard dlg(strStation, pCalibFrame, pDef->calibrationOf(strCamKey), &window);               // 20261031 ZJH 标定向导，底图取这个工位的调机当前图（20261111 ZJH P4：已有标定 = 这台相机的）
+        dlg.setCameraTarget(strCamName, quartz::ui::calibFileFor(strStation, strCamKey));   // 20261111 ZJH P4：标哪台相机、存哪个文件
+        // 20261111 ZJH P4 手动复制：本工位其它相机里已标定（文件在）的，交给向导第 ① 步「从其它相机复制标定…」
+        {
+            QVector<quartz::ui::CalibWizard::CopySource> vecCopy;   // 20261111 ZJH 可复制的相机
+            for (const QString& strOther : pDef->lstCameras) {
+                const QString strOtherKey = pDef->calibKeyOf(strOther);   // 20261111 ZJH 标定键
+                if (strOtherKey == strCamKey) continue;                   // 20261111 ZJH 就是自己
+                const QString strOtherFile = pDef->calibrationOf(strOtherKey);   // 20261111 ZJH 它的标定文件
+                if (!strOtherFile.isEmpty() && QFileInfo::exists(quartz::abi::resolveRecipePath(strOtherFile))) vecCopy.push_back({strOther, strOtherFile});
+            }
+            if (!strCamName.isEmpty()) dlg.setCopySources(vecCopy);   // 20261111 ZJH 单相机工位没有「其它相机」
+        }
         // 20261107 ZJH 用户 11-07「这个内参标定不能直接相机采图做标定」：第 ② 步两种板「从相机采一张」——候选相机按方案算（普通工位 = 自己的相机，
         // 对位工位 = 位置表用到的相机、各配替它取图的位置工位），取帧走六步页「拍」同一条路（产线在跑给该工位最近一帧，停着开预览单抓一帧）
         quartz::ui::CalibGrabHooks grabHooks;                                                    // 20261107 ZJH 交给向导的钩子
@@ -2099,6 +2124,11 @@ int main(int argc, char* argv[]) {
         };
         dlg.setGrabHooks(grabHooks);                  // 20261107 ZJH 交给向导
         if (dlg.exec() != QDialog::Accepted) return;  // 20261031 ZJH 没保存：什么都不做
+        // 20261111 ZJH P4：复制来的记审计（谁的标定复制给了谁）
+        if (!dlg.copiedFromCamera().isEmpty()) {
+            quartz::foundation::Audit::record(QStringLiteral("标定/从其它相机复制"), QStringLiteral("%1 / %2").arg(strStation, strCamName),
+                                              QStringLiteral("复制自 %1").arg(dlg.copiedFromCamera()));
+        }
         // 20260929 ZJH ③ 修复（P4-2）：向导「保存」写完盘（固定文件名原子替换）才 Accepted——从这一刻起这个工位的标定就换了，
         // 不管下面方案路径写不写得进去。图集批跑在向导的嵌套事件循环里照样往前走：还在跑的这一批前半按旧标定、后半按新标定
         // （试跑按文件修改时间重装），已跑完的那一批全是旧标定——都不能再拿来「按图集」定限。
@@ -2111,7 +2141,8 @@ int main(int argc, char* argv[]) {
         window.setImageSetStats(strStation, {});  // 20261031 ZJH 运行画面的图集统计清掉
         setup.dropImageSetStats(strStation);      // 20261031 ZJH 节点设置窗口的图集统计清掉
         QString strErr;  // 20261031 ZJH 写方案或重装失败的原因
-        if (!solution.setStationCalibration(strStation, dlg.savedRelativePath(), &strErr)) {  // 20261031 ZJH 新标定路径写进方案
+        // 20261111 ZJH P4：写这台相机的标定路径（主相机 = 老键；清掉最后一层时路径为空 = 清引用）
+        if (!solution.setStationCameraCalibration(strStation, strCamKey, dlg.savedRelativePath(), &strErr)) {  // 20261031 ZJH 新标定路径写进方案
             QZ_LOGW("main", QStringLiteral("标定路径写不进方案：%1").arg(strErr));                      // 20261031 ZJH 写不进：记警告
             return;      // 20261031 ZJH 不再往下
         }
@@ -2138,7 +2169,7 @@ int main(int argc, char* argv[]) {
         // 20261025 ZJH 把标定文件写成 ba（bExists 假 = 删掉）、方案路径换成 strPath、重装（保持原运行态）；平台不走回去
         // 20261026 ZJH 评审：先换方案路径（失败什么都没动）、再写文件（失败把路径换回去），不留半截；撤 / 重做同保存一样作废这个工位的图集批跑与统计
         // 20261026 ZJH 评审 1：先核标定文件此刻还是 (bExpectExists, baExpect)——之后又标过（再开向导保存 / 别处换了文件）就拒，不拿旧的盖掉
-        const auto fnPutCalib = [&solution, &lineRt, &batchRunner, &bBatchStale, &window, &setup, strStation, strCalibFile](
+        const auto fnPutCalib = [&solution, &lineRt, &batchRunner, &bBatchStale, &window, &setup, strStation, strCamKey, strCalibFile](
                                     bool bExpectExists, const QByteArray& baExpect, bool bExists, const QByteArray& ba, const QString& strPath, QString* pWhy) {
             QString strPutErr;   // 20261025 ZJH 失败原因
             QFile fNow(strCalibFile);                   // 20261026 ZJH 此刻的标定文件
@@ -2154,8 +2185,8 @@ int main(int argc, char* argv[]) {
                 return false;  // 20261031 ZJH 不撤
             }
             const quartz::vision::StationDef* pDefNow = solution.station(strStation);   // 20261026 ZJH 此刻的工位
-            const QString strPathNow = pDefNow ? pDefNow->strCalibration : QString();   // 20261026 ZJH 此刻的路径（写文件失败时换回）
-            if (!solution.setStationCalibration(strStation, strPath, &strPutErr)) {   // 20261025 ZJH 方案里的路径
+            const QString strPathNow = pDefNow ? pDefNow->calibrationOf(strCamKey) : QString();   // 20261026 ZJH 此刻的路径（写文件失败时换回；20261111 ZJH P4：这台相机的）
+            if (!solution.setStationCameraCalibration(strStation, strCamKey, strPath, &strPutErr)) {   // 20261025 ZJH 方案里的路径
                 if (pWhy) *pWhy = strPutErr;  // 20261031 ZJH 说明原因
                 return false;   // 20261026 ZJH 什么都没动
             }
@@ -2171,7 +2202,7 @@ int main(int argc, char* argv[]) {
             }
             if (!bFileOk) {   // 20261026 ZJH 文件没换成：路径换回去（不留半截）
                 QString strBackErr;   // 20261026 ZJH 换回失败的原因（只记日志）
-                if (!solution.setStationCalibration(strStation, strPathNow, &strBackErr)) QZ_LOGW("main", QStringLiteral("标定路径换不回去：%1").arg(strBackErr));  // 20261031 ZJH 换回原路径，换不回只记日志
+                if (!solution.setStationCameraCalibration(strStation, strCamKey, strPathNow, &strBackErr)) QZ_LOGW("main", QStringLiteral("标定路径换不回去：%1").arg(strBackErr));  // 20261031 ZJH 换回原路径，换不回只记日志
                 return false;         // 20261031 ZJH 失败
             }
             // 20261026 ZJH 评审：同「保存」——这个工位的图集批跑作废、统计清掉（撤后按图集定限用的不能是另一份标定下的统计）
@@ -2312,11 +2343,16 @@ int main(int argc, char* argv[]) {
         quartz::ui::SourceCameraHooks srcHooks;            // 20261026 ZJH 页上的钩子
         srcHooks.fnFeatureInfo = devHooks.fnFeatureInfo;   // 20261026 ZJH 读相机此刻的值与范围
         srcHooks.fnApplyLive = devHooks.fnApplyLive;       // 20261026 ZJH 在线下发
-        srcHooks.fnOpenCalib = [&window](const QString& strSt) { window.requestCalibration(strSt); };   // 20261026 ZJH 「去标定…」走运行画面标定入口（调机态 + 标定权限）
-        srcHooks.fnMmPerPixel = [&assembler](const QString& strSt) {   // 20261026 ZJH 工位标定的像素当量（工位运行器载入的那一份）
+        srcHooks.fnOpenCalib = [&window](const QString& strSt, const QString& strCam) { window.requestCalibration(strSt, strCam); };   // 20261026 ZJH 「去标定…」走运行画面标定入口（调机态 + 标定权限）
+        srcHooks.fnMmPerPixel = [&assembler](const QString& strSt, const QString& strCam) {   // 20261026 ZJH 工位标定的像素当量（工位运行器载入的那一份；20261111 ZJH P4：按相机）
             quartz::vision::StationRunner* pRunner = assembler.runner(strSt);   // 20261026 ZJH 此刻的运行器（重装后是新的，现取）
-            const quartz::abi::ICalibView* pCalib = pRunner ? pRunner->calibration() : nullptr;   // 20261026 ZJH 它载入的标定（构造后只读）
+            const quartz::abi::ICalibView* pCalib = pRunner ? pRunner->calibrationOf(strCam) : nullptr;   // 20261026 ZJH 它载入的标定（构造后只读）；空相机 = 主相机
             return (pCalib && pCalib->hasScale()) ? pCalib->mmPerPixel() : 0.0;   // 20261026 ZJH 没装起来 / 没标定 = 0
+        };
+        srcHooks.fnCalibNote = [&assembler](const QString& strSt, const QString& strCam) {   // 20261111 ZJH 两层共存：工位标定的状态说明（叠用 / 没叠用 / 映射要重做 / 比例 X ≠ Y；P4：按相机）
+            quartz::vision::StationRunner* pRunner = assembler.runner(strSt);   // 20261111 ZJH 此刻的运行器
+            const quartz::abi::ICalibView* pCalib = pRunner ? pRunner->calibrationOf(strCam) : nullptr;   // 20261111 ZJH 它载入的标定
+            return pCalib ? pCalib->statusNote() : QString();   // 20261111 ZJH 没标定 = 没有要说的
         };
         // 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：图像源页加 / 移除相机、图像源接新相机——同增删工位那一跳（产线闸 → 改方案 → 重装 → 重铺，留在这个工位）。
         // 从机不给（流程由主机推来，本机改了下次推送就被盖掉；页上的加 / 移除灰着）
@@ -3317,6 +3353,10 @@ int main(int argc, char* argv[]) {
         // 20261031 ZJH 按工位名在当前方案里找定义
         const quartz::vision::StationDef* pDef = solution.station(strStation);
         return pDef ? pDef->strCalibration : QString();  // 20261031 ZJH 有定义就给它的标定文件，否则空
+    });
+    // 20261111 ZJH P4：各相机的标定也抄进请求
+    batchRunner.setCalibrationFiller([&solution](const QString& strStation, quartz::ui::LocalRunRequest* pReq) {
+        if (const quartz::vision::StationDef* pDef = solution.station(strStation)) quartz::ui::applyStationCalibration(pReq, *pDef);
     });
     // 20260922 ZJH 编辑器也要知道"现在跑的是哪一份"（用户 09-22 挖出来的真缺陷：换型后点「保存」把
     // 新配方写进旧文件）。编辑器（editor）在前面早就构造了、那时 recipeMgr 还不存在，所以这里事后注入。

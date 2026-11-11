@@ -84,6 +84,26 @@ QString calibFileFor(const QString& strStation) {
     return stationFileStem(strStation) + QStringLiteral(".calib.json");  // 20261031 ZJH 交回文件名（相对 recipes 目录）
 }
 
+// 20261111 ZJH P4：某台相机的标定文件名
+QString calibFileFor(const QString& strStation, const QString& strCamera) {
+    const QString strCam = strCamera.trimmed();   // 20261111 ZJH 去首尾空白
+    if (strCam.isEmpty()) return calibFileFor(strStation);   // 20261111 ZJH 主相机：老文件名
+    return stationFileStem(strStation) + QLatin1Char('.') + stationFileStem(strCam) + QStringLiteral(".calib.json");   // 20261111 ZJH <工位>.<相机>.calib.json
+}
+
+// 20261111 ZJH P4：这台相机的底图
+abi::FramePtr calibFrameOfCamera(const abi::FramePtr& pFrame, const QString& strCamera, bool* pbFallback) {
+    if (pbFallback) *pbFallback = false;   // 20261111 ZJH 先当找到了
+    if (!pFrame || strCamera.isEmpty()) return pFrame;   // 20261111 ZJH 没帧 / 没指定相机：原样
+    if (pFrame->strCamera == strCamera) return pFrame;   // 20261111 ZJH 主帧就是它
+    for (const abi::FramePtr& pPeer : pFrame->vecPeers) {   // 20261111 ZJH 同组里找
+        if (pPeer && pPeer->strCamera == strCamera) return pPeer;
+    }
+    if (pFrame->vecPeers.empty() && pFrame->strCamera.isEmpty()) return pFrame;   // 20261111 ZJH 来源不明的单帧（盘上的图）：照用（同 frameOfCamera 的口径）
+    if (pbFallback) *pbFallback = true;   // 20261111 ZJH 这一轮没有它的图：退回原帧，调用方说明
+    return pFrame;
+}
+
 // 20261031 ZJH 两个像素点之间的欧氏距离
 double pixelDistance(double dRow1, double dCol1, double dRow2, double dCol2) {
     return std::sqrt((dRow2 - dRow1) * (dRow2 - dRow1) + (dCol2 - dCol1) * (dCol2 - dCol1));  // 20261031 ZJH 行差与列差的平方和开方
@@ -94,7 +114,12 @@ QStringList calibSummaryLines(const vision::CalibTable& table, const vision::Cal
     QStringList lst;  // 20261031 ZJH 交回的几行
     // 20261031 ZJH 第一行写模式
     lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "模式：%1").arg(vision::calibModeToString(table.mode()));
-    if (table.hasScale()) {  // 20261031 ZJH 有比例才写比例这一行
+    // 20261111 ZJH P1：比例标定 X ≠ Y（手填像素当量）：把 X、Y 两个数分别写出来（X = Y 仍走下面那一行，文案不变）
+    if (table.mode() == vision::CalibMode::Scale && table.scaleX() != table.scaleY()) {
+        lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "比例：X %1 mm/px（%2 µm/px）/ Y %3 mm/px（%4 µm/px）")
+                   .arg(QString::number(table.scaleX(), 'g', 6), QString::number(table.scaleX() * 1000.0, 'g', 5),
+                        QString::number(table.scaleY(), 'g', 6), QString::number(table.scaleY() * 1000.0, 'g', 5));
+    } else if (table.hasScale()) {  // 20261031 ZJH 有比例才写比例这一行
         const double dMmPerPx = table.mmPerPixel();  // 20261031 ZJH 每像素多少毫米
         // 20261031 ZJH 同时写 mm/px 与 µm/px，含畸变校正时注一句
         lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "比例：%1 mm/px（%2 µm/px）%3")
@@ -135,6 +160,85 @@ QStringList calibSummaryLines(const vision::CalibTable& table, const vision::Cal
     return lst;  // 20261031 ZJH 交回摘要
 }
 
+namespace {
+// 20261111 ZJH 一层「做的时间」写成给人看的「2026-11-11 14:20」；没有记录（老文件）返回空
+QString layerTimeText(const QString& strIso) {
+    if (strIso.isEmpty()) return QString();                       // 20261111 ZJH 没有记录：不写
+    const QDateTime dt = QDateTime::fromString(strIso, Qt::ISODate);   // 20261111 ZJH 解析 ISO 文本
+    return dt.isValid() ? dt.toString(QStringLiteral("yyyy-MM-dd HH:mm")) : QString();   // 20261111 ZJH 解析不了也不写
+}
+}   // namespace
+
+// 20261111 ZJH P2：已有标定每一层一行（内参层、映射层）
+QStringList calibLayerLines(const vision::CalibTable& table) {
+    QStringList lst;  // 20261111 ZJH 交回的两行
+    // ---- 内参层 ----
+    if (table.hasIntrinsics()) {   // 20261111 ZJH 有内参层：写镜头型号、姿态数、残差、做的时间
+        QString strLine = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "内参层：标定板，镜头 %1，%2 张姿态")
+                              .arg(table.plate().strCameraType).arg(table.plate().nPoseCount);
+        if (table.intrinsicsResidual().valid()) {   // 20261111 ZJH 有重投影残差就带上
+            strLine += QCoreApplication::translate("quartz::ui::CalibWizardLogic", "，重投影残差 RMS %1 px")
+                           .arg(QString::number(table.intrinsicsResidual().dRmsPx, 'g', 4));
+        }
+        const QString strTime = layerTimeText(table.intrinsicsTime());   // 20261111 ZJH 做的时间
+        if (!strTime.isEmpty()) strLine += QCoreApplication::translate("quartz::ui::CalibWizardLogic", "，%1 做的").arg(strTime);
+        lst << strLine;  // 20261111 ZJH 收进内参层那一行
+    } else {
+        lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "内参层：无");   // 20261111 ZJH 没有内参层
+    }
+    // ---- 映射层 ----
+    if (table.hasMapping()) {      // 20261111 ZJH 有映射层：写比例 / 九点、基于哪种像素、与内参叠用的情况、做的时间
+        QString strLine;           // 20261111 ZJH 这一行
+        if (table.mappingMode() == vision::CalibMode::Scale) {   // 20261111 ZJH 比例：X = Y 写一个数，X ≠ Y 写两个
+            strLine = table.scaleX() == table.scaleY()
+                          ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "映射层：比例 %1 mm/px").arg(QString::number(table.scaleX(), 'g', 6))
+                          : QCoreApplication::translate("quartz::ui::CalibWizardLogic", "映射层：比例 X %1 / Y %2 mm/px")
+                                .arg(QString::number(table.scaleX(), 'g', 6), QString::number(table.scaleY(), 'g', 6));
+        } else {                   // 20261111 ZJH 九点：几点、仿射还是投影
+            strLine = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "映射层：%1 点标定（%2）")
+                          .arg(table.points().size())
+                          .arg(table.projective() ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "投影") : QCoreApplication::translate("quartz::ui::CalibWizardLogic", "仿射"));
+        }
+        strLine += table.mappingBasis() == vision::CalibMapBasis::Undistorted
+                       ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "，基于去畸变像素")
+                       : QCoreApplication::translate("quartz::ui::CalibWizardLogic", "，基于原始像素");   // 20261111 ZJH 基于哪种像素
+        const QString strTime = layerTimeText(table.mapTime());   // 20261111 ZJH 做的时间
+        if (!strTime.isEmpty()) strLine += QCoreApplication::translate("quartz::ui::CalibWizardLogic", "，%1 做的").arg(strTime);
+        const QString strNote = table.layerNote();   // 20261111 ZJH 叠用情况（两层都有时才有话说）
+        if (!strNote.isEmpty()) strLine += QCoreApplication::translate("quartz::ui::CalibWizardLogic", "。%1").arg(strNote);
+        lst << strLine;  // 20261111 ZJH 收进映射层那一行
+    } else {
+        lst << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "映射层：无");   // 20261111 ZJH 没有映射层
+    }
+    return lst;  // 20261111 ZJH 交回两行
+}
+
+// 20261111 ZJH P2：这次选的模式会替换哪一层、保留哪一层
+QString calibPlanText(const vision::CalibTable& existing, CalibWizardMode mode) {
+    const bool bBoard = (mode == CalibWizardMode::Plate || mode == CalibWizardMode::CodedBoard || mode == CalibWizardMode::GridBoard);   // 20261111 ZJH 几种板之一 = 做内参层
+    if (!existing.hasIntrinsics() && !existing.hasMapping()) {   // 20261111 ZJH 什么都没有：新建
+        return bBoard ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "这个工位还没有标定：这次新建内参层。")
+                      : QCoreApplication::translate("quartz::ui::CalibWizardLogic", "这个工位还没有标定：这次新建映射层。");
+    }
+    if (bBoard) {   // 20261111 ZJH 标定板：换内参层，映射层留着
+        QString strText = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "这次选的是标定板：会替换内参层");
+        if (existing.hasMapping()) {   // 20261111 ZJH 有映射层：保留，并提醒基于旧内参去畸变的映射要重做
+            strText += QCoreApplication::translate("quartz::ui::CalibWizardLogic", "，保留映射层");
+            if (existing.mappingBasis() == vision::CalibMapBasis::Undistorted) {
+                strText += QCoreApplication::translate("quartz::ui::CalibWizardLogic", "（这份映射是按旧内参去畸变后做的，内参一换它就要重做）");
+            }
+        }
+        return strText + QCoreApplication::translate("quartz::ui::CalibWizardLogic", "。");   // 20261111 ZJH 句号
+    }
+    // 20261111 ZJH 比例 / 九点：换映射层，内参层留着
+    QString strText = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "这次选的是%1：会替换映射层")
+                          .arg(mode == CalibWizardMode::Scale ? QCoreApplication::translate("quartz::ui::CalibWizardLogic", "比例标定") : QCoreApplication::translate("quartz::ui::CalibWizardLogic", "九点标定"));
+    if (existing.hasIntrinsics()) {   // 20261111 ZJH 有内参层：保留，并说明新映射会叠用它
+        strText += QCoreApplication::translate("quartz::ui::CalibWizardLogic", "，保留内参层（新映射在按内参去畸变后的像素上建立，运行时先去畸变再套映射）");
+    }
+    return strText + QCoreApplication::translate("quartz::ui::CalibWizardLogic", "。");   // 20261111 ZJH 句号
+}
+
 // 20261031 ZJH 按模式校验输入并求解：标定表写进 pOut，结果与摘要放进交回值
 CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable* pOut) {
     CalibWizardOutcome out;  // 20261031 ZJH 交回的结果
@@ -143,6 +247,12 @@ CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable
     QString strErr;          // 20261031 ZJH 求解器写回的失败原因
     switch (input.mode) {    // 20261031 ZJH 按模式分派
     case CalibWizardMode::Scale:  // 20261031 ZJH 比例模式
+        // 20261111 ZJH P1：直接填像素当量——X / Y 分开，不看已知长度与像素长度；校验（> 0、点名 X 或 Y）在求解器里
+        if (input.bScaleDirect) {
+            if (!vision::CalibSolver::solveScaleXY(input.dPixelEqXMm, input.dPixelEqYMm, pOut, &strErr)) { out.strError = strErr; return out; }
+            out.bOk = true;  // 20261111 ZJH 求解成功
+            break;
+        }
         // 20261031 ZJH 已知长度必须为正
         if (!(input.dKnownLengthMm > 0.0)) { out.strError = QCoreApplication::translate("quartz::ui::CalibWizardLogic", "已知长度要大于 0 mm"); return out; }
         // 20261031 ZJH 像素长度必须为正
@@ -229,7 +339,16 @@ CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable
     }
     // 20260929 ZJH 几种板都带求解报告；比例 / 九点没有
     const bool bBoard = (input.mode == CalibWizardMode::Plate || input.mode == CalibWizardMode::CodedBoard || input.mode == CalibWizardMode::GridBoard);
-    out.lstSummary = calibSummaryLines(*pOut, bBoard ? &out.report : nullptr);  // 20261031 ZJH 生成摘要：板模式带上求解报告
+    // 20261111 ZJH P2：摘要说的是「这一次解出来的那一层」。板模式下 *pOut 里可能还留着原来的映射层（主层是它），所以单拎内参层出来写摘要；
+    // 比例 / 九点的主层就是刚解的映射层，直接用 *pOut
+    vision::CalibTable tblFocus;  // 20261111 ZJH 板模式下只含内参层的摘要用表
+    if (bBoard) tblFocus.replaceLayerFrom(vision::CalibLayer::Intrinsics, *pOut, nullptr);
+    out.lstSummary = calibSummaryLines(bBoard ? tblFocus : *pOut, bBoard ? &out.report : nullptr);  // 20261031 ZJH 生成摘要：板模式带上求解报告
+    // 20261111 ZJH 两层都有时，摘要末尾补每层一行（含叠用情况、过期提醒）
+    if (pOut->hasIntrinsics() && pOut->hasMapping()) {
+        out.lstSummary << QCoreApplication::translate("quartz::ui::CalibWizardLogic", "标定现状（两层共存）：");
+        for (const QString& strLine : calibLayerLines(*pOut)) out.lstSummary << QStringLiteral("  ") + strLine;   // 20261111 ZJH 缩进两格（层说明已是译好的句子）
+    }
     // 20260929 ZJH 有损格式只有这里查得了（求解器只见像素、不见文件名）
     if (bBoard) {
         const QString strLossy = vision::calibLossyImageAdvice(input.lstImagePaths);  // 20261031 ZJH 图集里有 JPG 之类的有损格式就给一条建议
@@ -393,8 +512,29 @@ QString calibRecognizeHint(CalibBoardChoice eOld, const vision::CalibBoardRecogn
 }
 
 // 20261108 ZJH T3 打开已有标定：按标定文件还原模式与板型
+namespace {
+// 20261111 ZJH 按内参层记的那句板描述还原板型（v1 的 plate.plateDescr 与 v2 的 intrinsics.plateDescr 共用），认出来写进 out（含把 out.mode 细分成 Plate / CodedBoard / GridBoard）
+void restoreBoardFromDescr(const QString& strDescr, CalibRecordedSetup* pOut);
+}   // namespace
+
 CalibRecordedSetup calibRecordedSetup(const QJsonObject& o) {
     CalibRecordedSetup out;   // 20261108 ZJH 交回值，缺省没读出
+    // 20261111 ZJH P2：新格式（version 2）两层各一块：映射层存在时向导停在它的模式（比例 / 九点），内参层存在时板型照它记的还原（切到标定板模式时就是对的）
+    if (o.value(QStringLiteral("version")).toInt(1) >= 2) {
+        const bool bHasIntr = o.contains(QStringLiteral("intrinsics"));   // 20261111 ZJH 有内参层
+        const bool bHasMap = o.contains(QStringLiteral("mapping"));       // 20261111 ZJH 有映射层
+        if (!bHasIntr && !bHasMap) return out;                            // 20261111 ZJH 什么都没有：不还原
+        out.bValid = true;                                                // 20261111 ZJH 读出了
+        out.mode = CalibWizardMode::Plate;                                // 20261111 ZJH 只有内参层时：板模式
+        if (bHasIntr) restoreBoardFromDescr(o.value(QStringLiteral("intrinsics")).toObject().value(QStringLiteral("plateDescr")).toString().trimmed(), &out);   // 20261111 ZJH 板型
+        if (bHasMap) {                                                    // 20261111 ZJH 有映射层：模式停在它
+            bool bMapOk = false;                                          // 20261111 ZJH 映射模式认不认得
+            const vision::CalibMode eMap = vision::calibModeFromString(o.value(QStringLiteral("mapping")).toObject().value(QStringLiteral("mode")).toString(), &bMapOk);
+            if (bMapOk && eMap == vision::CalibMode::Scale) out.mode = CalibWizardMode::Scale;        // 20261111 ZJH 比例
+            else if (bMapOk && eMap == vision::CalibMode::NPoint) out.mode = CalibWizardMode::NPoint;  // 20261111 ZJH 九点
+        }
+        return out;   // 20261111 ZJH 交回
+    }
     bool bOk = false;         // 20261108 ZJH 模式认不认得
     const vision::CalibMode eMode = vision::calibModeFromString(o.value(QStringLiteral("mode")).toString(), &bOk);   // 20261108 ZJH 文件里的模式
     if (!bOk || eMode == vision::CalibMode::None) return out;   // 20261108 ZJH 认不出 / 没有标定：不还原
@@ -402,13 +542,19 @@ CalibRecordedSetup calibRecordedSetup(const QJsonObject& o) {
     if (eMode == vision::CalibMode::Scale) { out.mode = CalibWizardMode::Scale; return out; }     // 20261108 ZJH 比例
     if (eMode == vision::CalibMode::NPoint) { out.mode = CalibWizardMode::NPoint; return out; }   // 20261108 ZJH 九点
     out.mode = CalibWizardMode::Plate;   // 20261108 ZJH 板模式（板型认出来再细分）
-    const QString strDescr = o.value(QStringLiteral("plate")).toObject().value(QStringLiteral("plateDescr")).toString().trimmed();   // 20261108 ZJH 记的那句
+    restoreBoardFromDescr(o.value(QStringLiteral("plate")).toObject().value(QStringLiteral("plateDescr")).toString().trimmed(), &out);   // 20261108 ZJH 记的那句
+    return out;   // 20261108 ZJH 交回
+}
+
+namespace {
+void restoreBoardFromDescr(const QString& strDescr, CalibRecordedSetup* pOutSetup) {
+    CalibRecordedSetup& out = *pOutSetup;   // 20261111 ZJH 下面沿用原来的写法（out.xxx）
     // 20261108 ZJH 官方板：记的是板描述文件名（.descr / .cpd）
     if (strDescr.endsWith(QStringLiteral(".descr"), Qt::CaseInsensitive) || strDescr.endsWith(QStringLiteral(".cpd"), Qt::CaseInsensitive)) {
         out.bBoardKnown = true;                                     // 20261108 ZJH 认出
         out.eBoard = CalibBoardChoice::HalconPlate;                 // 20261108 ZJH 官方板
         out.strPlateRef = vision::calibNormalizePlateRef(strDescr); // 20261108 ZJH 内置的规整成 ${APPDIR}/calib/<名>
-        return out;                                                 // 20261108 ZJH 交回
+        return;                                                     // 20261108 ZJH 交回
     }
     static const QRegularExpression s_rePitch(QStringLiteral("([0-9]+(?:\\.[0-9]+)?)\\s*mm"));   // 20261108 ZJH 句末「1 mm」「2.5 mm」
     const QRegularExpressionMatch mPitch = s_rePitch.match(strDescr);                             // 20261108 ZJH 格距
@@ -418,7 +564,7 @@ CalibRecordedSetup calibRecordedSetup(const QJsonObject& o) {
         out.eBoard = CalibBoardChoice::DmChessboard;                // 20261108 ZJH DM 码棋盘格
         out.mode = CalibWizardMode::CodedBoard;                     // 20261108 ZJH 模式跟着细分
         if (mPitch.hasMatch()) out.dPitchMm = mPitch.captured(1).toDouble();   // 20261108 ZJH 格距
-        return out;                                                 // 20261108 ZJH 交回
+        return;                                                     // 20261108 ZJH 交回
     }
     // 20261108 ZJH 无码规则板：calibGridBoardDescription 那句以板型名开头（「对称圆点 10×7，圆心距 1 mm」）。
     // 板型名按中文原文与当前界面语言各认一次（记的时候是哪种语言就是哪种）；「名字 + 空格」比前缀，「对称圆点」不会误认「非对称圆点」
@@ -437,10 +583,11 @@ CalibRecordedSetup calibRecordedSetup(const QJsonObject& o) {
         if (mPitch.hasMatch()) out.dPitchMm = mPitch.captured(1).toDouble();      // 20261108 ZJH 格距 / 圆心距
         // 20261108 ZJH 反色：句末「（反色）」（中文原文或当前界面语言）
         out.bInvert = strDescr.contains(QStringLiteral("（反色）")) || strDescr.contains(QCoreApplication::translate("CalibGridBoard", "（反色）"));   // i18n: skip
-        return out;                                                 // 20261108 ZJH 交回
+        return;                                                     // 20261108 ZJH 交回
     }
-    return out;   // 20261108 ZJH 板模式、板型认不出：板型照缺省
+    return;   // 20261108 ZJH 板模式、板型认不出：板型照缺省
 }
+}   // namespace
 
 // 20261107 ZJH 一个工位的标定向导能从哪几台相机采图
 QVector<CalibGrabSource> calibGrabSources(const vision::Solution& sol, const QString& strStation) {

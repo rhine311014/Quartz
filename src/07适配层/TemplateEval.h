@@ -36,6 +36,14 @@ struct EvalTarget {
     QString      strStation;      // 工位
     QString      strNode;         // 目标节点（跑到它为止）
     QString      strCalibration;  // 工位的标定文件（与产线同一份；空 = 没标定）
+    // 20261111 ZJH P4：其余相机各自的标定文件、主相机名、相机数（见 LocalRunRequest 同名字段）；setStationCalibration 一次抄全
+    QMap<QString, QString> mapCameraCalibrations;
+    QString      strPrimaryCamera;
+    int          nCameras = 0;
+    void setStationCalibration(const vision::StationDef& def) {   // 20261111 ZJH P4：从工位定义抄全部相机的标定
+        strCalibration = def.strCalibration; mapCameraCalibrations = def.mapCameraCalibrations;
+        strPrimaryCamera = def.lstCameras.value(0); nCameras = static_cast<int>(def.lstCameras.size());
+    }
     QVariantMap  overrides;       // 目标节点要换上的参数
     QString      strScoreKey = QStringLiteral("score");   // 单实例分数字段
     QString      strScoresKey;    // 多实例分数字段（空 = 没有）

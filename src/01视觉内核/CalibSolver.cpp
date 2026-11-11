@@ -646,20 +646,32 @@ bool CalibSolver::solveScale(double dKnownLengthMm, double dPixelLength, CalibTa
                               .arg(dPixelLength);
         return false;  // 20261031 ZJH 拒
     }
-    if (!pOut->setScale(dKnownLengthMm / dPixelLength, pErr)) return false;  // 20261031 ZJH 装进比例标定，失败时原因已由 setScale 写好
-    pOut->setNote(QStringLiteral("比例标定：已知 %1 mm 对应 %2 px").arg(dKnownLengthMm).arg(dPixelLength));  // 20261031 ZJH 备注写明已知长度与像素长度
+    // 20261111 ZJH P3：输出表里已有内参层（且去得了畸变）就在去畸变后的像素上建立——像素长度是量出来的（向导里点的两点已按内参去过畸变），运行时先去畸变再套比例
+    if (!pOut->setScale(dKnownLengthMm / dPixelLength, pErr, pOut->canUndistort())) return false;  // 20261031 ZJH 装进比例标定，失败时原因已由 setScale 写好
+    pOut->setMapNote(QStringLiteral("比例标定：已知 %1 mm 对应 %2 px").arg(dKnownLengthMm).arg(dPixelLength));  // 20261031 ZJH 备注写明已知长度与像素长度
     return true;  // 20261031 ZJH 成功
+}
+
+// 20261111 ZJH P1：直接填像素当量（X / Y 分开）：校验与装载都在 CalibTable::setScaleXY，这里只加输出为空的防御与备注
+bool CalibSolver::solveScaleXY(double dXMmPerPixel, double dYMmPerPixel, CalibTable* pOut, QString* pErr) {
+    if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("CalibSolver", "内部错误：输出为空"); return false; }  // 20261111 ZJH 输出为空：调用方用错了
+    // 20261111 ZJH P3：有内参层（且去得了畸变）时，手填的像素当量记为「基于去畸变像素」，运行时先去畸变再套比例
+    if (!pOut->setScaleXY(dXMmPerPixel, dYMmPerPixel, pErr, pOut->canUndistort())) return false;  // 20261111 ZJH 装进比例标定，失败时原因（点名 X 或 Y）已由 setScaleXY 写好
+    // 20261111 ZJH 备注写明是手填的 X / Y；只进文件与日志，不翻译
+    pOut->setMapNote(QStringLiteral("手填像素当量：X %1 mm/px，Y %2 mm/px").arg(dXMmPerPixel).arg(dYMmPerPixel));   // i18n: skip
+    return true;  // 20261111 ZJH 成功
 }
 
 // 20261031 ZJH 九点（N 点）标定：薄封装，残差由标定表自己算
 bool CalibSolver::solveNPoint(const QVector<CalibPointPair>& vecPoints, bool bProjective,
                               CalibTable* pOut, QString* pErr) {
     if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("CalibSolver", "内部错误：输出为空"); return false; }  // 20261031 ZJH 输出为空：调用方用错了
-    if (!pOut->setNPoint(vecPoints, bProjective, pErr)) return false;  // 20261031 ZJH 装进九点标定，失败时原因已写好
-    pOut->setNote(QStringLiteral("%1 点标定（%2），残差 RMS %3 mm")            // 20261031 ZJH 备注写明点数、仿射或投影、残差
+    // 20261111 ZJH P3：有内参层（且去得了畸变）时，点对里的原始像素先按内参去畸变再拟合，映射记「基于去畸变像素 + 当时的内参指纹」
+    if (!pOut->setNPoint(vecPoints, bProjective, pErr, pOut->canUndistort())) return false;  // 20261031 ZJH 装进九点标定，失败时原因已写好
+    pOut->setMapNote(QStringLiteral("%1 点标定（%2），残差 RMS %3 mm")            // 20261031 ZJH 备注写明点数、仿射或投影、残差
                       .arg(vecPoints.size())
                       .arg(bProjective ? QStringLiteral("投影") : QStringLiteral("仿射"))
-                      .arg(pOut->residual().dRmsMm));
+                      .arg(pOut->mapResidual().dRmsMm));
     return true;  // 20261031 ZJH 成功
 }
 
@@ -858,11 +870,11 @@ CalibSolveReport CalibSolver::solvePlate(const CalibPlateInput& input, CalibTabl
         // 20260929 ZJH 残差算完，才把测量面那一层写进 pOut（setPlate 会清掉残差与备注，所以两者都在它之后补）
         plate.vecPose = vecMeasPose;
         if (!pOut->setPlate(plate, &strErr)) { report.strError = strErr; return report; }  // 20261031 ZJH 装进输出标定表，失败就报原因
-        pOut->setResidual(res);  // 20261031 ZJH 补上残差
+        pOut->setIntrinsicsResidual(res);  // 20261031 ZJH 补上残差
         report.residual = res;   // 20261031 ZJH 报告里也带一份
 
         // 20261031 ZJH 备注写明型号、姿态数、板、HALCON 重投影与回算残差，以及测量面抬高
-        pOut->setNote(QStringLiteral("标定板标定：%1，%2 张姿态，板 %3，HALCON 重投影 %4 px，"
+        pOut->setIntrinsicsNote(QStringLiteral("标定板标定：%1，%2 张姿态，板 %3，HALCON 重投影 %4 px，"
                                      "参考姿态回算 RMS %5 px / %6 mm")
                           .arg(strTypeBack)
                           .arg(report.nUsedPoses)
@@ -1394,7 +1406,7 @@ bool solveCustomBoard(const CustomBoardSolveArgs& a, int nWidth, int nHeight, Ca
     // 20260929 ZJH 残差算完才写 pOut，写入测量面那一层；setPlate 会清残差与备注，所以两者都在它之后补
     plate.vecPose = vecMeasPose;
     if (!pOut->setPlate(plate, &strErr)) { pReport->strError = strErr; return false; }  // 20261031 ZJH 装进输出标定表，失败就报原因
-    pOut->setResidual(res);  // 20261031 ZJH 补上残差
+    pOut->setIntrinsicsResidual(res);  // 20261031 ZJH 补上残差
     pReport->residual = res;   // 20261031 ZJH 报告里也带一份
     // 20260929 ZJH 编码板只带板型（张数按六边形板提示）；不给原图——观测是 set_calib_data_observ_points
     // 写进去的，没有标志点轮廓可量
@@ -1470,7 +1482,7 @@ CalibSolveReport CalibSolver::solveCodedBoard(const CalibCodedBoardInput& input,
         if (!solveCustomBoard(a, nWidth, nHeight, &report, pOut)) return report;   // 20261107 ZJH 失败：原因已写好
         const CalibResidual& res = report.residual;      // 20261107 ZJH 备注里用的残差
         const QString strTypeBack = pOut->plate().strCameraType;   // 20261107 ZJH 解出的型号
-        pOut->setNote(QStringLiteral("编码棋盘格标定：%1，%2 张姿态，格距 %3 mm，"  // 20261031 ZJH 备注写明型号、姿态数、格距、HALCON 重投影与回算残差，以及测量面抬高
+        pOut->setIntrinsicsNote(QStringLiteral("编码棋盘格标定：%1，%2 张姿态，格距 %3 mm，"  // 20261031 ZJH 备注写明型号、姿态数、格距、HALCON 重投影与回算残差，以及测量面抬高
                                      "HALCON 重投影 %4 px，参考姿态回算 RMS %5 px / %6 mm")
                           .arg(strTypeBack).arg(report.nUsedPoses).arg(input.board.dCellPitchMm)
                           .arg(report.dHalconErrorPx, 0, 'g', 4)
@@ -1652,7 +1664,7 @@ CalibSolveReport CalibSolver::solveGridBoard(const CalibGridBoardInput& input, C
         }
         if (!solveCustomBoard(a, static_cast<int>(nW), static_cast<int>(nH), &report, pOut)) return report;   // 20261107 ZJH 失败：原因已写好
         // 20261107 ZJH 备注写明板、型号、姿态数、HALCON 重投影与回算残差，以及测量面抬高（同编码板）
-        pOut->setNote(QStringLiteral("标定板标定（%1）：%2，%3 张姿态，HALCON 重投影 %4 px，参考姿态回算 RMS %5 px / %6 mm")
+        pOut->setIntrinsicsNote(QStringLiteral("标定板标定（%1）：%2，%3 张姿态，HALCON 重投影 %4 px，参考姿态回算 RMS %5 px / %6 mm")
                           .arg(a.strPlateDescr, pOut->plate().strCameraType).arg(report.nUsedPoses)
                           .arg(report.dHalconErrorPx, 0, 'g', 4)
                           .arg(report.residual.dRmsPx, 0, 'g', 4).arg(report.residual.dRmsMm, 0, 'g', 4)

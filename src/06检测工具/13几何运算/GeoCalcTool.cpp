@@ -230,7 +230,7 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
         QStringList lstMissed;  // 20261110 ZJH 没抓到边的卡尺节点名
         if (a.bMissed) lstMissed << m_params.nodeA();  // 20261110 ZJH 元素 A 的卡尺
         if (b.bMissed) lstMissed << m_params.nodeB();  // 20261110 ZJH 元素 B 的卡尺
-        ctx.strError = QCoreApplication::translate("GeoCalcTool", "上游卡尺「%1」这一轮没抓到边（或没有所选的那条边），量不出来").arg(lstMissed.join(QStringLiteral("」「")));
+        ctx.strError = QCoreApplication::translate("GeoCalcTool", "上游卡尺「%1」这一轮没抓到边（或没有所选的那条边），量不出来").arg(lstMissed.join(QStringLiteral("」「")));   // i18n: skip（连接符，不是整句；HEAD 里就漏包，顺手标掉让 check 归零）
     }
     const QString strM = m_params.measure();  // 20261031 ZJH 度量种类
     // 20260905 ZJH 类型要求先查，查不过是接线错误（BadInput），不是业务 NG——

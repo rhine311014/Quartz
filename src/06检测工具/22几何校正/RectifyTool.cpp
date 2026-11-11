@@ -69,6 +69,16 @@ abi::ToolStatus RectifyTool::run(abi::ToolContext& ctx) {
             // 20261021 ZJH Q16c（设计 R3，取舍 C-d / C-e / C-f）：按工位标定（标定板模式）出校正图。映射由标定侧算并缓存，这里只 map_image；
             // 没标定 / 不是标定板标定 / 图幅与标定时不同 = 配置问题（ConfigError，同 05像素转物理，Q16c 评审 A-11 / B-2）；算子异常仍是 Failed（外层 catch）
             const abi::ICalibView* pCalib = ctx.pRun ? ctx.pRun->pCalib : nullptr;
+            // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：本节点输入来自哪台相机就用那台的标定；这一路没标定 / 输入跨相机 / 输入已经是校正图：ConfigError 说原因，不借用别的路
+            if (ctx.pRun && ctx.pRun->pCalibs) {
+                const abi::CalibBinding binding = ctx.pRun->pCalibs->bindingOf(ctx.strNode);   // 20261111 ZJH 本节点的绑定
+                if (!binding.strWhy.isEmpty()) { ctx.strError = binding.strWhy; return abi::ToolStatus::ConfigError; }   // 20261111 ZJH 原因原样交出
+                if (!binding.strRectifyNode.isEmpty()) {   // 20261111 ZJH 输入已经是别的几何校正的输出：再校正一次会二次去畸变
+                    ctx.strError = QCoreApplication::translate("RectifyTool", "输入已经是几何校正「%1」的校正图：不能再按标定校正一次").arg(binding.strRectifyNode);
+                    return abi::ToolStatus::ConfigError;
+                }
+                pCalib = binding.pCalib;   // 20261111 ZJH 那台相机的标定（单相机工位没标定为空，下面照旧说「这个工位没有标定」）
+            }
             abi::RectifyMap map;  // 20261031 ZJH 标定侧算好的映射与校正图几何
             QString strWhy;       // 20261031 ZJH 出不了映射时标定侧给的原因
             // 20261031 ZJH 没有工位标定，或标定侧出不了映射（不是标定板标定、图幅与标定时不同等）

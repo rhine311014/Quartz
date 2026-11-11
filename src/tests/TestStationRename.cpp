@@ -496,6 +496,34 @@ TEST_CASE("P2-a5 renameStationOnLine: renames in the solution (with asset paths 
     CHECK(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/小件/首检/b.shm"))));
 }
 
+// 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：改名时每台相机的标定文件各自跟着搬、方案里每台相机的路径各自换成新名
+TEST_CASE("P4 renameStationOnLine: every camera's calibration file follows the rename (primary and the others), the solution's per-camera paths are replaced, a hand-picked path is left alone") {
+    DiskRig rig;
+    HookLog log;
+    Solution sol = demoSolution();
+    vision::StationDef& st = sol.stations[1];   // 20261111 ZJH「工位 2」
+    st.lstCameras = {QStringLiteral("CamA"), QStringLiteral("CamB"), QStringLiteral("CamC")};
+    st.strCalibration = QStringLiteral("工位 2.calib.json");
+    st.mapCameraCalibrations.insert(QStringLiteral("CamB"), QStringLiteral("工位 2.CamB.calib.json"));
+    st.mapCameraCalibrations.insert(QStringLiteral("CamC"), QStringLiteral("手工/c.calib.json"));   // 手工指定的：不动
+    writeText(rig.pathOf(QStringLiteral("工位 2.calib.json")), "{\"m\":1}");
+    writeText(rig.pathOf(QStringLiteral("工位 2.CamB.calib.json")), "{\"b\":1}");
+    writeText(rig.pathOf(QStringLiteral("手工/c.calib.json")), "{\"c\":1}");
+    QString strErr;
+    REQUIRE_MESSAGE(renameStationOnLine(&sol, QStringLiteral("工位 2"), QStringLiteral("终检 2"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr), strErr.toStdString());
+    const vision::StationDef* pNew = sol.station(QStringLiteral("终检 2"));
+    REQUIRE(pNew != nullptr);
+    CHECK(pNew->strCalibration == QStringLiteral("终检 2.calib.json"));
+    CHECK(pNew->calibrationOf(QStringLiteral("CamB")) == QStringLiteral("终检 2.CamB.calib.json"));
+    CHECK(pNew->calibrationOf(QStringLiteral("CamC")) == QStringLiteral("手工/c.calib.json"));
+    CHECK(QFileInfo::exists(rig.pathOf(QStringLiteral("终检 2.calib.json"))));
+    CHECK(QFileInfo::exists(rig.pathOf(QStringLiteral("终检 2.CamB.calib.json"))));
+    CHECK_FALSE(QFileInfo::exists(rig.pathOf(QStringLiteral("工位 2.CamB.calib.json"))));
+    CHECK(QFileInfo::exists(rig.pathOf(QStringLiteral("手工/c.calib.json"))));
+    // 20261111 ZJH 内容原样搬过去（不是新建空文件）
+    CHECK(readBytes(rig.pathOf(QStringLiteral("终检 2.CamB.calib.json"))) == QByteArray("{\"b\":1}"));
+}
+
 TEST_CASE("P2-b2 renaming back after a copy-mode rename (undo): the copies under the new name are taken back while they still match, the old name's originals untouched; a changed copy refuses") {
     DiskRig rig;
     HookLog log;

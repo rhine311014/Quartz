@@ -580,7 +580,7 @@ void TemplatePageController::startEvalCurrent() {
         t.flow = pSt->flow;
         t.strStation = pE->strStation;
         t.strNode = pE->strNode;
-        t.strCalibration = pSt->strCalibration;
+        t.setStationCalibration(*pSt);   // 20261111 ZJH P4：各相机的标定
         t.bLocator = true;
         t.strXKey = lo.strX;
         t.strYKey = lo.strY;
@@ -607,7 +607,7 @@ void TemplatePageController::startEvalCurrent() {
     t.flow = pSt->flow;          // 20261031 ZJH 工位当前流程
     t.strStation = pE->strStation;  // 20261031 ZJH 工位名
     t.strNode = pE->strNode;        // 20261031 ZJH 节点名
-    t.strCalibration = pSt->strCalibration;  // 20261031 ZJH 工位所用标定
+    t.setStationCalibration(*pSt);  // 20261111 ZJH P4：工位所用标定（各相机的）
     const double dT = passThreshold(m_solution, m_registry, *pE);  // 20261031 ZJH 这条的通过门限
     // 20261031 ZJH 用线上建模键与压低的门限覆盖节点参数，好拿到低分
     t.overrides = evalOverrides(m_solution, m_registry, *pE, m_onlineModel, std::max(0.2, dT / 2.0));
@@ -1343,7 +1343,7 @@ EvalTarget TemplatePageController::evalTargetFor(const TemplateEntry& e, const Q
     const vision::StationDef* pSt = m_solution.station(e.strStation);   // 20261104 ZJH 条目所在工位
     if (pSt) {
         t.flow = pSt->flow;                                        // 20261104 ZJH 工位当前流程
-        t.strCalibration = pSt->strCalibration;                    // 20261104 ZJH 工位所用标定
+        t.setStationCalibration(*pSt);                             // 20261111 ZJH P4：工位所用标定（各相机的）
     }
     t.strStation = e.strStation;                                   // 20261104 ZJH 工位名
     t.strNode = e.strNode;                                         // 20261104 ZJH 节点名
@@ -1802,7 +1802,7 @@ void TemplatePageController::onCandidateWritten(const std::shared_ptr<CandidateW
         t.flow = pSt ? pSt->flow : vision::Flow();   // 20261031 ZJH 工位当前流程，工位没了用空流程
         t.strStation = e.strStation;                 // 20261031 ZJH 工位名
         t.strNode = e.strNode;                       // 20261031 ZJH 节点名
-        t.strCalibration = pSt ? pSt->strCalibration : QString();  // 20261031 ZJH 工位所用标定
+        if (pSt) t.setStationCalibration(*pSt);                    // 20261111 ZJH P4：工位所用标定（各相机的）
         t.overrides = evalOverrides(m_solution, m_registry, e, model, dFloor);  // 20261031 ZJH 用这份建模键与压低的门限覆盖节点参数
         t.strScoreKey = keys.strScore.isEmpty() ? QStringLiteral("score") : keys.strScore;  // 20261031 ZJH 结果里的分数字段，缺省 score
         t.strScoresKey = keys.strScores;  // 20261031 ZJH 结果表里多实例时的分数字段
@@ -2102,7 +2102,7 @@ bool TemplatePageController::revertTo(int nVersion) {
     t.flow = pSt ? pSt->flow : vision::Flow();                     // 20261031 ZJH 工位当前流程，工位没了用空流程
     t.strStation = pE->strStation;  // 20261031 ZJH 工位名
     t.strNode = pE->strNode;        // 20261031 ZJH 节点名
-    t.strCalibration = pSt ? pSt->strCalibration : QString();      // 20261031 ZJH 工位所用标定
+    if (pSt) t.setStationCalibration(*pSt);                        // 20261111 ZJH P4：工位所用标定（各相机的）
     t.overrides = evalOverrides(m_solution, m_registry, *pE, withOriginCleared(*pE, pV->params), std::max(0.2, dT / 2.0));   // 20261011 ZJH Q2c 评审 F4
     t.strScoreKey = keys.strScore.isEmpty() ? QStringLiteral("score") : keys.strScore;  // 20261031 ZJH 结果里的分数字段，缺省 score
     t.strScoresKey = keys.strScores;  // 20261031 ZJH 结果表里多实例时的分数字段

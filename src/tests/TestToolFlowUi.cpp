@@ -78,6 +78,8 @@
 #include <QMenu>        // 20261102 ZJH P4-3：真点值弹出的菜单
 #include <QLayout>      // 20261102 ZJH 钉图 P3：量缩放条的理想 / 最小宽度（布局作废）
 #include <QTimer>       // 20261029 ZJH 审核 P3b2：盯框的定时器
+#include <QInputDialog>   // 20261111 ZJH 场景 calibcam：替人确认选相机的输入框
+#include <QMessageBox>   // 20261111 ZJH 场景 calibmap：替人按确认框的键
 #include <QJsonArray>   // 20261015 ZJH Q13c 评审：锁定参数（lockedParams）
 #include <QLabel>       // 20261012 ZJH Q5 评审 B-5：页签与面板里的字色
 #include <QMouseEvent>  // 20261012 ZJH Q5 评审 B-1：双击序列
@@ -3011,6 +3013,7 @@ int scenarioSourceCams(const QString& strRoot) {
                                                 {QStringLiteral("CamB/ExposureTime"), QStringLiteral("8100")}, {QStringLiteral("CamB/Gain"), QStringLiteral("2")}};
     auto* pLog = new QStringList();       // 20261026 ZJH 下发记录「相机/键=值」
     auto* pCalibAsked = new QString();    // 20261026 ZJH 「去标定…」带出的工位
+    auto* pCalibCamAsked = new QString(QStringLiteral("(未点)"));   // 20261111 ZJH P4：「去标定…」带出的相机（卡上指着哪台就是哪台）
     SourceCameraHooks hooks;              // 20261026 ZJH 页上的钩子（同组合根那一份的形状）
     hooks.fnFeatureInfo = [pCamVals](const QString& strCam, const QString& strKey, qv::FeatureInfo* pOut, QString*) {
         const QString k = strCam + QLatin1Char('/') + strKey;   // 20261026 ZJH 值表的键
@@ -3032,8 +3035,13 @@ int scenarioSourceCams(const QString& strRoot) {
         *pLog << strCam + QLatin1Char('/') + strKey + QLatin1Char('=') + strValue;   // 20261026 ZJH 记一笔
         return true;
     };
-    hooks.fnMmPerPixel = [](const QString&) { return 0.02; };                         // 20261026 ZJH 工位标定 0.02 mm/px
-    hooks.fnOpenCalib = [pCalibAsked](const QString& strSt) { *pCalibAsked = strSt; };   // 20261026 ZJH 记下去标定的工位
+    // 20261111 ZJH P4（每台相机各自一份标定）：CamA 标过（0.02 mm/px + 状态说明），CamB 没标
+    hooks.fnMmPerPixel = [](const QString&, const QString& strCam) { return strCam == QStringLiteral("CamB") ? 0.0 : 0.02; };   // 20261026 ZJH 工位标定 0.02 mm/px
+    auto* pCamBNote = new QString();   // 20261111 ZJH 评审 T5：CamB 的状态说明（后面改成「映射要重做」的原因）
+    hooks.fnCalibNote = [pCamBNote](const QString&, const QString& strCam) {   // 20261111 ZJH 两层共存：状态说明（CamA 固定一句，CamB 由用例改）
+        return strCam == QStringLiteral("CamB") ? *pCamBNote : QStringLiteral("映射是在没有内参时做的，没有和内参叠用；把映射重做一次就能叠用");
+    };
+    hooks.fnOpenCalib = [pCalibAsked, pCalibCamAsked](const QString& strSt, const QString& strCam) { *pCalibAsked = strSt; *pCalibCamAsked = strCam; };   // 20261026 ZJH 记下去标定的工位（20261111 ZJH P4：与相机）
     pEd->setSourceCameraHooks(hooks);
     auto* pSession = new UndoSession(pRig->sol);   // 20261026 ZJH 故意不释放
     pEd->setUndoSession(pSession);
@@ -3179,11 +3187,68 @@ int scenarioSourceCams(const QString& strRoot) {
     // 20261026 ZJH ⑨ 像素当量与「去标定…」
     auto* pPx = pPanel->findChild<QLabel*>(QStringLiteral("srcPixelSize"));
     expect(pPx != nullptr && pPx->text().contains(QStringLiteral("0.02")), "pixel size from the station calibration", pPx ? pPx->text() : QString());
+    expect(pPx != nullptr && pPx->text().contains(QStringLiteral("没有和内参叠用")), "the calibration status note is shown under the pixel size", pPx ? pPx->text() : QString());   // 20261111 ZJH 两层共存
     auto* pCalib = pPanel->findChild<QPushButton*>(QStringLiteral("srcCalib"));
     expect(pCalib != nullptr && pCalib->isEnabled(), "calibrate button");
     if (pCalib) pCalib->click();
     pump(50);
     expect(*pCalibAsked == QString::fromLatin1(kSt), "calibrate asks for this station", *pCalibAsked);
+    // 20261111 ZJH P4：多相机工位——「像素当量」卡按卡上指着的那台相机说；去标定带这台相机
+    expect(pPanel->chosenCamera() == QStringLiteral("CamA") && *pCalibCamAsked == QStringLiteral("CamA"), "P4: the card points at CamA and the calibrate click carries CamA", *pCalibCamAsked);
+    expect(pPanel->chooseCamera(QStringLiteral("CamB")), "P4: switch the camera card to CamB");
+    pump(100);
+    auto* pPxB = pPanel->findChild<QLabel*>(QStringLiteral("srcPixelSize"));
+    expect(pPxB != nullptr && pPxB->text().contains(QStringLiteral("这一路（相机 CamB）没标定")) && !pPxB->text().contains(QStringLiteral("0.02")),
+           "P4: CamB's card says this route has no calibration and does not borrow CamA's 0.02", pPxB ? pPxB->text() : QString());
+    expect(pPxB != nullptr && !pPxB->text().contains(QStringLiteral("没有和内参叠用")), "P4: CamA's status note is not shown on CamB's card", pPxB ? pPxB->text() : QString());
+    auto* pCalibB = pPanel->findChild<QPushButton*>(QStringLiteral("srcCalib"));
+    if (pCalibB) pCalibB->click();
+    pump(50);
+    expect(*pCalibCamAsked == QStringLiteral("CamB"), "P4: the calibrate click on CamB's card carries CamB", *pCalibCamAsked);
+    expect(pPanel->chooseCamera(QStringLiteral("CamA")), "P4: back to CamA");
+    pump(100);
+    auto* pPxA2 = pPanel->findChild<QLabel*>(QStringLiteral("srcPixelSize"));
+    expect(pPxA2 != nullptr && pPxA2->text().contains(QStringLiteral("0.02")) && pPxA2->text().contains(QStringLiteral("相机 CamA 的标定")), "P4: CamA's card shows its own calibration", pPxA2 ? pPxA2->text() : QString());
+    // 20261111 ZJH P4：工具页的「未标定」提示按选中工具量的那台相机判（卡尺B 读 CamB、卡尺读 CamA = 主相机）
+    {
+        ToolWorkspace* pWsCam = pEd->toolWorkspace();   // 20261111 ZJH 工具面板
+        expect(pWsCam != nullptr, "P4: workspace found");
+        if (!pWsCam) return 1;
+        pWsCam->resize(1100, 700);   // 20261111 ZJH 露面（提示在快速信息页里）
+        pWsCam->show();
+        pEd->focusNode(QString::fromLatin1(kSt), strNewCal);   // 20261111 ZJH 选中读 CamB 的卡尺B
+        pump(150);
+        expect(pWsCam->calibHintShown(), "P4: the CamB caliper shows 'uncalibrated' while CamB has no calibration");
+        *pCalibCamAsked = QStringLiteral("(未点)");
+        expect(pWsCam->clickCalib() && *pCalibCamAsked == QStringLiteral("CamB"), "P4: its calibrate button carries CamB", *pCalibCamAsked);
+        // 20261111 ZJH 给 CamB 写上标定（同向导保存后宿主写方案那一步）：卡尺B 不再露，读 CamA 的卡尺仍露（主相机还没标）
+        expect(pRig->sol.setStationCameraCalibration(QString::fromLatin1(kSt), QStringLiteral("CamB"), QStringLiteral("calib/S1.CamB.json"), &strWhy), "P4: CamB's calibration path written", strWhy);
+        pEd->refreshParams();
+        pump(150);
+        expect(!pWsCam->calibHintShown(), "P4: once CamB is calibrated the CamB caliper no longer shows the hint");
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));   // 20261111 ZJH 选中读 CamA 的卡尺
+        pump(150);
+        expect(pWsCam->calibHintShown(), "P4: the CamA caliper still shows it - CamB's calibration is not borrowed");
+        *pCalibCamAsked = QStringLiteral("(未点)");
+        expect(pWsCam->clickCalib() && *pCalibCamAsked == QStringLiteral("CamA"), "P4: its calibrate button carries CamA (the primary)", *pCalibCamAsked);
+        // 20261111 ZJH 评审 T5：CamB 配了标定文件但读回 0 mm/px——没有说明 = 「文件没装载」；有说明（映射基于旧内参 / 内参层已清）= 「标定不可用」+ 原因，不说没装载
+        SourceCameraPanel* pPanelT5 = pEd->sourceCameraPanel();
+        expect(pPanelT5 != nullptr && pPanelT5->chooseCamera(QStringLiteral("CamB")), "T5: card on CamB");
+        pump(100);
+        auto* pPxT5 = pPanelT5 ? pPanelT5->findChild<QLabel*>(QStringLiteral("srcPixelSize")) : nullptr;
+        expect(pPxT5 != nullptr && pPxT5->text().contains(QStringLiteral("没装载")), "T5: configured + 0 mm/px + no note -> 'file not loaded'", pPxT5 ? pPxT5->text() : QString());
+        *pCamBNote = QStringLiteral("内参层没有了，这份映射是按它去畸变后做的，要重做");
+        pEd->refreshParams();
+        pump(150);
+        pPanelT5 = pEd->sourceCameraPanel();
+        expect(pPanelT5 != nullptr && pPanelT5->chooseCamera(QStringLiteral("CamB")), "T5: card on CamB again");
+        pump(100);
+        pPxT5 = pPanelT5 ? pPanelT5->findChild<QLabel*>(QStringLiteral("srcPixelSize")) : nullptr;
+        expect(pPxT5 != nullptr && pPxT5->text().contains(QStringLiteral("标定不可用")) && pPxT5->text().contains(QStringLiteral("内参层没有了")) && !pPxT5->text().contains(QStringLiteral("没装载")),
+               "T5: a stale / cleared-intrinsics calibration says 'unusable' with the reason, never 'not loaded'", pPxT5 ? pPxT5->text() : QString());
+        pPanelT5->chooseCamera(QStringLiteral("CamA"));   // 20261111 ZJH 放回 CamA（后面的步骤按它）
+        pump(100);
+    }
     // 20261026 ZJH ⑩ 没权限：灰着（登录变了，下一次核签名时重摆）
     PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
     pEd->refreshParams();
@@ -6377,7 +6442,8 @@ int scenarioCalibHint(const QString& strRoot) {
     if (!pWs) return 1;                                                     // 20261102 ZJH 没有就测不下去
     auto* pCalibAsked = new QString();   // 20261102 ZJH 「去标定」带出的工位（故意不释放）
     SourceCameraHooks hooks;             // 20261102 ZJH 只接「去标定」（同组合根：走运行画面的标定入口）
-    hooks.fnOpenCalib = [pCalibAsked](const QString& strSt) { *pCalibAsked = strSt; };   // 20261102 ZJH 记下工位
+    auto* pCalibCamAsked = new QString(QStringLiteral("(未点)"));   // 20261111 ZJH P4：「去标定」带出的相机（单相机工位 = 空）
+    hooks.fnOpenCalib = [pCalibAsked, pCalibCamAsked](const QString& strSt, const QString& strCam) { *pCalibAsked = strSt; *pCalibCamAsked = strCam; };   // 20261102 ZJH 记下工位（20261111 ZJH P4：与相机）
     pEd->setSourceCameraHooks(hooks);   // 20261102 ZJH 交给编辑器
     pWs->resize(1100, 700);   // 20261102 ZJH 工具面板露面（提示在快速信息页里）
     pWs->show();              // 20261102 ZJH 露面
@@ -7570,6 +7636,495 @@ int scenarioCalibRecog(const QString& strRoot) {
     return g_nFails;
 }
 
+// 20261111 ZJH 场景 calibscale（P1，用户 11-11「更新一个手动输入像素当量功能」，确认「X / Y 分开填」）：标定向导 ② 比例页的两种输入方式——
+// 量已知长度（缺省，原样）/ 直接填像素当量（X、Y 分开，「X、Y 相同」勾选只填一个）；直接填走完 ② ③ ④ ⑤，写出的标定文件读回 X、Y 各是各的
+int scenarioCalibScale(const QString& strRoot) {
+    Q_UNUSED(strRoot);   // 20261111 ZJH 根目录已由子进程入口设成 Paths 根（recipes 就在它下面）
+    HalconView::setBufferWindowForTest(true);   // 20261111 ZJH 离屏开内存窗口
+    QDir().mkpath(quartz::foundation::Paths::recipes());   // 20261111 ZJH 向导保存要写 recipes/<工位>.calib.json：先建目录
+    auto fnFind = [](QWidget* pW, const char* szName) { return pW->findChild<QWidget*>(QString::fromLatin1(szName)); };   // 20261111 ZJH 按对象名找
+    auto* pDlg = new CalibWizard(QStringLiteral("工位X"), quartz::abi::FramePtr(), QString());   // 20261111 ZJH 故意不释放
+    pDlg->resize(1180, 720);
+    pDlg->show();
+    pump(150);
+    auto* pNext = qobject_cast<QPushButton*>(fnFind(pDlg, "calibNext"));
+    auto* pMethod = qobject_cast<QComboBox*>(fnFind(pDlg, "calibScaleMethod"));
+    auto* pKnown = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibScaleKnown"));
+    auto* pPixel = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibScalePixel"));
+    auto* pEqX = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibPixelEqX"));
+    auto* pEqY = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibPixelEqY"));
+    auto* pSame = qobject_cast<QCheckBox*>(fnFind(pDlg, "calibPixelEqSame"));
+    auto* pEqHint = qobject_cast<QLabel*>(fnFind(pDlg, "calibPixelEqHint"));
+    auto* pSolve = qobject_cast<QPushButton*>(fnFind(pDlg, "calibSolve"));
+    auto* pSolveText = qobject_cast<QPlainTextEdit*>(fnFind(pDlg, "calibSolveText"));
+    const bool bWidgets = pNext && pMethod && pKnown && pPixel && pEqX && pEqY && pSame && pEqHint && pSolve && pSolveText;
+    expect(bWidgets, "calib scale widgets found by object name");
+    if (!bWidgets) return g_nFails;
+    pNext->click();   // 20261111 ZJH ① → ②（缺省模式比例）
+    pump(100);
+    // 20261111 ZJH 缺省 = 量已知长度（原来的做法）：已知长度 / 像素长度露着，X / Y 那几行藏着
+    expect(pMethod->count() == 2 && pMethod->currentIndex() == 0, "the scale page starts on 'measure a known length'", QString::number(pMethod->currentIndex()));
+    expect(pKnown->isVisible() && pPixel->isVisible() && !pEqX->isVisible() && !pEqY->isVisible() && !pSame->isVisible(),
+           "the measured rows show and the X / Y rows hide by default");
+    // 20261111 ZJH 切到直接填：反过来；X / Y 缺省都是同一个起点值，范围下限 > 0、8 位小数
+    pMethod->setCurrentIndex(1);
+    pump(50);
+    expect(!pKnown->isVisible() && !pPixel->isVisible() && pEqX->isVisible() && pEqY->isVisible() && pSame->isVisible() && pEqHint->isVisible(),
+           "direct entry shows the X / Y rows and hides the measured rows");
+    expect(pEqX->minimum() > 0.0 && pEqY->minimum() > 0.0 && pEqX->decimals() == 8 && !pSame->isChecked() && pEqY->isEnabled(),
+           "X / Y are positive-only, 8 decimals, separate by default");
+    // 20261111 ZJH 「X、Y 相同」：Y 灰着并跟着 X
+    pSame->setChecked(true);
+    pEqX->setValue(0.0003);
+    pump(30);
+    expect(!pEqY->isEnabled() && std::fabs(pEqY->value() - 0.0003) < 1e-12, "same-ticked: Y is greyed and follows X", QString::number(pEqY->value(), 'g', 10));
+    pSame->setChecked(false);
+    pump(30);
+    expect(pEqY->isEnabled(), "unticking frees Y again");
+    // 20261111 ZJH 分开填：X = 0.05、Y = 0.02；回显换成 µm/px
+    pEqX->setValue(0.05);
+    pEqY->setValue(0.02);
+    pump(30);
+    expect(pEqHint->text().contains(QStringLiteral("50")) && pEqHint->text().contains(QStringLiteral("20")), "the hint shows X 50 and Y 20 um/px", pEqHint->text());
+    // 20261111 ZJH 走 ② → ③：开始计算，结果区写 X、Y 两个比例
+    pNext->click();
+    pump(100);
+    pSolve->click();
+    pump(100);
+    expect(pSolveText->toPlainText().contains(QStringLiteral("X 0.05")) && pSolveText->toPlainText().contains(QStringLiteral("Y 0.02")),
+           "the solve text shows X 0.05 and Y 0.02", pSolveText->toPlainText());
+    pNext->click();   // 20261111 ③ → ④
+    pump(50);
+    pNext->click();   // 20261111 ④ → ⑤
+    pump(50);
+    pNext->click();   // 20261111 ⑤：保存并应用
+    pump(100);
+    auto* pHint1 = qobject_cast<QLabel*>(fnFind(pDlg, "calibHint"));   // 20261111 ZJH 提示行（失败时带上，看卡在哪一步）
+    expect(pDlg->result() == QDialog::Accepted && pDlg->savedRelativePath() == QStringLiteral("工位X.calib.json"), "saving accepts the dialog and names the station's calibration file",
+           pDlg->savedRelativePath() + QStringLiteral(" | ") + (pHint1 ? pHint1->text() : QString()));
+    quartz::vision::CalibTable back;   // 20261111 ZJH 读回
+    QString strErr;
+    const bool bLoaded = back.load(pDlg->savedRelativePath(), &strErr);
+    expect(bLoaded && back.scaleX() == 0.05 && back.scaleY() == 0.02, "the saved file reads back with X 0.05 / Y 0.02", strErr);
+    // 20261111 ZJH 再开一个：量已知长度的老路径照旧（已知 10 mm 占 100 px → 0.1，X = Y）
+    auto* pDlg2 = new CalibWizard(QStringLiteral("工位Y"), quartz::abi::FramePtr(), QString());   // 20261111 ZJH 故意不释放
+    pDlg2->resize(1180, 720);
+    pDlg2->show();
+    pump(150);
+    auto* pNext2 = qobject_cast<QPushButton*>(fnFind(pDlg2, "calibNext"));
+    auto* pKnown2 = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg2, "calibScaleKnown"));
+    auto* pPixel2 = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg2, "calibScalePixel"));
+    auto* pSolve2 = qobject_cast<QPushButton*>(fnFind(pDlg2, "calibSolve"));
+    auto* pHint2 = qobject_cast<QLabel*>(fnFind(pDlg2, "calibHint"));
+    if (!(pNext2 && pKnown2 && pPixel2 && pSolve2 && pHint2)) { expect(false, "second wizard widgets found"); return g_nFails; }
+    pNext2->click();
+    pump(100);
+    pNext2->click();   // 20261111 ZJH 像素长度还是 0：停在 ②，提示行说原因
+    pump(50);
+    expect(pHint2->text().contains(QStringLiteral("像素长度")), "measured path: a zero pixel length stops the next step", pHint2->text());
+    pKnown2->setValue(10.0);
+    pPixel2->setValue(100.0);
+    pNext2->click();
+    pump(100);
+    pSolve2->click();
+    pump(100);
+    pNext2->click(); pump(50); pNext2->click(); pump(50); pNext2->click(); pump(100);
+    quartz::vision::CalibTable back2;
+    const bool bLoaded2 = back2.load(pDlg2->savedRelativePath(), &strErr);
+    expect(bLoaded2 && back2.scaleX() == 0.1 && back2.scaleY() == 0.1, "the measured path still saves X = Y = 0.1", strErr);
+    return g_nFails;
+}
+
+// 20261111 ZJH 场景 calibmap（P2，用户 11-11「内参标定和九点标定比例标定都是共存关系，不应该选了其他的就替换掉内参标定」）：
+// 工位已有两层标定时，向导 ① 说清已有哪几层、这次选的模式替换哪层保留哪层；做比例只换映射层、内参层原样；
+// 单独清除一层要确认（选「否」什么都不变、选「是」才写盘并关闭）；清除内参层同理
+int scenarioCalibMap(const QString& strRoot) {
+    Q_UNUSED(strRoot);   // 20261111 ZJH 根目录已由子进程入口设成 Paths 根（recipes 就在它下面）
+    HalconView::setBufferWindowForTest(true);   // 20261111 ZJH 离屏开内存窗口
+    QDir().mkpath(quartz::foundation::Paths::recipes());   // 20261111 ZJH 向导保存要写 recipes/<工位>.calib.json
+    auto fnFind = [](QWidget* pW, const char* szName) { return pW->findChild<QWidget*>(QString::fromLatin1(szName)); };   // 20261111 ZJH 按对象名找
+    // 20261111 ZJH 已有标定：内参层（合成除式畸变相机）+ 映射层（比例 X 0.05 / Y 0.02）
+    quartz::vision::CalibPlateData plate;
+    plate.strCameraType = QStringLiteral("area_scan_division");
+    plate.vecCamPar = {0.008, -1000.0, 7.4e-6, 7.4e-6, 326.0, 247.0, 652.0, 494.0};
+    plate.vecPose = {0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0};
+    plate.nImageWidth = 652; plate.nImageHeight = 494; plate.nPoseCount = 9;
+    const QString strRel = QStringLiteral("工位M.calib.json");   // 20261111 ZJH 工位「工位M」的标定文件（calibFileFor 同名）
+    auto fnWriteBoth = [&]() {
+        quartz::vision::CalibTable t;
+        QString strErr;
+        const bool bOk = t.setPlate(plate, &strErr) && t.setScaleXY(0.05, 0.02, &strErr) && t.save(strRel, &strErr);
+        expect(bOk, "write the two-layer calibration file", strErr);
+    };
+    auto fnReadFile = [&]() { QFile f(quartz::abi::resolveRecipePath(strRel)); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };   // 20261111 ZJH 文件字节
+    // 20261111 ZJH 弹出确认框时替人按一个键（弹框是模态嵌套循环：定时器在循环里跑）
+    auto fnAnswerBox = [](QMessageBox::StandardButton eBtn) {
+        QTimer::singleShot(300, [eBtn] {
+            for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                auto* pBox = qobject_cast<QMessageBox*>(pTop);
+                if (pBox && pBox->isVisible() && pBox->button(eBtn)) { pBox->button(eBtn)->click(); return; }
+            }
+        });
+    };
+    fnWriteBoth();
+    // ---------------------------------------------------------------- ① 层说明
+    auto* pDlg = new CalibWizard(QStringLiteral("工位M"), quartz::abi::FramePtr(), strRel);   // 20261111 ZJH 故意不释放
+    pDlg->resize(1180, 720);
+    pDlg->show();
+    pump(150);
+    auto* pInfo = qobject_cast<QLabel*>(fnFind(pDlg, "calibLayerInfo"));
+    auto* pClearIntr = qobject_cast<QPushButton*>(fnFind(pDlg, "calibClearIntr"));
+    auto* pClearMap = qobject_cast<QPushButton*>(fnFind(pDlg, "calibClearMap"));
+    auto* pRadScale = qobject_cast<QRadioButton*>(fnFind(pDlg, "calibModeScale"));
+    auto* pRadNPoint = qobject_cast<QRadioButton*>(fnFind(pDlg, "calibModeNPoint"));
+    auto* pRadPlate = qobject_cast<QRadioButton*>(fnFind(pDlg, "calibModePlate"));
+    auto* pNext = qobject_cast<QPushButton*>(fnFind(pDlg, "calibNext"));
+    const bool bWidgets = pInfo && pClearIntr && pClearMap && pRadScale && pRadNPoint && pRadPlate && pNext;
+    expect(bWidgets, "calib layer widgets found by object name");
+    if (!bWidgets) return g_nFails;
+    expect(pRadScale->isChecked(), "an existing calibration opens on its mapping mode (scale)");
+    const QString strInfo = pInfo->text();
+    expect(strInfo.contains(QStringLiteral("内参层")) && strInfo.contains(QStringLiteral("area_scan_division")) && strInfo.contains(QStringLiteral("映射层"))
+               && strInfo.contains(QStringLiteral("X 0.05")) && strInfo.contains(QStringLiteral("Y 0.02")),
+           "the info lists both layers with their contents", strInfo);
+    expect(strInfo.contains(QStringLiteral("替换映射层")) && strInfo.contains(QStringLiteral("保留内参层")), "scale replaces the mapping layer and keeps the intrinsics", strInfo);
+    expect(pClearIntr->isEnabled() && pClearMap->isEnabled(), "both clear buttons are enabled when both layers exist");
+    pRadNPoint->setChecked(true);
+    pump(30);
+    expect(pInfo->text().contains(QStringLiteral("九点标定")) && pInfo->text().contains(QStringLiteral("替换映射层")), "the sentence follows the chosen mode (nine-point)", pInfo->text());
+    pRadPlate->setChecked(true);
+    pump(30);
+    expect(pInfo->text().contains(QStringLiteral("替换内参层")) && pInfo->text().contains(QStringLiteral("保留映射层")), "a calibration board replaces the intrinsics and keeps the mapping", pInfo->text());
+    // ---------------------------------------------------------------- 做比例：只换映射层
+    pRadScale->setChecked(true);
+    pNext->click();
+    pump(100);
+    auto* pMethod = qobject_cast<QComboBox*>(fnFind(pDlg, "calibScaleMethod"));
+    auto* pEqX = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibPixelEqX"));
+    auto* pEqY = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibPixelEqY"));
+    auto* pSolve = qobject_cast<QPushButton*>(fnFind(pDlg, "calibSolve"));
+    if (!(pMethod && pEqX && pEqY && pSolve)) { expect(false, "scale page widgets found"); return g_nFails; }
+    pMethod->setCurrentIndex(1);
+    pEqX->setValue(0.03);
+    pEqY->setValue(0.03);
+    pNext->click(); pump(100);
+    pSolve->click(); pump(150);
+    pNext->click(); pump(50); pNext->click(); pump(50); pNext->click(); pump(100);   // 20261111 ZJH ③ → ④ → ⑤ → 保存
+    expect(pDlg->result() == QDialog::Accepted, "saving accepts the dialog");
+    {
+        quartz::vision::CalibTable back;
+        QString strErr;
+        const bool bLoaded = back.load(strRel, &strErr);
+        expect(bLoaded && back.hasIntrinsics() && back.plate().vecCamPar == plate.vecCamPar && back.plate().nPoseCount == 9,
+               "doing the scale keeps the intrinsics layer untouched", strErr);
+        expect(bLoaded && back.hasMapping() && back.scaleX() == 0.03 && back.scaleY() == 0.03, "and the mapping layer is the new 0.03", strErr);
+    }
+    // ---------------------------------------------------------------- 清除映射层：先答「否」什么都不变，再答「是」才清
+    fnWriteBoth();
+    const QByteArray baBoth2 = fnReadFile();   // 20261111 ZJH 重写后的字节（文件里有「做的时间」，每次写都不同，所以对着这份比）
+    auto* pDlg2 = new CalibWizard(QStringLiteral("工位M"), quartz::abi::FramePtr(), strRel);   // 20261111 ZJH 故意不释放
+    pDlg2->show();
+    pump(150);
+    auto* pClearMap2 = qobject_cast<QPushButton*>(fnFind(pDlg2, "calibClearMap"));
+    auto* pClearIntr2 = qobject_cast<QPushButton*>(fnFind(pDlg2, "calibClearIntr"));
+    if (!(pClearMap2 && pClearIntr2)) { expect(false, "second wizard clear buttons found"); return g_nFails; }
+    fnAnswerBox(QMessageBox::No);
+    pClearMap2->click();
+    pump(100);
+    expect(pDlg2->result() != QDialog::Accepted && fnReadFile() == baBoth2, "answering No leaves the dialog open and the file untouched");
+    fnAnswerBox(QMessageBox::Yes);
+    pClearMap2->click();
+    pump(100);
+    expect(pDlg2->result() == QDialog::Accepted && pDlg2->savedRelativePath() == strRel, "answering Yes saves and closes", pDlg2->savedRelativePath());
+    {
+        quartz::vision::CalibTable back;
+        QString strErr;
+        const bool bLoaded = back.load(strRel, &strErr);
+        expect(bLoaded && back.hasIntrinsics() && !back.hasMapping() && back.plate().vecCamPar == plate.vecCamPar, "clearing the mapping leaves only the intrinsics", strErr);
+    }
+    // ---------------------------------------------------------------- 清除内参层（直接调口，同按钮确认后那一步）；再开向导：没有层可清的按钮灰着
+    fnWriteBoth();
+    auto* pDlg3 = new CalibWizard(QStringLiteral("工位M"), quartz::abi::FramePtr(), strRel);   // 20261111 ZJH 故意不释放
+    pDlg3->show();
+    pump(150);
+    QString strErr3;
+    expect(pDlg3->clearLayer(quartz::vision::CalibLayer::Intrinsics, &strErr3) && pDlg3->result() == QDialog::Accepted, "clearing the intrinsics saves and closes", strErr3);
+    {
+        quartz::vision::CalibTable back;
+        QString strErr;
+        const bool bLoaded = back.load(strRel, &strErr);
+        expect(bLoaded && !back.hasIntrinsics() && back.hasMapping() && back.scaleX() == 0.05 && back.scaleY() == 0.02, "clearing the intrinsics leaves only the mapping (X 0.05 / Y 0.02)", strErr);
+    }
+    // ---------------------------------------------------------------- P3：有内参层时在图上点两点量比例，像素长度按去畸变后的两点量
+    fnWriteBoth();
+    auto* pDlg5 = new CalibWizard(QStringLiteral("工位M"), quartz::abi::FramePtr(), strRel);   // 20261111 ZJH 故意不释放
+    pDlg5->resize(1180, 720);
+    pDlg5->show();
+    pump(150);
+    {
+        auto* pNext5 = qobject_cast<QPushButton*>(fnFind(pDlg5, "calibNext"));
+        auto* pPixel5 = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg5, "calibScalePixel"));
+        auto* pView5 = pDlg5->findChild<HalconView*>();
+        QPushButton* pPick5 = nullptr;   // 20261111 ZJH 「在图上点两点」按钮（没有对象名，按字找）
+        for (QPushButton* pBtn : pDlg5->findChildren<QPushButton*>()) if (pBtn->text() == QStringLiteral("在图上点两点")) pPick5 = pBtn;
+        if (!(pNext5 && pPixel5 && pView5 && pPick5)) { expect(false, "scale pick widgets found"); return g_nFails; }
+        pNext5->click();
+        pump(100);
+        pPick5->click();
+        pView5->pixelClicked(10.0, 10.0);     // 20261111 ZJH 点两点（原始像素，画面左上角附近到右边）
+        pView5->pixelClicked(10.0, 600.0);
+        pump(50);
+        quartz::vision::CalibTable base5;     // 20261111 ZJH 已有标定（内参层 κ = −1000）
+        QString strErr5;
+        double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;
+        const bool bUndist = base5.load(strRel, &strErr5) && base5.undistortPixel(10.0, 10.0, &dR1, &dC1) && base5.undistortPixel(10.0, 600.0, &dR2, &dC2);
+        const double dExpect = std::hypot(dR2 - dR1, dC2 - dC1);   // 20261111 ZJH 去畸变后的两点距离
+        expect(bUndist && std::fabs(pPixel5->value() - dExpect) < 0.006, "the picked pixel length is measured on the undistorted points",
+               QString::number(pPixel5->value(), 'f', 3) + QStringLiteral(" vs ") + QString::number(dExpect, 'f', 3));
+        expect(std::fabs(dExpect - 590.0) > 0.05, "and it differs from the raw distance (the test has resolving power)", QString::number(dExpect, 'f', 3));
+        // 20261111 ZJH 回到「只有映射层」的文件状态，给后面「内参层按钮灰着」那一段用
+        quartz::vision::CalibTable onlyMap;
+        const bool bBack = onlyMap.load(strRel, &strErr5);
+        onlyMap.clearIntrinsics();
+        expect(bBack && onlyMap.save(strRel, &strErr5), "reset the file to mapping-only for the next step", strErr5);
+    }
+    auto* pDlg4 = new CalibWizard(QStringLiteral("工位M"), quartz::abi::FramePtr(), strRel);   // 20261111 ZJH 故意不释放
+    pDlg4->show();
+    pump(150);
+    auto* pClearIntr4 = qobject_cast<QPushButton*>(fnFind(pDlg4, "calibClearIntr"));
+    auto* pClearMap4 = qobject_cast<QPushButton*>(fnFind(pDlg4, "calibClearMap"));
+    auto* pInfo4 = qobject_cast<QLabel*>(fnFind(pDlg4, "calibLayerInfo"));
+    expect(pClearIntr4 && pClearMap4 && !pClearIntr4->isEnabled() && pClearMap4->isEnabled(), "with only a mapping the intrinsics clear button is greyed");
+    expect(pInfo4 && pInfo4->text().contains(QStringLiteral("内参层：无")), "the info says there is no intrinsics layer", pInfo4 ? pInfo4->text() : QString());
+    return g_nFails;
+}
+
+// 20261111 ZJH 场景 calibcam（P4，多路检测工位每台相机各自一份标定 + 评审 T8 / T12 / T13）：
+//   ① 标一台非主相机：标题与第 ① 步写明相机、存到 <工位>.<相机>.calib.json、不碰主相机那份；
+//   ② 手动复制：没有可复制的相机时按钮藏着；复制确认缺省「否」、选「是」整份复制（两层）、标明「复制自」、源文件不动、复制来的那份能读回；不能从自己复制；
+//   ③ 已有文件读不出（版本太新）：向导明说「读不出 / 会覆盖」、清除按钮灰着、保存先问（否 = 文件原样）；
+//   ④ 清掉最后一层：文件写成空标定但交回的路径为空（宿主据此清方案引用）；
+//   ⑤ 有内参层时比例页常显「按去畸变像素理解」，没有内参层不显示
+int scenarioCalibCam(const QString& strRoot) {
+    Q_UNUSED(strRoot);   // 20261111 ZJH 根目录已由子进程入口设成 Paths 根（recipes 就在它下面）
+    HalconView::setBufferWindowForTest(true);   // 20261111 ZJH 离屏开内存窗口
+    QDir().mkpath(quartz::foundation::Paths::recipes());   // 20261111 ZJH 向导保存要写 recipes/
+    auto fnFind = [](QWidget* pW, const char* szName) { return pW->findChild<QWidget*>(QString::fromLatin1(szName)); };   // 20261111 ZJH 按对象名找
+    // 20261111 ZJH 一份有内参层 + 映射层的标定
+    quartz::vision::CalibPlateData plate;
+    plate.strCameraType = QStringLiteral("area_scan_division");
+    plate.vecCamPar = {0.008, -1000.0, 7.4e-6, 7.4e-6, 326.0, 247.0, 652.0, 494.0};
+    plate.vecPose = {0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0};
+    plate.nImageWidth = 652; plate.nImageHeight = 494; plate.nPoseCount = 9;
+    const auto fnWriteBoth = [&](const QString& strRel) {
+        quartz::vision::CalibTable t;
+        QString strErr;
+        const bool bOk = t.setPlate(plate, &strErr) && t.setScaleXY(0.05, 0.02, &strErr) && t.save(strRel, &strErr);
+        expect(bOk, "write the two-layer calibration file", strRel + QStringLiteral(" ") + strErr);
+    };
+    const auto fnReadFile = [](const QString& strRel) { QFile f(quartz::abi::resolveRecipePath(strRel)); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };   // 20261111 ZJH 文件字节
+    // 20261111 ZJH 替人按弹框：nDelayMs 后找可见的 QMessageBox 按 eBtn；输入框（QInputDialog）按确定
+    const auto fnAnswerBox = [](QMessageBox::StandardButton eBtn, int nDelayMs) {
+        QTimer::singleShot(nDelayMs, [eBtn] {
+            for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                auto* pBox = qobject_cast<QMessageBox*>(pTop);
+                if (pBox && pBox->isVisible() && pBox->button(eBtn)) { pBox->button(eBtn)->click(); return; }
+            }
+        });
+    };
+    const auto fnAcceptInput = [](int nDelayMs) {
+        QTimer::singleShot(nDelayMs, [] {
+            for (QWidget* pTop : QApplication::topLevelWidgets()) {
+                auto* pIn = qobject_cast<QInputDialog*>(pTop);
+                if (pIn && pIn->isVisible()) { pIn->accept(); return; }
+            }
+        });
+    };
+    // 20261111 ZJH 走完「直接填 X / Y → 算 → 校验 → 保存」前四步，停在第 ⑤ 步（保存由调用方点，好套确认框）
+    const auto fnToSavePage = [&](CalibWizard* pDlg, double dX, double dY) {
+        auto* pNext = qobject_cast<QPushButton*>(fnFind(pDlg, "calibNext"));
+        auto* pMethod = qobject_cast<QComboBox*>(fnFind(pDlg, "calibScaleMethod"));
+        auto* pEqX = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibPixelEqX"));
+        auto* pEqY = qobject_cast<QDoubleSpinBox*>(fnFind(pDlg, "calibPixelEqY"));
+        auto* pSolve = qobject_cast<QPushButton*>(fnFind(pDlg, "calibSolve"));
+        auto* pRad = qobject_cast<QRadioButton*>(fnFind(pDlg, "calibModeScale"));
+        const bool bOk = pNext && pMethod && pEqX && pEqY && pSolve && pRad;
+        expect(bOk, "scale flow widgets found");
+        if (!bOk) return static_cast<QPushButton*>(nullptr);
+        pRad->setChecked(true);
+        pNext->click(); pump(100);          // ① → ②
+        pMethod->setCurrentIndex(1);
+        pEqX->setValue(dX);
+        pEqY->setValue(dY);
+        pNext->click(); pump(100);          // ② → ③
+        pSolve->click(); pump(150);         // 计算
+        pNext->click(); pump(50);           // ③ → ④
+        pNext->click(); pump(50);           // ④ → ⑤
+        return pNext;
+    };
+
+    // ---------------------------------------------------------------- ① 标一台非主相机
+    auto* pDlgA = new CalibWizard(QStringLiteral("站C"), quartz::abi::FramePtr(), QString());   // 20261111 ZJH 故意不释放
+    pDlgA->setCameraTarget(QStringLiteral("cam2"), QStringLiteral("站C.cam2.calib.json"));
+    pDlgA->resize(1180, 720);
+    pDlgA->show();
+    pump(150);
+    auto* pInfoA = qobject_cast<QLabel*>(fnFind(pDlgA, "calibLayerInfo"));
+    expect(pDlgA->windowTitle().contains(QStringLiteral("cam2")), "P4: the window title names the camera", pDlgA->windowTitle());
+    expect(pInfoA && pInfoA->text().contains(QStringLiteral("相机「cam2」")), "P4: step 1 says which camera is being calibrated", pInfoA ? pInfoA->text() : QString());
+    expect(pDlgA->savedTarget() == QStringLiteral("站C.cam2.calib.json"), "P4: the target file is the camera's own", pDlgA->savedTarget());
+    auto* pCopyHidden = qobject_cast<QPushButton*>(fnFind(pDlgA, "calibCopyFrom"));
+    expect(pCopyHidden && !pCopyHidden->isVisible(), "P4: no other calibrated camera -> the copy button stays hidden");
+    QPushButton* pSaveA = fnToSavePage(pDlgA, 0.07, 0.07);
+    if (!pSaveA) return g_nFails;
+    pSaveA->click();   // 20261111 ZJH ⑤ 保存
+    pump(100);
+    expect(pDlgA->result() == QDialog::Accepted && pDlgA->savedRelativePath() == QStringLiteral("站C.cam2.calib.json"), "P4: saving writes the camera's file", pDlgA->savedRelativePath());
+    expect(QFileInfo::exists(quartz::abi::resolveRecipePath(QStringLiteral("站C.cam2.calib.json"))) && !QFileInfo::exists(quartz::abi::resolveRecipePath(QStringLiteral("站C.calib.json"))),
+           "P4: the primary camera's file is not created or touched");
+    {
+        quartz::vision::CalibTable back;
+        QString strErr;
+        expect(back.load(QStringLiteral("站C.cam2.calib.json"), &strErr) && back.scaleX() == 0.07 && back.scaleY() == 0.07, "P4: the camera's file reads back with its own scale", strErr);
+    }
+
+    // ---------------------------------------------------------------- ② 手动复制
+    fnWriteBoth(QStringLiteral("站C.calib.json"));            // 20261111 ZJH 主相机 cam1 已标定（两层）
+    const QByteArray baMain = fnReadFile(QStringLiteral("站C.calib.json"));
+    QFile::remove(quartz::abi::resolveRecipePath(QStringLiteral("站C.cam2.calib.json")));   // 20261111 ZJH cam2 回到没标定
+    auto* pDlgB = new CalibWizard(QStringLiteral("站C"), quartz::abi::FramePtr(), QString());   // 20261111 ZJH 故意不释放
+    pDlgB->setCameraTarget(QStringLiteral("cam2"), QStringLiteral("站C.cam2.calib.json"));
+    pDlgB->setCopySources({{QStringLiteral("cam1"), QStringLiteral("站C.calib.json")}});
+    pDlgB->resize(1180, 720);
+    pDlgB->show();
+    pump(150);
+    auto* pCopy = qobject_cast<QPushButton*>(fnFind(pDlgB, "calibCopyFrom"));
+    expect(pCopy && pCopy->isVisible(), "P4: another calibrated camera exists -> the copy button shows");
+    if (!pCopy) return g_nFails;
+    QString strErrB;
+    expect(!pDlgB->copyFrom(QStringLiteral("camX"), &strErrB) && !strErrB.isEmpty(), "P4: copying from an unknown camera is refused", strErrB);
+    expect(!pDlgB->copyFrom(QStringLiteral("cam2"), &strErrB), "P4: copying from itself is refused");
+    // 20261111 ZJH 选了相机但确认答「否」：什么都不写
+    fnAcceptInput(300);
+    fnAnswerBox(QMessageBox::No, 800);
+    pCopy->click();
+    pump(100);
+    expect(pDlgB->result() != QDialog::Accepted && !QFileInfo::exists(quartz::abi::resolveRecipePath(QStringLiteral("站C.cam2.calib.json"))), "P4: answering No to the copy confirmation writes nothing");
+    // 20261111 ZJH 答「是」：整份复制、保存、关闭
+    fnAcceptInput(300);
+    fnAnswerBox(QMessageBox::Yes, 800);
+    pCopy->click();
+    pump(100);
+    expect(pDlgB->result() == QDialog::Accepted && pDlgB->savedRelativePath() == QStringLiteral("站C.cam2.calib.json") && pDlgB->copiedFromCamera() == QStringLiteral("cam1"),
+           "P4: answering Yes copies, saves to the camera's file and reports the source camera", pDlgB->savedRelativePath() + QStringLiteral(" | ") + pDlgB->copiedFromCamera());
+    expect(fnReadFile(QStringLiteral("站C.calib.json")) == baMain, "P4: the source camera's file is untouched");
+    {
+        quartz::vision::CalibTable src, copy;
+        QString strErr;
+        const bool bOk = src.load(QStringLiteral("站C.calib.json"), &strErr) && copy.load(QStringLiteral("站C.cam2.calib.json"), &strErr);
+        expect(bOk && copy.hasIntrinsics() && copy.hasMapping() && copy.plate().vecCamPar == src.plate().vecCamPar && copy.scaleX() == 0.05 && copy.scaleY() == 0.02 && !copy.mappingStale(),
+               "P4: both layers were copied, and the copy is usable", strErr);
+        expect(bOk && copy.copiedFromCamera() == QStringLiteral("cam1") && copy.statusNote().contains(QStringLiteral("复制自 cam1")) && src.copiedFromCamera().isEmpty(),
+               "P4: the copy says 'copied from cam1'; the source does not", copy.statusNote());
+    }
+
+    // ---------------------------------------------------------------- ③ 评审 T8：已有文件读不出
+    {
+        QFile f(quartz::abi::resolveRecipePath(QStringLiteral("站Q.calib.json")));
+        expect(f.open(QIODevice::WriteOnly), "write the future-version file");
+        f.write("{\"version\": 3, \"unit\": \"mm\"}");
+    }
+    const QByteArray baFuture = fnReadFile(QStringLiteral("站Q.calib.json"));
+    auto* pDlgQ = new CalibWizard(QStringLiteral("站Q"), quartz::abi::FramePtr(), QStringLiteral("站Q.calib.json"));   // 20261111 ZJH 故意不释放
+    pDlgQ->resize(1180, 720);
+    pDlgQ->show();
+    pump(150);
+    auto* pInfoQ = qobject_cast<QLabel*>(fnFind(pDlgQ, "calibLayerInfo"));
+    auto* pClrI = qobject_cast<QPushButton*>(fnFind(pDlgQ, "calibClearIntr"));
+    auto* pClrM = qobject_cast<QPushButton*>(fnFind(pDlgQ, "calibClearMap"));
+    expect(!pDlgQ->existingError().isEmpty() && pInfoQ && pInfoQ->text().contains(QStringLiteral("读不出")) && pInfoQ->text().contains(QStringLiteral("覆盖")) && !pInfoQ->text().contains(QStringLiteral("新建")),
+           "T8: an unreadable existing file is called out (not treated as 'new')", pInfoQ ? pInfoQ->text() : QString());
+    expect(pClrI && pClrM && !pClrI->isEnabled() && !pClrM->isEnabled(), "T8: the clear buttons are greyed when the existing file cannot be read");
+    QPushButton* pSaveQ = fnToSavePage(pDlgQ, 0.03, 0.03);
+    if (!pSaveQ) return g_nFails;
+    fnAnswerBox(QMessageBox::No, 300);
+    pSaveQ->click();
+    pump(100);
+    expect(pDlgQ->result() != QDialog::Accepted && fnReadFile(QStringLiteral("站Q.calib.json")) == baFuture, "T8: answering No to the overwrite question keeps the unreadable file as it was");
+    fnAnswerBox(QMessageBox::Yes, 300);
+    pSaveQ->click();
+    pump(100);
+    {
+        quartz::vision::CalibTable back;
+        QString strErr;
+        expect(pDlgQ->result() == QDialog::Accepted && back.load(QStringLiteral("站Q.calib.json"), &strErr) && back.scaleX() == 0.03, "T8: answering Yes overwrites it with the new calibration", strErr);
+    }
+
+    // ---------------------------------------------------------------- ④ 评审 T12：清掉最后一层
+    {
+        quartz::vision::CalibTable t;
+        QString strErr;
+        expect(t.setScaleXY(0.05, 0.02, &strErr) && t.save(QStringLiteral("站L.calib.json"), &strErr), "write the mapping-only file", strErr);
+    }
+    auto* pDlgL = new CalibWizard(QStringLiteral("站L"), quartz::abi::FramePtr(), QStringLiteral("站L.calib.json"));   // 20261111 ZJH 故意不释放
+    pDlgL->show();
+    pump(150);
+    QString strErrL;
+    expect(pDlgL->clearLayer(quartz::vision::CalibLayer::Mapping, &strErrL) && pDlgL->result() == QDialog::Accepted, "T12: clearing the only layer succeeds", strErrL);
+    expect(pDlgL->savedRelativePath().isEmpty(), "T12: ... and hands back an EMPTY path so the host clears the station's reference", pDlgL->savedRelativePath());
+    {
+        quartz::vision::CalibTable back;
+        QString strErr;
+        expect(back.load(QStringLiteral("站L.calib.json"), &strErr) && !back.hasIntrinsics() && !back.hasMapping(), "T12: the file on disk is an empty calibration (so the undo step sees changed bytes)", strErr);
+    }
+    // 20261111 ZJH 清掉两层之一（还剩一层）仍交回路径
+    fnWriteBoth(QStringLiteral("站L2.calib.json"));
+    auto* pDlgL2 = new CalibWizard(QStringLiteral("站L2"), quartz::abi::FramePtr(), QStringLiteral("站L2.calib.json"));   // 20261111 ZJH 故意不释放
+    pDlgL2->show();
+    pump(150);
+    QString strErrL2;
+    expect(pDlgL2->clearLayer(quartz::vision::CalibLayer::Mapping, &strErrL2) && pDlgL2->savedRelativePath() == QStringLiteral("站L2.calib.json"), "T12: clearing one of two layers keeps the reference", pDlgL2->savedRelativePath());
+
+    // ---------------------------------------------------------------- ⑤ 评审 T13：有内参层时比例页常显「按去畸变像素理解」
+    fnWriteBoth(QStringLiteral("站U.calib.json"));
+    auto* pDlgU = new CalibWizard(QStringLiteral("站U"), quartz::abi::FramePtr(), QStringLiteral("站U.calib.json"));   // 20261111 ZJH 故意不释放
+    pDlgU->resize(1180, 720);
+    pDlgU->show();
+    pump(150);
+    {
+        auto* pNextU = qobject_cast<QPushButton*>(fnFind(pDlgU, "calibNext"));
+        auto* pMethodU = qobject_cast<QComboBox*>(fnFind(pDlgU, "calibScaleMethod"));
+        auto* pHintLen = qobject_cast<QLabel*>(fnFind(pDlgU, "calibUndistHintLen"));
+        auto* pHintEq = qobject_cast<QLabel*>(fnFind(pDlgU, "calibUndistHintEq"));
+        if (!(pNextU && pMethodU && pHintLen && pHintEq)) { expect(false, "T13 widgets found"); return g_nFails; }
+        pNextU->click(); pump(100);
+        expect(pHintLen->isVisible() && !pHintEq->isVisible() && pHintLen->text().contains(QStringLiteral("去畸变")), "T13: with intrinsics, the measured-length rows carry the 'undistorted pixels' note", pHintLen->text());
+        pMethodU->setCurrentIndex(1); pump(50);
+        expect(!pHintLen->isVisible() && pHintEq->isVisible() && pHintEq->text().contains(QStringLiteral("去畸变")), "T13: ... and so do the direct-entry rows", pHintEq->text());
+    }
+    {
+        quartz::vision::CalibTable t;
+        QString strErr;
+        expect(t.setScaleXY(0.05, 0.02, &strErr) && t.save(QStringLiteral("站V.calib.json"), &strErr), "write a mapping-only file for the no-intrinsics case", strErr);
+    }
+    auto* pDlgV = new CalibWizard(QStringLiteral("站V"), quartz::abi::FramePtr(), QStringLiteral("站V.calib.json"));   // 20261111 ZJH 故意不释放
+    pDlgV->resize(1180, 720);
+    pDlgV->show();
+    pump(150);
+    {
+        auto* pNextV = qobject_cast<QPushButton*>(fnFind(pDlgV, "calibNext"));
+        auto* pMethodV = qobject_cast<QComboBox*>(fnFind(pDlgV, "calibScaleMethod"));
+        auto* pHintLenV = qobject_cast<QLabel*>(fnFind(pDlgV, "calibUndistHintLen"));
+        auto* pHintEqV = qobject_cast<QLabel*>(fnFind(pDlgV, "calibUndistHintEq"));
+        if (!(pNextV && pMethodV && pHintLenV && pHintEqV)) { expect(false, "T13b widgets found"); return g_nFails; }
+        pNextV->click(); pump(100);
+        pMethodV->setCurrentIndex(1); pump(50);
+        expect(!pHintLenV->isVisible() && !pHintEqV->isVisible(), "T13: without an intrinsics layer neither note shows");
+    }
+    if (g_nFails == 0) std::printf("PASS calibcam\n");
+    return g_nFails;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -7650,6 +8205,9 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("calibboards")) nRc = scenarioCalibBoards(strRoot);     // 20261107 ZJH 标定向导板型下拉（AlignSim 全部标定板）
     else if (strScenario == QStringLiteral("calibboards2")) nRc = scenarioCalibBoards2(strRoot);   // 20261107 ZJH T2：DM 码棋盘格 / Halcon 风格圆点板采图找板
     else if (strScenario == QStringLiteral("calibrecog")) nRc = scenarioCalibRecog(strRoot);       // 20261108 ZJH T3：没找到板时认板型、直接改好；内置板描述文件；打开已有标定还原
+    else if (strScenario == QStringLiteral("calibscale")) nRc = scenarioCalibScale(strRoot);       // 20261111 ZJH P1：比例标定两种输入方式（量长度 / 手填 X、Y 像素当量）
+    else if (strScenario == QStringLiteral("calibcam")) nRc = scenarioCalibCam(strRoot);           // 20261111 ZJH P4：每台相机各自一份标定的向导（标哪台、复制、读不出、清最后一层、去畸变说明）
+    else if (strScenario == QStringLiteral("calibmap")) nRc = scenarioCalibMap(strRoot);           // 20261111 ZJH P2：两层共存——向导说清层、只换自己那层、单独清除一层
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -8123,6 +8681,33 @@ TEST_CASE("calibrecog ui: on the HALCON official plate a grabbed Halcon-style 10
     INFO(strOut.toStdString());   // 20261108 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261108 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS calibrecog")));   // 20261108 ZJH 结论行
+}
+
+// 20261111 ZJH P1 标定向导比例页的手填像素当量（用户 11-11）
+TEST_CASE("calibscale ui: the scale page offers measure-a-length and direct pixel-equivalent entry; direct entry takes X and Y separately (with a same-tick), solves, saves and reads back X != Y; the measured path is unchanged") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("calibscale"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS calibscale")));   // 20261111 ZJH 结论行
+}
+
+// 20261111 ZJH P2 标定向导两层共存（用户 11-11）
+TEST_CASE("calibmap ui: with two layers on file the wizard lists them and says which layer the chosen mode replaces and keeps; doing the scale replaces only the mapping layer; clearing a layer asks first (No changes nothing, Yes saves and closes)") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("calibmap"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS calibmap")));   // 20261111 ZJH 结论行
+}
+
+// 20261111 ZJH P4 标定向导按相机（用户 11-11）+ 评审 T8 / T12 / T13
+TEST_CASE("calibcam ui: the wizard calibrates one named camera into its own file without touching the primary camera's; manual copy asks first (No writes nothing) and copies both layers marked 'copied from'; an unreadable existing file is called out and guarded; clearing the last layer hands back an empty path; the undistorted-pixel note shows only with an intrinsics layer") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("calibcam"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261111 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS calibcam")));   // 20261111 ZJH 结论行
 }
 
 TEST_CASE("calibboards ui: one board card, the board-type drop-down shows only its own fields, grabbed synthetic dot boards are found with 70 dots and marked, next blocked below 3 usable, invert toggles the marks, and the dot boards solve") {

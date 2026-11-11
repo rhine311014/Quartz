@@ -2335,7 +2335,7 @@ void RunWindow::setUndoSession(UndoSession* pSession) {
 }
 
 // 20261031 ZJH 顶栏「标定」与图像源页「去标定」共用：调机态且有标定权限，就请组合根为这个工位开标定向导
-void RunWindow::requestCalibration(const QString& strStation) {
+void RunWindow::requestCalibration(const QString& strStation, const QString& strCameraReq) {
     if (!guardSetupOnly(tr("做标定"))) return;                              // 20260915 ZJH 调机态才做
     if (!PermGuard::instance().require(Capability::Calibrate)) return;   // 20260915 ZJH M8-T1：标定权限（不够时弹登录）
     if (strStation.isEmpty()) {  // 20261031 ZJH 没选工位
@@ -2345,7 +2345,24 @@ void RunWindow::requestCalibration(const QString& strStation) {
                                 : tr("先在左栏点一个工位，再点「标定」"), 3000);
         return;                        // 20261031 ZJH 不开
     }
-    emit calibRequested(strStation);   // 20260915 ZJH 组合根开标定向导
+    // 20261111 ZJH P4：多相机工位——没指定相机时先选一台（列出每台相机的标定状态）；单相机工位不问
+    QString strCamera = strCameraReq;   // 20261111 ZJH 要标的相机
+    if (const vision::StationDef* pDef = m_solution.station(strStation); pDef && pDef->lstCameras.size() >= 2) {
+        if (strCamera.isEmpty()) {
+            QStringList lstItems;   // 20261111 ZJH 每台相机一项（带标定状态）
+            for (const QString& strCam : pDef->lstCameras) {
+                lstItems << (pDef->calibrationOf(strCam).isEmpty() ? tr("%1（未标定）").arg(strCam) : tr("%1（已标定）").arg(strCam));
+            }
+            bool bOk = false;   // 20261111 ZJH 选了没有
+            const QString strPick = QInputDialog::getItem(this, tr("标定哪台相机"), tr("这个工位有多台相机，每台相机各自一份标定。标定哪一台？"), lstItems, 0, false, &bOk);
+            if (!bOk) return;   // 20261111 ZJH 取消
+            const int nIdx = static_cast<int>(lstItems.indexOf(strPick));   // 20261111 ZJH 选的是第几项
+            strCamera = pDef->lstCameras.value(nIdx);   // 20261111 ZJH 对应的相机
+        }
+    } else {
+        strCamera.clear();   // 20261111 ZJH 单相机工位没有「哪一台」
+    }
+    emit calibRequested(strStation, strCamera);   // 20260915 ZJH 组合根开标定向导（20261111 ZJH P4：带上相机）
 }
 
 // 20261109 ZJH CPK 统计 P1：方案里的统计项 / 规格变了——数据层（统计项变了的工位重查、规格变了当场重算）与设置页按方案重读

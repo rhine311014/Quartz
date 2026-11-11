@@ -25,6 +25,77 @@ TEST_CASE("CalibWizardLogic: 文件名与像素距离") {
     CHECK(calibWizardModeName(CalibWizardMode::Plate) == "标定板");
 }
 
+// 20261111 ZJH P4（每台相机各自一份标定）：文件名约定——主相机沿用老名字（老方案 / 改名 / 撤销备份都不用变），其余相机 <工位>.<相机>.calib.json
+TEST_CASE("CalibWizardLogic P4: 每台相机各自一份标定文件——主相机（空）= 老文件名，其余 = <工位>.<相机>.calib.json，路径分隔符换下划线，不同相机不同文件") {
+    CHECK(calibFileFor(QStringLiteral("工位1"), QString()) == calibFileFor(QStringLiteral("工位1")));   // 主相机：与老接口逐字相同
+    CHECK(calibFileFor(QStringLiteral("工位1"), QStringLiteral("  ")) == QStringLiteral("工位1.calib.json"));   // 只有空白也算主相机
+    CHECK(calibFileFor(QStringLiteral("工位1"), QStringLiteral("CamB")) == QStringLiteral("工位1.CamB.calib.json"));
+    CHECK(calibFileFor(QStringLiteral("a/b"), QStringLiteral("c\\d")) == QStringLiteral("a_b.c_d.calib.json"));   // 两边的分隔符都换
+    CHECK(calibFileFor(QStringLiteral("工位1"), QStringLiteral("CamB")) != calibFileFor(QStringLiteral("工位1"), QStringLiteral("CamC")));   // 不同相机不同文件
+    CHECK(calibFileFor(QStringLiteral("工位1"), QStringLiteral("CamB")) != calibFileFor(QStringLiteral("工位1")));                           // 且不撞主相机那份
+}
+
+// 20261111 ZJH P4：向导底图——从调机图这一帧（带同组其它相机的帧）里挑这台相机的；对不上退回原帧并置 *pbFallback
+TEST_CASE("CalibWizardLogic P4: 向导底图按相机挑——主帧就是它用主帧、同组里挑它、没有它的图退回原帧并说明、来源不明的单帧照用、没帧 / 没指定原样") {
+    const auto fnFrame = [](const QString& strCam) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->strCamera = strCam;
+        return std::const_pointer_cast<const quartz::abi::Frame>(p);
+    };
+    bool bFb = true;
+    // 20261111 ZJH 没帧 / 没指定相机：原样、不算回退
+    CHECK(calibFrameOfCamera(quartz::abi::FramePtr(), QStringLiteral("CamB"), &bFb) == nullptr);
+    CHECK_FALSE(bFb);
+    const quartz::abi::FramePtr pA = fnFrame(QStringLiteral("CamA"));
+    CHECK(calibFrameOfCamera(pA, QString(), &bFb) == pA);
+    CHECK_FALSE(bFb);
+    // 20261111 ZJH 主帧就是它
+    CHECK(calibFrameOfCamera(pA, QStringLiteral("CamA"), &bFb) == pA);
+    CHECK_FALSE(bFb);
+    // 20261111 ZJH 同组里挑它
+    auto pMain = std::make_shared<quartz::abi::Frame>();
+    pMain->strCamera = QStringLiteral("CamA");
+    const quartz::abi::FramePtr pPeerB = fnFrame(QStringLiteral("CamB"));
+    pMain->vecPeers.push_back(pPeerB);
+    const quartz::abi::FramePtr pGroup = pMain;
+    CHECK(calibFrameOfCamera(pGroup, QStringLiteral("CamB"), &bFb) == pPeerB);
+    CHECK_FALSE(bFb);
+    // 20261111 ZJH 这一轮没有 CamC 的图：退回原帧、置回退标志
+    CHECK(calibFrameOfCamera(pGroup, QStringLiteral("CamC"), &bFb) == pGroup);
+    CHECK(bFb);
+    // 20261111 ZJH 来源不明的单帧（盘上的图，没有相机名）：照用、不算回退
+    const quartz::abi::FramePtr pDisk = fnFrame(QString());
+    CHECK(calibFrameOfCamera(pDisk, QStringLiteral("CamB"), &bFb) == pDisk);
+    CHECK_FALSE(bFb);
+}
+
+// 20261111 ZJH 评审 I4 / T7：板模式第 ④ 步实物校验校的是**刚解出的内参层**。已有映射层时，合成后的运行时标定可能 hasScale 为假
+// （映射基于旧内参去畸变、内参已换），拿它校会报「没有标定」；只含内参层的表（向导的 tblFocus）一定校得了
+TEST_CASE("CalibWizardLogic 评审 T7: 实物校验——合成后的运行时标定因映射过期不可用时，只含内参层的表仍校得了（向导板模式据此校内参层）") {
+    CalibPlateData plate;
+    plate.strCameraType = QStringLiteral("area_scan_division");
+    plate.vecCamPar = {0.008, -1000.0, 7.4e-6, 7.4e-6, 326.0, 247.0, 652.0, 494.0};
+    plate.vecPose = {0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0};
+    plate.nImageWidth = 652; plate.nImageHeight = 494; plate.nPoseCount = 9;
+    CalibTable t;
+    QString strErr;
+    REQUIRE(t.setPlate(plate, &strErr));
+    REQUIRE_MESSAGE(t.setScaleXY(0.2775, 0.2775, &strErr, true), strErr.toStdString());   // 映射基于去畸变像素
+    CalibPlateData plate2 = plate;
+    plate2.vecCamPar[1] = -1500.0;                                                          // 新板标定把内参换了 → 旧映射过期
+    REQUIRE(t.setPlate(plate2, &strErr));
+    REQUIRE(t.mappingStale());
+    REQUIRE_FALSE(t.hasScale());
+    const CalibLengthCheck cFull = CalibSolver::verifyKnownLength(t, 100.0, 100.0, 100.0, 300.0, 55.0);
+    CHECK_FALSE(cFull.bOk);   // 校合成表：没有标定（就是评审说的症状）
+    CalibTable tblFocus;      // 向导的做法：只取内参层
+    REQUIRE(tblFocus.replaceLayerFrom(CalibLayer::Intrinsics, t, nullptr));
+    CHECK(tblFocus.hasScale());
+    const CalibLengthCheck cFocus = CalibSolver::verifyKnownLength(tblFocus, 100.0, 100.0, 100.0, 300.0, 55.0);
+    CHECK_MESSAGE(cFocus.bOk, cFocus.strError.toStdString());
+    CHECK(cFocus.dMeasuredMm > 0.0);
+}
+
 TEST_CASE("CalibWizardLogic: 比例模式——已知 10 mm 占 100 px → 0.1 mm/px；输入不合法要说清") {
     CalibWizardInput in;
     in.mode = CalibWizardMode::Scale;
@@ -41,6 +112,292 @@ TEST_CASE("CalibWizardLogic: 比例模式——已知 10 mm 占 100 px → 0.1 m
     const CalibWizardOutcome bad = solveWizard(in, &table);
     CHECK_FALSE(bad.bOk);
     CHECK(bad.strError.contains("像素长度"));
+}
+
+// 20261111 ZJH P1：比例标定「直接填像素当量」——X / Y 分开填，不用已知长度与像素长度
+TEST_CASE("CalibWizardLogic: P1 手填像素当量——X / Y 分开；X = Y 与量长度得到的同一个模型；输入不合法要点名是哪一个") {
+    CalibWizardInput in;
+    in.mode = CalibWizardMode::Scale;
+    in.bScaleDirect = true;           // 直接填：已知长度 / 像素长度这两项不看（缺省 0 也不报错）
+    in.dPixelEqXMm = 0.05;
+    in.dPixelEqYMm = 0.02;
+    CalibTable table;
+    const CalibWizardOutcome out = solveWizard(in, &table);
+    REQUIRE_MESSAGE(out.bOk, out.strError.toStdString());
+    CHECK(table.mode() == CalibMode::Scale);
+    CHECK(table.scaleX() == 0.05);
+    CHECK(table.scaleY() == 0.02);
+    REQUIRE(out.lstSummary.size() >= 2);
+    CHECK(out.lstSummary[1].contains(QStringLiteral("0.05")));      // 比例那一行把 X、Y 都写出来
+    CHECK(out.lstSummary[1].contains(QStringLiteral("0.02")));
+    double dX = 0.0, dY = 0.0;
+    REQUIRE(table.pixelToWorldMm(200.0, 100.0, &dX, &dY));
+    CHECK(dX == doctest::Approx(5.0));
+    CHECK(dY == doctest::Approx(4.0));
+    // X = Y：与「已知 10 mm 占 100 px」量出来的 0.1 mm/px 是同一个模型
+    CalibWizardInput same;
+    same.mode = CalibWizardMode::Scale;
+    same.bScaleDirect = true;
+    same.dPixelEqXMm = 0.1;
+    same.dPixelEqYMm = 0.1;
+    CalibTable tSame;
+    REQUIRE(solveWizard(same, &tSame).bOk);
+    CalibWizardInput measured;
+    measured.mode = CalibWizardMode::Scale;
+    measured.dKnownLengthMm = 10.0;
+    measured.dPixelLength = 100.0;
+    CalibTable tMeasured;
+    REQUIRE(solveWizard(measured, &tMeasured).bOk);
+    CHECK(tSame.scaleX() == tMeasured.scaleX());
+    CHECK(tSame.scaleY() == tMeasured.scaleY());
+    CHECK(tSame.mmPerPixel() == tMeasured.mmPerPixel());
+    // 不合法：点名是 X 还是 Y
+    CalibWizardInput bad = in;
+    bad.dPixelEqXMm = 0.0;
+    const CalibWizardOutcome badX = solveWizard(bad, &table);
+    CHECK_FALSE(badX.bOk);
+    CHECK(badX.strError.contains(QStringLiteral("X")));
+    bad = in;
+    bad.dPixelEqYMm = -1.0;
+    const CalibWizardOutcome badY = solveWizard(bad, &table);
+    CHECK_FALSE(badY.bOk);
+    CHECK(badY.strError.contains(QStringLiteral("Y")));
+    bad = in;
+    bad.dPixelEqYMm = std::nan("");
+    CHECK_FALSE(solveWizard(bad, &table).bOk);
+}
+
+// ============================================================================
+// 20261111 ZJH P2：两层共存——向导求解只换自己那一层（pOut 里已有的另一层原样保留）
+// ============================================================================
+namespace {
+// 20261111 ZJH 一份「已有标定」：内参层（合成的除式畸变相机）+ 映射层（比例 X 0.05 / Y 0.02）
+CalibTable existingBothLayers() {
+    CalibPlateData plate;
+    plate.strCameraType = QStringLiteral("area_scan_division");
+    plate.vecCamPar = {0.008, -1000.0, 7.4e-6, 7.4e-6, 326.0, 247.0, 652.0, 494.0};
+    plate.vecPose   = {0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0};
+    plate.nImageWidth = 652;
+    plate.nImageHeight = 494;
+    plate.nPoseCount = 7;
+    CalibTable t;
+    QString strErr;
+    REQUIRE_MESSAGE(t.setPlate(plate, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(t.setScaleXY(0.05, 0.02, &strErr), strErr.toStdString());
+    return t;
+}
+}   // namespace
+
+TEST_CASE("CalibWizardLogic: P2 做比例 / 九点只换映射层、内参层原样；做标定板只换内参层、映射层原样") {
+    const CalibTable base = existingBothLayers();
+    {   // ---- 手填像素当量：映射层换成新的 X / Y，内参层不动 ----
+        CalibTable t = base;
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::Scale;
+        in.bScaleDirect = true;
+        in.dPixelEqXMm = 0.03; in.dPixelEqYMm = 0.04;
+        REQUIRE(solveWizard(in, &t).bOk);
+        CHECK(t.hasIntrinsics());
+        CHECK(t.plate().vecCamPar == base.plate().vecCamPar);
+        CHECK(t.plate().nPoseCount == 7);
+        CHECK(t.mappingMode() == CalibMode::Scale);
+        CHECK(t.scaleX() == 0.03);
+        CHECK(t.scaleY() == 0.04);
+    }
+    {   // ---- 量已知长度（比例）----
+        CalibTable t = base;
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::Scale;
+        in.dKnownLengthMm = 10.0; in.dPixelLength = 100.0;
+        REQUIRE(solveWizard(in, &t).bOk);
+        CHECK(t.hasIntrinsics());
+        CHECK(t.plate().vecCamPar == base.plate().vecCamPar);
+        CHECK(t.scaleX() == 0.1);
+        CHECK(t.scaleY() == 0.1);
+    }
+    {   // ---- 九点 ----
+        CalibTable t = base;
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::NPoint;
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) {
+            CalibPointPair p;
+            p.dRow = 100.0 + r * 120.0; p.dCol = 150.0 + c * 120.0;
+            p.dXMm = p.dCol * 0.02; p.dYMm = p.dRow * 0.02;
+            in.vecPoints.push_back(p);
+        }
+        REQUIRE(solveWizard(in, &t).bOk);
+        CHECK(t.hasIntrinsics());
+        CHECK(t.plate().vecCamPar == base.plate().vecCamPar);
+        CHECK(t.mappingMode() == CalibMode::NPoint);
+        CHECK(t.points().size() == 9);
+    }
+    {   // ---- 求解失败：两层都原样（不留半套）----
+        CalibTable t = base;
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::Scale;
+        in.bScaleDirect = true;
+        in.dPixelEqXMm = 0.0; in.dPixelEqYMm = 0.04;
+        CHECK_FALSE(solveWizard(in, &t).bOk);
+        CHECK(t.hasIntrinsics());
+        CHECK(t.scaleX() == 0.05);
+        CHECK(t.scaleY() == 0.02);
+    }
+    {   // ---- 标定板（HALCON 自带的 calib_distorted 图）：换内参层，映射层原样 ----
+        const QString strDir = quartz::abi::expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/calib"));
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::Plate;
+        in.strPlateDescr = QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr");
+        for (int i = 1; i <= 4; ++i) {
+            const QString strPath = strDir + QStringLiteral("/calib_distorted_%1.png").arg(i, 2, 10, QLatin1Char('0'));
+            REQUIRE_MESSAGE(QFileInfo::exists(strPath), strPath.toStdString());
+            in.lstImagePaths << strPath;
+        }
+        in.setup.strCameraType = QStringLiteral("area_scan_polynomial");
+        in.setup.dFocusMm = 5.0;
+        in.setup.dPixelSizeUm = 9.3;
+        CalibTable t;
+        QString strErr;
+        REQUIRE(t.setScaleXY(0.05, 0.02, &strErr));      // 只有映射层的已有标定（基于原始像素）
+        const CalibWizardOutcome out = solveWizard(in, &t);
+        REQUIRE_MESSAGE(out.bOk, out.strError.toStdString());
+        CHECK(t.hasIntrinsics());
+        CHECK(t.plate().strCameraType == QStringLiteral("area_scan_polynomial"));
+        CHECK(t.intrinsicsResidual().valid());           // 板标定的重投影残差归内参层
+        REQUIRE(!out.lstSummary.isEmpty());
+        CHECK(out.lstSummary.at(0).contains(QStringLiteral("plate")));   // 摘要说的是刚解的内参层（主层是映射层，但摘要不能说成比例）
+        CHECK(t.hasMapping());                           // 映射层还在
+        CHECK(t.scaleX() == 0.05);
+        CHECK(t.scaleY() == 0.02);
+    }
+}
+
+// 20261111 ZJH P3：已有内参层时，向导做比例 / 九点自动在「去畸变后的像素」上建立映射（记基于去畸变像素 + 内参指纹）；
+// 再做标定板换了内参，原来那份映射就过期，摘要里明说要重做
+TEST_CASE("CalibWizardLogic: P3 有内参层时做比例 / 九点叠用内参去畸变；换了内参映射过期并在摘要与层说明里明说") {
+    CalibTable base = existingBothLayers();
+    base.clearMapping();                                   // 已有标定：只有内参层（κ = −1000）
+    REQUIRE(base.hasIntrinsics());
+    CalibTable truth = base;                               // 地面真值：板标定的精确映射
+    {   // ---- 手填像素当量 ----
+        CalibTable t = base;
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::Scale;
+        in.bScaleDirect = true;
+        in.dPixelEqXMm = 0.2775; in.dPixelEqYMm = 0.2775;
+        REQUIRE(solveWizard(in, &t).bOk);
+        CHECK(t.mappingBasis() == CalibMapBasis::Undistorted);
+        CHECK(t.mappingIntrinsicsFp() == base.intrinsicsFingerprint());
+        CHECK(t.hasScale());
+        CHECK(t.nonlinear());                              // 叠用：含畸变校正
+    }
+    {   // ---- 量已知长度（比例）：同样叠用 ----
+        CalibTable t = base;
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::Scale;
+        in.dKnownLengthMm = 27.75; in.dPixelLength = 100.0;
+        REQUIRE(solveWizard(in, &t).bOk);
+        CHECK(t.mappingBasis() == CalibMapBasis::Undistorted);
+    }
+    CalibTable t = base;
+    {   // ---- 九点：点对的像素是原始像素，世界坐标由板标定真值给 ----
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::NPoint;
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) {
+            CalibPointPair p;
+            p.dRow = 40.0 + r * 207.0; p.dCol = 50.0 + c * 276.0;
+            REQUIRE(truth.pixelToWorldMm(p.dRow, p.dCol, &p.dXMm, &p.dYMm));
+            in.vecPoints.push_back(p);
+        }
+        const CalibWizardOutcome out = solveWizard(in, &t);
+        REQUIRE_MESSAGE(out.bOk, out.strError.toStdString());
+        CHECK(t.mappingBasis() == CalibMapBasis::Undistorted);
+        CHECK(t.mapResidual().dRmsMm < 1e-6);              // 叠用：残差只剩数值噪声
+        double dX = 0.0, dY = 0.0, dTx = 0.0, dTy = 0.0;
+        REQUIRE(t.pixelToWorldMm(5.0, 640.0, &dX, &dY));    // 画面角上（离标定点远、畸变大）
+        REQUIRE(truth.pixelToWorldMm(5.0, 640.0, &dTx, &dTy));
+        CHECK(std::hypot(dX - dTx, dY - dTy) < 1e-4);
+        // 层说明：映射层写明基于去畸变像素、与内参叠用
+        const QStringList lstLayers = calibLayerLines(t);
+        REQUIRE(lstLayers.size() == 2);
+        CHECK(lstLayers.at(1).contains(QStringLiteral("基于去畸变像素")));
+        CHECK(lstLayers.at(1).contains(QStringLiteral("叠用")));
+        // 摘要里两层都有时补每层一行
+        bool bHasLayerBlock = false;
+        for (const QString& s : out.lstSummary) if (s.contains(QStringLiteral("两层共存"))) bHasLayerBlock = true;
+        CHECK(bHasLayerBlock);
+        // 实物校验（向导第 ④ 步）：量一段已知长度，走的是叠用后的点级映射——与真值一致
+        double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;
+        REQUIRE(truth.pixelToWorldMm(10.0, 10.0, &dX1, &dY1));
+        REQUIRE(truth.pixelToWorldMm(10.0, 600.0, &dX2, &dY2));
+        const double dNominal = std::hypot(dX2 - dX1, dY2 - dY1);
+        const CalibLengthCheck chk = CalibSolver::verifyKnownLength(t, 10.0, 10.0, 10.0, 600.0, dNominal);
+        REQUIRE(chk.bOk);
+        CHECK(std::fabs(chk.dDeviationMm) < 1e-4);
+    }
+    {   // ---- 再做标定板（换内参）：映射过期，摘要 / 层说明 / 方案文案都明说「内参变了，映射要重做」----
+        const QString strDir = quartz::abi::expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/calib"));
+        CalibWizardInput in;
+        in.mode = CalibWizardMode::Plate;
+        in.strPlateDescr = QStringLiteral("${HALCONROOT}/calib/caltab_100mm.descr");
+        for (int i = 1; i <= 4; ++i) {
+            const QString strPath = strDir + QStringLiteral("/calib_distorted_%1.png").arg(i, 2, 10, QLatin1Char('0'));
+            REQUIRE_MESSAGE(QFileInfo::exists(strPath), strPath.toStdString());
+            in.lstImagePaths << strPath;
+        }
+        in.setup.strCameraType = QStringLiteral("area_scan_polynomial");
+        in.setup.dFocusMm = 5.0;
+        in.setup.dPixelSizeUm = 9.3;
+        CalibTable tBefore = t;
+        const QString strPlan = calibPlanText(tBefore, CalibWizardMode::Plate);
+        CHECK(strPlan.contains(QStringLiteral("内参一换它就要重做")));   // 做之前就提醒
+        const CalibWizardOutcome out = solveWizard(in, &t);
+        REQUIRE_MESSAGE(out.bOk, out.strError.toStdString());
+        CHECK(t.mappingStale());
+        CHECK_FALSE(t.hasScale());
+        bool bHasWarn = false;
+        for (const QString& s : out.lstSummary) if (s.contains(QStringLiteral("内参变了，映射要重做"))) bHasWarn = true;
+        CHECK(bHasWarn);
+        CHECK(calibLayerLines(t).at(1).contains(QStringLiteral("内参变了，映射要重做")));
+    }
+}
+
+TEST_CASE("CalibWizardLogic: P2 已有标定的层说明与「这次会替换哪层、保留哪层」那一句") {
+    const CalibTable both = existingBothLayers();
+    const QStringList lstBoth = calibLayerLines(both);
+    REQUIRE(lstBoth.size() == 2);
+    CHECK(lstBoth.at(0).contains(QStringLiteral("内参层")));
+    CHECK(lstBoth.at(0).contains(QStringLiteral("area_scan_division")));
+    CHECK(lstBoth.at(0).contains(QStringLiteral("7")));               // 7 张姿态
+    CHECK(lstBoth.at(1).contains(QStringLiteral("映射层")));
+    CHECK(lstBoth.at(1).contains(QStringLiteral("0.05")));
+    CHECK(lstBoth.at(1).contains(QStringLiteral("0.02")));
+    CHECK(lstBoth.at(1).contains(QStringLiteral("没有和内参叠用")));  // 映射是基于原始像素做的（P2 阶段 setScaleXY 缺省）
+    const QStringList lstNone = calibLayerLines(CalibTable());
+    REQUIRE(lstNone.size() == 2);
+    CHECK(lstNone.at(0).contains(QStringLiteral("无")));
+    CHECK(lstNone.at(1).contains(QStringLiteral("无")));
+
+    // 这次选什么，替换什么、保留什么
+    const QString strScale = calibPlanText(both, CalibWizardMode::Scale);
+    CHECK(strScale.contains(QStringLiteral("替换映射层")));
+    CHECK(strScale.contains(QStringLiteral("保留内参层")));
+    const QString strNPoint = calibPlanText(both, CalibWizardMode::NPoint);
+    CHECK(strNPoint.contains(QStringLiteral("替换映射层")));
+    CHECK(strNPoint.contains(QStringLiteral("保留内参层")));
+    for (CalibWizardMode m : {CalibWizardMode::Plate, CalibWizardMode::CodedBoard, CalibWizardMode::GridBoard}) {
+        const QString strBoard = calibPlanText(both, m);
+        CHECK(strBoard.contains(QStringLiteral("替换内参层")));
+        CHECK(strBoard.contains(QStringLiteral("保留映射层")));
+    }
+    // 只有映射层、选比例：没有内参层可保留，只说替换映射层
+    CalibTable mapOnly;
+    QString strErr;
+    REQUIRE(mapOnly.setScale(0.01, &strErr));
+    const QString strMapOnly = calibPlanText(mapOnly, CalibWizardMode::Scale);
+    CHECK(strMapOnly.contains(QStringLiteral("替换映射层")));
+    CHECK_FALSE(strMapOnly.contains(QStringLiteral("保留内参层")));
+    // 什么都没有：新建
+    CHECK(calibPlanText(CalibTable(), CalibWizardMode::NPoint).contains(QStringLiteral("新建")));
 }
 
 TEST_CASE("CalibWizardLogic: 九点模式——合成仿射点对解出比例；点数不够要说清") {
@@ -646,6 +1003,62 @@ TEST_CASE("CalibWizardLogic: T3 老写法映射到内置——${HALCONROOT}/cali
     const QString strMine = tmp.filePath(QStringLiteral("caltab_100mm.descr"));
     REQUIRE(QFile::copy(strBuilt, strMine));
     CHECK(calibResolvePlateDescr(strMine) == strMine);
+}
+
+// 20261111 ZJH P2：打开两层共存的新格式（version 2）标定时还原向导——映射层存在向导停在它的模式（比例 / 九点），内参层存在板型照它记的还原
+TEST_CASE("CalibWizardLogic: P2 calibRecordedSetup 认新格式——有映射层停在比例 / 九点，板型照内参层还原；只有内参层停在板模式；什么都没有不还原") {
+    QJsonObject oIntr;   // 内参块（只放还原板型用得到的 plateDescr）
+    oIntr.insert(QStringLiteral("plateDescr"), QStringLiteral("caltab_100mm.descr"));
+    QJsonObject oScale;  // 映射块：比例
+    oScale.insert(QStringLiteral("mode"), QStringLiteral("scale"));
+    QJsonObject oNPoint; // 映射块：九点
+    oNPoint.insert(QStringLiteral("mode"), QStringLiteral("nPoint"));
+    {   // 两层都有，映射是比例：向导停在比例，板型照官方板
+        QJsonObject o;
+        o.insert(QStringLiteral("version"), 2);
+        o.insert(QStringLiteral("intrinsics"), oIntr);
+        o.insert(QStringLiteral("mapping"), oScale);
+        const CalibRecordedSetup r = calibRecordedSetup(o);
+        CHECK(r.bValid);
+        CHECK(r.mode == CalibWizardMode::Scale);
+        CHECK(r.bBoardKnown);
+        CHECK(r.eBoard == CalibBoardChoice::HalconPlate);
+        CHECK(r.strPlateRef == calibNormalizePlateRef(QStringLiteral("caltab_100mm.descr")));
+    }
+    {   // 两层都有，映射是九点
+        QJsonObject o;
+        o.insert(QStringLiteral("version"), 2);
+        o.insert(QStringLiteral("intrinsics"), oIntr);
+        o.insert(QStringLiteral("mapping"), oNPoint);
+        CHECK(calibRecordedSetup(o).mode == CalibWizardMode::NPoint);
+    }
+    {   // 只有内参层：板模式，无码规则板按记的那句细分
+        QJsonObject oGrid;
+        oGrid.insert(QStringLiteral("plateDescr"), QStringLiteral("对称圆点 10×7，圆心距 1 mm"));
+        QJsonObject o;
+        o.insert(QStringLiteral("version"), 2);
+        o.insert(QStringLiteral("intrinsics"), oGrid);
+        const CalibRecordedSetup r = calibRecordedSetup(o);
+        CHECK(r.bValid);
+        CHECK(r.mode == CalibWizardMode::GridBoard);
+        CHECK(r.eBoard == CalibBoardChoice::CircleSymmetric);
+        CHECK(r.nCols == 10);
+        CHECK(r.nRows == 7);
+    }
+    {   // 只有映射层：停在它的模式，板型不认
+        QJsonObject o;
+        o.insert(QStringLiteral("version"), 2);
+        o.insert(QStringLiteral("mapping"), oNPoint);
+        const CalibRecordedSetup r = calibRecordedSetup(o);
+        CHECK(r.bValid);
+        CHECK(r.mode == CalibWizardMode::NPoint);
+        CHECK_FALSE(r.bBoardKnown);
+    }
+    {   // 一层都没有（空标定）：不还原
+        QJsonObject o;
+        o.insert(QStringLiteral("version"), 2);
+        CHECK_FALSE(calibRecordedSetup(o).bValid);
+    }
 }
 
 TEST_CASE("CalibWizardLogic: T3 HALCON 安装目录不在（HALCONROOT 指向不存在的目录）——缺省板与老写法照样找板、求解") {
