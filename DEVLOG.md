@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 23:42 - 混合工位读盘路各自一格
+- **修改文件**: `src/01视觉内核/StationFrameSource.h/.cpp`、`DisplayPack.h/.cpp`、`StationRunner.h/.cpp`、`src/09界面/运行画面/GridTiles.h/.cpp`、`RunWindow.cpp`、`src/10应用/SolutionAssembler.cpp`、`src/10应用/存储/PersistService.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestStationFrameSource.cpp`、`TestDisplayPack.cpp`、`TestSolutionAssembler.cpp`、`TestGridTiles.cpp`、`TestPersistService.cpp`、`TestDiskJanitor.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 相机工位里另有启用的读盘图像源（混合工位）时，读盘路各自一格（diskRoutesOfCameraStation、displayFrameFor 的 lstDiskPeers）：主相机格恢复相机实时图（原来被读盘图顶掉），读盘路的图作外壳挂在同组帧里；格子标题「读盘 · 相机参数 · 节点名」，相机参数为空退到节点名；图元按节点所属图像源归格；读盘路的图存进 images_replay（文件名带 `_C<n>`，受「存仿真 / 回放图」开关约束），主帧按相机图存进生产图库（原来存进去的是盘上的图）
+- **关联功能**: 运行画面、存图、历史面板
+
 ### 22:52 - 相机来源各路调机图
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/07适配层/LocalFlowRunner.cpp`、`src/09界面/标定页/CalibWizardLogic.h/.cpp`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCameraRouteSetup.cpp`（新增）、`src/tests/CMakeLists.txt`、`TestLocalFlowRunner.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 新增 / 修改

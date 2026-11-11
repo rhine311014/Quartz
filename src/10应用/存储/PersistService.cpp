@@ -3,6 +3,7 @@
 #include "Logger.h"
 #include "PersistPolicy.h"
 #include "ResponsiveWait.h"   // 20261029 ZJH 审核 A6-4：装配前等写图队列清空的纯等待离开界面线程
+#include "StationFrameSource.h"   // 20261111 ZJH isRouteFrameTag：混合工位里挂着路标签的同组帧是读盘路的图
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
@@ -427,13 +428,18 @@ void PersistService::onRecordImpl(const vision::RunRecord& rec) {
             int nRoute = static_cast<int>(lstSlots.indexOf(pPeer->strCamera));   // 20261111 ZJH 这一路在工位里的固定位置（不是它在 vecPeers 里的下标）
             if (nRoute < 0) nRoute = nFallbackRoute++;   // 20261111 ZJH 认不出的标签：排在表后面
             if (setUsedRoutes.contains(nRoute)) continue;   // 20261111 ZJH 序号已被占（同一路出现两次）：不重复写
+            // 20261111 ZJH 混合工位（相机来源 + 读盘图像源）：相机工位里挂着路标签的同组帧就是读盘路的图——不是相机拍的，照纯读盘工位的做法按回放来源处理：
+            // 进 images_replay 子树、受「回放来源也落盘」开关约束（关着就不存，相机的帧与库行不受影响）；不进生产图库
+            const bool bPeerDisk = !si.bFileSource && vision::isRouteFrameTag(pPeer->strCamera);   // 20261111 ZJH 这一路是不是混合工位里的读盘路
+            if (bPeerDisk && !cfg.bIncludeSimulated) continue;   // 20261111 ZJH 回放来源不落盘：这一路不存（序号不占，后面的路不受影响）
             setUsedRoutes.insert(nRoute);   // 20261111 ZJH 占住这个序号
             const QString strPeerFormat = vision::ImageWriter::storableFormat(d.strFormat, pPeer->hoImage);   // 20261111 ZJH 16 位图改 png：每一路各按自己的图定
             QString strPeerHalcon, strPeerExt;   // 20261111 ZJH HALCON 格式名与扩展名（格式名这里用不上）
             vision::ImageWriter::formatSpec(strPeerFormat, d.nJpegQuality, &strPeerHalcon, &strPeerExt);   // 20261111 ZJH 取扩展名
-            const QString strPeerRel = vision::imageRelPath(strTree, nWallMs, rec.strStation, rec.bOk, rec.nPartNo, rec.nRunSeq, strPeerExt, nRoute);   // 20261111 ZJH 这一路的相对路径
-            // 20261111 ZJH 令牌键：相机来源按相机名；文件来源按「工位 + 路标签」（路标签只在工位内唯一，不同工位的同名图像源节点不能共用一格）
-            const QString strPeerKey = si.bFileSource ? QStringLiteral("station:") + rec.strStation + QLatin1Char('|') + pPeer->strCamera : pPeer->strCamera;
+            const QString strPeerTree = bPeerDisk ? QString(QLatin1String(vision::kImageTreeReplay)) : QString(strTree);   // 20261111 ZJH 读盘路进回放子树，其余路与主路同一棵
+            const QString strPeerRel = vision::imageRelPath(strPeerTree, nWallMs, rec.strStation, rec.bOk, rec.nPartNo, rec.nRunSeq, strPeerExt, nRoute);   // 20261111 ZJH 这一路的相对路径
+            // 20261111 ZJH 令牌键：相机来源按相机名；文件来源与混合工位的读盘路按「工位 + 路标签」（路标签只在工位内唯一，不同工位的同名图像源节点不能共用一格）
+            const QString strPeerKey = (si.bFileSource || bPeerDisk) ? QStringLiteral("station:") + rec.strStation + QLatin1Char('|') + pPeer->strCamera : pPeer->strCamera;
             std::shared_ptr<void> pPeerToken = acquireToken(strPeerKey, nLimit);   // 20261111 ZJH 取这一路的在途令牌
             if (!pPeerToken) {   // 20261111 ZJH 这一路在途已满：只丢这一路，计入被拒统计，主路与库行不受影响
                 ++m_nImagesRejected;   // 20261111 ZJH 计数

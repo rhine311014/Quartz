@@ -78,7 +78,27 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
 
 
 // 20261031 ZJH 挑出给界面显示的帧：图像源是文件来源时换成算子实际读到的图，否则用相机帧（帧里没像素时交空）
-abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera, const QStringList& lstRoutes) {
+abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera, const QStringList& lstRoutes, const QStringList& lstDiskPeers) {
+    // 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源，lstDiskPeers = diskRoutesOfCameraStation）：主帧仍是相机帧——像素与相机同组帧都保留，
+    // 读盘路这一轮有图的各出一个外壳（只拷句柄、不拷像素）追加进同组帧。绝不走下面「换像素」的老分支（否则读盘图会顶掉主相机格的实时画面）
+    if (!lstDiskPeers.isEmpty() && pCamera) {
+        if (!pCamera->hoImage.IsInitialized()) return abi::FramePtr();   // 20261111 ZJH 主相机帧没像素：交空（理由同文件末尾，别把未初始化的图交给界面）
+        auto pMainShell = std::make_shared<abi::Frame>(*pCamera);   // 20261111 ZJH 主帧外壳：拷贝构造继承元数据 / pKeepAlive / 相机同组帧 / 像素句柄（不拷像素）
+        for (const QString& strNode : lstDiskPeers) {   // 20261111 ZJH 按流程顺序逐条读盘路
+            const QString strFileKey = abi::ResultTable::keyOf(strNode, QStringLiteral("sourceFile"));   // 20261111 ZJH 这一路记录来源文件的键
+            if (!table.hasScalar(strFileKey)) continue;   // 20261111 ZJH 这一轮没有这一路的输出（读图失败 / 没跑）：不挂
+            const QVariantList lstFile = table.scalar(strFileKey);   // 20261111 ZJH 来源文件路径
+            if (lstFile.isEmpty() || lstFile.first().toString().isEmpty()) continue;   // 20261111 ZJH 来源文件为空：不是读盘输出，不挂
+            const QString strImgKey = abi::ResultTable::keyOf(strNode, QStringLiteral("image"));   // 20261111 ZJH 这一路交出的图的键
+            if (!table.hasImage(strImgKey)) continue;   // 20261111 ZJH 表里没有这张图：不挂
+            auto pShell = std::make_shared<abi::Frame>(*pCamera);   // 20261111 ZJH 读盘路外壳：继承元数据与 pKeepAlive（只拷句柄）
+            pShell->hoImage = table.image(strImgKey);               // 20261111 ZJH 只换像素（HALCON 句柄引用计数，不拷像素）
+            pShell->strCamera = routeFrameTag(strNode);             // 20261111 ZJH 这一帧是哪一路的（与相机名不会撞）
+            pShell->vecPeers.clear();                               // 20261111 ZJH 外壳不套娃（不带相机同组帧）
+            pMainShell->vecPeers.push_back(std::move(pShell));      // 20261111 ZJH 挂进主帧的同组帧（排在相机同组帧之后）
+        }
+        return pMainShell;   // 20261111 ZJH 交回：像素仍是相机的
+    }
     // 20261111 ZJH 多图像源（文件 / 文件夹）工位：每一路的图各出一个帧外壳，主帧是流程顺序里第一路有图的，其余挂进它的 vecPeers。
     // lstRoutes 空或只有一路 = 老行为（下面原代码一字不变）
     if (lstRoutes.size() >= 2) {

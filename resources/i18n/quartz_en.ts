@@ -8726,6 +8726,10 @@ This position is a calibration source: during the calibration walk the part move
             <source>、</source>
             <translation>, </translation>
         </message>
+        <message>
+            <source>读盘</source>
+            <translation>Disk</translation>
+        </message>
     </context>
     <context>
         <name>HalconAcqCamera</name>

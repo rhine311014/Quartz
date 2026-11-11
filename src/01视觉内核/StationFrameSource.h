@@ -39,6 +39,10 @@ QStringList stationTriggerCameras(const StationDef& def);
 // 按流程顺序（flow.nodes 存放顺序，不是节点名排序）交回这些节点名；否则交空表（单图像源、相机来源、装配工位、停用后只剩一个都是空）。
 // 运行画面按它每一路摆一格、显示帧按它把各路的图挂进主帧的同组帧；单图像源与相机工位不走这条路
 QStringList imageSourceRoutesOf(const StationDef& def);
+// 20261111 ZJH 混合工位的「读盘路」：非装配工位、来源是相机（frameSourceOf 判 Camera）且工位有相机（stationTriggerCameras 非空）时，按流程顺序（flow.nodes 存放顺序）交回
+// 启用着的 file / folder 图像源节点名（≥1 条就交，相机路已占一格、读盘路各再占一格）；其余情况（纯相机、纯读盘、单图像源、停用的读盘源、对位 / 装配工位）交空表。
+// 与 imageSourceRoutesOf 互斥（来源是文件时本函数交空）。运行画面按它给读盘路各摆一格、显示帧按它把读盘图挂进相机主帧的同组帧、存图按它把读盘路存进回放子树
+QStringList diskRoutesOfCameraStation(const StationDef& def);
 // 20261111 ZJH 流程里启用着的图像源节点名（流程存放顺序，不分来源种类）。第一个就是「第一路」：运行画面的路（imageSourceRoutesOf）、编辑器调机图的第一路、
 // 本地试跑里吃主钉帧的那个图像源都按它认——停用的图像源不算，免得第一个图像源停用后各处对第一路的认法对不上
 QStringList enabledImageSourcesOf(const Flow& flow);

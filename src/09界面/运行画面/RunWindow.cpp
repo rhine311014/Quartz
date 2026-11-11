@@ -2294,14 +2294,20 @@ QVector<HistoryRouteSource> RunWindow::historyRoutesOf(const RecordView& v) cons
     vImg.pDisplay.reset();
     const QHash<QString, QString> mapNoNodes;   // 20261111 ZJH 空节点表：没有显示包，用不上
     // 20261111 ZJH 主格那一份：路名取第一路的相机名 / 图像源节点名
-    out.push_back(HistoryRouteSource{vision::routeNodeOfFrameTag(lstCams.first()),
+    // 20261111 ZJH 路名：相机工位（含混合工位）里的路标签 = 读盘路，名字与网格里读盘格的标题同一个写法（diskRouteLabel）；纯读盘多源工位仍是图像源节点名
+    const bool bCamStation = !vision::stationTriggerCameras(*pDef).isEmpty();   // 20261111 ZJH 是相机工位（有相机表）
+    const auto fnRouteName = [pDef, bCamStation](const QString& strCam) {   // 20261111 ZJH 一路的路名
+        if (bCamStation && vision::isRouteFrameTag(strCam)) return diskRouteLabel(*pDef, vision::routeNodeOfFrameTag(strCam));   // 20261111 ZJH 混合工位的读盘路
+        return vision::routeNodeOfFrameTag(strCam);   // 20261111 ZJH 相机名 / 纯读盘工位的图像源节点名
+    };
+    out.push_back(HistoryRouteSource{fnRouteName(lstCams.first()),
                                      recordViewForTile(vImg, GridTile{v.strStation, v.strStation, QString(), QString()}, lstCams, mapNoNodes)});
     for (const QString& strCam : lstCams.mid(1)) {   // 20261111 ZJH 各副格（第二路起），顺序与网格的格子一致
         GridTile tile;                   // 20261111 ZJH 这一路的格子（只用到 strCamera）
         tile.strKey = v.strStation;      // 20261111 ZJH 键：工位名（recordViewForTile 不看它）
         tile.strStation = v.strStation;  // 20261111 ZJH 归这个工位
         tile.strCamera = strCam;         // 20261111 ZJH 画这一路的帧（相机名 / 路标签）
-        out.push_back(HistoryRouteSource{vision::routeNodeOfFrameTag(strCam), recordViewForTile(vImg, tile, lstCams, mapNoNodes)});   // 20261111 ZJH 路名 + 这一路那一份
+        out.push_back(HistoryRouteSource{fnRouteName(strCam), recordViewForTile(vImg, tile, lstCams, mapNoNodes)});   // 20261111 ZJH 路名 + 这一路那一份
     }
     return out;   // 20261111 ZJH 交回
 }

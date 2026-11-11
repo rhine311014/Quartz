@@ -1128,3 +1128,117 @@ TEST_CASE("SolutionAssembler: two folder sources give one display frame per rout
         CHECK(shot.vecPeers.at(0).second == 96);                    // 20261111 ZJH 同组帧图幅 = Asrc 的图
     }
 }
+
+// 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）：主帧仍是相机帧（图幅 = 模拟相机的），读盘路的图挂在同组帧里（带路标签、图幅 = 盘上图的）。
+// 老行为是读盘图把主帧像素顶掉——相机格从此看不到实时画面。节点名取「相机源 / 盘源」，两种图幅（相机 64、读盘 96）靠宽认路
+TEST_CASE("SolutionAssembler: a mixed station (camera source + folder source) keeps the camera frame as the main frame and hangs the folder image in vecPeers with a route tag") {
+    REQUIRE(HalconEngine::init(nullptr));
+    QTemporaryDir tmp;                  // 20261111 ZJH 临时 root：文件夹建在里面，用完自动删
+    REQUIRE(tmp.isValid());
+    const QString strDisk = makeRouteFolder(tmp, QStringLiteral("disk"), 96, 72);   // 20261111 ZJH 读盘文件夹：96 × 72
+    QJsonObject paramsCam;
+    paramsCam.insert(QStringLiteral("source"), QStringLiteral("camera"));   // 20261111 ZJH 第一路：相机来源（决定工位是相机工位）
+    QJsonObject nodeCam;
+    nodeCam.insert(QStringLiteral("name"), QStringLiteral("相机源"));
+    nodeCam.insert(QStringLiteral("type"), QStringLiteral("ImageSource"));
+    nodeCam.insert(QStringLiteral("params"), paramsCam);
+    QJsonObject paramsDisk;
+    paramsDisk.insert(QStringLiteral("source"), QStringLiteral("folder"));
+    paramsDisk.insert(QStringLiteral("imageFile"), strDisk);
+    QJsonObject nodeDisk;
+    nodeDisk.insert(QStringLiteral("name"), QStringLiteral("盘源"));
+    nodeDisk.insert(QStringLiteral("type"), QStringLiteral("ImageSource"));
+    nodeDisk.insert(QStringLiteral("params"), paramsDisk);
+    QJsonObject flow;
+    flow.insert(QStringLiteral("nodes"), QJsonArray{nodeCam, nodeDisk});
+    flow.insert(QStringLiteral("edges"), QJsonArray{});
+    QJsonObject o;
+    o.insert(QStringLiteral("name"), QStringLiteral("混合"));
+    o.insert(QStringLiteral("cameras"), QJsonArray{QStringLiteral("Sim1")});
+    o.insert(QStringLiteral("flow"), flow);
+    StationDef def;
+    QString strErr;
+    REQUIRE_MESSAGE(def.fromJson(o, &strErr), strErr.toStdString());
+    REQUIRE(diskRoutesOfCameraStation(def) == QStringList{QStringLiteral("盘源")});   // 20261111 ZJH 夹具自检：是混合工位
+    REQUIRE(frameSourceOf(def).kind == FrameSourceKind::Camera);
+
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.dFps = 50.0;
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+    RouteCollector col;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeEmpty(QStringLiteral("混合方案"));
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Sim"));
+    solution.cameras.insert(QStringLiteral("Sim1"), camJson);
+    solution.stations.push_back(def);
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    for (int i = 0; i < 300 && col.count() < 3; ++i) QThread::msleep(10);   // 20261111 ZJH 最多等 3 秒凑 3 条
+    assembler.stopAll();
+    REQUIRE(col.count() >= 3);
+    for (int i = 0; i < 3; ++i) {   // 20261111 ZJH 前 3 条都一样
+        const RouteShot shot = col.at(i);
+        CHECK(shot.nMainW == 64);                                   // 20261111 ZJH 主帧像素 = 模拟相机的图幅，不是盘上的
+        CHECK(shot.strMainTag == QStringLiteral("Sim1"));           // 20261111 ZJH 主帧标签仍是相机名
+        REQUIRE(shot.vecPeers.size() == 1);                         // 20261111 ZJH 同组帧里只有读盘外壳
+        CHECK(shot.vecPeers.at(0).first == QStringLiteral("@route/盘源"));
+        CHECK(shot.vecPeers.at(0).second == 96);                    // 20261111 ZJH 读盘外壳的图幅 = 盘上图
+    }
+}
+
+// 20261111 ZJH 混合工位登记给落盘出口的路表：「相机表 + 读盘路帧标签」（后缀序号按它在表里的固定位置给）；纯相机工位不登记（出口用 noteStation 给的相机表）
+namespace {
+// 20261111 ZJH 只记 noteStationRoutes 的假出口：工位名 → 登记的路表
+struct RoutePersist : quartz::app::IRunPersist {
+    QMutex                       m;
+    QHash<QString, QStringList>  mapRoutes;   // 20261111 ZJH 工位 → 路表
+    void beginAssembly(const QString&) override {}
+    void noteStation(const QString&, bool, const QStringList&) override {}
+    void noteCamera(const QString&, bool) override {}
+    int inFlightReserve() const override { return 3; }
+    void onRecord(const RunRecord&) override {}
+    void noteStationRoutes(const QString& strStation, const QStringList& lstTags) override {
+        QMutexLocker l(&m);
+        mapRoutes.insert(strStation, lstTags);
+    }
+};
+}
+
+TEST_CASE("SolutionAssembler: a mixed station tells the persist exit camera table + disk route tags as its route table; a pure camera station registers none") {
+    REQUIRE(HalconEngine::init(nullptr));
+    auto fnMake = [](const char* szJson) {
+        StationDef def;
+        QString strErr;
+        REQUIRE_MESSAGE(def.fromJson(QJsonDocument::fromJson(szJson).object(), &strErr), strErr.toStdString());
+        return def;
+    };
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.dFps = 50.0;
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+    RoutePersist persist;   // 20261111 ZJH 声明在装配器之前：装配器先死
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeEmpty(QStringLiteral("混合方案"));
+    QJsonObject camJson;
+    camJson.insert(QStringLiteral("brand"), QStringLiteral("Sim"));
+    solution.cameras.insert(QStringLiteral("Sim1"), camJson);
+    solution.cameras.insert(QStringLiteral("Sim2"), camJson);
+    solution.stations.push_back(fnMake(R"({"name": "混合", "cameras": ["Sim1"], "flow": {"nodes": [
+        {"name": "相机源", "type": "ImageSource", "params": {"source": "camera"}},
+        {"name": "盘源A", "type": "ImageSource", "params": {"source": "folder", "imageFile": "x"}},
+        {"name": "盘源B", "type": "ImageSource", "params": {"source": "file", "imageFile": "y.png"}}], "edges": []}})"));
+    solution.stations.push_back(fnMake(R"({"name": "纯相机", "cameras": ["Sim2"], "flow": {"nodes": [
+        {"name": "相机源", "type": "ImageSource", "params": {"source": "camera"}}], "edges": []}})"));
+    assembler.setPersist(&persist);
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    QMutexLocker l(&persist.m);
+    REQUIRE(persist.mapRoutes.contains(QStringLiteral("混合")));
+    CHECK(persist.mapRoutes.value(QStringLiteral("混合")) == (QStringList{QStringLiteral("Sim1"), routeFrameTag(QStringLiteral("盘源A")), routeFrameTag(QStringLiteral("盘源B"))}));
+    CHECK_FALSE(persist.mapRoutes.contains(QStringLiteral("纯相机")));
+}

@@ -652,3 +652,103 @@ TEST_CASE("PersistService multi-route: an empty camera name in the station's cam
     CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C2.bmp")).size() == 1);   // 20261111 ZJH 第二台是 _C2
     CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C3.bmp")).isEmpty());     // 20261111 ZJH 没有跳号的 _C3
 }
+
+// 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）的存图：主帧与相机同组帧照相机工位存进生产树；读盘路同组帧（路标签）照纯读盘工位的做法存进 images_replay 子树，
+// 文件名带该路在「相机表 + 读盘路」登记表里的固定位置 _C<n>；受「回放来源也落盘」开关约束（关掉就不存、主帧照存）；runs 一行 origin=camera、image=主相机图路径。判据——
+//   ① 两台相机 + 一路读盘：生产树 2 个文件（主路、_C2）、回放树 1 个文件（_C3），图幅各对应各自那一路；runs 一行 origin=camera、image 是生产树的主路路径；
+//   ② 关掉「回放来源也落盘」：读盘路不存、相机两路照存，库行照写；
+//   ③ 主帧这一拍不存（OK 图在只存 NG 模式下）：读盘路同样不存（同一件同存同不存）；
+//   ④ 单相机 + 一路读盘：读盘路的后缀是 _C2（按登记表位置，不是同组帧下标）。
+TEST_CASE("PersistService mixed station: camera frames go to the production tree, the disk route peer goes to images_replay with its fixed _C<n>; the runs row stays a camera row with the main camera image") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    PersistService ps(baseCfg(), true, tmp.path());   // 20261111 ZJH 只存 NG，bmp；回放来源也落盘（缺省开）
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));
+    const QStringList lstSlots = {QStringLiteral("CamA"), QStringLiteral("CamB"), QStringLiteral("@route/盘源")};   // 20261111 ZJH 相机表 + 读盘路标签
+    ps.noteStation(QStringLiteral("混合"), false, {QStringLiteral("CamA"), QStringLiteral("CamB")});   // 20261111 ZJH 相机来源工位
+    ps.noteStationRoutes(QStringLiteral("混合"), lstSlots);   // 20261111 ZJH 与装配器同一个登记方式：相机表 + 读盘路标签
+    for (const char* psz : {"CamA", "CamB"}) ps.noteCamera(QString::fromLatin1(psz), false);   // 20261111 ZJH 都是真相机
+    ps.onRecord(makeMultiRec(QStringLiteral("混合"), QStringLiteral("CamA"), 1, false,
+                             {PeerSpec{QStringLiteral("CamB"), 80, 60}, PeerSpec{lstSlots.at(2), 96, 72}}));
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 3; }, 10000), statusText(ps.status()));
+    ps.stop();
+    const QString strSt = QStringLiteral("混合");   // 20261111 ZJH 工位名
+    // 20261111 ZJH 生产树：只有两台相机的图（主路无后缀、_C2）
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*")).size() == 2);
+    CHECK(firstImageSize(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1.bmp")) == QSize(64, 48));      // 20261111 ZJH 主相机图
+    CHECK(firstImageSize(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C2.bmp")) == QSize(80, 60));   // 20261111 ZJH 第二台相机图
+    // 20261111 ZJH 回放树：读盘路那一张，后缀按它在登记表里的位置（第 3 个 → _C3）
+    CHECK(ngFiles(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*")).size() == 1);
+    CHECK(firstImageSize(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S1_C3.bmp")) == QSize(96, 72));
+    // 20261111 ZJH 库里仍一行：来源 camera，image 是生产树主相机图路径（不带 _C、不在回放树）
+    Reader rd(dbOf(tmp.path()));
+    CHECK(rd.scalar(QStringLiteral("SELECT COUNT(*) FROM runs")).toInt() == 1);
+    CHECK(rd.scalar(QStringLiteral("SELECT origin FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("camera"));
+    const QString strImg = rd.scalar(QStringLiteral("SELECT image FROM runs WHERE run_seq = 1")).toString();
+    INFO(strImg.toStdString());
+    CHECK(strImg.startsWith(QLatin1String(kImageTreeProd) + QLatin1Char('/')));
+    CHECK_FALSE(strImg.contains(QStringLiteral("_C")));
+    CHECK(ps.status().nImagesQueued == 3);   // 20261111 ZJH 入队三张、没有被拒
+    CHECK(ps.status().nImagesRejected == 0);
+}
+
+TEST_CASE("PersistService mixed station: with replay sources switched off the disk route is not saved but both camera frames and the row are; an OK part that the policy does not save leaves the disk route unsaved too; a single-camera station numbers its disk route _C2") {
+    SUBCASE("replay sources off: disk route dropped, camera frames and the runs row kept") {
+        QTemporaryDir tmp;
+        REQUIRE(tmp.isValid());
+        StorageConfig cfg = baseCfg();
+        cfg.bIncludeSimulated = false;   // 20261111 ZJH 回放来源也落盘：关
+        PersistService ps(cfg, true, tmp.path());
+        REQUIRE(ps.start());
+        ps.beginAssembly(QStringLiteral("方案A"));
+        const QStringList lstSlots = {QStringLiteral("CamA"), QStringLiteral("CamB"), QStringLiteral("@route/盘源")};
+        ps.noteStation(QStringLiteral("混合"), false, {QStringLiteral("CamA"), QStringLiteral("CamB")});
+        ps.noteStationRoutes(QStringLiteral("混合"), lstSlots);
+        for (const char* psz : {"CamA", "CamB"}) ps.noteCamera(QString::fromLatin1(psz), false);
+        ps.onRecord(makeMultiRec(QStringLiteral("混合"), QStringLiteral("CamA"), 1, false,
+                                 {PeerSpec{QStringLiteral("CamB"), 80, 60}, PeerSpec{lstSlots.at(2), 96, 72}}));
+        REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 2; }, 10000), statusText(ps.status()));
+        QThread::msleep(100);   // 20261111 ZJH 再留一会儿：若读盘路被误写，这里它已经落盘了
+        ps.stop();
+        CHECK(ngFiles(tmp.path(), kImageTreeProd, QStringLiteral("混合"), QStringLiteral("*")).size() == 2);      // 20261111 ZJH 相机两路照存
+        CHECK(ngFiles(tmp.path(), kImageTreeReplay, QStringLiteral("混合"), QStringLiteral("*")).isEmpty());     // 20261111 ZJH 读盘路没存
+        CHECK(ps.status().nImagesQueued == 2);
+        Reader rd(dbOf(tmp.path()));
+        CHECK(rd.scalar(QStringLiteral("SELECT COUNT(*) FROM runs")).toInt() == 1);   // 20261111 ZJH 库行照写（主帧是真相机，不是回放来源）
+        CHECK(rd.scalar(QStringLiteral("SELECT origin FROM runs WHERE run_seq = 1")).toString() == QStringLiteral("camera"));
+    }
+    SUBCASE("an OK part under the NG-only policy: nothing of this part is saved, the disk route included") {
+        QTemporaryDir tmp;
+        REQUIRE(tmp.isValid());
+        PersistService ps(baseCfg(), true, tmp.path());   // 20261111 ZJH 只存 NG
+        REQUIRE(ps.start());
+        ps.beginAssembly(QStringLiteral("方案A"));
+        ps.noteStation(QStringLiteral("混合"), false, {QStringLiteral("CamA")});
+        ps.noteStationRoutes(QStringLiteral("混合"), {QStringLiteral("CamA"), QStringLiteral("@route/盘源")});
+        ps.noteCamera(QStringLiteral("CamA"), false);
+        ps.onRecord(makeMultiRec(QStringLiteral("混合"), QStringLiteral("CamA"), 1, true, {PeerSpec{QStringLiteral("@route/盘源"), 96, 72}}));   // 20261111 ZJH OK 件
+        QThread::msleep(300);   // 20261111 ZJH 没有「写成」可等：留足时间让误写落盘
+        ps.stop();
+        CHECK(ps.status().nImagesQueued == 0);
+        CHECK(ps.status().nImagesWritten == 0);
+        Reader rd(dbOf(tmp.path()));
+        CHECK(rd.scalar(QStringLiteral("SELECT COUNT(*) FROM runs")).toInt() == 1);   // 20261111 ZJH 库行照写
+    }
+    SUBCASE("single camera + one disk route: the disk route is _C2 in the replay tree, the camera frame has no suffix in the production tree") {
+        QTemporaryDir tmp;
+        REQUIRE(tmp.isValid());
+        PersistService ps(baseCfg(), true, tmp.path());
+        REQUIRE(ps.start());
+        ps.beginAssembly(QStringLiteral("方案A"));
+        ps.noteStation(QStringLiteral("混合"), false, {QStringLiteral("CamA")});
+        ps.noteStationRoutes(QStringLiteral("混合"), {QStringLiteral("CamA"), QStringLiteral("@route/盘源")});
+        ps.noteCamera(QStringLiteral("CamA"), false);
+        ps.onRecord(makeMultiRec(QStringLiteral("混合"), QStringLiteral("CamA"), 1, false, {PeerSpec{QStringLiteral("@route/盘源"), 96, 72}}));
+        REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 2; }, 10000), statusText(ps.status()));
+        ps.stop();
+        CHECK(firstImageSize(tmp.path(), kImageTreeProd, QStringLiteral("混合"), QStringLiteral("*_S1.bmp")) == QSize(64, 48));
+        CHECK(ngFiles(tmp.path(), kImageTreeProd, QStringLiteral("混合"), QStringLiteral("*_C*")).isEmpty());
+        CHECK(firstImageSize(tmp.path(), kImageTreeReplay, QStringLiteral("混合"), QStringLiteral("*_S1_C2.bmp")) == QSize(96, 72));
+    }
+}
