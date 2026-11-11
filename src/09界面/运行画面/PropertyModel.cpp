@@ -121,6 +121,11 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
     if (!pStation) return;  // 20261031 ZJH 工位没了：空表
     const vision::FlowNode* pNode = pStation->flow.node(m_strNode);       // 20261031 ZJH 在工位流程里找节点
     if (!pNode) return;     // 20261031 ZJH 节点没了：空表
+    // 20261111 ZJH 标定 P4：图像源读盘时的「相机」行只在多相机工位露（读盘图要指明是哪台相机拍的才能按那台的标定换算）；单相机工位没有「哪台」，不露
+    {
+        const QString strSource = pNode->params.value(QStringLiteral("source"), QStringLiteral("camera")).toString();   // 来源（缺键 = 相机）
+        m_bIdleDiskCamera = pNode->strType == QLatin1String("ImageSource") && pStation->lstCameras.size() < 2 && strSource != QLatin1String("camera") && !strSource.isEmpty();
+    }
     // 20260904 ZJH 值取「节点里存的」，缺键退回规格的缺省：方案文件只写改过的键是允许的（未知键保留、缺键用缺省）
     for (const abi::ParamSpec& spec : registry.paramSpecs(pNode->strType)) {
         PropertyRow row;    // 20261031 ZJH 这个参数的一行
@@ -220,6 +225,7 @@ QVariant PropertyModel::value(const QString& strKey) const {
 
 // 20261031 ZJH 这一行此刻显不显示：沿依赖链逐层核依赖键的值
 bool PropertyModel::isVisible(const PropertyRow& row) const {
+    if (m_bIdleDiskCamera && row.strKey == QLatin1String("camera")) return false;   // 20261111 ZJH 单相机工位读盘：「相机」行不露（见 m_bIdleDiskCamera）
     // 20261021 ZJH Q16a 评审 A-A12 / B-M3：沿依赖链往上走——控制它的那一行自己被藏了（例：卡尺单边模式下「取对」藏了，
     //   取对的值还是缺省「最宽」），它也藏；原先只看一层，节距两个参数在单边模式下照样露着。限深 8 防规格写成环
     const PropertyRow* pRow = &row;   // 20261021 ZJH 当前核到的那一行

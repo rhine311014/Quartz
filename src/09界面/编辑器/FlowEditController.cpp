@@ -4308,6 +4308,20 @@ QVector<WsParamTab> FlowEditController::sourceNodeTabs(QString* pNode) const {
 // 20261104 ZJH P3a（设计 §4 P3「帧率、帧序号、等帧超时、图像源读哪台进右栏」，原型 paramsHtml 的图像源那一段）：右栏多两组——
 //   「采集」：帧率（文件 / 文件夹时）、帧序号（相机时）——照规格的显隐与小标（行就是工作区模型那一份）；
 //   「工位 · 改了与设备页同一处」：等帧超时（工位属性，随方案；改了整份重装、一步撤销）、图像源读（相机来源时；下拉列工位相机、方案里别的相机「加进本工位」、「新增一台相机…」）
+// 20261111 ZJH 标定 P4：图像源读盘时「相机」参数的显隐——读盘图要指明是哪台相机拍的（多相机工位按那台的标定换算毫米）才有用；
+// 单相机工位没有「哪台」，不露。放在摆行这一层（这里知道工位），不进工具的参数规格
+void FlowEditController::dropIdleCameraTab(WsModel* pModel) const {
+    if (!pModel || !pModel->bValid || pModel->bGroup || pModel->strType != QLatin1String("ImageSource")) return;   // 不是图像源
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 当前工位
+    if (!pDef || pDef->lstCameras.size() >= 2) return;                   // 多相机工位：照旧露
+    QString strSource = QStringLiteral("camera");   // 来源（缺键 = 相机）
+    for (const WsParamTab& t : pModel->vecParams) if (t.strKey == QLatin1String("source")) strSource = t.varValue.toString();
+    if (strSource.isEmpty() || strSource == QLatin1String("camera")) return;   // 相机来源：照旧
+    for (int i = static_cast<int>(pModel->vecParams.size()) - 1; i >= 0; --i) {   // 读盘：去掉「相机」页签
+        if (pModel->vecParams[i].strKey == QLatin1String("camera")) pModel->vecParams.removeAt(i);
+    }
+}
+
 void FlowEditController::addSourceSideRows(const WsModel& wsModel, WsSideModel* pSide) const {
     if (!pSide || !wsModel.bValid || wsModel.bGroup || wsModel.strType != QLatin1String("ImageSource")) return;   // 20261104 ZJH 不是图像源
     const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261104 ZJH 当前工位
@@ -4782,6 +4796,7 @@ void FlowEditController::refreshWorkspace() {
     }
     // 20261031 ZJH 按选中的单个工具建工作区模型
     WsModel wsModel = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue, eLayout);   // 20261104 ZJH P2b：按此刻的排法出
+    dropIdleCameraTab(&wsModel);   // 20261111 ZJH 标定 P4：单相机工位读盘的图像源不露「相机」行（卡片与右栏同一口径）
     // 20261104 ZJH P3c（设计 §4 P3「卡尺：图下读数……可选的边几条、位置跟着谁走」）：检测排法里卡尺的读数末尾补两项说明——
     // 可选的边几条（上一轮波形里能选的峰；没有波形「—」）、位置跟随谁（同标题条「跟随：X」那一份 strFollowBase）
     if (eLayout == WsLayout::Field && wsModel.bValid && wsModel.strType == QLatin1String("Caliper")) {
