@@ -2972,8 +2972,10 @@ int scenarioSourceCards() {
     auto* pPick = pCards->card(QStringLiteral("imageFile")) ? pCards->card(QStringLiteral("imageFile"))->findChild<QToolButton*>(QStringLiteral("srcPathPick")) : nullptr;   // 20261104 ZJH 选目录
     expect(pCards->cardKeys().contains(QStringLiteral("imageFile")) && pPick && pPick->toolTip() == QStringLiteral("选目录"), "folder source: the path card shows with a pick-folder button",
            pCards->cardKeys().join(QLatin1Char(',')));
-    expect(pSide->rowKeys() == QStringList({QStringLiteral("fps"), QString::fromLatin1(kWsStationTimeoutKey)}), "folder source: frame rate in the side rows, frame index and camera gone",
-           pSide->rowKeys().join(QLatin1Char(',')));
+    // 20261111 ZJH 标定 P4 评审 I2：读盘图像源的「相机」参数现在也露——多相机工位里要指明这些图是哪台相机拍的，才能按那台的标定换算毫米
+    //（原来读盘时藏起来，等于悄悄借用主相机的标定）。所以右栏多一行 camera；帧号照旧不露
+    expect(pSide->rowKeys() == QStringList({QStringLiteral("fps"), QString::fromLatin1(kWsStationTimeoutKey), QStringLiteral("camera")}),
+           "folder source: frame rate and the camera the pictures came from in the side rows, frame index gone", pSide->rowKeys().join(QLatin1Char(',')));
     // 20261104 ZJH ⑥ 路径框回车、转灰度点关：都写方案（同工作区卡片那一条写路）
     const QString strFolder = pRig->tmp.path() + QStringLiteral("/srcfolder");   // 20261104 ZJH 一个目录
     expect(pCards->typePath(strFolder), "type a folder into the path card");
