@@ -14,6 +14,7 @@
 #include "RecordView.h"     // 评估那一轮的显示数据
 #include "DisplayPack.h"    // 20261026 ZJH P2-t2：没找到时往显示包里补参考轮廓
 #include "TemplateEffectBar.h"   // 20261026 ZJH P2-t2：图下沿效果条
+#include "TemplateExtras.h"       // 20261111 ZJH S3：「更多」会话（体检、金字塔层、模板包、标准形状、自动建议）
 #include "TemplateErase.h"       // 20261026 ZJH P2-t5：擦边的点中半径
 #include "TemplateList.h"        // 20261104 ZJH P3b：keyTemplates（右栏管着的模板表键）
 
@@ -23,7 +24,10 @@
 #include <QPainter>      // 20261104 ZJH P5-6 掩模颜色按钮上的色块
 #include <QComboBox>
 #include <QDateTime>
+#include <QDialog>          // 20261111 ZJH S3：标准形状取参数的小对话框
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QFileInfo>     // 20261011 ZJH Q2c 评审 F23：「保存在」取目录
 #include <QFrame>        // 20261104 ZJH P3b：「画模板」卡
 #include <QGridLayout>   // 20261026 ZJH P2-t1：建模参数一行三格（20261104 ZJH P3b：键值、查找期、建模、高级同一张）
@@ -33,6 +37,7 @@
 #include <QHideEvent>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QLineEdit>       // 20261111 ZJH S3：多模板那一份的名字框
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
@@ -130,6 +135,57 @@ QVector<abi::OverlayItem> modelBoxOutline(const QVariantMap& roi, const QString&
     it.color = abi::OverlayColor::Info;      // 20261104 ZJH 信息色（不抢掩模的红 / 黄）
     it.pts = pts;
     return {it};
+}
+
+// 20261111 ZJH S3：「标准形状…」取参数的小对话框——形状种类、外接尺寸、（圆环 / 十字才有的）一个比例、极性。逐项照 NodeSetupWindow::onStandardShape 里那个就地拼的小框搬来
+// （就四个控件、只被这一处用，不另拆文件）。点确定交回真并把选的填进 *pSpec；取消交回假
+bool askStandardShape(QWidget* pParent, StandardShapeSpec* pSpec) {
+    QDialog dlg(pParent);   // 20261111 ZJH 对话框（模态：算一层对话框，用户规矩「一个功能最多两级窗口」）
+    dlg.setWindowTitle(QCoreApplication::translate("quartz::ui::TemplatePage", "用标准形状建模"));
+    auto* pForm = new QFormLayout(&dlg);   // 20261111 ZJH 表单式排版，一行一个输入
+    auto* pKind = new QComboBox(&dlg);     // 20261111 ZJH 形状下拉
+    for (const QString& strKind : standardShapeKinds()) pKind->addItem(standardShapeLabel(strKind), strKind);   // 20261111 ZJH 显示中文名、存形状代号
+    auto* pSize = new QDoubleSpinBox(&dlg);   // 20261111 ZJH 尺寸输入
+    pSize->setRange(8.0, 4000.0);             // 20261111 ZJH 尺寸范围，单位像素
+    pSize->setDecimals(0);                    // 20261111 ZJH 只要整数
+    pSize->setValue(120.0);                   // 20261111 ZJH 缺省 120 像素
+    pSize->setSuffix(QStringLiteral(" px"));
+    auto* pRatio = new QDoubleSpinBox(&dlg);  // 20261111 ZJH 比例输入，圆环和十字才用
+    pRatio->setRange(0.05, 0.95);
+    pRatio->setDecimals(2);
+    pRatio->setSingleStep(0.05);
+    pRatio->setValue(0.50);                   // 20261111 ZJH 缺省一半
+    auto* pLabRatio = new QLabel(QCoreApplication::translate("quartz::ui::TemplatePage", "内径比例"), &dlg);   // 20261111 ZJH 比例那一行的标签，随形状改字
+    auto* pPolarity = new QComboBox(&dlg);    // 20261111 ZJH 极性下拉
+    pPolarity->addItem(QCoreApplication::translate("quartz::ui::TemplatePage", "亮图形 / 暗底"), true);
+    pPolarity->addItem(QCoreApplication::translate("quartz::ui::TemplatePage", "暗图形 / 亮底"), false);
+    pForm->addRow(QCoreApplication::translate("quartz::ui::TemplatePage", "形状"), pKind);
+    pForm->addRow(QCoreApplication::translate("quartz::ui::TemplatePage", "尺寸（外接）"), pSize);
+    pForm->addRow(pLabRatio, pRatio);
+    pForm->addRow(QCoreApplication::translate("quartz::ui::TemplatePage", "极性"), pPolarity);
+    auto* pBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);   // 20261111 ZJH 确定与取消
+    pForm->addRow(pBox);
+    QObject::connect(pBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(pBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // 20261111 ZJH 比例只有圆环与十字用得上：圆与方选中时整行藏掉（摆一个当前形状根本不参与的输入框，用户会以为自己漏填了什么）
+    const auto fnSyncRatio = [pKind, pRatio, pLabRatio] {
+        const QString strKind = pKind->currentData().toString();   // 20261111 ZJH 当前形状代号
+        const bool bRing = strKind == QLatin1String("ring");
+        const bool bCross = strKind == QLatin1String("cross");
+        pLabRatio->setVisible(bRing || bCross);
+        pRatio->setVisible(bRing || bCross);
+        pLabRatio->setText(bCross ? QCoreApplication::translate("quartz::ui::TemplatePage", "臂宽比例") : QCoreApplication::translate("quartz::ui::TemplatePage", "内径比例"));
+        if (bCross && pRatio->value() > 0.5) pRatio->setValue(0.25);   // 20261111 ZJH 十字的臂宽比例超过一半压回 0.25
+    };
+    QObject::connect(pKind, &QComboBox::currentIndexChanged, &dlg, [fnSyncRatio] { fnSyncRatio(); });
+    fnSyncRatio();   // 20261111 ZJH 先按缺省形状同步一次
+    if (dlg.exec() != QDialog::Accepted) return false;   // 20261111 ZJH 用户取消
+    pSpec->strKind = pKind->currentData().toString();    // 20261111 ZJH 形状代号
+    pSpec->dSize = pSize->value();                       // 20261111 ZJH 外接尺寸
+    pSpec->bLightOnDark = pPolarity->currentData().toBool();   // 20261111 ZJH 极性
+    if (pSpec->strKind == QLatin1String("ring")) pSpec->dInnerRatio = pRatio->value();   // 20261111 ZJH 圆环带内径比例
+    if (pSpec->strKind == QLatin1String("cross")) pSpec->dArmRatio = pRatio->value();    // 20261111 ZJH 十字带臂宽比例
+    return true;
 }
 }   // namespace
 
@@ -498,7 +554,7 @@ void TemplatePage::buildUi() {
     pSrcRow->addWidget(new QLabel(tr("图像"), pCenter));                 // 20261031 ZJH 「图像」字样
     m_pSource = new QComboBox(pCenter);  // 20261031 ZJH 图像来源下拉
     // 20261011 ZJH 下标 = TplImageSource 的值（20261101 ZJH P1-2：加「本地文件」，只往后加）
-    m_pSource->addItems({tr("训练图"), tr("当前帧"), tr("最近一张 NG 图"), tr("本地文件")});
+    m_pSource->addItems({tr("训练图"), tr("当前帧"), tr("最近一张 NG 图"), tr("本地文件"), tr("标准形状图")});   // 20261111 ZJH S3：加「标准形状图」（标准形状建模合成的那张）
     // 20261031 ZJH 悬停说换图的用处
     m_pSource->setToolTip(tr("换一张图看模板在别的图上框得准不准；点「训练」就用这一张当训练图"));
     pSrcRow->addWidget(m_pSource);       // 20261101 ZJH 摆进图像来源这一排
@@ -574,6 +630,24 @@ void TemplatePage::buildUi() {
         m_mapCavityOpen.insert(m_strCavityNode, !bOpenNow);         // 20261111 ZJH 切换并记在这个节点上（换条目再回来还是这样）
         syncCavity();                                               // 20261111 ZJH 部件与箭头随之跟上
     });
+    // 20261111 ZJH S3：「更多」区——存 / 装模板包、标准形状、金字塔层滑块（原来只有节点设置窗口里的建模页与模板浏览窗才有）。排在重建的那份内容与穴位区之间；缺省收起
+    m_pExtrasPanel = new TemplateExtrasPanel(m_pSideHost);
+    pHostL->addWidget(m_pExtrasPanel);
+    m_pExtrasPanel->hide();   // 20261111 ZJH 先藏着：选中模板类条目才露（syncExtras）
+    connect(m_pExtrasPanel, &TemplateExtrasPanel::exportRequested, this, [this] {
+        if (m_pCtl && m_pCtl->extras()) m_pCtl->extras()->exportBundle();   // 20261111 ZJH 存模板包：不写方案
+    });
+    connect(m_pExtrasPanel, &TemplateExtrasPanel::importRequested, this, [this] {
+        if (!m_pCtl || !m_pCtl->extras()) return;
+        endTouch();                        // 20261111 ZJH 装进来要换模型框 / 参考图：先收取样、手柄与掩模会话
+        endRoiUi();
+        endRegionSession();
+        m_pCtl->extras()->importBundle();  // 20261111 ZJH 装模板包：一步可撤销
+        m_strRoiKey.clear();               // 20261111 ZJH 手柄按装进来的模型框重挂
+        applyTool();
+    });
+    connect(m_pExtrasPanel, &TemplateExtrasPanel::standardShapeRequested, this, [this] { onStandardShape(); });
+    connect(m_pExtrasPanel, &TemplateExtrasPanel::levelChanged, this, [this](int nLevel) { onLevelChanged(nLevel); });
     pHostL->addWidget(m_pCavityBox, 1);                             // 20261111 ZJH 摆进右栏容器（多出来的高度归它：表格伸长，上面那份内容不被拉出大空白）
     m_pCavityBox->hide();                                           // 20261111 ZJH 先藏着：选中三个匹配之一才露（syncCavity）
     pRoot->addWidget(m_pSideScroll, 0);             // 20261031 ZJH 右栏不拉伸
@@ -990,7 +1064,9 @@ void TemplatePage::rebuildList() {
     const TemplateEntry* pCur = m_pCtl->current();     // 20261031 ZJH 选中的条目
     QStringList lstSig;   // 20261102 ZJH 签名：组、键、字、状态字、选中
     // 20261031 ZJH 每个条目拼一段：组键、键、显示文字、状态字
-    for (const TemplateEntry& e : lst.vecEntries) lstSig << e.strGroupKey + QLatin1Char('|') + e.key() + QLatin1Char('|') + e.strLabel + QLatin1Char('|') + m_pCtl->pillOf(e.key());
+    // 20261111 ZJH S3：多模板里停用的那份在名字后面标「（停用）」（签名也带上：勾 / 撤销后清单当场跟上）
+    const auto fnLabelOf = [this](const TemplateEntry& e) { return (e.nTemplate >= 0 && !e.bTemplateOn) ? e.strLabel + tr("（停用）") : e.strLabel; };
+    for (const TemplateEntry& e : lst.vecEntries) lstSig << e.strGroupKey + QLatin1Char('|') + e.key() + QLatin1Char('|') + fnLabelOf(e) + QLatin1Char('|') + m_pCtl->pillOf(e.key());
     lstSig << (pCur ? pCur->key() : QString());   // 20261102 ZJH 再拼选中的键
     const QString strSig = lstSig.join(QLatin1Char('\n'));  // 20261031 ZJH 各段按换行连成签名
     if (strSig == m_strListSig) return;                     // 20261031 ZJH 签名没变：不重建
@@ -1013,7 +1089,7 @@ void TemplatePage::rebuildList() {
                 pGroup->setFirstColumnSpanned(true);         // 20261031 ZJH 标题跨两列
                 strGroupKey = e.strGroupKey;                 // 20261031 ZJH 记下当前组键
             }
-            auto* pItem = new QTreeWidgetItem(pGroup, QStringList{e.strLabel, m_pCtl->pillOf(e.key())});  // 20261031 ZJH 条目行：名字 | 状态字，挂在组标题下
+            auto* pItem = new QTreeWidgetItem(pGroup, QStringList{fnLabelOf(e), m_pCtl->pillOf(e.key())});  // 20261031 ZJH 条目行：名字 | 状态字，挂在组标题下（20261111 ZJH S3：停用的标「（停用）」）
             pItem->setData(0, Qt::UserRole, e.key());        // 20261031 ZJH 键存在第一列（选中时取它）
             pItem->setToolTip(0, e.strLabel);                // 20261031 ZJH 悬停看全名（名字列可能被截）
             if (pCur && e.key() == pCur->key()) pSel = pItem;  // 20261031 ZJH 正是选中的那条：记下
@@ -1092,11 +1168,12 @@ void TemplatePage::syncCenter() {
         const QSignalBlocker block(m_pSource);  // 20261031 ZJH 程序化改来源不发信号
         m_pSource->setCurrentIndex(static_cast<int>(m_pCtl->imageSource()));  // 20261031 ZJH 来源下拉对上控制器
     }
-    m_pBtnTrain->setEnabled(bModel && !bBusy);       // 20261031 ZJH 能编辑且不忙才可训练
+    m_pBtnTrain->setEnabled(bModel && !bBusy && m_nLevelView == 0);       // 20261031 ZJH 能编辑且不忙才可训练（20261111 ZJH S3：看金字塔层时灰）
+    m_pDrawCard->setEnabled(m_nLevelView == 0);   // 20261111 ZJH S3：看金字塔层时画模板卡（工具、重新框、取样、建议）整张灰着：只读查看
     {
         QString strTestWhy;   // 20261106 ZJH 现场简化 P4：「测试」能不能点（悬停说为什么灰）
         const bool bTestable = m_pCtl->canTest(&strTestWhy);
-        m_pBtnTest->setEnabled(bTestable);
+        m_pBtnTest->setEnabled(bTestable && m_nLevelView == 0);   // 20261111 ZJH S3：看金字塔层时灰（只读查看，不拍不测）
         m_pBtnTest->setText(m_pCtl->testing() ? tr("测试中…") : tr("测试"));
         m_pBtnTest->setToolTip(bTestable ? tr("现拍一张（产线在跑用最近一帧；不钉成调机图、不动平台），拿线上那份模板找一次：图上画结果，提示行说分数与位置")
                                          : strTestWhy);
@@ -1126,6 +1203,7 @@ void TemplatePage::syncCenter() {
 void TemplatePage::rebuildSide() {
     if (!m_pCtl) return;  // 20261031 ZJH 没有控制器：不建
     syncCavity();         // 20261111 ZJH S2：「穴位」区按选中条目露 / 藏并喂内容（签名没变的早退也要走：撤销 / 外部改了穴位时只有它跟得上）
+    syncExtras();         // 20261111 ZJH S3：「更多」区同理（图换了、训练完、模型文件变了都要跟上）
     const TemplateEntry* pE = m_pCtl->current();  // 20261031 ZJH 选中的条目
     // 20261011 ZJH 签名：选中、状态字、线上版本、版本数、最近一次回测、查找期参数、忙、草稿
     QStringList lstSig;
@@ -1150,7 +1228,12 @@ void TemplatePage::rebuildSide() {
                << QString::number(m_pCtl->liveAuto(QLatin1String(kTplAutoScore))) << QString::number(m_pCtl->liveAuto(QLatin1String(kTplAutoAngle)))
                << m_pCtl->warnings().join(QLatin1Char('|'))
                // 20261105 ZJH P6-2 几何定位：露哪些参数（Blob 换了分割方式等显示条件变了要重建）
-               << m_pCtl->locatorParamKeys().join(QLatin1Char(','));
+               << m_pCtl->locatorParamKeys().join(QLatin1Char(','))
+               // 20261111 ZJH S3：体检判词（换图 / 改框后变）、多模板那一份启用没有（勾 / 撤销后变）
+               << ((m_pCtl->extras() && m_pCtl->extras()->healthShown()) ? m_pCtl->extras()->health().strVerdict : QString())
+               << QString::number(pE->bTemplateOn)
+               // 20261111 ZJH S3：「自动建议模型区」亮不亮（有没有图、在不在训练）
+               << QString::number(m_pCtl->extras() && m_pCtl->extras()->suggestCapable(nullptr) && !m_bProduction);
     }
     const QString strSig = lstSig.join(QLatin1Char('\n'));  // 20261031 ZJH 各项按换行连成签名
     if (strSig == m_strSideSig && m_pSide) {                // 20261031 ZJH 签名没变且右栏建过
@@ -1172,6 +1255,10 @@ void TemplatePage::rebuildSide() {
             pOld->deleteLater();          // 20261104 ZJH 等回到事件循环再删
         }
         pHostL->addWidget(m_pSide);       // 20261104 ZJH 新的摆进去（换父进容器）
+        if (m_pExtrasPanel) {             // 20261111 ZJH S3：「更多」区常驻，新内容后面接着摆（先摘再加 = 挪到最后；后面是穴位区）
+            pHostL->removeWidget(m_pExtrasPanel);
+            static_cast<QBoxLayout*>(pHostL)->addWidget(m_pExtrasPanel);
+        }
         if (m_pCavityBox) {               // 20261111 ZJH S2：穴位区常驻，新内容后面接着摆（先摘再加 = 挪到最后）
             pHostL->removeWidget(m_pCavityBox);
             static_cast<QBoxLayout*>(pHostL)->addWidget(m_pCavityBox, 1);   // 20261111 ZJH 多出来的高度归它（同建它时；容器是竖排 QVBoxLayout）
@@ -1197,6 +1284,70 @@ void TemplatePage::rebuildSide() {
     }
     const bool bBusy = m_pCtl->busy();                 // 20261031 ZJH 忙时编辑器都灰
     pLay->addWidget(valueLabel(tr("状态：%1").arg(m_pCtl->pillOf(pE->key())), m_pSide));  // 20261031 ZJH 状态字（同清单右侧那列）
+    // 20261111 ZJH S3：「自动建议模型区」——窗口建模页的同名按钮：在眼前这张图上猜一个模型框放进草稿（同手拖：已改未训练、可撤销、训练才生效）。
+    // 放在右栏（不放画模板卡：卡里每多一颗按钮，中栏最小宽就多 84，整页被撑出 1600 的窗口）；模板类露，生产精简态不露；灰着悬停说原因
+    if (pE->eKind == TrainKind::Template && m_pCtl->extras() && !m_bProduction) {
+        QString strSugWhy;   // 20261111 ZJH 不能建议的原因
+        const bool bSug = m_pCtl->extras()->suggestCapable(&strSugWhy);
+        auto* pSug = new QPushButton(tr("自动建议模型区"), m_pSide);
+        pSug->setObjectName(QStringLiteral("tplSuggest"));   // 20261111 ZJH 用例按名字找
+        pSug->setEnabled(bSug);
+        pSug->setToolTip(bSug ? tr("在眼前这张图上自动猜一个模型框（大津法分割 + 最大连通域，两个极性都试）放进草稿：拖手柄再调、点「训练」生效；猜不出会说原因，不动画面")
+                              : strSugWhy);
+        connect(pSug, &QPushButton::clicked, this, [this] { onSuggestBox(); });
+        pLay->addWidget(pSug);
+    }
+    // 20261111 ZJH S3：模型区体检——窗口建模页的体检判词（checkModelRoi）：只在框过之后、有图时露；有问题时按警示色；不弹窗
+    if (pE->eKind == TrainKind::Template && m_pCtl->extras() && m_pCtl->extras()->healthShown()) {
+        const ModelHealth health = m_pCtl->extras()->health();   // 20261111 ZJH 眼前这张图上模型框的体检
+        QLabel* pHealth = valueLabel(tr("模型区体检：%1").arg(health.strVerdict), m_pSide);
+        pHealth->setObjectName(QStringLiteral("tplHealth"));   // 20261111 ZJH 用例按名字找
+        pHealth->setProperty("level", health.bWarn ? 2 : (health.bValid ? 1 : 0));   // 20261111 ZJH 警示 2 / 正常 1 / 量不出 0（主题按级别上色）
+        pLay->addWidget(pHealth);
+    }
+    // 20261111 ZJH S3：多模板那一份的名字与启用——窗口建模页模板清单的改名与勾选搬来。改完回车 / 点勾就生效（可撤销）；生产精简态与在途时只读
+    if (pE->eKind == TrainKind::Template && pE->nTemplate >= 0) {
+        auto* pRow = new QWidget(m_pSide);
+        auto* pRowL = new QHBoxLayout(pRow);
+        pRowL->setContentsMargins(0, 0, 0, 0);
+        pRowL->setSpacing(uiTokens().nSpace1);
+        pRowL->addWidget(new QLabel(tr("本份模板"), pRow));
+        auto* pName = new QLineEdit(pE->strTemplate, pRow);   // 20261111 ZJH 名字框
+        pName->setObjectName(QStringLiteral("tplTplName"));
+        pName->setToolTip(tr("这一份模板的名字（查找结果里就报这个名字）：改完回车生效，可撤销；重名、空名、all / best 会被拒"));
+        auto* pOn = new QCheckBox(tr("产线启用"), pRow);      // 20261111 ZJH 启用勾
+        pOn->setObjectName(QStringLiteral("tplTplOn"));
+        pOn->setChecked(pE->bTemplateOn);
+        pOn->setToolTip(tr("勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）"));
+        const bool bEdit = !bBusy && !m_bProduction;   // 20261111 ZJH 在途 / 精简态只读
+        pName->setEnabled(bEdit);
+        pOn->setEnabled(bEdit);
+        pRowL->addWidget(pName, 1);
+        pRowL->addWidget(pOn, 0);
+        // 20261111 ZJH 敲完回车（失焦也发，名字没变就不理）：改名；被拒（重名 / 没权限）右栏重建一遍，名字框回到真名字
+        connect(pName, &QLineEdit::editingFinished, this, [this, pName] {
+            if (!m_pCtl || !m_pCtl->current() || m_pCtl->current()->nTemplate < 0) return;
+            if (pName->text().trimmed() == m_pCtl->current()->strTemplate) return;   // 20261111 ZJH 没改
+            endTouch();
+            endRegionSession();
+            if (!m_pCtl->renameTemplate(pName->text())) {   // 20261111 ZJH 被拒：控制器已说原因
+                m_strSideSig.clear();
+                scheduleRefresh();   // 20261111 ZJH 推到下一轮重建（名字框正在自己的信号里）
+                return;
+            }
+            m_strRoiKey.clear();     // 20261111 ZJH 键变了：手柄按新键重挂
+            applyTool();
+        });
+        // 20261111 ZJH 点勾：启用 / 停用；被拒右栏重建、勾回弹
+        connect(pOn, &QCheckBox::clicked, this, [this](bool bOn) {
+            if (!m_pCtl) return;
+            if (!m_pCtl->setTemplateOn(bOn)) {
+                m_strSideSig.clear();
+                scheduleRefresh();
+            }
+        });
+        pLay->addWidget(pRow);
+    }
     // 20261104 ZJH P3b（设计 §4 P3「参数名列定宽、不折行……『自动』勾单独一列对齐」，原型 paramsHtml 的 prow：名称 | 值 | 尾巴）：
     // 键值、告警、查找期参数、建模参数（含高级）摆进同一张三列网格——名称一列定宽（同整页右栏的参数面板，两边编辑器一列对齐）、
     // 值一列吃剩下的宽、「自动」勾单独一列。原来键值与查找期各一个表单、建模一张网格、高级再一张，名称用会折行的标签：
@@ -1582,6 +1733,10 @@ void TemplatePage::showImage() {
         m_bRefContoursShown = false;              // 20261031 ZJH 没画参考轮廓
         return;                       // 20261031 ZJH 没东西可画
     }
+    if (m_nLevelView > 0 && pE->eKind == TrainKind::Template) {   // 20261111 ZJH S3：看金字塔层：画参考图 + 那一层轮廓（不是评估结果）
+        showLevelView();
+        if (m_nLevelView > 0) return;   // 20261111 ZJH 画成了就到此为止；读不出参考图时 showLevelView 已退回平常（m_nLevelView 清零）并重画过
+    }
     RecordView v = m_pCtl->lastEval().view;        // 20261031 ZJH 先拿线上版本在这张图上的评估结果
     if (!m_pCtl->lastEval().bRan || !v.pFrame) {   // 20261011 ZJH 没有评估结果（未训练 / 还在跑）：只画图
         v = RecordView();  // 20261031 ZJH 换成空的显示数据
@@ -1696,7 +1851,8 @@ void TemplatePage::applyTool() {
     // 20261109 ZJH 对位 Mark 工具链（评审重要 2）：几何运算 / Mark 取数没有框——同不能编辑，不进拖框态（拖了也没处写）
     const bool bLocNoBox = bLoc && m_pCtl->locatorRois().isEmpty();
     // 20261110 ZJH 用户 11-10「测试时不要显示自己绘制的 ROI」：测试显示里手柄 / 拖框全收起（点工具按钮回来）
-    if ((!bModel && !bLoc) || bLocNoBox || m_pCtl->testView() || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
+    // 20261111 ZJH S3：看金字塔层时手柄 / 拖框全收起（只读查看：画面是参考图 + 那一层轮廓，坐标与眼前这张图无关）
+    if ((!bModel && !bLoc) || bLocNoBox || m_pCtl->testView() || m_nLevelView > 0 || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
         endRoiUi();  // 20261031 ZJH 收起模型框手柄
         endRegionSession();  // 20261031 ZJH 收掉区域会话（不提交）
         syncCenter();        // 20261031 ZJH 按钮跟上
@@ -2458,7 +2614,8 @@ void TemplatePage::syncEmbedRow() {
         for (const TemplateEntry& e : m_pCtl->entries().vecEntries) {   // 20261103 ZJH 同工位同节点的都算
             if (e.strStation != pE->strStation || e.strNode != pE->strNode) continue;
             lstKeys << e.key();
-            lstLabels << (e.strTemplate.isEmpty() ? e.strLabel : e.strTemplate);
+            // 20261111 ZJH S3：停用的那份在名字后面标「（停用）」（同左栏清单）
+            lstLabels << ((e.strTemplate.isEmpty() ? e.strLabel : e.strTemplate) + ((e.nTemplate >= 0 && !e.bTemplateOn) ? tr("（停用）") : QString()));
         }
     }
     const bool bMulti = m_bEmbedded && lstKeys.size() >= 2;   // 20261103 ZJH 两份以上才要选
@@ -2615,6 +2772,139 @@ void TemplatePage::onTouchClicked(double dRow, double dCol, bool bCtrl) {
     // 20261031 ZJH 提示已框好，按有没有按 Ctrl 换说法
     m_pHint->setText(bCtrl ? tr("已框模型：%1——点「训练」生效（本页一次框一个模型，Ctrl 单击同单击）").arg(strSummary)
                            : tr("已框模型：%1——点「训练」生效").arg(strSummary));
+}
+
+// ---------------------------------------------------------------- 20261111 ZJH S3 「更多」区、金字塔层、标准形状、自动建议
+
+// 20261111 ZJH S3：「更多」区按选中条目露 / 藏并喂内容。只模板类条目露；生产精简态（现场改模板只留模型框）不露。
+// 层次的主人（条目键 | 模型主干名 | 层数）变了（换了条目、重训过）就复位到「全部」：旧的层号对不上新的模型
+void TemplatePage::syncExtras() {
+    if (!m_pCtl || !m_pExtrasPanel) return;   // 20261111 ZJH 没有控制器 / 还没建好 / 宿主先销毁了
+    TemplateExtras* pEx = m_pCtl->extras();   // 20261111 ZJH 「更多」会话
+    const TemplateEntry* pE = m_pCtl->current();   // 20261111 ZJH 选中的条目
+    const bool bShow = pEx && pE && pE->eKind == TrainKind::Template && !m_bProduction;   // 20261111 ZJH 露不露
+    m_pExtrasPanel->setVisible(bShow);
+    if (!bShow) {   // 20261111 ZJH 藏着：层复位、画面回平常
+        m_strLevelOwner.clear();
+        if (m_nLevelView != 0) { m_pExtrasPanel->resetLevel(); leaveLevelView(); }
+        return;
+    }
+    ExtrasView v;   // 20261111 ZJH 喂给部件的内容
+    QString strWhy;
+    v.bExportOk = pEx->exportCapable(&strWhy);
+    v.strExportWhy = v.bExportOk ? QString() : strWhy;
+    strWhy.clear();
+    v.bImportOk = pEx->importCapable(&strWhy);
+    v.strImportWhy = v.bImportOk ? QString() : strWhy;
+    strWhy.clear();
+    v.bShapeOk = pEx->shapeCapable(&strWhy);
+    v.strShapeWhy = v.bShapeOk ? QString() : strWhy;
+    v.bBusy = m_pCtl->busy();
+    QString strLevelWhy;   // 20261111 ZJH 没有层次可看的原因
+    v.nLevels = pEx->levelCount(&strLevelWhy);
+    v.strLevelWhy = strLevelWhy;
+    for (int n = 1; n <= v.nLevels; ++n) v.vecLevelPts.push_back(pEx->levelPointCount(n));   // 20261111 ZJH 各层点数（滑块说明用）
+    const QString strOwner = pE->key() + QLatin1Char('|') + m_pCtl->modelStem() + QLatin1Char('|') + QString::number(v.nLevels);   // 20261111 ZJH 层次的主人
+    if (strOwner != m_strLevelOwner) {   // 20261111 ZJH 换了条目 / 重训过：层复位
+        m_strLevelOwner = strOwner;
+        m_pExtrasPanel->resetLevel();
+        if (m_nLevelView != 0) leaveLevelView();
+    }
+    m_pExtrasPanel->setView(v);   // 20261111 ZJH 喂内容（滑块上限、说明、按钮亮灭）
+    if (m_nLevelView != 0 && m_pExtrasPanel->level() != m_nLevelView) leaveLevelView();   // 20261111 ZJH 层被夹回 0（层数变少了）：画面也回平常
+}
+
+// 20261111 ZJH S3：金字塔层滑块拖了。0 = 全部（回平常的画面）；n = 只看第 n 层轮廓（手柄收起、画模板卡灰着：只读查看，不写参数）
+void TemplatePage::onLevelChanged(int nLevel) {
+    if (nLevel == m_nLevelView) return;   // 20261111 ZJH 没变
+    m_nLevelView = nLevel;
+    endTouch();   // 20261111 ZJH 取样与看层互斥
+    if (nLevel > 0) {   // 20261111 ZJH 进看层：手柄与涂抹收起
+        endRoiUi();
+        endRegionSession();
+        m_pHint->setText(tr("正在看金字塔层次（只读）：拉回「全部」继续画模板"));
+    }
+    m_strRoiKey.clear();   // 20261111 ZJH 手柄按新状态重挂（看层时 applyTool 会全收）
+    applyTool();
+    showImage();
+}
+
+// 20261111 ZJH S3：退出看层——层号已回 0（滑块被复位 / 夹回，不发信号）：手柄重挂、画面回平常
+void TemplatePage::leaveLevelView() {
+    if (m_nLevelView == 0) return;
+    m_nLevelView = 0;
+    m_strRoiKey.clear();
+    applyTool();
+    showImage();
+}
+
+// 20261111 ZJH S3：画第 m_nLevelView 层——同窗口的模板浏览窗：垫线上模型的参考图、叠那一层的轮廓（只画这一层，不掺别的：这条滑块要回答的问题是「这一层还剩多少点」）
+void TemplatePage::showLevelView() {
+    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261111 ZJH 选中的条目
+    TemplateExtras* pEx = m_pCtl ? m_pCtl->extras() : nullptr;
+    if (!pE || !pEx) return;
+    const HalconCpp::HImage hoBase = pEx->levelBaseImage();   // 20261111 ZJH 参考图
+    if (!hoBase.IsInitialized()) {   // 20261111 ZJH 读不出参考图：这次看不了，回平常
+        m_nLevelView = 0;
+        m_pExtrasPanel->resetLevel();
+        m_pHint->setText(tr("看不了金字塔层次：这个模型的参考图读不出"));
+        showImage();
+        return;
+    }
+    RecordView v;   // 20261111 ZJH 显示数据（照 showImage 的写法）
+    v.strStation = pE->strStation;
+    v.bHasFrame = true;
+    auto pFrame = std::make_shared<abi::Frame>();
+    pFrame->hoImage = hoBase;
+    v.pFrame = pFrame;
+    auto pPack = std::make_shared<vision::DisplayPack>();   // 20261111 ZJH 只放这一层的轮廓
+    pPack->overlays = pEx->levelContours(m_nLevelView);
+    v.pDisplay = pPack;
+    HalconView* pView = m_pStrip->view();   // 20261111 ZJH 大图视图
+    m_pStrip->showRecord(v, pE->strNode);   // 20261111 ZJH 预览条按这个节点画图与叠加
+    m_pStrip->hideWave();                   // 20261111 ZJH 曲线 / 波形收起（看层时不画结果）
+    m_pStrip->hideProfile();
+    pView->clearEditRegion();               // 20261111 ZJH 掩模 / 负区域两层先清（回平常时 showImage 再画）
+    pView->clearSecondEditRegion();
+    pView->setPickMarker(false, 0.0, 0.0);  // 20261111 ZJH 定位点十字先收
+    m_bRefContoursShown = false;
+}
+
+// 20261111 ZJH S3：点了「标准形状…」：取参数 → 合成、框进草稿、开训练。取参数的小对话框算一层对话框（用例经 setStandardShapeAsker 注入、不弹框）
+void TemplatePage::onStandardShape() {
+    if (!m_pCtl || !m_pCtl->extras()) return;
+    QString strWhy;   // 20261111 ZJH 不能做的原因
+    if (!m_pCtl->extras()->shapeCapable(&strWhy)) {
+        m_pHint->setText(strWhy);
+        m_pHint->setProperty("level", 2);
+        emit pageMessage(strWhy, 2);
+        return;
+    }
+    StandardShapeSpec spec;   // 20261111 ZJH 用户选的形状
+    const bool bOk = m_fnAskShape ? m_fnAskShape(&spec) : askStandardShape(this, &spec);   // 20261111 ZJH 取参数
+    if (!bOk) return;         // 20261111 ZJH 用户取消
+    endTouch();               // 20261111 ZJH 图要换：先收取样、手柄与掩模会话
+    endRoiUi();
+    endRegionSession();
+    if (m_nLevelView != 0) { m_pExtrasPanel->resetLevel(); m_nLevelView = 0; }   // 20261111 ZJH 看层中：先回平常
+    m_pCtl->extras()->applyStandardShape(spec);   // 20261111 ZJH 合成 → 换图 → 框进草稿 → 开训练（没权限 / 合成失败时控制器说原因）
+    m_strRoiKey.clear();      // 20261111 ZJH 手柄按新的草稿框重挂
+    applyTool();
+    showImage();
+}
+
+// 20261111 ZJH S3：点了「自动建议」：工具切到模型框、猜一个框放进草稿（猜不出只说原因、不动画面），手柄按新框重挂
+void TemplatePage::onSuggestBox() {
+    if (!m_pCtl || !m_pCtl->extras()) return;
+    if (m_nLevelView != 0) { m_pExtrasPanel->resetLevel(); leaveLevelView(); }   // 20261111 ZJH 看层中：先回平常的画面（建议的框要挂手柄）
+    endTouch();               // 20261111 ZJH 取样与建议互斥
+    endRegionSession();       // 20261111 ZJH 涂抹收掉（不提交）
+    m_pCtl->endTestView();    // 20261111 ZJH 「测试」之后只画着结果：回到调框
+    m_pCtl->setTool(TplTool::Box);   // 20261111 ZJH 工具切到模型框（建议的就是模型框）
+    m_pCtl->extras()->suggestBox();  // 20261111 ZJH 猜、放进草稿、说一句
+    m_strRoiKey.clear();      // 20261111 ZJH 手柄按新的草稿框重挂
+    applyTool();
+    showImage();
 }
 
 // ---------------------------------------------------------------- 20261104 ZJH P3b 右栏交给整页右栏、「画模板」卡

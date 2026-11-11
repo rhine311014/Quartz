@@ -150,6 +150,11 @@ add_library(quartz_ui STATIC
     # 20261111 ZJH S2 模板页的穴位会话（示教 / 补新穴 / 归位 / 核对 / 增删改写回，在调机图上试跑；见 TestCavityTemplateUi.cpp）
     模板制作/CavitySession.h
     模板制作/CavitySession.cpp
+    # 20261111 ZJH S3 模板页的「更多」会话与右栏部件（存 / 装模板包、标准形状、模型区体检、自动建议、金字塔层；见 TestTemplateExtrasUi.cpp）
+    模板制作/TemplateExtras.h
+    模板制作/TemplateExtras.cpp
+    模板制作/TemplateExtrasPanel.h
+    模板制作/TemplateExtrasPanel.cpp
     # 20261101 ZJH P1-1 工位「调机当前图」的规则（编辑器预览帧 / 运行格子帧取新的，都没有读图像源自己的图；见 TestTemplatePageController.cpp）
     模板制作/SetupImage.h
     模板制作/SetupImage.cpp

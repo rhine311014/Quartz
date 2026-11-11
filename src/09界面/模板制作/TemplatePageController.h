@@ -52,13 +52,15 @@ class UndoSession;   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 class ITemplateEvaluator;  // 20261031 ZJH 前置声明：评估器接口（作业线程上跑）
 class TemplateBacktestJob;  // 20261031 ZJH 前置声明：回测作业
 class CavitySession;         // 20261111 ZJH S2：模板页的穴位会话（模板制作/CavitySession.h；示教 / 补新穴 / 归位 / 核对 / 增删改写回）
+class TemplateExtras;        // 20261111 ZJH S3：模板页的「更多」会话（模板制作/TemplateExtras.h；模板包 / 标准形状 / 体检 / 自动建议 / 金字塔层）
 struct BacktestInputs;      // 20261031 ZJH 前置声明：一次回测回来的输入与结果
 struct BacktestRequest;     // 20261031 ZJH 前置声明：一次回测请求
 struct EvalTarget;          // 20261031 ZJH 前置声明：一次评估目标
 
 // 20261011 ZJH 图像来源
 // 20261101 ZJH P1-2：加「本地文件」（「从文件打开…」选的、或「上一张 / 下一张」翻到的那张）；值 = 页面图像来源下拉的下标，只往后加
-enum class TplImageSource { Train, Current, LatestNg, LocalFile };
+// 20261111 ZJH S3：加「标准形状图」（标准形状建模合成的那张，只存在内存里、不落盘，训练时才连同参考图一起写）；仍只往后加
+enum class TplImageSource { Train, Current, LatestNg, LocalFile, Generated };
 // 20261011 ZJH 图上工具 TplTool 在 TrainKinds.h（Q2c-T10 挪过去：训练统一入口的路由判定也要用）
 
 // 20261011 ZJH 组合根注入的服务（任一为空：对应功能如实说做不了，不崩）
@@ -96,6 +98,9 @@ struct TemplatePageHooks {
     // 20261111 ZJH S2 修（评审重要 2）：这个工位的流程里「第二个起的文件 / 文件夹来源图像源」各自钉住的帧（节点名 → 帧；同编辑器试跑的 secondaryPinFrames）。
     // 穴位示教 / 补新穴 / 归位按它填 LocalRunRequest::mapPinFrames：多图像源工位上，第二路上的匹配吃它自己那一路的图，不冒用第一路的调机图。没给 = 空表
     std::function<QHash<QString, abi::FramePtr>(const QString& strStation, const vision::Flow& flow)> fnPinFrames;
+    // 20261111 ZJH S3（节点设置窗口退役：存 / 装模板包搬进模板页）：选模板包的目录——bSave 真 = 存（选 / 建一个目标文件夹），假 = 装（选一个已有的模板文件夹）；
+    // strStartDir = 文件框起始目录。交回绝对路径，取消交回空。组合根弹系统文件框，用例注入不弹框。没给 = 做不了（如实说）
+    std::function<QString(bool bSave, const QString& strStartDir)> fnPickBundleDir;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -115,6 +120,20 @@ public:
     ~TemplatePageController() override;              // 20261031 ZJH 析构：作废在写的候选、停 IO 线程与回测作业，删掉没生效的候选文件
     // 20261111 ZJH S2：穴位会话（模板页的「穴位」区：示教 / 补新穴 / 归位 / 核对 / 增删改 / 重新编号 / 容差；写参数走本控制器的撤销登记）
     CavitySession* cavity() const { return m_pCavity.get(); }
+    // 20261111 ZJH S3：「更多」会话（存 / 装模板包、标准形状、体检、自动建议、金字塔层）；构造里建、随控制器销毁
+    TemplateExtras* extras() const { return m_pExtras.get(); }
+    // 20261111 ZJH S3：一次「直接改方案」的写入——模板包装载这类不走 writeNodeParams 计划表的：过这一条的权限（可能弹登录框；框后核这一条还在清单里）、
+    // 登记一步撤销（写了一半失败也登记，撤销能退回去）、发 paramsWritten、重读线上参数、重评眼前这张图（来源是训练图时训练图可能换了：重取）、发 changed。
+    // fnWrite 拿到方案、把失败 / 警告原因写进 *pErr、交回成没成；本函数把它的结果与 *pErr 原样交回。没权限 / 这一条没了交回假（控制器已说原因）
+    bool applyEdit(const TemplateEntry& e, const QString& strUndoText, const std::function<bool(vision::Solution&, QString*)>& fnWrite, QString* pErr);
+    // 20261111 ZJH S3：把一张合成的图（标准形状）换成眼前的图并评估：来源变「标准形状图」；训练时它就是训练图。不是模板类 / 现场改模板（只用当前帧）/ 图没初始化交回假并说原因
+    bool useGeneratedImage(const HalconCpp::HImage& hoImage, const QString& strLabel);
+    quint64 imageSerial() const { return m_nImageSerial; }   // 20261111 ZJH S3：眼前这张图的换代号（每取一次图加一；体检缓存认它）
+    QString modelStem() const { return currentStem(); }      // 20261111 ZJH S3：线上这份模型的资产主干名（没有空串；金字塔层读 <stem>.gshm）
+    // 20261111 ZJH S3：多模板里选中的这一份改名 / 启用 / 停用（节点设置窗口里模板清单的改名与勾选搬来）。过权限、一步撤销、审计；改名后选中跟着新名字、草稿跟着走。
+    // 名字查重 / 保留词 / 空名走 renameTemplateItem（同 validateList）。成了交回真；不合规 / 没权限 / 在忙交回假、*pErr 说原因（也发提示）
+    bool renameTemplate(const QString& strNewName, QString* pErr = nullptr);
+    bool setTemplateOn(bool bOn, QString* pErr = nullptr);
     // ---- 20261111 ZJH S2 修（评审建议 6）：穴位会话借用的窄口（原来是 friend，会话替控制器发信号，耦合太宽）----
     const vision::Solution& solution() const { return m_solution; }          // 20261111 ZJH 只读方案
     const vision::ToolRegistry& registry() const { return m_registry; }      // 20261111 ZJH 只读注册表
@@ -514,6 +533,10 @@ private:
     bool                                 m_bTestWriteDelayIgnoresCancel = false;   // 20261015 ZJH 用例：多睡时不看取消
     TestWriteFault                       m_eTestWriteFault = TestWriteFault::None;  // 20261015 ZJH 用例：写候选失败 / 抛异常
     std::unique_ptr<CavitySession>       m_pCavity;              // 20261111 ZJH S2：穴位会话（构造里建；析构时执行器等工作线程收尾）
+    std::unique_ptr<TemplateExtras>      m_pExtras;              // 20261111 ZJH S3：「更多」会话（构造里建）
+    HalconCpp::HImage                    m_hoGenerated;          // 20261111 ZJH S3：标准形状合成的那张图（来源「标准形状图」读它；换条目 / 换方案清掉）
+    QString                              m_strGeneratedLabel;    // 20261111 ZJH S3：那张图的说法
+    quint64                              m_nImageSerial = 0;     // 20261111 ZJH S3：图换代号（loadImage / 测试拍回 / reset 各加一）
     BackgroundIo                         m_io;                   // 20261015 ZJH Q12c-T5 写候选 / 存图的 IO 线程（最后声明 = 最先析构；析构里也先显式停）
 };
 

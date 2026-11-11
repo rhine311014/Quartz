@@ -15856,6 +15856,14 @@ Fix the cause, then press "Reset" on the top bar.</translation>
 
 "Trial Live Send" cannot be turned on until the audit recovers.</translation>
         </message>
+        <message>
+            <source>存模板到文件夹</source>
+            <translation>Save template to folder</translation>
+        </message>
+        <message>
+            <source>选一个模板文件夹</source>
+            <translation>Pick a template folder</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::AboutDialog</name>
@@ -33340,6 +33348,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>只有形状匹配能挂多份模板</source>
             <translation>Only shape matching can hold several templates</translation>
         </message>
+        <message>
+            <source>选中的不是多模板里的一份</source>
+            <translation>The selected entry is not one template of a multi-template node</translation>
+        </message>
+        <message>
+            <source>这一份已经不叫「%1」了（清单刚变过）：重新选一条再做</source>
+            <translation>This template is no longer called "%1" (the list just changed): pick it again</translation>
+        </message>
+        <message>
+            <source>模板名不能为空</source>
+            <translation>The template name must not be empty</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateArtifacts</name>
@@ -33664,6 +33684,156 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>读图失败：%1</source>
             <translation>Failed to read the image: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateExtras</name>
+        <message>
+            <source>左边先选一个模板</source>
+            <translation>Pick a template on the left first</translation>
+        </message>
+        <message>
+            <source>这一条不是模板类，没有模板包可存</source>
+            <translation>This entry is not a template tool: there is no template bundle to save</translation>
+        </message>
+        <message>
+            <source>多模板里的某一份暂不支持存 / 装模板包（模板包只存节点级的那一份）</source>
+            <translation>One template of a multi-template node cannot be saved / loaded as a bundle yet (a bundle holds only the node-level template)</translation>
+        </message>
+        <message>
+            <source>这一条不是模板类，没有模板包可装</source>
+            <translation>This entry is not a template tool: there is no template bundle to load</translation>
+        </message>
+        <message>
+            <source>正在训练 / 回测，等它跑完</source>
+            <translation>Training / backtest in progress, wait for it to finish</translation>
+        </message>
+        <message>
+            <source>这里没法选文件夹（宿主没接选文件夹框）</source>
+            <translation>Cannot pick a folder here (the host has no folder dialog)</translation>
+        </message>
+        <message>
+            <source>模板已存到 %1</source>
+            <translation>Template saved to %1</translation>
+        </message>
+        <message>
+            <source>装入模板包到「%1」</source>
+            <translation>Load template bundle into "%1"</translation>
+        </message>
+        <message>
+            <source>模板包已装入：参数与参考图已就位。点「训练」可立刻建好模型、留一个版本</source>
+            <translation>Template bundle loaded: parameters and reference image are in place. Click "Train" to build the model right away and keep a version</translation>
+        </message>
+        <message>
+            <source>这一条不是模板类，不能用标准形状建模</source>
+            <translation>This entry is not a template tool: standard-shape modelling is not available</translation>
+        </message>
+        <message>
+            <source>标准形状：%1 %2 px</source>
+            <translation>Standard shape: %1 %2 px</translation>
+        </message>
+        <message>
+            <source>标准形状（%1 %2 px）已放到图上，正在训练…</source>
+            <translation>Standard shape (%1 %2 px) is on the image, training…</translation>
+        </message>
+        <message>
+            <source>这一条没有模型框，不能自动建议</source>
+            <translation>This entry has no model box: auto suggest is not available</translation>
+        </message>
+        <message>
+            <source>先有一张图：换成当前帧 / 调机图，或「从文件打开…」</source>
+            <translation>Get an image first: switch to the current frame / setup image, or "Open from file…"</translation>
+        </message>
+        <message>
+            <source>已替你摆好模型框（%1）。拖到位后点「训练」建好模型</source>
+            <translation>Model box placed for you (%1). Drag it into place, then click "Train" to build the model</translation>
+        </message>
+        <message>
+            <source>还没有模型：训练通过后才能看金字塔层次</source>
+            <translation>No model yet: pyramid levels can be viewed once a training has passed</translation>
+        </message>
+        <message>
+            <source>模型文件还没生成：训练通过后跑一次才有（%1）</source>
+            <translation>The model file is not generated yet: it appears after a trained version has run once (%1)</translation>
+        </message>
+        <message>
+            <source>这个工具没有金字塔层次可看（只有形状匹配有）</source>
+            <translation>This tool has no pyramid levels to view (only shape match has them)</translation>
+        </message>
+        <message>
+            <source>模型只有一层，没有层次可看</source>
+            <translation>The model has only one level: nothing to browse</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateExtrasPanel</name>
+        <message>
+            <source>更多：模板包 · 标准形状 · 金字塔层</source>
+            <translation>More: template bundle · standard shape · pyramid levels</translation>
+        </message>
+        <message>
+            <source>不常用的几样：把这个模板存成模板包 / 装一个模板包进来、用标准形状（圆 / 方 / 十字 / 圆环）建模、按金字塔层看模型轮廓</source>
+            <translation>Rarely used: save this template as a bundle / load a bundle, build with a standard shape (circle / square / cross / ring), view the model contours per pyramid level</translation>
+        </message>
+        <message>
+            <source>存模板包…</source>
+            <translation>Save template bundle…</translation>
+        </message>
+        <message>
+            <source>装模板包…</source>
+            <translation>Load template bundle…</translation>
+        </message>
+        <message>
+            <source>标准形状…</source>
+            <translation>Standard shape…</translation>
+        </message>
+        <message>
+            <source>手边没有样品时：按理想形状（圆 / 方 / 十字 / 圆环）合成一张图当训练图、框好模型并训练。只适合基准标记这类标准件</source>
+            <translation>No sample at hand: synthesise an image of an ideal shape (circle / square / cross / ring) as the training image, box the model and train. Only good for standard parts such as fiducial marks</translation>
+        </message>
+        <message>
+            <source>金字塔层次：全部</source>
+            <translation>Pyramid levels: all</translation>
+        </message>
+        <message>
+            <source>拖它看模型在每一层金字塔上长什么样。顶层只剩零星几个点，说明层数建多了——找得快但容易丢件。只是查看，不改参数</source>
+            <translation>Drag it to see what the model looks like on each pyramid level. A top level with only a few points means too many levels: fast to search but easy to lose parts. View only, no parameter changes</translation>
+        </message>
+        <message>
+            <source>把这个模板（参考图、掩模、建模参数）存到一个文件夹，换条线 / 换个方案能直接装上</source>
+            <translation>Save this template (reference image, mask, modelling parameters) to a folder so another line / solution can load it directly</translation>
+        </message>
+        <message>
+            <source>从一个模板文件夹装进来：参数一条一条走校验、一步可撤销；参考图拷进本方案的 assets</source>
+            <translation>Load from a template folder: parameters go through validation one by one, one undo step; the reference image is copied into this solution's assets</translation>
+        </message>
+        <message>
+            <source>存模板包：%1</source>
+            <translation>Save template bundle: %1</translation>
+        </message>
+        <message>
+            <source>装模板包：%1</source>
+            <translation>Load template bundle: %1</translation>
+        </message>
+        <message>
+            <source>标准形状：%1</source>
+            <translation>Standard shape: %1</translation>
+        </message>
+        <message>
+            <source>金字塔层次：%1</source>
+            <translation>Pyramid levels: %1</translation>
+        </message>
+        <message>
+            <source>没有模型</source>
+            <translation>No model</translation>
+        </message>
+        <message>
+            <source>金字塔层次：全部（共 %1 层）</source>
+            <translation>Pyramid levels: all (%1 levels)</translation>
+        </message>
+        <message>
+            <source>第 %1 层：%2 点</source>
+            <translation>Level %1: %2 points</translation>
         </message>
     </context>
     <context>
@@ -34399,7 +34569,83 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>穴位（还没示教）</source>
             <translation>Cavities (not taught yet)</translation>
         </message>
-    </context>
+        <message>
+            <source>用标准形状建模</source>
+            <translation>Build with a standard shape</translation>
+        </message>
+        <message>
+            <source>内径比例</source>
+            <translation>Inner diameter ratio</translation>
+        </message>
+        <message>
+            <source>亮图形 / 暗底</source>
+            <translation>Light shape / dark background</translation>
+        </message>
+        <message>
+            <source>暗图形 / 亮底</source>
+            <translation>Dark shape / light background</translation>
+        </message>
+        <message>
+            <source>形状</source>
+            <translation>Shape</translation>
+        </message>
+        <message>
+            <source>尺寸（外接）</source>
+            <translation>Size (outer)</translation>
+        </message>
+        <message>
+            <source>极性</source>
+            <translation>Polarity</translation>
+        </message>
+        <message>
+            <source>臂宽比例</source>
+            <translation>Arm width ratio</translation>
+        </message>
+        <message>
+            <source>标准形状图</source>
+            <translation>Standard shape image</translation>
+        </message>
+        <message>
+            <source>（停用）</source>
+            <translation> (disabled)</translation>
+        </message>
+        <message>
+            <source>模型区体检：%1</source>
+            <translation>Model box check: %1</translation>
+        </message>
+        <message>
+            <source>本份模板</source>
+            <translation>This template</translation>
+        </message>
+        <message>
+            <source>这一份模板的名字（查找结果里就报这个名字）：改完回车生效，可撤销；重名、空名、all / best 会被拒</source>
+            <translation>This template's name (the match result reports it): press Enter to apply, undoable; duplicate names, blank names and all / best are refused</translation>
+        </message>
+        <message>
+            <source>产线启用</source>
+            <translation>Enabled on the line</translation>
+        </message>
+        <message>
+            <source>勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）</source>
+            <translation>Ticked = the line trains and searches it; unticked = disabled (still listed, enable it again any time)</translation>
+        </message>
+        <message>
+            <source>正在看金字塔层次（只读）：拉回「全部」继续画模板</source>
+            <translation>Viewing pyramid levels (read-only): drag back to "All" to keep drawing the template</translation>
+        </message>
+        <message>
+            <source>看不了金字塔层次：这个模型的参考图读不出</source>
+            <translation>Cannot show pyramid levels: the reference image of this model cannot be read</translation>
+        </message>
+        <message>
+            <source>在眼前这张图上自动猜一个模型框（大津法分割 + 最大连通域，两个极性都试）放进草稿：拖手柄再调、点「训练」生效；猜不出会说原因，不动画面</source>
+            <translation>Guess a model box on the image in front of you (Otsu split + largest blob, both polarities tried) and put it into the draft: drag the handles to adjust, click "Train" to apply; when nothing is found it says why and leaves the picture alone</translation>
+        </message>
+    
+        <message>
+            <source>自动建议模型区</source>
+            <translation>Auto suggest model box</translation>
+        </message></context>
     <context>
         <name>quartz::ui::TemplatePageController</name>
         <message>
@@ -34965,6 +35211,46 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>穴位示教 / 归位在跑：等它做完再撤销 / 重做</source>
             <translation>Cavity teaching / relocating is running: wait for it to finish before undo / redo</translation>
+        </message>
+        <message>
+            <source>还没有标准形状图：点「更多」里的「标准形状…」</source>
+            <translation>No standard shape image yet: click "Standard shape…" under "More"</translation>
+        </message>
+        <message>
+            <source>这一条不是模板类，不能放标准形状图</source>
+            <translation>This entry is not a template tool: no standard shape image can be put on it</translation>
+        </message>
+        <message>
+            <source>现场改模板只用当前帧，不放标准形状图</source>
+            <translation>Editing a template on the line only uses the current frame: no standard shape image</translation>
+        </message>
+        <message>
+            <source>给模板「%1」改名为「%2」</source>
+            <translation>Rename template "%1" to "%2"</translation>
+        </message>
+        <message>
+            <source>已重命名为「%1」</source>
+            <translation>Renamed to "%1"</translation>
+        </message>
+        <message>
+            <source>启用模板「%1」</source>
+            <translation>Enable template "%1"</translation>
+        </message>
+        <message>
+            <source>停用模板「%1」</source>
+            <translation>Disable template "%1"</translation>
+        </message>
+        <message>
+            <source>模板「%1」已启用</source>
+            <translation>Template "%1" enabled</translation>
+        </message>
+        <message>
+            <source>模板「%1」已停用</source>
+            <translation>Template "%1" disabled</translation>
+        </message>
+        <message>
+            <source>模板「%1」已停用——这个节点现在一份启用的模板都没有，产线上它会报没有可用的模板</source>
+            <translation>Template "%1" disabled - this node now has no enabled template, the line will report that no template is usable</translation>
         </message>
     </context>
     <context>

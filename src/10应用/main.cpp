@@ -1144,6 +1144,15 @@ int main(int argc, char* argv[]) {
         return QFileDialog::getOpenFileName(&window, QCoreApplication::translate("quartz::app::main", "选一张图"), strStartDir,
                                             QCoreApplication::translate("quartz::app::main", "图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
     };
+    // 20261111 ZJH S3：模板页「存 / 装模板包」的选文件夹框（同节点设置窗口里那两个：存 = 选 / 建一个目标文件夹，装 = 选一个已有的模板文件夹）
+    tplHooks.fnPickBundleDir = [&window](bool bSave, const QString& strStartDir) {
+        if (bSave) {   // 20261111 ZJH 存：文件框里选目标文件夹，缺省落在模板根目录下以节点名命名；取消交回空
+            return QFileDialog::getSaveFileName(&window, QCoreApplication::translate("quartz::app::main", "存模板到文件夹"), strStartDir,
+                                                QString(), nullptr, QFileDialog::ShowDirsOnly);
+        }
+        // 20261111 ZJH 装：选一个已有的模板文件夹；取消交回空
+        return QFileDialog::getExistingDirectory(&window, QCoreApplication::translate("quartz::app::main", "选一个模板文件夹"), strStartDir);
+    };
     tplHooks.fnPermitEdit = [] { return quartz::ui::PermGuard::instance().require(quartz::ui::Capability::EditParams); };   // 20261011 ZJH 改参数权限
     tplHooks.fnUser = [] { return quartz::foundation::Audit::user(); };   // 20261011 ZJH 版本里记谁
     tplHooks.fnMakeEvaluator = [&registry] {   // 20261011 ZJH 专用执行器（不与编辑器、图集那两个共用）

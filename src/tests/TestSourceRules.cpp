@@ -910,6 +910,7 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("标定页/CalibWizard.cpp"), {4, "每步提示行（随步骤与进度换）、「已有标定会被覆盖」的警示、保存页摘要（模式说明已收进 ⓘ）；"
                                                      "20261108 ZJH 板型方向行（随板型换：原点在哪、转 180° 认不认得出——紧挨下面「世界原点相对板原点」两行，填偏移时要看着它）"}},
         {QStringLiteral("模板制作/TemplatePage.cpp"), {4, "右栏键值（路径）、训练状态行、提示行、右栏标题（模板名），都随选中项 / 训练进度变"}},
+        {QStringLiteral("模板制作/TemplateExtrasPanel.cpp"), {2, "20261111 ZJH S3：灰着的按钮为什么灰的原因行（随选中项 / 在途变）、金字塔层说明（随滑块 / 模型变；灰着时就是原因）——都是运行时状态行"}},
         {QStringLiteral("登录/ChangePasswordDialog.cpp"), {1, "口令不合格的原因行"}},
         {QStringLiteral("登录/LoginDialog.cpp"), {2, "调用方给的登录原因（每次不同）、登录失败原因行"}},
         {QStringLiteral("登录/SetupGateDialog.cpp"), {2, "开头一句（点名这次要过什么，带参数）、拒绝原因行（接管说明已收进 ⓘ）"}},

@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 16:52 - 模板页补齐七项
+- **修改文件**: `src/09界面/模板制作/TemplateExtras.h/.cpp`（新增）、`TemplateExtrasPanel.h/.cpp`（新增）、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplateEntries.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`（新增）、`TestMain.cpp`、`TestSourceRules.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 节点设置窗口退役 S3（初版，待评审）：模板页右栏加可开合的「更多」区——存 / 装模板包、标准形状、金字塔层滑块（只读看各层轮廓）；右栏加「自动建议模型区」按钮与「模型区体检」行；多模板补「本份模板」名字框（改名，沿用重名 / 保留词规则）与「产线启用」勾，清单与下拉给停用的份标「（停用）」；控制器新增 applyEdit（一次改方案过权限、一步撤销、重评）、renameTemplate / setTemplateOn、标准形状图来源；五步主线各动作核对主界面本来就有并补一条用例。与窗口不同处：装模板包后不自动训练；模板包只支持单份节点；改名后版本历史按新名字重新开始
+- **关联功能**: 节点设置窗口退役、模板页
+
 ### 15:18 - 分穴评审修复
 - **修改文件**: `src/07适配层/BacktestJudge.h`、`TemplateEval.cpp`、`src/09界面/模板制作/CavitySession.h/.cpp`、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/节点设置/CavityPage.h/.cpp`、`src/09界面/编辑器/FlowEditController.h`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCavityTemplateUi.cpp`
 - **修改类型**: 修改

@@ -406,4 +406,60 @@ int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry
     return static_cast<int>(vec.size()) - 1;   // 20261011 ZJH 新那一份的下标
 }
 
+// 20261111 ZJH S3：多模板的某一份在 templates 清单里的位置——节点在、清单解析得出、份号没越界、名字还对得上（对不上 = 清单刚变过，不往别的份上写）。
+// 找不到交回空指针并把原因写进 *pErr；找到交回清单（*pvec）与份号
+static vision::FlowNode* templateSlotOf(vision::Solution* pSol, const TemplateEntry& e, QVector<TemplateItem>* pvec, QString* pErr) {
+    vision::StationDef* pSt = pSol ? pSol->station(e.strStation) : nullptr;  // 20261111 ZJH 条目所在工位
+    vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;     // 20261111 ZJH 条目的节点
+    if (!pNode) {   // 20261111 ZJH 节点没了：报工位与节点名
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "工位 %1 没有节点 %2").arg(e.strStation, e.strNode));
+        return nullptr;
+    }
+    if (e.nTemplate < 0) {   // 20261111 ZJH 单份条目：没有改名 / 启停可言
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "选中的不是多模板里的一份"));
+        return nullptr;
+    }
+    QString strParse;   // 20261111 ZJH 清单解析错误
+    *pvec = parseTemplates(pNode->params.value(keyTemplates()).toString(), &strParse);   // 20261111 ZJH 解析多模板清单
+    if (!strParse.isEmpty()) {   // 20261111 ZJH 清单坏了：照原因失败
+        failAccess(pErr, strParse);
+        return nullptr;
+    }
+    if (e.nTemplate >= pvec->size()) {   // 20261111 ZJH 份号越界
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "节点 %1 没有第 %2 份模板").arg(e.strNode).arg(e.nTemplate + 1));
+        return nullptr;
+    }
+    if (pvec->at(e.nTemplate).strName != e.strTemplate) {   // 20261111 ZJH 这一份已经不叫这个名字了：条目是过期的
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "这一份已经不叫「%1」了（清单刚变过）：重新选一条再做").arg(e.strTemplate));
+        return nullptr;
+    }
+    return pNode;   // 20261111 ZJH 找到了
+}
+
+// 20261111 ZJH S3：多模板里这一份改名（见头文件）
+bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QString& strNewName, QString* pErr) {
+    QVector<TemplateItem> vec;   // 20261111 ZJH 多模板清单
+    if (!templateSlotOf(pSol, e, &vec, pErr)) return false;   // 20261111 ZJH 找不到这一份：原因已写
+    const QString strName = strNewName.trimmed();   // 20261111 ZJH 去掉首尾空白
+    if (strName.isEmpty()) return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "模板名不能为空"));
+    const QString strOld = vec.at(e.nTemplate).strName;   // 20261111 ZJH 改名前的名字（审计用）
+    vec[e.nTemplate].strName = strName;                   // 20261111 ZJH 只改名字：参考图 / 模型框 / 掩模 / 负区域 / 启用状态一概不碰
+    QString strInvalid;   // 20261111 ZJH 校验没过的原因
+    // 20261111 ZJH 同 validateList 的既有规则：名字两两不同、不是 HALCON 保留词（all / best）、参考图主干名两两不同——坏名字不写进方案
+    if (!validateList(vec, &strInvalid)) return failAccess(pErr, strInvalid);
+    // 20261111 ZJH 整串写回，审计记「模板改名」。改名不触发重训（标识串不进建模摘要）
+    return pSol->setParams(e.strStation, e.strNode, QVariantMap{{keyTemplates(), serializeTemplates(vec)}}, registry, pErr, QString(),
+                           QStringLiteral("模板改名「%1」→「%2」").arg(strOld, strName));   // i18n: skip（审计照旧中文）
+}
+
+// 20261111 ZJH S3：多模板里这一份启用 / 停用（见头文件）
+bool setTemplateEnabled(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, bool bOn, QString* pErr) {
+    QVector<TemplateItem> vec;   // 20261111 ZJH 多模板清单
+    if (!templateSlotOf(pSol, e, &vec, pErr)) return false;   // 20261111 ZJH 找不到这一份：原因已写
+    vec[e.nTemplate].bOn = bOn;   // 20261111 ZJH 只改开关
+    // 20261111 ZJH 整串写回，审计记「模板启用 / 停用」
+    return pSol->setParams(e.strStation, e.strNode, QVariantMap{{keyTemplates(), serializeTemplates(vec)}}, registry, pErr, QString(),
+                           QStringLiteral("模板「%1」%2").arg(e.strTemplate, bOn ? QStringLiteral("启用") : QStringLiteral("停用")));   // i18n: skip（审计照旧中文）
+}
+
 }   // namespace quartz::ui
