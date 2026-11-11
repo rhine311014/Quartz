@@ -85,6 +85,7 @@
 #include <QTime>           // 20261102 ZJH 钉图 P1：芯片上相机帧的时刻
 #include <QJsonDocument>   // 20261102 ZJH 钉图 P2：节点参数拼进「结果来历」（紧凑 JSON）
 #include "ToolStatus.h"    // 20261102 ZJH 钉图 P2：自动重算红字里算子没留原因时退回状态名（abi::toolStatusName）
+#include "FramePick.h"     // 20261111 ZJH 评审①：「用最新一帧」按第一路相机从这一组帧里挑那台的（abi::frameOfCamera，与图像源算子同一个挑法）
 // 20260909 ZJH U1-d Task 5：本地试跑提示区的三段文案逻辑（isNodeAbnormal / firstAbnormalText / localRunHint）
 // 原本是本文件匿名命名空间里的文件静态函数，现整段搬到 07适配层/LocalRunHint.h/.cpp——Task 5 的独立节点设置
 // 窗口要在自己的提示行里报同一件事，简报要求"与编辑器同口径"，靠复制维持同口径迟早分叉成两句话。
@@ -8012,16 +8013,25 @@ QString pinFileKey(const QFileInfo& fi) {
 // 20261111 ZJH 盘上 / 配方资产读出的主调机帧没有相机名也没有同组帧，会被 frameOfCamera 当「来源不明的单帧」：多相机工位里第 2 路相机来源静默吃主相机的图。
 // 工位相机 ≥2 台（stationTriggerCameras）时给它盖上第一路的相机名（第一个启用图像源的 camera 参数，空则取工位相机表第一台），第 2 路找不到自己相机的帧就明确报错；
 // 其余情形（单相机 / 读盘来源 / 本来就带相机名）原样交回
+// 20261111 ZJH 评审①：第一路指定了别的相机（不是相机表第一台）时不盖名——资产里存的是相机表第一台的像素，盖成别的名字就是说谎，保持「来源不明」的老行为
+// 第一路图像源的 camera 参数（去空白；多相机工位才有意义：相机表不足 2 台 / 读盘来源 / 没有图像源一律交空）。
+// 盖名（tagSetupFrameWithFirstCamera）与「用最新一帧」存资产（pinLatestFrame）共用这一处认法，两边不会对不上
+QString firstRouteCameraOf(const vision::StationDef& def) {
+    if (vision::stationTriggerCameras(def).size() < 2) return QString();        // 20261111 ZJH 不是多相机工位（相机表少于 2 台 / 读盘来源）：没有「第一路相机」
+    const QString strFirstNode = vision::enabledImageSourcesOf(def.flow).value(0);   // 20261111 ZJH 第一路图像源节点名
+    const vision::FlowNode* pFirst = strFirstNode.isEmpty() ? nullptr : def.flow.node(strFirstNode);   // 20261111 ZJH 它的节点
+    return pFirst ? pFirst->params.value(QStringLiteral("camera")).toString().trimmed() : QString();   // 20261111 ZJH 第一路指定的相机（空 = 没指定，吃主帧）
+}
 abi::FramePtr tagSetupFrameWithFirstCamera(const abi::FramePtr& pFrame, const vision::StationDef& def) {
     if (!pFrame || !pFrame->strCamera.isEmpty()) return pFrame;                 // 20261111 ZJH 没帧 / 已有相机名：不动
     const QStringList lstCams = vision::stationTriggerCameras(def);             // 20261111 ZJH 工位一次触发的相机表（读盘来源为空）
     if (lstCams.size() < 2) return pFrame;                                      // 20261111 ZJH 少于 2 台：不是多相机工位，零变化
-    const QString strFirstNode = vision::enabledImageSourcesOf(def.flow).value(0);   // 20261111 ZJH 第一路图像源节点名
-    const vision::FlowNode* pFirst = strFirstNode.isEmpty() ? nullptr : def.flow.node(strFirstNode);   // 20261111 ZJH 它的节点
-    QString strCam = pFirst ? pFirst->params.value(QStringLiteral("camera")).toString().trimmed() : QString();   // 20261111 ZJH 第一路指定的相机
-    if (strCam.isEmpty()) strCam = lstCams.first();                             // 20261111 ZJH 没指定：取工位相机表第一台（主帧那台）
+    const QString strFirstCam = firstRouteCameraOf(def);                        // 20261111 ZJH 第一路指定的相机（空 = 没指定）
+    // 20261111 ZJH 第一路指定的不是相机表第一台：这是给「本次修复之前存下的资产」留的口径（那时存的是相机表第一台的像素），原样交回、不盖名；
+    // 修复之后「用最新一帧」存的就是第一路那台的像素（pinLatestFrame），不再走到这里
+    if (!strFirstCam.isEmpty() && strFirstCam != lstCams.first()) return pFrame;
     auto pOut = std::make_shared<abi::Frame>(*pFrame);                          // 20261111 ZJH 拷一份（句柄引用计数，不拷像素）
-    pOut->strCamera = strCam;                                                   // 20261111 ZJH 盖上第一路的相机名
+    pOut->strCamera = lstCams.first();                                          // 20261111 ZJH 盖上相机表第一台（主帧那台；第一路没指定或指定的就是它）
     return pOut;                                                                // 20261111 ZJH 交回
 }
 }   // namespace
@@ -8090,7 +8100,7 @@ FlowEditController::PinnedImage FlowEditController::resolvePin(const QString& st
             if (pRead) {                                                // 20261102 ZJH 读到了
                 pin.pFrame = stampPinFrame(tagSetupFrameWithFirstCamera(pRead, *pDef));   // 20261111 ZJH 多相机工位盖第一路相机名；再盖上帧号与时刻
                 pin.strFile = strAbs;                                   // 20261102 ZJH 来自这张
-                pin.bAsset = bAsset;                                 // 20261102 ZJH 是不是配方资产
+                pin.bAsset = bAsset;                                    // 20261102 ZJH 是不是配方资产
                 return pin;                                             // 20261102 ZJH 定了
             }
             // 20261102 ZJH 读不到：芯片上说，往下退
@@ -8107,7 +8117,7 @@ FlowEditController::PinnedImage FlowEditController::resolvePin(const QString& st
         return pin;                                                     // 20261102 ZJH 没有调机图
     }
     if (si.eOrigin == SetupImageOrigin::SourceFile) {                   // 20261102 ZJH 图像源自己的图
-        pin.pFrame = stampPinFrame(tagSetupFrameWithFirstCamera(si.pFrame, *pDef));   // 20261111 ZJH 多相机工位盖第一路相机名；再盖上帧号与时刻
+        pin.pFrame = stampPinFrame(si.pFrame);                          // 20261102 ZJH 盖上帧号与时刻
         pin.strFile = si.strFile;                                       // 20261102 ZJH 来自这张（能翻）
     } else {                                                            // 20261102 ZJH 相机帧（记录帧 / 运行格子帧）
         pin.pFrame = detachedFrame(si.pFrame);                          // 20261102 ZJH 深拷贝：不占着相机池块
@@ -9184,9 +9194,15 @@ bool FlowEditController::pinLatestFrame(QString* pWhy) {
     if (!pLatest) return failEdit(tr("没有最新一帧：产线或相机没在出图"), pWhy);                // 20261102 ZJH 没有：说为什么
     const abi::FramePtr pCopy = detachedFrame(pLatest);                                         // 20261102 ZJH 深拷贝（不占池块）
     if (!pCopy) return failEdit(tr("这一帧拷不下来"), pWhy);                                    // 20261102 ZJH 拷不下来
+    // 20261111 ZJH 评审①：多相机工位第一路指定了相机（camera 参数）时，资产里存的得是这一组里那台相机的像素（重载后读出来盖的就是这台的名字）；
+    // 没指定 / 非多相机工位：照旧存主帧。这一组里没有那台相机的帧：不存（不许退回存主帧——重载后会盖着那台的名字吃主相机的像素）
+    const QString strFirstCam = pDef ? firstRouteCameraOf(*pDef) : QString();                   // 20261111 ZJH 第一路指定的相机（空 = 主帧；与盖名同一个函数认）
+    const abi::Frame* pPicked = abi::frameOfCamera(pCopy.get(), strFirstCam);                   // 20261111 ZJH 这一组里那台相机的帧（空名 = 主帧）
+    if (!pPicked) return failEdit(tr("这一组帧里没有相机「%1」的图：用最新一帧存不了").arg(strFirstCam), pWhy);   // 20261111 ZJH 挑不到：说原因、不存
+    const abi::FramePtr pStore = pPicked == pCopy.get() ? pCopy : std::make_shared<abi::Frame>(*pPicked);   // 20261111 ZJH 要存的那一帧（同组帧是外壳拷一份，不动缓存里的）
     QString strRel;                                                                             // 20261104 ZJH 写进参数的相对路径
     QString strAbs;                                                                             // 20261104 ZJH 盘上的绝对路径
-    if (!writeSetupAsset(m_strStation, strSrcNode, pCopy, &strRel, &strAbs, pWhy)) return false;   // 20261104 ZJH P5-4 抽成共用（「拍」也走它）
+    if (!writeSetupAsset(m_strStation, strSrcNode, pStore, &strRel, &strAbs, pWhy)) return false;   // 20261104 ZJH P5-4 抽成共用（「拍」也走它）；20261111 ZJH 存的是 pStore
     PinnedImage pin;                                                                            // 20261102 ZJH 要钉的这张
     pin.pFrame = pCopy;                                                                         // 20261102 ZJH 深拷贝的那一帧（相机帧身份原样）
     pin.strFile = strAbs;                                                                       // 20261102 ZJH 资产的绝对路径（「当前图加为」记来源）

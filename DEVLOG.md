@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 22:08 - 盖相机名评审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审后修 91501287：「用最新一帧」存资产改存第一路那台相机的像素（frameOfCamera 挑帧，挑不到就不存并提示）；第一路指定的相机不是相机表第一台时资产帧不盖名（修复前存下的老资产里是相机表第一台的像素）；删掉 SourceFile 分支上不起作用的盖名挂钩；pincam2 场景恢复「重载前第 2 路吃自己相机的图」的断言（原先变红是夹具里图像源没写 source 键），新增 pincamswap / pincamold / pincammixed 场景
+- **关联功能**: 多相机工位调机图
+
 ### 18:40 - 读盘相机行只在多相机工位露
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/PropertyModel.h/.cpp`、`src/tests/TestAsmUi.cpp`、`src/tests/TestToolFlowUi.cpp`
 - **修改类型**: 修改

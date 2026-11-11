@@ -24648,6 +24648,10 @@ Rename anyway?</translation>
             <translation>This frame could not be copied</translation>
         </message>
         <message>
+            <source>这一组帧里没有相机「%1」的图：用最新一帧存不了</source>
+            <translation>This frame group has no picture of camera "%1": cannot store the latest frame</translation>
+        </message>
+        <message>
             <source>建不了调机图的目录：%1</source>
             <translation>Cannot create the setup image folder: %1</translation>
         </message>
