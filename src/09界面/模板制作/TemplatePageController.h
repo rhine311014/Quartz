@@ -132,7 +132,9 @@ public:
     // 多模板那一份偏移为零（包里没设原点）时记成「撤掉原点」；多模板那一份用不上的节点级建模参数（与节点现值不同的）进 *plstNotApplied
     bool installBundle(const BundleContent& content, const QString& strLabel, const QString& strNote, QStringList* plstNotApplied);
     // 20261111 ZJH S3 修（评审 I3）：文件框开着之前先停掉改了马上重训的防抖（到点开训练会被后来装入的草稿 / 图盖掉）；返回停掉时它是不是排着；框关了再 resumeRetrain 补上
-    void markDraftFromGenerated();   // 20261111 ZJH S3c（评审 N6）：选中条目的草稿记成「按合成图做的」（标准形状：合成图换成眼前的图之后调）
+    // 20261112 ZJH S3d（评审建议 2）：选中条目起一份**新的**草稿并记成「按合成图做的」（标准形状：合成图换成眼前的图之后调）——旧草稿（装包带进来的掩模 / 负区域 / 原点在包图的坐标系里）整个作废，
+    // 这一步记成一步可撤销的草稿步（说法 strStep）。装模板包同样是起新草稿（installBundle）
+    void beginGeneratedDraft(const QString& strStep);
     bool suspendRetrain();
     void resumeRetrain(bool bWasScheduled);   // 20261111 ZJH S3 修：框关了（取消 / 失败）：停掉时排着、条目没换、草稿还有改动、眼前还是能重训的图——重新排上
     // 20261111 ZJH S3 修（评审 I9）：「工作台此刻选的是哪个工位」的查询（就地做时是编辑区的工位，其余交空）。点训练 / 标准形状 / 装包自动训练时选中条目不在这个工位上就不训并说原因——
@@ -148,6 +150,9 @@ public:
     // 草稿、回测未过标记、防抖重训目标键、涂抹会话键、选中随改名 / 撤销 / 重做双向迁移。新名字下若还留着别人的版本清单（删掉模板遗留的）先收成 .orphan，不被当成自己的。
     // 名字查重 / 保留词 / 空名走 renameTemplateItem（同 validateList）。成了交回真；不合规 / 没权限 / 在忙交回假、*pErr 说原因（也发提示）
     bool renameTemplate(const QString& strNewName, QString* pErr = nullptr);
+    // 20261112 ZJH S3e：按条目键改名（改的不一定是此刻选中的那一份）。名字框里打了字没回车、直接点别处时，失焦那一刻对着的是原来那一份、选中随后才换走——
+    // 提交要落在打字时对着的那一份上。其余规则同 renameTemplate（它就是对选中那份调本函数）；键不在清单里 / 不是多模板的一份按「选中的不是多模板里的一份」拒
+    bool renameTemplateOf(const QString& strKey, const QString& strNewName, QString* pErr = nullptr);
     bool setTemplateOn(bool bOn, QString* pErr = nullptr);
     // ---- 20261111 ZJH S2 修（评审建议 6）：穴位会话借用的窄口（原来是 friend，会话替控制器发信号，耦合太宽）----
     const vision::Solution& solution() const { return m_solution; }          // 20261111 ZJH 只读方案

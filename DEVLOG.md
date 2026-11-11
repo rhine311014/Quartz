@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 02:57 - 模板清单撤销漏网修复
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateExtras.cpp`、`TemplatePage.cpp`、`TemplateAccess.cpp`、`src/09界面/节点设置/TemplateBundle.cpp`、`TemplateList.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 节点设置窗口退役 S3 第三轮（复审 review_s3c）。撤销「删除」时无条件先腾空原位——删没训练过的份 → 新增同名 → 训练 → 连撤，恢复回来那份不再读到别人的版本；删除改成先收清单再删方案，收不走整个不删；重做删除收不走 / 放不回整步失败。改名时版本清单迁不过去：方案名字改回、整步作罢、不登记撤销，提示说原因。清单属主：条目键比较按 Windows 不分大小写（与读清单同口径）；没记条目键的老清单当属主不明，改名 / 腾位拒绝、删除不收；删除只收属于被删那一份的清单；单份收成多份时第一份的名字也避开盘上已有清单的名字。名字框：打了字不回车点别处，改的是打字时对着的那一份（选中已换走也一样）；整页被藏起时不提交半截名字；程序化藏名字行不回发。合成图草稿标记：草稿摆回时不脏就去掉，带标记而眼前不是合成图时防抖不排重训；标准形状起一份新草稿，不沾装包带来的掩模 / 定位点。写包前先删旧 template.json，中途失败不留下能被读成功的残包。用例新增 14 例（含跨节点文件键碰撞：节点名可带「#」），变异 19 个全部打红
+- **关联功能**: 节点设置窗口退役、模板页、模板包、模板版本
+
 ### 01:16 - 撤窗评审修复
 - **修改文件**: `src/01视觉内核/FramePoolPlan.h/.cpp`、`abi/ParamSet.h`、`src/10应用/SolutionAssembler.h/.cpp`、`main.cpp`（仅注释）、`src/09界面/编辑器/FlowEditController.h/.cpp`、`FieldPicker.h/.cpp`、`PreviewStrip.cpp`、`RunSummary.h/.cpp`、`src/09界面/节点设置/JudgeMath.h/.cpp`、`ModelSetup.h/.cpp`、`ModelSuggest.h`、`NodeSetupController.h/.cpp`、`PreviewStripSetupView.h/.cpp`、`RulesPage.h/.cpp`、`TemplateBundle.h`、`src/09界面/运行画面/HalconView.cpp`、`PropertyPanel.h/.cpp`、`RunWindow.h/.cpp`、`图集/ImageSetPanel.cpp`、`系统页/SystemSettingsPage.cpp`、`src/06检测工具/03卡尺/CaliperParams.cpp`、`12拟合直线/FitLineParams.cpp`、`src/07适配层/README.md`、`src/09界面/README.md`、`resources/i18n/quartz_en.ts`、`tools_en.ts`；用例 `TestAsmUi`、`TestCapture`、`TestCavityTemplateUi`、`TestEditorKeys`、`TestFieldPicker`、`TestFramePoolPlan`、`TestInstanceViewUi`、`TestJudgeMath`、`TestModelSetup`、`TestPoolBudget`、`TestRunSummary`、`TestSolutionAssembler`、`TestUiDesignerUi`
 - **修改类型**: 修改 / 删除

@@ -34496,6 +34496,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>这份草稿是按模板包 / 标准形状的那张图做的，眼前这张图不是它：重新装一次模板包（或重做标准形状），或放弃草稿后再训</source>
             <translation>This draft was made on the template bundle / standard-shape image, and the picture in front of you is not it: load the bundle again (or redo the standard shape), or discard the draft before training</translation>
         </message>
+        <message>
+            <source>改名没成：版本清单迁不过去（%1）</source>
+            <translation>Rename failed: the version manifest could not be moved (%1)</translation>
+        </message>
+        <message>
+            <source>这个名字的版本清单没有记属主（老格式），不能确认它不是别的模板的，不动它</source>
+            <translation>The version manifest of this name records no owner (old format): it cannot be confirmed not to belong to another template, so it is left alone</translation>
+        </message>
+        <message>
+            <source>这个名字的版本清单没有记属主（老格式），不能确认它不是别的模板的，换一个名字</source>
+            <translation>The version manifest of this name records no owner (old format): it cannot be confirmed not to belong to another template; pick another name</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateParamRows</name>

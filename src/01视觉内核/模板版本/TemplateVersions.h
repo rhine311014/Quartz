@@ -43,6 +43,9 @@ struct TemplateVersion {
 // 工位改名搬版本库目录要算同一个名字（<前缀>/<净化工位名>/versions/），所以公开出来
 QString versionStoreSegment(const QString& strText);
 
+// 20261112 ZJH S3d（评审建议 4）：两个条目键是不是同一个（大小写口径同清单文件名：Windows 不分、其余分；loadUnlocked 与控制器的活条目判定共用）
+bool sameEntryKey(const QString& strKeyA, const QString& strKeyB);
+
 // 20261011 ZJH 版本库：管一个资产前缀下全部条目的清单
 class TemplateVersionStore {
 public:

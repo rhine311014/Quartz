@@ -135,10 +135,10 @@ QString uniqueName(const QVector<TemplateItem>& vecItems, const QString& strBase
     QSet<QString> setUsed;  // 20261031 ZJH 已用的名字
     for (const TemplateItem& it : vecItems) setUsed.insert(it.strName);  // 20261031 ZJH 收集已用的名字
     QSet<QString> setFileKeys;   // 20261111 ZJH S3c：已用名字的版本文件键（净化后、小写：落在同一个版本文件的名字也不能用）
-    for (const TemplateItem& it : vecItems) setFileKeys.insert(templateFileSafe(it.strName).toLower());
+    for (const TemplateItem& it : vecItems) setFileKeys.insert(templateFileSafe(it.strName).toLower());   // 20261112 ZJH 逐个已用名字收它的文件键（净化 + 小写）
     // 20261111 ZJH S3c：一个名字能不能用——名字没被占、版本文件键没被占、调用方也没说它被占（盘上遗留了它的版本清单）
     const auto fnUsable = [&](const QString& strName) {
-        return !setUsed.contains(strName) && !setFileKeys.contains(templateFileSafe(strName).toLower()) && !(fnTaken && fnTaken(strName));
+        return !setUsed.contains(strName) && !setFileKeys.contains(templateFileSafe(strName).toLower()) && !(fnTaken && fnTaken(strName));   // 20261112 ZJH 名字没被占、文件键没被占、调用方也没说它被占
     };
     if (fnUsable(strBase)) return strBase;                               // 20261031 ZJH 原名能用就直接用
     // 20260920 ZJH 从 2 起试。上界取 size()+2：清单里有 N 份时，N+1 个候选名里必有一个空着，
@@ -251,7 +251,8 @@ QVector<TemplateItem> addTemplate(const QVector<TemplateItem>& vecItems, const T
         // 原本是单模板：先把现有这一份收进来（理由见头文件）
         TemplateItem cur = flat;           // 20261031 ZJH 以平键为底
         cur.bOn = true;                    // 20261031 ZJH 收进来的这份设为启用
-        if (cur.strName.isEmpty()) cur.strName = QCoreApplication::translate("quartz::ui::TemplateList", "模板");  // 20261031 ZJH 没名字就叫「模板」
+        // 20261112 ZJH S3d（评审建议 5）：没名字就叫「模板」——盘上留着「模板」的版本清单时也要避开（fnTaken），不然这一份会接手别人的历史
+        if (cur.strName.isEmpty()) cur.strName = uniqueName(QVector<TemplateItem>(), QCoreApplication::translate("quartz::ui::TemplateList", "模板"), fnTaken);
         vec.push_back(cur);                // 20261031 ZJH 作为第一份
     }
     TemplateItem add;                      // 20261031 ZJH 新增的那一份

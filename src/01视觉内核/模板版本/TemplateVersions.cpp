@@ -187,13 +187,8 @@ bool TemplateVersionStore::loadUnlocked(const QString& strPath, const QString& s
     // 条目键比较的大小写口径同文件名（Windows 不分）：只差大小写的改名落在同一份清单上，仍认作同一条目，历史不丢。
     // 清单没记条目键（更早的格式 / 手写）照读；调用方没给条目键（只看状态的读）不核
     const QString strOwner = root.value(QStringLiteral("entry")).toString();   // 20261029 ZJH 清单记的条目键
-#ifdef Q_OS_WIN  // 20261031 ZJH Windows 平台
-    const Qt::CaseSensitivity eCase = Qt::CaseInsensitive;   // 20261029 ZJH Windows：同文件名口径，大小写不敏感
-#else            // 20261031 ZJH 其余平台
-    const Qt::CaseSensitivity eCase = Qt::CaseSensitive;     // 20261029 ZJH 类 Unix：大小写敏感
-#endif
-    // 20261029 ZJH 两边都有、对不上：不是自己的清单，拒绝（读 / 追加 / 记回测都不往下走）
-    if (!strEntryKey.isEmpty() && !strOwner.isEmpty() && strOwner.compare(strEntryKey, eCase) != 0) {
+    // 20261029 ZJH 两边都有、对不上：不是自己的清单，拒绝（读 / 追加 / 记回测都不往下走）。20261112 ZJH S3d：大小写口径抽成 sameEntryKey（控制器的活条目判定共用）
+    if (!strEntryKey.isEmpty() && !strOwner.isEmpty() && !sameEntryKey(strOwner, strEntryKey)) {
         if (pErr) {  // 20261031 ZJH 调用方要原因才写
             // 20261031 ZJH 报出清单路径、它记的条目与要读的条目
             *pErr = QCoreApplication::translate("TemplateVersions", "版本清单 %1 属于模板「%2」，不是「%3」（两个名字换掉特殊字符后撞成了同一个文件名）；请给其中一个节点改名")
@@ -356,6 +351,15 @@ bool TemplateVersionStore::restoreArchived(const QString& strArchivedPath, const
     }
     pSlot->nWrites.fetch_add(1);   // 20261111 ZJH 清单又在了：缓存要重读
     return true;   // 20261111 ZJH 完成
+}
+
+// 20261112 ZJH S3d（评审建议 4）：两个条目键是不是同一个。大小写口径同清单文件名（Windows 文件系统不分大小写，只差大小写的两个名字落在同一份清单上）
+bool sameEntryKey(const QString& strKeyA, const QString& strKeyB) {
+#ifdef Q_OS_WIN  // 20261112 ZJH Windows 平台
+    return strKeyA.compare(strKeyB, Qt::CaseInsensitive) == 0;   // 20261112 ZJH Windows：不分大小写
+#else            // 20261112 ZJH 其余平台
+    return strKeyA == strKeyB;                                   // 20261112 ZJH 类 Unix：大小写敏感，原样比
+#endif
 }
 
 // 20261031 ZJH 本进程对某份清单提交过几次写，供清单缓存判断要不要重读

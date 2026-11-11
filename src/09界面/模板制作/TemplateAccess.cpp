@@ -453,7 +453,7 @@ bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& regi
     const QString strFileKeyNew = templateFileSafe(strName).toLower();   // 20261111 ZJH 新名字的文件键
     for (int i = 0; i < vec.size(); ++i) {   // 20261111 ZJH 逐份看别的份
         if (i == e.nTemplate) continue;      // 20261111 ZJH 自己不算
-        if (templateFileSafe(vec.at(i).strName).toLower() == strFileKeyNew) {
+        if (templateFileSafe(vec.at(i).strName).toLower() == strFileKeyNew) {   // 20261112 ZJH 别的份的文件键与新名字的一样：落在同一个版本文件
             return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "名字与「%1」落在同一个版本文件（名字里的空格 / 符号按下划线算、大小写不分），换一个名字").arg(vec.at(i).strName));
         }
     }

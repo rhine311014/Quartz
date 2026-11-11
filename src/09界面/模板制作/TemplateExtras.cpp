@@ -236,7 +236,7 @@ bool TemplateExtras::applyStandardShape(const StandardShapeSpec& spec) {
     const QString strLabel = tr("标准形状：%1 %2 px").arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize));   // 20261111 ZJH 图的说法
     if (!m_pCtl->useGeneratedImage(hoShape, strLabel)) return false;   // 20261111 ZJH 合成图换成眼前的图（失败控制器已说原因）
     clearWarning();                      // 20261111 ZJH S3c：做标准形状：上一次装包的警告作废
-    m_pCtl->markDraftFromGenerated();    // 20261111 ZJH S3c（评审 N6）：这份草稿是按合成图做的（眼前的图不是它时训练被拒）
+    m_pCtl->beginGeneratedDraft(strLabel);   // 20261112 ZJH S3d（评审建议 2）：起一份新草稿（装包带进来的掩模 / 负区域 / 原点在包图坐标系里，不沿用）并记成按合成图做的（眼前的图不是它时训练被拒）
     m_pCtl->onRoiDrawn(roiShape);   // 20261111 ZJH 合成图上的模型框进草稿（与手拖一个框同一条路：已改未训练、一步撤销）
     if (!m_pCtl->train()) return false;   // 20261111 ZJH 开训练（候选 → 回测 → 版本；拒绝时控制器说原因）
     say(tr("标准形状（%1 %2 px）已放到图上，正在训练…").arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize)), 0);   // 20261111 ZJH 训练结果由控制器随后说

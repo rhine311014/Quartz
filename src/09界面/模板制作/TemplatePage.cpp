@@ -651,26 +651,43 @@ void TemplatePage::buildUi() {
     m_pTplRow->hide();                    // 20261111 ZJH 先藏着：选中多模板的某一份才露（syncTemplateRow）
     // 20261111 ZJH 敲了字：记下「有没提交的字」（同步时不冲掉）
     connect(m_pTplName, &QLineEdit::textEdited, this, [this] { m_bTplNameDirty = true; });   // 20261111 ZJH 用户敲了字才发（程序化 setText 不发）：记下有没提交的字
-    // 20261111 ZJH 回车 / 失焦：改名。只在这一行可见、没在程序化同步、且对着的就是选中那一条时才提交；被拒（重名 / 没权限）名字框回到真名字
-    connect(m_pTplName, &QLineEdit::editingFinished, this, [this] {   // 20261111 ZJH 回车 / 失焦（被 hide 时也会发）
-        if (m_bTplRowSyncing || !m_pCtl || !m_pTplName || !m_pTplName->isVisible()) return;   // 20261111 ZJH 同步中 / 不可见（被 hide 时也会发）：不提交
-        const TemplateEntry* pCur = m_pCtl->current();   // 20261111 ZJH 选中的条目
-        if (!pCur || pCur->nTemplate < 0 || pCur->key() != m_strTplRowKey) return;   // 20261111 ZJH 这一行对着的不是选中的那一条：不提交
-        if (m_pTplName->text().trimmed() == pCur->strTemplate) { m_bTplNameDirty = false; return; }   // 20261111 ZJH 没改（失焦也会发）
-        const bool bOk = m_pCtl->renameTemplate(m_pTplName->text());   // 20261111 ZJH 改名（被拒时控制器已说原因）
-        if (bOk) {   // 20261111 ZJH S3c（评审建议 8）：改成了才收取样与涂抹会话——被拒的改名不白收掉人正在涂的
-            endTouch();   // 20261111 ZJH 改成了：收掉取样
-            endRegionSession();   // 20261111 ZJH 改成了：收掉涂抹会话
-        }
-        m_bTplNameDirty = false;   // 20261111 ZJH 这次提交处理完：没有未提交的字了
-        const TemplateEntry* pAfter = m_pCtl->current();   // 20261111 ZJH 改名后（成了是新键）选中的条目
-        m_bTplRowSyncing = true;   // 20261111 ZJH 程序化改这一行：期间不回发
-        if (pAfter && pAfter->nTemplate >= 0) {   // 20261111 ZJH 改名后（成了是新键）选中的还是多模板的一份
-            m_strTplRowKey = pAfter->key();   // 20261111 ZJH 这一行现在对着改名后的键
-            m_pTplName->setText(pAfter->strTemplate);   // 20261111 ZJH 回到真名字（成了是新名、被拒是原名）
-        }
-        m_bTplRowSyncing = false;   // 20261111 ZJH 程序化改完：回发恢复
-        if (bOk) { m_strRoiKey.clear(); applyTool(); }   // 20261111 ZJH 键变了：手柄按新键重挂
+    // 20261111 ZJH 回车 / 失焦：改名。被拒（重名 / 没权限）名字框回到真名字
+    // 20261112 ZJH S3e：失焦那一刻当场记下「对着的键 + 打的字」，推迟一拍再提交，提交落在**打字时对着的那一份**上（用鼠标点清单里另一份 / 点按钮时，失焦先于选中变化，
+    // 随后选中换走、这一行被重建——只记「现在选中的」会把打的字静默丢掉）。推迟一拍是为了分清「点别处」与「整页被藏起」（切页签 / 就地做切回工作区）：
+    // 藏起整页时有焦点的名字框先失焦发 editingFinished，那一刻页还「可见」，同步判拦不住；推迟一拍后页已藏起，不提交。
+    // 程序化重排（syncTemplateRow 里藏这一行 / 改字）引起的失焦由 m_bTplRowSyncing 挡住：不是用户点了别处，半截的名字不提交
+    connect(m_pTplName, &QLineEdit::editingFinished, this, [this] {
+        if (m_bTplRowSyncing || !m_pCtl || !m_pTplName || m_strTplRowKey.isEmpty()) return;   // 20261112 ZJH 程序化同步中 / 没有控制器 / 这一行没对着谁：不提交
+        const QString strKey = m_strTplRowKey;      // 20261112 ZJH 打字时这一行对着的条目键
+        const QString strText = m_pTplName->text();   // 20261112 ZJH 打的字
+        QTimer::singleShot(0, this, [this, strKey, strText] {
+            if (!m_pCtl || !isVisible()) return;   // 20261112 ZJH 控制器没了 / 整页已被藏起：不提交
+            const TemplateEntry* pTarget = nullptr;   // 20261112 ZJH 打字时对着的那一份（此刻可能已不是选中的）
+            for (const TemplateEntry& x : m_pCtl->entries().vecEntries) {   // 20261112 ZJH 逐个条目比键
+                if (x.key() == strKey && x.nTemplate >= 0) pTarget = &x;
+            }
+            if (!pTarget) return;   // 20261112 ZJH 那一份已经不在了（被删 / 换了方案）：不提交
+            const bool bRowIsTarget = strKey == m_strTplRowKey;   // 20261112 ZJH 这一行此刻还对着它（选中没换走）
+            if (strText.trimmed() == pTarget->strTemplate) {   // 20261111 ZJH 没改（失焦也会发）
+                if (bRowIsTarget) m_bTplNameDirty = false;
+                return;
+            }
+            const bool bOk = m_pCtl->renameTemplateOf(strKey, strText);   // 20261112 ZJH 改名（被拒时控制器已说原因）
+            if (bOk) {   // 20261111 ZJH S3c（评审建议 8）：改成了才收取样与涂抹会话——被拒的改名不白收掉人正在涂的
+                endTouch();
+                endRegionSession();
+            }
+            if (!bRowIsTarget || !m_pTplName) return;   // 20261112 ZJH 选中已换走（这一行现在是别的条目的，不碰它）/ 名字框没了
+            m_bTplNameDirty = false;   // 20261111 ZJH 这次提交处理完：没有未提交的字了
+            const TemplateEntry* pAfter = m_pCtl->current();   // 20261111 ZJH 改名后（成了是新键）选中的条目
+            m_bTplRowSyncing = true;   // 20261111 ZJH 程序化改这一行：期间不回发
+            if (pAfter && pAfter->nTemplate >= 0) {   // 20261111 ZJH 改名后（成了是新键）选中的还是多模板的一份
+                m_strTplRowKey = pAfter->key();   // 20261111 ZJH 这一行现在对着改名后的键
+                m_pTplName->setText(pAfter->strTemplate);   // 20261111 ZJH 回到真名字（成了是新名、被拒是原名）
+            }
+            m_bTplRowSyncing = false;   // 20261111 ZJH 程序化改完：回发恢复
+            if (bOk) { m_strRoiKey.clear(); applyTool(); }   // 20261111 ZJH 键变了：手柄按新键重挂
+        });
     });
     // 20261111 ZJH 点勾：启用 / 停用；被拒（没权限）勾回弹
     connect(m_pTplOn, &QCheckBox::clicked, this, [this](bool bOn) {   // 20261111 ZJH 点勾：启用 / 停用这一份
@@ -2843,7 +2860,10 @@ void TemplatePage::syncTemplateRow() {
     if (!m_pCtl || !m_pTplRow || !m_pTplName || !m_pTplOn) return;   // 20261111 ZJH 没有控制器 / 控件已没了
     const TemplateEntry* pEntry = m_pCtl->current();   // 20261111 ZJH 选中的条目
     const bool bShow = pEntry && pEntry->eKind == TrainKind::Template && pEntry->nTemplate >= 0;   // 20261111 ZJH 露不露
+    const bool bSyncWas = m_bTplRowSyncing;   // 20261112 ZJH S3e：藏 / 露这一行时有焦点的名字框会失焦发 editingFinished——那是程序化重排，不是用户点了别处，期间不提交
+    m_bTplRowSyncing = true;
     m_pTplRow->setVisible(bShow);   // 20261111 ZJH 露 / 藏这一行
+    m_bTplRowSyncing = bSyncWas;
     if (!bShow) {   // 20261111 ZJH 藏着：忘掉对着哪条、丢掉没提交的字
         m_strTplRowKey.clear();   // 20261111 ZJH 忘掉对着哪一条
         m_bTplNameDirty = false;   // 20261111 ZJH 丢掉没提交的字

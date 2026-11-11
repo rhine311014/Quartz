@@ -72,6 +72,17 @@ bool carriedParamSpec(const abi::ParamSpec& sp) {
     return sp.type != abi::ParamType::Button;                         // 20261111 ZJH 按钮键不是值
 }
 
+// 20261112 ZJH S3d（评审建议 3）：开写之前先把文件夹里旧的 template.json 删掉——后面任何一步（拷参考图 / 掩模）中途失败，
+// 文件夹里就没有一份「新参考图 + 旧 JSON + 旧掩模」还能被读包当成功读出来的半截包。删不掉（被占用）就不写
+bool dropOldJson(const QString& strDir, QString* pErr) {
+    const QString strJson = strDir + QLatin1Char('/') + kJsonName;   // 20261112 ZJH 旧 template.json
+    if (QFile::exists(strJson) && !QFile::remove(strJson)) {   // 20261112 ZJH 在、删不掉
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "旧文件删不掉（可能被占用）：%1").arg(strJson);
+        return false;
+    }
+    return true;   // 20261112 ZJH 没有 / 删掉了
+}
+
 // 20261111 ZJH S3 修：把一个包写进 strDir（目录不在就建）：template.json + ref.png（必须）+ mask.hobj / clutter.hobj（路径非空且文件在才写）。
 // oParams = 要写进 template.json 的参数对象；strRefAbs / strMaskAbs / strClutterAbs = 三个资产的绝对路径。成功交回真
 bool writeBundleDir(const QString& strDir, const QString& strToolType, const QString& strFromStation, const QString& strFromNode, const QJsonObject& oParams,
@@ -80,6 +91,7 @@ bool writeBundleDir(const QString& strDir, const QString& strToolType, const QSt
         if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "建不了目录：%1").arg(strDir);
         return false;   // 20261111 ZJH 失败：原因已写进 *pErr
     }
+    if (!dropOldJson(strDir, pErr)) return false;   // 20261112 ZJH S3d：先删旧 JSON
     QJsonObject oRoot;   // 20261111 ZJH template.json 的根对象
     oRoot.insert(QStringLiteral("version"), kBundleVersion);   // 20261111 ZJH 包的版本
     oRoot.insert(QStringLiteral("toolType"), strToolType);   // 20261111 ZJH 算子类型
@@ -167,6 +179,7 @@ bool exportTemplate(const vision::Solution& solution, const vision::ToolRegistry
         return false;                 // 20261031 ZJH 导出失败
     }
 
+    if (!dropOldJson(strDir, pErr)) return false;   // 20261112 ZJH S3d（评审建议 3）：先删旧 JSON，中途失败不留半截包
     // ---- 参数：按组挑 ----
     QJsonObject oParams;  // 20261031 ZJH 挑出来的参数
     const QStringList lstGroups = templateParamGroups();  // 20261031 ZJH 跟着模板走的参数组

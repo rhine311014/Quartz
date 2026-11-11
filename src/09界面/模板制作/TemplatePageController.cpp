@@ -11,6 +11,7 @@
 #include "ScopedAuditActor.h"   // 20261011 ZJH Q2c 评审 F14：版本与审计记点「训练」的人
 
 #include "Audit.h"            // foundation::Audit
+#include "Logger.h"           // 20261112 ZJH S3d：QZ_LOGW（删除时清单属主对不上记一行）
 #include "PathExpand.h"       // abi::expandEnv
 #include "RecipeDoc.h"        // vision::assetPrefixOf
 #include "Solution.h"
@@ -322,6 +323,9 @@ void TemplatePageController::setPreferSetupImage(bool bOn) {
 // 20261103 ZJH 眼前这张能不能拿来自动重训：训练图（P2-t4 原样），或工位钉住的调机图（U4：模板就在这张固定的图上做；
 // 评审 S1 防的是拿一张会变的当前帧 / NG 图换掉训练图，钉住的调机图不会变）
 bool TemplatePageController::liveRetrainImageOk() const {
+    // 20261112 ZJH S3d（评审建议 1）：草稿按「合成 / 装入的图」做的、眼前已不是那张图：train() 会拒绝，自动重训就别排了（不然每一跳防抖都弹一次拒绝提示）
+    const TemplateDraft& dNow = draft();   // 20261112 ZJH 选中条目的草稿
+    if (dNow.dirty() && dNow.bFromGenerated && m_eSource != TplImageSource::Generated) return false;
     return m_eSource == TplImageSource::Train || (m_eSource == TplImageSource::Current && m_bCurrentPinned);
 }
 
@@ -1471,7 +1475,11 @@ void TemplatePageController::recordDraftStep(const QString& strText, const QStri
     // 方案没动，不发 restoredByUndo（那个让运行窗口重算模板状态、读版本）
     const auto fnPut = [pSelf, strKey](bool bHad, const TemplateDraft& d) {
         if (!pSelf) return;                                  // 20261025 ZJH 控制器已析构
-        if (bHad) pSelf->m_mapDraft[strKey] = d;              // 20261025 ZJH 有：摆成这一份
+        if (bHad) {                                           // 20261025 ZJH 有：摆成这一份
+            TemplateDraft dPut = d;                           // 20261112 ZJH S3d：摆回去的草稿不脏就不该留「按合成图做的」标记（标记只对有内容的草稿有意义；留着会让之后在训练图上新拖的框也被拒）
+            if (!dPut.dirty()) dPut.bFromGenerated = false;
+            pSelf->m_mapDraft[strKey] = dPut;
+        }
         else pSelf->m_mapDraft.remove(strKey);                // 20261025 ZJH 没有：删掉
         if (pSelf->m_strSelected != strKey) pSelf->select(strKey);   // 20261025 ZJH 撤的是别的条目的草稿：选过去让人看见撤了什么（被过滤掉选不上就照旧）
         // 20261104 ZJH P5-6b 涂抹段里撤 / 重做了一笔：重新预览、停手再正式训（模型跟着草稿走）
@@ -2576,6 +2584,7 @@ bool TemplatePageController::addTemplate() {
 
 // 20261031 ZJH 删掉选中的那一份多模板，至少留一份，选中同一节点剩下的第一份
 // 20261111 ZJH S3c（评审 N2）：这一份的版本清单随删除收成 .orphan 并登记进撤销（撤销删除时搬回、重做再收走）——不留在原位给同名的新模板接手
+// 20261112 ZJH S3d：先收清单、再删方案（收不走就整个不删）；只收「清单里记的条目键就是这一份」的（对不上不收）；撤销一律先腾空原位（评审 R1）、重做收不走整步失败（评审 R3）
 bool TemplatePageController::removeTemplate() {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE || pE->nTemplate < 0) {       // 20261031 ZJH 没选中或不是多模板里的一份
@@ -2588,42 +2597,71 @@ bool TemplatePageController::removeTemplate() {
     if (!permitFor(e)) return false;         // 20261031 ZJH 没权限或框关了这条已不在：不删
     QString strErr;                // 20261031 ZJH 删不了时的原因
     const QByteArray baBefore = undoBegin();   // 20261025 ZJH P2-b4b：改前快照（不登记时为空）
+    // 20261112 ZJH S3d：这份清单是不是这一份自己的——清单在、记的条目键就是被删这一份才收；对不上（共用资产目录而清单按配方分开时可能撞上别人的）/ 老格式没记键都不收，记一行日志
+    const auto pTrace = std::make_shared<ManifestTrace>();   // 20261111 ZJH 收走的路径记在这里（撤销 / 重做各用一份）
+    const QString strManifest = store(e).manifestPath(e.strStation, e.fileKey());   // 20261112 ZJH 这一份的清单位置
+    QString strOwner;   // 20261112 ZJH 清单里记的条目键
+    const bool bHasManifest = QFile::exists(strManifest);   // 20261112 ZJH 那里有没有清单
+    const bool bOwned = bHasManifest && store(e).entryKeyOf(e.strStation, e.fileKey(), &strOwner) && vision::sameEntryKey(strOwner, e.key());   // 20261112 ZJH 是这一份自己的
+    if (bHasManifest && !bOwned) {
+        QZ_LOGW("TemplatePage", QStringLiteral("删除模板「%1」：版本清单 %2 记的条目键是「%3」，不是这一份，不收走").arg(e.key(), strManifest, strOwner));   // i18n: skip（日志）
+    }
+    QString strArchErr;   // 20261111 ZJH 收不走的原因
+    if (bOwned && !store(e).archiveEntry(e.strStation, e.fileKey(), &strArchErr, &pTrace->strArchivedNew)) {   // 20261112 ZJH 先收：收不走（被占用）就不删，免得清单留给同名的新模板接手
+        emit message(strArchErr, 3);
+        return false;
+    }
     // 20261031 ZJH 从模板清单里删掉这一份，删不了交回原因
     if (!removeTemplateItem(&m_solution, m_registry, e, &strErr)) {
+        if (!pTrace->strArchivedNew.isEmpty()) {   // 20261112 ZJH S3d：删不了（比如至少留一份）：刚收走的清单放回原位
+            QString strBack;
+            store(e).restoreArchived(pTrace->strArchivedNew, e.strStation, e.fileKey(), &strBack);
+        }
         emit message(strErr, 2);             // 20261031 ZJH 警示级提示原因
         return false;                        // 20261031 ZJH 没删
     }
     const QByteArray baAfter = m_pUndoSession ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261111 ZJH S3c：改后快照
-    // 20261111 ZJH S3c：把这一份的版本清单收成 .orphan（它自己的，直接收，不问「是不是活条目」：清单还没重列、它的键此刻仍在清单里）
-    const auto pTrace = std::make_shared<ManifestTrace>();   // 20261111 ZJH 收走的路径记在这里（撤销 / 重做各用一份）
-    QString strArchErr;   // 20261111 ZJH 收不走的原因
-    if (!store(e).archiveEntry(e.strStation, e.fileKey(), &strArchErr, &pTrace->strArchivedNew)) emit message(strArchErr, 3);
-    // 20261111 ZJH S3c：登记一步撤销——撤销：先把清单搬回原位（那里被同名新模板占着的非活清单先挤走），再换回方案；重做：先收走清单，再删方案里那一份，并把挤走的放回
+    // 20261111 ZJH S3c：登记一步撤销——撤销：先把清单位置腾空（同名新模板留下的非活清单挤走）、再把收走的清单搬回，最后换回方案；重做：先收走清单，再删方案里那一份，并把挤走的放回
     if (m_pUndoSession && !baBefore.isEmpty() && baAfter != baBefore) {
         UndoSession* pSession = m_pUndoSession;   // 20261111 ZJH 撤销栈
         const QPointer<TemplatePageController> pSelf(this);   // 20261111 ZJH 控制器先没了：回调里什么都不做
         pSession->recordAction(QCoreApplication::translate("quartz::ui::TemplatePageController", "删掉模板「%1」").arg(entryTitle(e)),
                                [pSelf, pSession, baBefore, baAfter, e, pTrace](QString* pWhy) {   // 20261111 ZJH 撤销
-                                   if (pSelf && !pTrace->strArchivedNew.isEmpty()) {
+                                   if (pSelf) {
                                        QString strWhy;   // 20261111 ZJH 腾位 / 搬回的原因
-                                       if (!pSelf->clearManifestSlot(e, &pTrace->strArchivedOld, &strWhy)) { if (pWhy) *pWhy = strWhy; return false; }   // 20261111 ZJH 原位被活条目占着：这一步撤不了
-                                       if (!pSelf->store(e).restoreArchived(pTrace->strArchivedNew, e.strStation, e.fileKey(), &strWhy)) {   // 20261111 ZJH 搬回收走的清单
-                                           if (pWhy) *pWhy = strWhy;
-                                           return false;
+                                       // 20261112 ZJH S3d（评审 R1）：无论删除当时收没收过清单，原位都要先腾空——删没训练过的份、新增同名再训练，原位上是新那份的清单，不腾就让恢复回来的这份读到别人的历史
+                                       if (!pSelf->clearManifestSlot(e, &pTrace->strArchivedOld, &strWhy)) { if (pWhy) *pWhy = strWhy; return false; }   // 20261111 ZJH 原位被活条目占着 / 属主不明：这一步撤不了
+                                       if (!pTrace->strArchivedNew.isEmpty()) {   // 20261112 ZJH 删除当时收走过清单：搬回原位
+                                           if (!pSelf->store(e).restoreArchived(pTrace->strArchivedNew, e.strStation, e.fileKey(), &strWhy)) {
+                                               if (pTrace->strArchivedOld.isEmpty() == false) pSelf->store(e).restoreArchived(pTrace->strArchivedOld, e.strStation, e.fileKey(), &strWhy);   // 20261112 ZJH 搬不回：刚挤走的放回原位，整步失败
+                                               if (pWhy) *pWhy = strWhy;
+                                               return false;
+                                           }
+                                           pTrace->strArchivedNew.clear();   // 20261111 ZJH 已搬回
                                        }
-                                       pTrace->strArchivedNew.clear();   // 20261111 ZJH 已搬回
                                    }
                                    pSession->applyStep(baAfter, baBefore);   // 20261111 ZJH 方案换回删之前（页面重列时版本清单已在原位）
                                    return !pSession->stepFailedSoFar();
                                },
                                [pSelf, pSession, baBefore, baAfter, e, pTrace](QString* pWhy) {   // 20261111 ZJH 重做
                                    if (pSelf) {
-                                       QString strWhy;
-                                       if (!pSelf->store(e).archiveEntry(e.strStation, e.fileKey(), &strWhy, &pTrace->strArchivedNew)) emit pSelf->message(strWhy, 3);   // 20261111 ZJH 再收走这一份的清单
-                                       if (!pTrace->strArchivedOld.isEmpty()) {   // 20261111 ZJH 撤销时被挤走的清单（新模板的）放回原位
-                                           if (pSelf->store(e).restoreArchived(pTrace->strArchivedOld, e.strStation, e.fileKey(), &strWhy)) pTrace->strArchivedOld.clear();
-                                           else if (pWhy) *pWhy = strWhy;
+                                       QString strWhy;   // 20261112 ZJH 收走 / 放回失败的原因
+                                       const QString strManifestNow = pSelf->store(e).manifestPath(e.strStation, e.fileKey());   // 20261112 ZJH 原位
+                                       // 20261112 ZJH S3d（评审 R3）：那里有清单就必须收走（收不走 = 被占用）：整步失败，方案不动
+                                       QString strArchivedNow;   // 20261112 ZJH 这一次收走的
+                                       if (QFile::exists(strManifestNow) && !pSelf->store(e).archiveEntry(e.strStation, e.fileKey(), &strWhy, &strArchivedNow)) {
+                                           if (pWhy) *pWhy = strWhy;
+                                           return false;
                                        }
+                                       if (!pTrace->strArchivedOld.isEmpty()) {   // 20261111 ZJH 撤销时被挤走的清单（新模板的）放回原位
+                                           if (!pSelf->store(e).restoreArchived(pTrace->strArchivedOld, e.strStation, e.fileKey(), &strWhy)) {   // 20261112 ZJH 放不回：刚收走的搬回去，整步失败
+                                               if (!strArchivedNow.isEmpty()) pSelf->store(e).restoreArchived(strArchivedNow, e.strStation, e.fileKey(), &strWhy);
+                                               if (pWhy) *pWhy = strWhy;
+                                               return false;
+                                           }
+                                           pTrace->strArchivedOld.clear();   // 20261112 ZJH 已放回
+                                       }
+                                       pTrace->strArchivedNew = strArchivedNow;   // 20261112 ZJH 记下这一次收走的（下一次撤销搬回）
                                    }
                                    pSession->applyStep(baBefore, baAfter);   // 20261111 ZJH 方案再删掉那一份
                                    return !pSession->stepFailedSoFar();
@@ -2662,10 +2700,16 @@ void TemplatePageController::resumeRetrain(bool bWasScheduled) {
     if (draft().dirty() && liveRetrainImageOk()) scheduleRetrain();   // 20261111 ZJH 草稿还有改动、眼前是能重训的图：重新排上
 }
 
-// 20261111 ZJH S3c（评审 N6）：选中条目的草稿记成「按合成图做的」
-void TemplatePageController::markDraftFromGenerated() {
-    if (!current()) return;   // 20261111 ZJH 没选中：没有草稿可记
-    m_mapDraft[m_strSelected].bFromGenerated = true;   // 20261111 ZJH 草稿（没有就建一个空的）记上来源
+// 20261112 ZJH S3d（评审建议 2）：起一份新草稿并记成「按合成图做的」（见头文件）
+void TemplatePageController::beginGeneratedDraft(const QString& strStep) {
+    if (!current()) return;   // 20261112 ZJH 没选中：没有草稿可起
+    const QString strKey = m_strSelected;                       // 20261112 ZJH 条目键
+    const bool bHad = m_mapDraft.contains(strKey);              // 20261112 ZJH 起之前有没有草稿
+    const TemplateDraft before = m_mapDraft.value(strKey);      // 20261112 ZJH 起之前那份草稿（撤销放回）
+    TemplateDraft fresh;                // 20261112 ZJH 新草稿：什么都没有
+    fresh.bFromGenerated = true;        // 20261112 ZJH 记成按合成图做的
+    m_mapDraft[strKey] = fresh;         // 20261112 ZJH 旧草稿整个作废
+    recordDraftStep(strStep, strKey, bHad, before);   // 20261112 ZJH 旧草稿有内容才记一步（两边都不脏时 recordDraftStep 自己不压）
 }
 
 // 20261111 ZJH S3 修：把一个模板包的内容放进这一条的草稿并换图（见头文件）
@@ -2793,29 +2837,36 @@ bool TemplatePageController::useGeneratedImage(const HalconCpp::HImage& hoImage,
 }
 
 // 20261111 ZJH S3c（评审 N1 / N2）：这个条目键是不是清单里现在的某个活条目
+// 20261112 ZJH S3d（评审建议 4）：比较口径同清单文件名（vision::sameEntryKey：Windows 不分大小写）
 bool TemplatePageController::isLiveEntryKey(const QString& strKey) const {
     for (const TemplateEntry& x : m_list.vecEntries) {   // 20261111 ZJH 逐个活条目比键
-        if (x.key() == strKey) return true;
+        if (vision::sameEntryKey(x.key(), strKey)) return true;   // 20261112 ZJH 同一个键（大小写口径同文件名）
     }
     return false;   // 20261111 ZJH 没有哪个活条目用这个键
 }
 
 // 20261111 ZJH S3c（评审 N1 / N2）：把 eAt 版本清单位置腾空（见头文件）
+// 20261112 ZJH S3d：属主不明（老格式清单没记条目键）也拒绝、不收走。关于「活条目」这道检查：节点名只拦空名 / 重名 / 与群组撞名（FlowCanvasModel::renameNode），
+// 不拦「#」，所以单份节点「N#A_B」与节点 N 里的模板「A B」会落在同一个版本文件上——同一节点内的界面流程里碰不到，跨节点的撤销改名能走到这里，只靠这道检查拦住
 bool TemplatePageController::clearManifestSlot(const TemplateEntry& eAt, QString* pArchivedTo, QString* pWhy) {
     if (pArchivedTo) pArchivedTo->clear();   // 20261111 ZJH 先当没收
     vision::TemplateVersionStore st = store(eAt);   // 20261111 ZJH 这个条目的版本库
     if (!QFile::exists(st.manifestPath(eAt.strStation, eAt.fileKey()))) return true;   // 20261111 ZJH 那里本来就没有清单：不用腾
     QString strOwner;   // 20261111 ZJH 清单里记的条目键
-    if (st.entryKeyOf(eAt.strStation, eAt.fileKey(), &strOwner) && isLiveEntryKey(strOwner)) {   // 20261111 ZJH 属于某个活条目：不许动它的历史
+    if (!st.entryKeyOf(eAt.strStation, eAt.fileKey(), &strOwner)) {   // 20261112 ZJH S3d：清单没记条目键（老格式 / 手写）：属主不明，不能确认它不是活条目的——不动
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::TemplatePageController", "这个名字的版本清单没有记属主（老格式），不能确认它不是别的模板的，不动它");
+        return false;
+    }
+    if (isLiveEntryKey(strOwner)) {   // 20261111 ZJH 属于某个活条目：不许动它的历史
         if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::TemplatePageController", "这个名字的版本清单属于现有的模板「%1」，不能动它的版本历史").arg(strOwner);
         return false;
     }
     QString strErr;   // 20261111 ZJH 收不走的原因
     if (!st.archiveEntry(eAt.strStation, eAt.fileKey(), &strErr, pArchivedTo)) {   // 20261111 ZJH 非活条目遗留的：收成 .orphan（不删：用户数据）
-        if (pWhy) *pWhy = strErr;
+        if (pWhy) *pWhy = strErr;   // 20261111 ZJH 说收不走的原因
         return false;
     }
-    return true;
+    return true;   // 20261111 ZJH 腾空了（收走的路径在 *pArchivedTo）
 }
 
 // 20261111 ZJH S3c（评审 N2）：版本清单从 eFrom 搬到 eTo（见头文件）
@@ -2823,31 +2874,40 @@ bool TemplatePageController::swapManifest(const TemplateEntry& eFrom, const Temp
     vision::TemplateVersionStore st = store(eFrom);   // 20261111 ZJH 版本库
     const bool bSameFile = st.sameManifest(eFrom.strStation, eFrom.fileKey(), eTo.fileKey());   // 20261111 ZJH 只差大小写：同一个文件，原地改条目键
     QString strArchived;   // 20261111 ZJH 本次在目标位置挤走的清单
-    if (!bSameFile && !clearManifestSlot(eTo, &strArchived, pWhy)) return false;   // 20261111 ZJH 目标被活条目占着：这一步做不了
+    if (!bSameFile && !clearManifestSlot(eTo, &strArchived, pWhy)) return false;   // 20261111 ZJH 目标被活条目占着 / 属主不明：这一步做不了
     QString strErr;   // 20261111 ZJH 搬不动的原因
     if (!migrateVersions(eFrom, eTo, &strErr)) {   // 20261111 ZJH 搬
         if (!strArchived.isEmpty()) st.restoreArchived(strArchived, eTo.strStation, eTo.fileKey(), &strErr);   // 20261111 ZJH 搬不动：挤走的放回原位
-        if (pWhy) *pWhy = strErr;
-        return false;
+        if (pWhy) *pWhy = strErr;   // 20261111 ZJH 说搬不动的原因
+        return false;               // 20261111 ZJH 失败
     }
     if (pArchivedAtTo) *pArchivedAtTo = strArchived;   // 20261111 ZJH 记下挤走的（对头那一步放回它）
     if (!bSameFile && pRestoreAtFrom && !pRestoreAtFrom->isEmpty()) {   // 20261111 ZJH 对头那一步在这里挤走过的清单：放回 eFrom 的位置（搬走之后那里空了）
-        if (st.restoreArchived(*pRestoreAtFrom, eFrom.strStation, eFrom.fileKey(), &strErr)) pRestoreAtFrom->clear();
+        if (st.restoreArchived(*pRestoreAtFrom, eFrom.strStation, eFrom.fileKey(), &strErr)) pRestoreAtFrom->clear();   // 20261111 ZJH 放回了：记录清掉
         else if (pWhy) *pWhy = strErr;   // 20261111 ZJH 放不回：版本照搬了，只是那份遗留清单留在 .orphan 里
     }
-    return true;
+    return true;   // 20261111 ZJH 搬好了
 }
 
 // 20261111 ZJH S3：多模板里选中的这一份改名（见头文件）
 // 20261111 ZJH S3c（评审 N1 / N2）：只差大小写的改名原地改清单键（不收走自己）；目标清单属于别的活条目拒绝；非活条目遗留的先收成 .orphan，撤销 / 重做把版本清单两头对调回去
+// 20261112 ZJH S3d（评审 R2）：版本清单迁不动（原清单坏了 / 目标写不进）就把方案改名回滚、交回假、不登记撤销，失败原因是最后一条提示
 bool TemplatePageController::renameTemplate(const QString& strNewName, QString* pErr) {
+    return renameTemplateOf(m_strSelected, strNewName, pErr);   // 20261112 ZJH S3e：改选中的那一份
+}
+
+// 20261112 ZJH S3e：按条目键改名（见头文件）；规则与撤销语义同 renameTemplate
+bool TemplatePageController::renameTemplateOf(const QString& strKey, const QString& strNewName, QString* pErr) {
     // 20261111 ZJH 统一的失败出口：写原因、发提示、交回假
     const auto fail = [this, pErr](const QString& strWhy, int nLevel) {
         if (pErr) *pErr = strWhy;
         emit message(strWhy, nLevel);
         return false;
     };
-    const TemplateEntry* pE = current();   // 20261111 ZJH 选中的条目
+    const TemplateEntry* pE = nullptr;   // 20261112 ZJH S3e：要改名的条目（按键找，不看此刻选中的是谁）
+    for (const TemplateEntry& x : m_list.vecEntries) {   // 20261112 ZJH 逐个条目比键
+        if (x.key() == strKey) pE = &x;
+    }
     if (!pE || pE->nTemplate < 0) return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "选中的不是多模板里的一份"), 2);
     if (busy()) return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "正在回测 / 撤回，等它跑完"), 2);
     const TemplateEntry e = *pE;   // 20261111 ZJH 拷一份（权限框开着时清单可能重列，指针会悬空）
@@ -2857,12 +2917,15 @@ bool TemplatePageController::renameTemplate(const QString& strNewName, QString* 
     TemplateEntry eNew = e;   // 20261111 ZJH 改名后的条目（键与文件键里带名字）
     eNew.strTemplate = strName;
     const bool bSameFile = store(e).sameManifest(e.strStation, e.fileKey(), eNew.fileKey());   // 20261111 ZJH 新旧文件键是同一个清单文件（只差大小写）
-    if (!bSameFile) {   // 20261111 ZJH 目标位置上的清单属于别的活条目：拒绝（动方案之前判，免得回滚）
+    if (!bSameFile && QFile::exists(store(eNew).manifestPath(eNew.strStation, eNew.fileKey()))) {   // 20261111 ZJH 目标位置上有清单：动方案之前先判它是谁的（免得回滚）
         QString strOwner;   // 20261111 ZJH 目标清单里记的条目键
-        if (store(eNew).entryKeyOf(eNew.strStation, eNew.fileKey(), &strOwner) && isLiveEntryKey(strOwner)) {
+        if (!store(eNew).entryKeyOf(eNew.strStation, eNew.fileKey(), &strOwner)) {   // 20261112 ZJH S3d：没记条目键（老格式）：属主不明，不收走、拒绝
+            return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "这个名字的版本清单没有记属主（老格式），不能确认它不是别的模板的，换一个名字"), 3);
+        }
+        if (isLiveEntryKey(strOwner)) {   // 20261111 ZJH 属于某个活条目：拒绝
             QString strOwnerName = strOwner;   // 20261111 ZJH 说撞的是哪个模板（有名字说名字）
-            for (const TemplateEntry& x : m_list.vecEntries) {
-                if (x.key() == strOwner) strOwnerName = x.nTemplate >= 0 ? x.strTemplate : x.strNode;
+            for (const TemplateEntry& x : m_list.vecEntries) {   // 20261111 ZJH 找那个活条目
+                if (vision::sameEntryKey(x.key(), strOwner)) strOwnerName = x.nTemplate >= 0 ? x.strTemplate : x.strNode;
             }
             return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "名字与「%1」落在同一个版本文件（版本清单属于它），换一个名字").arg(strOwnerName), 3);
         }
@@ -2873,45 +2936,51 @@ bool TemplatePageController::renameTemplate(const QString& strNewName, QString* 
     const QByteArray baAfter = m_pUndoSession ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261111 ZJH 改后快照
     const auto pTrace = std::make_shared<ManifestTrace>();   // 20261111 ZJH 被挤走的清单（撤销 / 重做对调时用）
     QString strMigErr;   // 20261111 ZJH 版本库迁移失败的原因
-    if (!swapManifest(e, eNew, &pTrace->strArchivedNew, nullptr, &strMigErr)) emit message(strMigErr, 3);   // 20261111 ZJH 版本库迁到新名字下（目标上非活条目的遗留先收成 .orphan）；失败如实说，撤销改名即回来
+    if (!swapManifest(e, eNew, &pTrace->strArchivedNew, nullptr, &strMigErr)) {   // 20261111 ZJH 版本库迁到新名字下（目标上非活条目的遗留先收成 .orphan）
+        // 20261112 ZJH S3d（评审 R2）：迁不动：把方案里的改名改回去（swapManifest 已把自己挤走的放回），不登记撤销、不说「已重命名」。
+        // 原来这里只发提示、照样落方案登记撤销——之后撤销改名时 P(原名) 被当成遗留收走，历史反而去了 .orphan
+        QString strBackErr;   // 20261112 ZJH 改回去失败的原因（几乎不会：旧名字是刚离开的）
+        if (!renameTemplateItem(&m_solution, m_registry, eNew, e.strTemplate, &strBackErr)) strMigErr += QStringLiteral(" / ") + strBackErr;
+        return fail(QCoreApplication::translate("quartz::ui::TemplatePageController", "改名没成：版本清单迁不过去（%1）").arg(strMigErr), 3);
+    }
     migrateEntryKey(e.key(), eNew.key());   // 20261111 ZJH 草稿等按键记的状态跟着迁
     // 20261111 ZJH 一步撤销：方案的改名 + 版本库迁移 + 各处状态迁移一起撤 / 重做。顺序：版本库与键状态**先**迁、方案后换——applyStep 换完方案就通知页面重列重读版本，
     // 那时版本清单必须已在目标名字下；迁不动（目标被活条目占着）这一步就失败、不换方案
     if (m_pUndoSession && !baBefore.isEmpty() && baAfter != baBefore) {
-        UndoSession* pSession = m_pUndoSession;
-        const QPointer<TemplatePageController> pSelf(this);
+        UndoSession* pSession = m_pUndoSession;   // 20261111 ZJH 撤销栈
+        const QPointer<TemplatePageController> pSelf(this);   // 20261111 ZJH 控制器先没了：回调里什么都不做
         pSession->recordAction(QCoreApplication::translate("quartz::ui::TemplatePageController", "给模板「%1」改名为「%2」").arg(entryTitle(e), strName),
                                [pSelf, pSession, baBefore, baAfter, e, eNew, pTrace](QString* pWhy) {   // 20261111 ZJH 撤销（新名 → 旧名）
                                    if (pSelf) {
                                        if (!pSelf->swapManifest(eNew, e, &pTrace->strArchivedOld, &pTrace->strArchivedNew, pWhy)) return false;   // 20261111 ZJH 迁不动：不换方案
-                                       pSelf->migrateEntryKey(eNew.key(), e.key());
+                                       pSelf->migrateEntryKey(eNew.key(), e.key());   // 20261111 ZJH 按键记的状态迁回旧键
                                    }
-                                   pSession->applyStep(baAfter, baBefore);
+                                   pSession->applyStep(baAfter, baBefore);   // 20261111 ZJH 方案换回改名之前
                                    if (pSession->stepFailedSoFar()) {   // 20261111 ZJH 方案没换成：迁回去
                                        if (pSelf) {
-                                           QString strBack;
+                                           QString strBack;   // 20261111 ZJH 迁回去的原因（只在失败路径，不再往外说）
                                            pSelf->swapManifest(e, eNew, nullptr, nullptr, &strBack);
                                            pSelf->migrateEntryKey(e.key(), eNew.key());
                                        }
-                                       return false;
+                                       return false;   // 20261111 ZJH 这一步失败
                                    }
-                                   return true;
+                                   return true;   // 20261111 ZJH 撤销成了
                                },
                                [pSelf, pSession, baBefore, baAfter, e, eNew, pTrace](QString* pWhy) {   // 20261111 ZJH 重做（旧名 → 新名）
                                    if (pSelf) {
-                                       if (!pSelf->swapManifest(e, eNew, &pTrace->strArchivedNew, &pTrace->strArchivedOld, pWhy)) return false;
-                                       pSelf->migrateEntryKey(e.key(), eNew.key());
+                                       if (!pSelf->swapManifest(e, eNew, &pTrace->strArchivedNew, &pTrace->strArchivedOld, pWhy)) return false;   // 20261111 ZJH 迁不动：不换方案
+                                       pSelf->migrateEntryKey(e.key(), eNew.key());   // 20261111 ZJH 按键记的状态迁到新键
                                    }
-                                   pSession->applyStep(baBefore, baAfter);
-                                   if (pSession->stepFailedSoFar()) {
+                                   pSession->applyStep(baBefore, baAfter);   // 20261111 ZJH 方案再换成改名之后
+                                   if (pSession->stepFailedSoFar()) {   // 20261111 ZJH 方案没换成：迁回去
                                        if (pSelf) {
-                                           QString strBack;
+                                           QString strBack;   // 20261111 ZJH 迁回去的原因（只在失败路径，不再往外说）
                                            pSelf->swapManifest(eNew, e, nullptr, nullptr, &strBack);
                                            pSelf->migrateEntryKey(eNew.key(), e.key());
                                        }
-                                       return false;
+                                       return false;   // 20261111 ZJH 这一步失败
                                    }
-                                   return true;
+                                   return true;   // 20261111 ZJH 重做成了
                                });
     }
     emit paramsWritten(e.strStation, e.strNode);    // 20261111 ZJH 别的参数视图跟上

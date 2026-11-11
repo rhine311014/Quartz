@@ -14,6 +14,9 @@
 //   S3c（review_s3b）：tpxrenamekeys 文件键碰撞改名 / tpxhistorychain 改名新增训练后连撤重做 / tpxdeletehistory 删除有历史的模板 / tpxaddskip 新增取名跳过遗留清单 /
 //     tpxmultiorigin 多模板装零偏移包撤原点 / tpxbundlerepack 重复存包不留旧掩模 / tpxbundlestale 装包草稿与包图脱钩 / tpxbundlelevel 看层中装包 /
 //     tpxbundlenested 文件框开着清单变了 / tpxbundlemisc 来源切训练图、警告清除、没图文案 / tpxmultidropped 多模板丢弃的节点级参数
+//   S3d（review_s3c）：tpxdeletefresh 删没训练过的份的撤销 / 重做 / tpxrenamefail 改名迁移失败回滚 / tpxdeleteredofail 重做删除收不走 / tpxdeleteowner 删除不收别人的清单 /
+//     tpxownerunknown 属主不明的清单 / tpxstdshapeundo 标准形状撤销后新拖框 / tpxstaleretrain 带标记草稿不排防抖 / tpxstdshapefresh 标准形状起新草稿 /
+//     tpxnamehide 页面藏起时名字框不改名 / tpxcrossnode 跨节点文件键碰撞下撤销改名被拒
 //   tpxbundlesplit / tpxmultisplit  钩子的 recipes 目录与全局不同：存包按钩子目录找图；「路径填着而文件不在」的说法（算子按全局路径解析，这种夹具不训练）
 //   tpxbundlectx   工作台工位与这一条对不上：标准形状 / 装包 / 点训练都不换图、不留草稿、不训
 //   tpxmultibundle 多模板的存 / 装（某一份 ↔ 单份）；停用的模板训练 / 撤回后仍停用
@@ -78,6 +81,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
+#include <QTest>   // 20261112 ZJH S3e：真键盘 / 真鼠标（QTest::keyClicks / mouseClick 走窗口系统，焦点策略照常给）
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidget>
@@ -1647,6 +1651,7 @@ int scenarioPermTpl(const QString& strRoot) {
 // 20261111 ZJH S3 复审修复（review_s3b）的场景：N1 文件键碰撞 / N2 撤销链 / N3 零偏移装包 / N5 重复存包 / N6 草稿与包图脱钩 / 建议项
 // ============================================================================
 
+int redoAll(TpxRig* pRig, int nMax);   // 20261112 ZJH S3d：前向声明（定义在后面 S3d 那段）
 // 20261111 ZJH S3c：版本表签名（版本号 + 说明，新到旧）——比较「是不是同一份历史」
 QString versionSig(TpxRig* pRig) {
     QStringList lstSig;   // 20261111 ZJH 每行一项
@@ -1828,11 +1833,17 @@ int scenarioDeleteHistory(const QString& strRoot) {
     expect(pRig->selectEntry(QStringLiteral("多"), strNewName), "the added template selected");
     dragRoi(pRig, pRig->roiShape);
     expect(trainByClick(pRig), "the added template trained");
+    const QString strSigNewT = versionSig(pRig);   // 20261112 ZJH S3d：新那一份自己的历史（重做方向核对用）
     const int nUndone = undoDownTo(pRig, nIdx0, 12);
     expect(pRig->undoIndex() == nIdx0, "undo went back before the delete", QStringLiteral("%1 steps, index %2 vs %3").arg(nUndone).arg(pRig->undoIndex()).arg(nIdx0));
     expect(tplNamesOf(pRig) == QStringList({QStringLiteral("模板A"), QStringLiteral("模板")}), "the deleted template is back", tplNamesOf(pRig).join(QLatin1Char(',')));
     expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板")), "the restored template selected");
     expect(versionSig(pRig) == strSigOrig, "N2: the restored template has its history again", versionSig(pRig));
+    // ---- 20261112 ZJH S3d（评审 R1 说「没跑重做方向」）：连重做到底，新那一份是它自己的历史、原来那份的历史还在 .orphan 里（没被新那份接手）----
+    const int nRedone = redoAll(pRig, 12);
+    expect(nRedone >= 3, "redo went forward again", QString::number(nRedone));
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板")), "the added template selected after redo");
+    expect(versionSig(pRig) == strSigNewT, "after redo the added template has its own history (not the deleted one's)", versionSig(pRig));
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -1889,6 +1900,9 @@ int scenarioMultiOrigin(const QString& strRoot) {
     expect(importVia(pRig, strBundle), "import clicked on A");
     expect(waitTrained(pRig, nDone0), "trained");
     expect(!tplItemsOf(pRig).value(0).bHasOrigin, "N3: a zero-offset bundle clears the old origin of that template");
+    // 20261112 ZJH S3d（评审未证实）：写空原点之后线上参数与新版本的快照要对得上——状态字是 vN，不是「未登记」
+    const QString strPillKey = pRig->pCtl->current() ? pRig->pCtl->current()->key() : QString();
+    expect(pRig->pCtl->pillOf(strPillKey).startsWith(QLatin1Char('v')), "the status word after the origin was cleared is a version, not 'unregistered'", pRig->pCtl->pillOf(strPillKey));
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2105,6 +2119,391 @@ int scenarioMultiDropped(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261112 ZJH S3d（review_s3c）的场景：R1 删没训练过的份的撤销 / 重做 / R2 改名迁移失败 / R3 重做删除收不走 / 建议 1、2、4、6 / 两个存活变异
+// ============================================================================
+
+// 20261112 ZJH S3d：整套版本库里 strFileKey 的清单路径（assets 前缀，夹具缺省）
+QString manifestPathOf(TpxRig* pRig, const QString& strFileKey) {
+    const qv::TemplateVersionStore store(pRig->strRecipes, QStringLiteral("assets"));   // 20261112 ZJH 版本库
+    return store.manifestPath(QString::fromLatin1(kSt), strFileKey);
+}
+
+// 20261112 ZJH S3d：全部重做到底（最多 nMax 步）；交回重做了几步
+int redoAll(TpxRig* pRig, int nMax) {
+    int nRedone = 0;   // 20261112 ZJH 重做了几步
+    QString strWhy;    // 20261112 ZJH 重做不动的原因
+    while (nRedone < nMax && pRig->pUndo->redo(&strWhy)) {
+        ++nRedone;
+        pRig->settle();
+    }
+    return nRedone;
+}
+
+// 场景 tpxdeletefresh：删掉一份没训练过的模板 → 新增（取到同名）→ 训练 → 连撤到删除之前 → 连重做（评审 R1）
+int scenarioDeleteFresh(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板B")), "template B selected");
+    expect(renameByTyping(pRig, QStringLiteral("模板")), "B renamed to the name the next added template will take (B was never trained: no manifest)");
+    const int nIdx0 = pRig->undoIndex();
+    expect(clickRemoveTemplate(pRig), "the never-trained template was deleted");
+    expect(tplNamesOf(pRig) == QStringList({QStringLiteral("模板A")}), "fixture: only A is left", tplNamesOf(pRig).join(QLatin1Char(',')));
+    expect(clickAddTemplate(pRig), "a template was added");
+    expect(tplNamesOf(pRig).contains(QStringLiteral("模板")), "fixture: the added template took the deleted name", tplNamesOf(pRig).join(QLatin1Char(',')));
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板")), "the added template selected");
+    dragRoi(pRig, pRig->roiShape);
+    expect(trainByClick(pRig), "the added template trained");
+    const QString strSigNew = versionSig(pRig);   // 20261112 ZJH 新那一份自己的历史
+    expect(!strSigNew.isEmpty(), "fixture: the added template has a version table");
+    // ---- 连撤到删除之前：恢复回来那份没训练过——版本表必须是空的，不能读到新那份的 v1 ----
+    const int nUndone = undoDownTo(pRig, nIdx0, 12);
+    expect(pRig->undoIndex() == nIdx0, "undo went back before the delete", QStringLiteral("%1 steps, index %2 vs %3").arg(nUndone).arg(pRig->undoIndex()).arg(nIdx0));
+    expect(tplNamesOf(pRig) == QStringList({QStringLiteral("模板A"), QStringLiteral("模板")}), "the deleted template is back", tplNamesOf(pRig).join(QLatin1Char(',')));
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板")), "the restored template selected");
+    expect(pRig->pCtl->versionRows().isEmpty(), "R1: the restored never-trained template has no version table (it must not read the added one's v1)", versionSig(pRig));
+    // ---- 连重做到底：新那份带着它自己的版本表，盘上没有多余的 .orphan 把它的历史带走 ----
+    const int nRedone = redoAll(pRig, 12);
+    expect(nRedone >= 3, "redo went forward again", QString::number(nRedone));
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板")), "the added template selected after redo");
+    expect(versionSig(pRig) == strSigNew, "R1: after redo the added template has its own version table", versionSig(pRig));
+    expect(manifestFiles(pRig->strRecipes, QStringLiteral("*orphan*")) == 0, "R1: and no .orphan carried its history away", QString::number(manifestFiles(pRig->strRecipes, QStringLiteral("*orphan*"))));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxrenamefail：改名时版本清单迁不动（原清单坏了）——方案改名回滚、不登记撤销、不说「已重命名」、原因看得到（评审 R2）
+int scenarioRenameFail(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")), "template A selected");
+    expect(trainByClick(pRig), "A trained (it has a manifest)");
+    const TemplateEntry eA = *pRig->pCtl->current();
+    const QString strManifest = manifestPathOf(pRig, eA.fileKey());   // 20261112 ZJH A 的清单
+    expect(QFile::exists(strManifest), "fixture: A has a manifest");
+    {   // 20261112 ZJH 把它写成非法 JSON（迁移读不了它）
+        QFile f(strManifest);
+        expect(f.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture: manifest rewritable");
+        f.write("this is { not json");
+    }
+    const int nIdx0 = pRig->undoIndex();
+    expect(renameByTyping(pRig, QStringLiteral("X")), "A renamed to X (the manifest can not be moved)");
+    expect(tplNamesOf(pRig) == QStringList({QStringLiteral("模板A"), QStringLiteral("模板B")}), "R2: the rename was rolled back (name unchanged)", tplNamesOf(pRig).join(QLatin1Char(',')));
+    expect(pRig->undoIndex() == nIdx0, "R2: no undo step was recorded", QStringLiteral("%1 -> %2").arg(nIdx0).arg(pRig->undoIndex()));
+    {
+        QFile f(strManifest);
+        QByteArray ba;
+        if (f.open(QIODevice::ReadOnly)) ba = f.readAll();
+        expect(ba == QByteArray("this is { not json"), "R2: A's manifest is exactly as it was", QString::fromUtf8(ba));
+    }
+    expect(manifestFiles(pRig->strRecipes, QStringLiteral("*orphan*")) == 0, "R2: nothing was set aside");
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("版本清单")) && !pRig->pPage->hintShown().contains(QStringLiteral("已重命名")), "R2: the hint is the failure reason, not 'renamed'", pRig->pPage->hintShown());
+    QLineEdit* pEdit = pRig->pPage->findChild<QLineEdit*>(QStringLiteral("tplTplName"));
+    expect(pEdit && pEdit->text() == QStringLiteral("模板A"), "R2: the name box shows the real name", pEdit ? pEdit->text() : QString());
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxdeleteredofail：重做「删除」时那份清单收不走（被占用）——整步失败，那份还在（评审 R3）
+int scenarioDeleteRedoFail(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+#ifndef _WIN32
+    return 0;   // 20261112 ZJH 用「独占打开文件」造收不走，只在 Windows 上
+#else
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板B")), "template B selected");
+    expect(renameByTyping(pRig, QStringLiteral("模板")), "B renamed");
+    expect(trainByClick(pRig), "trained once");
+    const TemplateEntry eB = *pRig->pCtl->current();
+    const QString strManifest = manifestPathOf(pRig, eB.fileKey());
+    const int nIdx0 = pRig->undoIndex();
+    expect(clickRemoveTemplate(pRig), "deleted (its manifest was set aside)");
+    expect(clickAddTemplate(pRig), "a template was added (it took the same name)");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板")), "the added template selected");
+    dragRoi(pRig, pRig->roiShape);
+    expect(trainByClick(pRig), "the added template trained (a new manifest at the same place)");
+    undoDownTo(pRig, nIdx0, 12);
+    expect(pRig->undoIndex() == nIdx0 && tplNamesOf(pRig).contains(QStringLiteral("模板")), "fixture: back before the delete, the original manifest restored", tplNamesOf(pRig).join(QLatin1Char(',')));
+    expect(QFile::exists(strManifest), "fixture: the manifest is in place");
+    // 20261112 ZJH 独占打开这份清单（不许共享，rename 会被拒），再重做「删除」
+    HANDLE hLock = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(strManifest).utf16()), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    expect(hLock != INVALID_HANDLE_VALUE, "fixture: the manifest is held open exclusively");
+    QString strWhy;
+    const bool bRedo = pRig->pUndo->redo(&strWhy);
+    pRig->settle();
+    expect(!bRedo, "R3: redoing the delete fails when its manifest can not be set aside", strWhy);
+    expect(tplNamesOf(pRig).contains(QStringLiteral("模板")) && pRig->undoIndex() == nIdx0, "R3: and the template is still there (the step did not half-happen)", tplNamesOf(pRig).join(QLatin1Char(',')));
+    if (hLock != INVALID_HANDLE_VALUE) CloseHandle(hLock);
+    expect(pRig->pUndo->redo(&strWhy), "once the file is free the redo goes through", strWhy);
+    pRig->settle();
+    expect(!tplNamesOf(pRig).contains(QStringLiteral("模板")), "and the template is deleted", tplNamesOf(pRig).join(QLatin1Char(',')));
+    return g_nFails == 0 ? 0 : 1;
+#endif
+}
+
+// 场景 tpxdeleteowner：清单里记的条目键不是被删这一份——删除不收走它（评审建议 6）
+int scenarioDeleteOwner(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板B")), "template B selected");
+    expect(renameByTyping(pRig, QStringLiteral("模板")), "B renamed");
+    expect(trainByClick(pRig), "trained");
+    const TemplateEntry eB = *pRig->pCtl->current();
+    const QString strManifest = manifestPathOf(pRig, eB.fileKey());
+    {   // 20261112 ZJH 把清单里记的条目键改成别的模板的（共用资产目录而配方分开清单时可能撞上）
+        QFile f(strManifest);
+        QJsonObject o;
+        if (f.open(QIODevice::ReadOnly)) o = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        o.insert(QStringLiteral("entry"), QString::fromLatin1(kSt) + QStringLiteral("/别的节点#别人"));
+        expect(f.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture: manifest rewritable");
+        f.write(QJsonDocument(o).toJson());
+    }
+    expect(clickRemoveTemplate(pRig), "the template was deleted");
+    expect(!tplNamesOf(pRig).contains(QStringLiteral("模板")), "fixture: it is gone from the list");
+    expect(QFile::exists(strManifest), "suggestion 6: a manifest that records someone else is left in place", strManifest);
+    expect(manifestFiles(pRig->strRecipes, QStringLiteral("*orphan*")) == 0, "suggestion 6: and was not set aside");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxownerunknown：目标名字下的清单没记条目键（老格式）——属主不明，不收走，改名拒绝并说原因（评审建议 4）
+int scenarioOwnerUnknown(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板B")), "template B selected");
+    TemplateEntry eQ = *pRig->pCtl->current();
+    eQ.strTemplate = QStringLiteral("Q");
+    const QString strManifest = manifestPathOf(pRig, eQ.fileKey());
+    QDir().mkpath(QFileInfo(strManifest).absolutePath());
+    {
+        QFile f(strManifest);
+        expect(f.open(QIODevice::WriteOnly), "fixture: a manifest without an entry key (old format)");
+        f.write("{\"versions\":[{\"v\":1,\"t\":0,\"user\":\"x\",\"note\":\"old\",\"kind\":\"train\",\"params\":{},\"files\":[]}]}");
+    }
+    const int nIdx0 = pRig->undoIndex();
+    expect(renameByTyping(pRig, QStringLiteral("Q")), "B renamed to Q");
+    expect(!tplNamesOf(pRig).contains(QStringLiteral("Q")) && pRig->undoIndex() == nIdx0, "suggestion 4: a name whose manifest has an unknown owner is refused", tplNamesOf(pRig).join(QLatin1Char(',')));
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("没有记属主")), "suggestion 4: and the hint says the owner is unknown", pRig->pPage->hintShown());
+    expect(QFile::exists(strManifest) && manifestFiles(pRig->strRecipes, QStringLiteral("*orphan*")) == 0, "suggestion 4: the manifest was neither taken over nor set aside");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxstdshapeundo：标准形状训练 → 撤销训练 → 撤销那一步框 → 在训练图 / 调机图上新拖框——训练不被拒（评审建议 1：N6 标记残留）
+int scenarioStdShapeUndo(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 selected");
+    pRig->pPage->setStandardShapeAsker([](StandardShapeSpec* pSpec) { pSpec->strKind = QStringLiteral("circle"); pSpec->dSize = 100.0; return true; });
+    const int nIdx0 = pRig->undoIndex();
+    const int nDone0 = pRig->nTrainDone;
+    expect(openExtras(pRig) && clickName(pRig, "tplStdShape"), "standard shape clicked");
+    expect(waitTrained(pRig, nDone0), "trained");
+    expect(!pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "fixture: the shape template is trained");
+    const int nAfter = pRig->undoIndex();
+    expect(nAfter > nIdx0, "fixture: steps were recorded", QString::number(nAfter - nIdx0));
+    expect(undoDownTo(pRig, nAfter - 1, 1) == 1, "the training step was undone");
+    expect(undoDownTo(pRig, nAfter - 2, 1) == 1, "and the box step");
+    pRig->pCtl->setImageSource(TplImageSource::Current);   // 20261112 ZJH 调机图（十字）当训练图：现在是普通图，不是合成图
+    pRig->settle();
+    expect(pRig->pCtl->imageSource() == TplImageSource::Current, "fixture: the picture is the setup image now");
+    dragRoi(pRig, pRig->roiShape);   // 20261112 ZJH 在调机图上新拖一个框
+    expect(pRig->pCtl->draft().bRoi, "fixture: the new box is in the draft");
+    expect(trainByClick(pRig), "suggestion 1: training the new box on the setup image is not refused by a left-over standard-shape mark");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxstaleretrain：带「来自模板包」标记的草稿、眼前的图不是包图——改了马上重训不排防抖（不许每一跳弹一次拒绝）（评审建议 1）
+int scenarioStaleRetrain(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    const QString strGood = strRoot + QStringLiteral("/bundle_good");
+    expect(exportVia(pRig, QStringLiteral("甲"), QString(), strGood), "good bundle made");
+    expect(craftBundle(strGood, strRoot + QStringLiteral("/bundle_gray"), [](QJsonObject*) {}), "fixture: gray bundle");
+    {
+        HalconCpp::HImage hoGray;
+        hoGray.GenImageConst("byte", 360, 480);
+        hoGray.WriteImage("png", 0, (strRoot + QStringLiteral("/bundle_gray/ref.png")).toStdString().c_str());
+    }
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 selected");
+    const int nDone = pRig->nTrainDone;
+    expect(importVia(pRig, strRoot + QStringLiteral("/bundle_gray")), "the gray bundle imported (the training will fail)");
+    pRig->settle();
+    expect(pRig->nTrainDone > nDone && pRig->pCtl->draft().dirty(), "fixture: the bundle's draft is still there");
+    expect(pRig->selectEntry(QStringLiteral("甲")) && pRig->selectEntry(QStringLiteral("乙")), "switched away and back");
+    expect(pRig->pCtl->imageSource() != TplImageSource::Generated, "fixture: the picture is not the bundle's any more");
+    pRig->pCtl->setLiveRetrain(true);
+    pRig->pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    expect(!pRig->pCtl->retrainScheduled(), "suggestion 1: no debounce retrain is armed for a draft that can not be trained on this picture");
+    pump(TemplatePageController::kRetrainDebounceMs + 500);
+    expect(!pRig->pPage->hintShown().contains(QStringLiteral("模板包 / 标准形状")), "suggestion 1: and no refusal popped up on its own", pRig->pPage->hintShown());
+    pRig->pCtl->setLiveRetrain(false);
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxstdshapefresh：装带掩模 / 原点的包（训练没成、草稿还在）后做标准形状——标准形状起一份新草稿，不带包的掩模 / 原点（评审建议 2）
+int scenarioStdShapeFresh(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    const QString strMasked = strRoot + QStringLiteral("/bundle_masked");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    HalconCpp::HRegion hoMask;
+    hoMask.GenRectangle1(170.0, 230.0, 190.0, 250.0);
+    HalconCpp::HRegion hoNone;
+    hoNone.GenEmptyRegion();
+    pRig->pCtl->setMaskLayers(hoMask, hoNone, QStringLiteral("test mask"));
+    expect(trainByClick(pRig), "甲 trained with a mask");
+    expect(exportVia(pRig, QStringLiteral("甲"), QString(), strMasked), "bundle with a mask made");
+    expect(craftBundle(strMasked, strRoot + QStringLiteral("/bundle_gray"), [](QJsonObject* o) {
+               QJsonObject oParams = o->value(QStringLiteral("params")).toObject();
+               oParams.insert(QStringLiteral("originRow"), 7.0);
+               oParams.insert(QStringLiteral("originCol"), -5.0);
+               o->insert(QStringLiteral("params"), oParams);
+           }),
+           "fixture: bundle with a mask and a locating point");
+    {
+        HalconCpp::HImage hoGray;
+        hoGray.GenImageConst("byte", 360, 480);
+        hoGray.WriteImage("png", 0, (strRoot + QStringLiteral("/bundle_gray/ref.png")).toStdString().c_str());
+    }
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 selected");
+    int nDone = pRig->nTrainDone;
+    expect(importVia(pRig, strRoot + QStringLiteral("/bundle_gray")), "the bundle imported (the training will fail on the gray picture)");
+    pRig->settle();
+    expect(pRig->nTrainDone > nDone && pRig->pCtl->draft().bMask && pRig->pCtl->draft().bOrigin, "fixture: the bundle's mask and locating point are still in the draft");
+    pRig->pPage->setStandardShapeAsker([](StandardShapeSpec* pSpec) { pSpec->strKind = QStringLiteral("circle"); pSpec->dSize = 100.0; return true; });
+    nDone = pRig->nTrainDone;
+    expect(openExtras(pRig) && clickName(pRig, "tplStdShape"), "standard shape clicked");
+    expect(waitTrained(pRig, nDone), "trained");
+    expect(!pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "fixture: the shape template is trained");
+    expect(pRig->param(QStringLiteral("乙"), QStringLiteral("maskFile")).isEmpty(), "suggestion 2: the bundle's mask was not trained into the standard-shape model");
+    expect(std::abs(pRig->param(QStringLiteral("乙"), QStringLiteral("originRow")).toDouble()) < 1.0, "suggestion 2: nor the bundle's locating point", pRig->param(QStringLiteral("乙"), QStringLiteral("originRow")));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxnamehide：名字框有真焦点、打了半截字，整个模板页被藏起——不许改名（评审：isVisible 守卫的存活变异）
+int scenarioNameHide(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")), "template A selected");
+    QLineEdit* pEdit = pRig->pPage->findChild<QLineEdit*>(QStringLiteral("tplTplName"));
+    expect(pEdit && shown(pRig, pEdit), "the name box is there");
+    if (!pEdit) return 1;
+    pRig->pPage->window()->activateWindow();
+    pEdit->setFocus(Qt::OtherFocusReason);
+    pump(150);
+    expect(pEdit->hasFocus(), "the name box really has the focus");
+    QKeyEvent typed(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, QStringLiteral("半"));   // 20261112 ZJH 打一个字，不回车
+    QApplication::sendEvent(pEdit, &typed);
+    expect(pEdit->text() != QStringLiteral("模板A"), "fixture: a half-typed name is in the box", pEdit->text());
+    const int nIdx0 = pRig->undoIndex();
+    pRig->pPage->hide();   // 20261112 ZJH 整个页被藏起（切页签 / 就地做切回工作区）：有焦点的名字框失焦
+    pump(300);
+    expect(tplNamesOf(pRig) == QStringList({QStringLiteral("模板A"), QStringLiteral("模板B")}) && pRig->undoIndex() == nIdx0, "hiding the whole page with a focused half-typed name renamed nothing", tplNamesOf(pRig).join(QLatin1Char(',')));
+    // 20261112 ZJH 离屏下 hide 不一定真发 editingFinished：页面藏起之后再对名字框发一次它（模拟失焦信号迟到），守卫要挡住
+    expect(!pEdit->isVisible(), "fixture: the name box is not visible now");
+    emit pEdit->editingFinished();
+    pump(300);
+    expect(tplNamesOf(pRig) == QStringList({QStringLiteral("模板A"), QStringLiteral("模板B")}) && pRig->undoIndex() == nIdx0, "an editingFinished that arrives while the page is hidden renamed nothing (simulated)", tplNamesOf(pRig).join(QLatin1Char(',')));
+    pRig->pPage->show();
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxcrossnode：单份节点叫「多#模板_X」、节点「多」里有模板「模板 X」——两个条目落在同一个版本文件上（节点名可以带 #）。
+// 改名 → 训练另一个节点 → 撤销训练 → 撤销改名：目标位置上是活节点的清单，只靠 clearManifestSlot 的活条目检查拦住（评审：存活变异）
+int scenarioCrossNode(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    {   // 20261112 ZJH 把单份节点「单」改名成「多#模板_X」（节点名规则只管空名 / 重名 / 与群组撞名，不拦 #）
+        qv::StationDef& st = pRig->sol.stations[0];
+        qv::FlowNode* pNode = st.flow.node(QStringLiteral("单"));
+        expect(pNode != nullptr, "fixture: node 单");
+        if (!pNode) return 1;
+        pNode->strName = QStringLiteral("多#模板_X");
+        for (qv::FlowEdge& e : st.flow.edges) {
+            if (e.strTo == QStringLiteral("单")) e.strTo = QStringLiteral("多#模板_X");
+        }
+        pRig->pCtl->refresh();
+    }
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")), "template A selected");
+    expect(renameByTyping(pRig, QStringLiteral("模板 X")), "A renamed to 'X' with a space (its version file is 多#模板_X.json)");
+    expect(trainByClick(pRig), "trained (a manifest at 多#模板_X)");
+    const int nIdxA = pRig->undoIndex();   // 20261112 ZJH 改名之前的栈位
+    expect(renameByTyping(pRig, QStringLiteral("模板Y")), "renamed again (the manifest moves to 多#模板Y)");
+    expect(pRig->selectEntry(QStringLiteral("多#模板_X")), "the single node 多#模板_X selected");
+    dragRoi(pRig, pRig->roiShape);
+    expect(trainByClick(pRig), "the single node trained (a live manifest now sits at 多#模板_X)");
+    const QString strManifest = manifestPathOf(pRig, QStringLiteral("多#模板_X"));
+    expect(QFile::exists(strManifest), "fixture: the single node's manifest is there");
+    // ---- 撤销训练（及那一步框）到改名之后，再撤销改名：被拒 ----
+    QString strWhy;
+    undoDownTo(pRig, nIdxA + 1, 8);   // 20261112 ZJH 撤到「第二次改名」刚做完的栈位
+    expect(pRig->undoIndex() == nIdxA + 1, "fixture: back right after the second rename", QStringLiteral("%1 vs %2").arg(pRig->undoIndex()).arg(nIdxA + 1));
+    const bool bUndo = pRig->pUndo->undo(&strWhy);
+    pRig->settle();
+    expect(!bUndo, "undoing the rename is refused: the target place holds a live node's manifest", strWhy);
+    expect(strWhy.contains(QStringLiteral("现有的模板")), "and the reason names the owner", strWhy);
+    expect(tplNamesOf(pRig).contains(QStringLiteral("模板Y")), "the template is still named Y");
+    expect(QFile::exists(strManifest) && manifestFiles(pRig->strRecipes, QStringLiteral("*orphan*")) == 0, "the live node's manifest was not set aside");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxnameclick：名字框里打了新名字不回车，直接用真鼠标点别处——失焦 = 提交，改的是打字时对着的那一份（评审：失焦提交推迟一拍的回归担心）
+int scenarioNameClick(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")), "template A selected");
+    QLineEdit* pEdit = pRig->pPage->findChild<QLineEdit*>(QStringLiteral("tplTplName"));
+    expect(pEdit && shown(pRig, pEdit), "the name box is there");
+    if (!pEdit) return 1;
+    pRig->pPage->window()->activateWindow();
+    pEdit->setFocus(Qt::OtherFocusReason);
+    pump(150);
+    expect(pEdit->hasFocus(), "the name box really has the focus");
+    QTest::keyClicks(pEdit, QStringLiteral("Zed"));   // 20261112 ZJH 真键盘打字（不回车）
+    expect(pEdit->text() == QStringLiteral("模板AZed"), "fixture: the new name is typed", pEdit->text());
+    // ---- ① 真鼠标点清单里的另一份（模板B）：失焦当场提交，原来那份（模板A）被改名；选中换到模板B ----
+    QTreeWidget* pTree = pRig->pPage->listWidget();
+    QTreeWidgetItem* pItemB = nullptr;   // 20261112 ZJH 清单里模板B 那一行
+    for (int g = 0; g < pTree->topLevelItemCount() && !pItemB; ++g) {
+        for (int i = 0; i < pTree->topLevelItem(g)->childCount(); ++i) {
+            if (pTree->topLevelItem(g)->child(i)->data(0, Qt::UserRole).toString() == QString::fromLatin1(kSt) + QStringLiteral("/多#模板B")) pItemB = pTree->topLevelItem(g)->child(i);
+        }
+    }
+    expect(pItemB != nullptr && pTree->isVisible(), "fixture: B's row is in the list");
+    if (!pItemB) return 1;
+    const int nIdx0 = pRig->undoIndex();
+    QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pItemB).center());
+    pump(500);
+    expect(pRig->pCtl->current() && pRig->pCtl->current()->strTemplate == QStringLiteral("模板B"), "fixture: the click selected B", pRig->pCtl->current() ? pRig->pCtl->current()->strTemplate : QString());
+    expect(tplNamesOf(pRig) == QStringList({QStringLiteral("模板AZed"), QStringLiteral("模板B")}), "clicking another template commits the typed name onto the template it was typed for (A), not onto nothing", tplNamesOf(pRig).join(QLatin1Char(',')));
+    expect(pRig->undoIndex() == nIdx0 + 1, "and the rename is one undo step", QStringLiteral("%1 -> %2").arg(nIdx0).arg(pRig->undoIndex()));
+    QLineEdit* pEditB = pRig->pPage->findChild<QLineEdit*>(QStringLiteral("tplTplName"));
+    expect(pEditB && pEditB->text() == QStringLiteral("模板B"), "the name box now shows B's name", pEditB ? pEditB->text() : QString());
+    // ---- ② 在 B 的名字框里打字不回车，真点一颗会夺焦的按钮（搜索框工具）：同样提交，改的还是 B ----
+    pEditB->setFocus(Qt::OtherFocusReason);
+    pump(150);
+    expect(pEditB->hasFocus(), "the name box has the focus again");
+    QTest::keyClicks(pEditB, QStringLiteral("Q"));
+    QPushButton* pSearch = pRig->pPage->toolButton(TplTool::Search);
+    expect(pSearch && shown(pRig, pSearch) && pSearch->isEnabled(), "fixture: the search tool button is there");
+    if (!pSearch) return 1;
+    const int nIdx1 = pRig->undoIndex();
+    QTest::mouseClick(pSearch, Qt::LeftButton, Qt::NoModifier, pSearch->rect().center());
+    pump(500);
+    expect(tplNamesOf(pRig) == QStringList({QStringLiteral("模板AZed"), QStringLiteral("模板BQ")}), "clicking a button commits the typed name onto B", tplNamesOf(pRig).join(QLatin1Char(',')));
+    expect(pRig->undoIndex() == nIdx1 + 1, "and it is one undo step", QStringLiteral("%1 -> %2").arg(nIdx1).arg(pRig->undoIndex()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
 // 场景 tpxshot：截图自查（不进 doctest；手动 --tplextras-ui-child tpxshot <根目录>，环境变量 QUARTZ_TPX_SHOT = 输出 PNG 路径）
 // ============================================================================
 int scenarioShot(const QString& strRoot) {
@@ -2161,6 +2560,17 @@ int runTplExtrasUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tpxrenamekeys")) nRc = scenarioRenameKeys(strRoot);
     else if (strScenario == QStringLiteral("tpxhistorychain")) nRc = scenarioHistoryChain(strRoot);
     else if (strScenario == QStringLiteral("tpxdeletehistory")) nRc = scenarioDeleteHistory(strRoot);
+    else if (strScenario == QStringLiteral("tpxdeletefresh")) nRc = scenarioDeleteFresh(strRoot);
+    else if (strScenario == QStringLiteral("tpxrenamefail")) nRc = scenarioRenameFail(strRoot);
+    else if (strScenario == QStringLiteral("tpxdeleteredofail")) nRc = scenarioDeleteRedoFail(strRoot);
+    else if (strScenario == QStringLiteral("tpxdeleteowner")) nRc = scenarioDeleteOwner(strRoot);
+    else if (strScenario == QStringLiteral("tpxownerunknown")) nRc = scenarioOwnerUnknown(strRoot);
+    else if (strScenario == QStringLiteral("tpxstdshapeundo")) nRc = scenarioStdShapeUndo(strRoot);
+    else if (strScenario == QStringLiteral("tpxstaleretrain")) nRc = scenarioStaleRetrain(strRoot);
+    else if (strScenario == QStringLiteral("tpxstdshapefresh")) nRc = scenarioStdShapeFresh(strRoot);
+    else if (strScenario == QStringLiteral("tpxnamehide")) nRc = scenarioNameHide(strRoot);
+    else if (strScenario == QStringLiteral("tpxnameclick")) nRc = scenarioNameClick(strRoot);
+    else if (strScenario == QStringLiteral("tpxcrossnode")) nRc = scenarioCrossNode(strRoot);
     else if (strScenario == QStringLiteral("tpxaddskip")) nRc = scenarioAddSkip(strRoot);
     else if (strScenario == QStringLiteral("tpxmultiorigin")) nRc = scenarioMultiOrigin(strRoot);
     else if (strScenario == QStringLiteral("tpxbundlerepack")) nRc = scenarioBundleRepack(strRoot);
@@ -2249,6 +2659,47 @@ TEST_CASE("S3c N2 history chain: rename, add (the old name is free again), train
 
 TEST_CASE("S3c N2 delete history: delete a template with history, add one with the same name, undo the add and the delete: the history is back") {
     checkScenario("tpxdeletehistory");
+}
+
+TEST_CASE("S3d R1 delete a never-trained template, add one with the same name, train, undo to before the delete (empty version table) and redo (its own history, no stray .orphan)") {
+    checkScenario("tpxdeletefresh");
+}
+
+TEST_CASE("S3d R2 a rename whose version manifest can not be moved is rolled back: name unchanged, no undo step, the reason is shown") {
+    checkScenario("tpxrenamefail");
+}
+
+TEST_CASE("S3d R3 redoing a delete fails as a whole when its manifest can not be set aside") {
+    checkScenario("tpxdeleteredofail");
+}
+
+TEST_CASE("S3d suggestion 6 deleting a template does not take a manifest that records someone else") {
+    checkScenario("tpxdeleteowner");
+}
+
+TEST_CASE("S3d suggestion 4 a name whose manifest has no entry key (unknown owner) is refused") {
+    checkScenario("tpxownerunknown");
+}
+
+TEST_CASE("S3d suggestion 1 after standard shape train / undo / undo the new box on the setup image trains (no stale mark); a marked draft on another picture arms no debounce") {
+    checkScenario("tpxstdshapeundo");
+    checkScenario("tpxstaleretrain");
+}
+
+TEST_CASE("S3d suggestion 2 standard shape starts a fresh draft (the bundle's mask and locating point are not trained into it)") {
+    checkScenario("tpxstdshapefresh");
+}
+
+TEST_CASE("S3d the name box with a focused half-typed name does not rename when the whole page is hidden") {
+    checkScenario("tpxnamehide");
+}
+
+TEST_CASE("S3e name box: typing a new name without Enter and really clicking another template / a button commits the name onto the template it was typed for") {
+    checkScenario("tpxnameclick");
+}
+
+TEST_CASE("S3d cross-node file key collision: undoing a rename onto a live node's manifest is refused") {
+    checkScenario("tpxcrossnode");
 }
 
 TEST_CASE("S3c N2 add skip: a new template does not take a name whose version manifest is left on disk") {
@@ -2830,4 +3281,118 @@ TEST_CASE("S3c TemplateVersionStore: sameManifest / entryKeyOf / restoreArchived
     CHECK(QFile::exists(strTo2));   // 20261111 ZJH 拒绝时收走的那份还在
     // ---- 没有收走的文件：拒绝 ----
     CHECK_FALSE(store.restoreArchived(tmp.path() + QStringLiteral("/nothing.json"), QStringLiteral("S"), QStringLiteral("x#Z"), &strErr));
+}
+
+// 20261112 ZJH S3d 纯逻辑：条目键的比较口径与 loadUnlocked 一致（Windows 不分大小写、其余分）；没记条目键的老格式清单 entryKeyOf 交回假（属主未知）（评审建议 4）
+TEST_CASE("S3d sameEntryKey follows the file name rule (case-insensitive on Windows); a manifest without an entry key has an unknown owner") {
+    CHECK(qv::sameEntryKey(QStringLiteral("T3/多#Mark"), QStringLiteral("T3/多#Mark")));
+    CHECK_FALSE(qv::sameEntryKey(QStringLiteral("T3/多#Mark"), QStringLiteral("T3/多#Other")));
+#ifdef Q_OS_WIN
+    CHECK(qv::sameEntryKey(QStringLiteral("T3/多#Mark"), QStringLiteral("T3/多#mark")));
+#else
+    CHECK_FALSE(qv::sameEntryKey(QStringLiteral("T3/多#Mark"), QStringLiteral("T3/多#mark")));
+#endif
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    qv::TemplateVersionStore store(tmp.path(), QStringLiteral("assets"));
+    const QString strPath = store.manifestPath(QStringLiteral("S"), QStringLiteral("old#A"));
+    QDir().mkpath(QFileInfo(strPath).absolutePath());
+    {
+        QFile f(strPath);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("{\"versions\":[{\"v\":1,\"t\":0,\"user\":\"x\",\"note\":\"old\",\"kind\":\"train\",\"params\":{},\"files\":[]}]}");
+    }
+    QString strKey;
+    CHECK(QFile::exists(strPath));
+    CHECK_FALSE(store.entryKeyOf(QStringLiteral("S"), QStringLiteral("old#A"), &strKey));   // 20261112 ZJH 清单在、没记条目键：属主未知
+}
+
+// 20261112 ZJH S3d 纯逻辑：单份节点收成多份时，第一份的名字也避开「盘上已有版本清单」的名字（评审建议 5）
+TEST_CASE("S3d addTemplateItem on a single node: the first slot's name also skips names the caller says are taken") {
+    qv::ToolRegistry& reg = unitRegistry();
+    qv::Solution sol;
+    qv::StationDef st;
+    st.strName = QStringLiteral("工位");
+    qv::FlowNode n = mk(QStringLiteral("n"), QStringLiteral("ShapeMatch"));   // 20261112 ZJH 单份节点（没有多模板清单）
+    st.flow.nodes << n;
+    sol.stations.push_back(st);
+    QString strErr;
+    const int nNew = addTemplateItem(&sol, reg, QStringLiteral("工位"), QStringLiteral("n"), &strErr,
+                                     [](const QString& strName) { return strName == QStringLiteral("模板"); });
+    REQUIRE_MESSAGE(nNew >= 0, strErr.toStdString());
+    const QVector<TemplateItem> vecNow = parseTemplates(sol.station(QStringLiteral("工位"))->flow.node(QStringLiteral("n"))->params.value(keyTemplates()).toString());
+    REQUIRE(vecNow.size() == 2);
+    for (const TemplateItem& it : vecNow) CHECK(it.strName != QStringLiteral("模板"));   // 20261112 ZJH 两份都不叫「模板」（盘上留着它的清单）
+    CHECK(vecNow[0].strName != vecNow[1].strName);
+}
+
+// 20261112 ZJH S3d 纯逻辑：写包中途失败时，文件夹里不能留着一份「旧 template.json + 新参考图」还能被当成功读出来的包（评审建议 3）
+TEST_CASE("S3d export failing half-way leaves no bundle that readTemplateBundle accepts (template.json is removed before anything is overwritten)") {
+    qv::ToolRegistry& reg = unitRegistry();
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strRecipes = tmp.path() + QStringLiteral("/recipes");
+    QDir().mkpath(strRecipes + QStringLiteral("/assets/S"));
+    HalconCpp::HImage img;
+    QVariantMap roi;
+    REQUIRE(shapeScene(QStringLiteral("cross"), 110.0, 480, 360, &img, &roi));
+    img.WriteImage("png", 0, (strRecipes + QStringLiteral("/assets/S/n.ref.png")).toStdString().c_str());
+    HalconCpp::HRegion hoMask;
+    hoMask.GenRectangle1(10.0, 10.0, 30.0, 30.0);
+    hoMask.WriteRegion((strRecipes + QStringLiteral("/assets/S/n.mask.hobj")).toStdString().c_str());
+    qv::Solution sol;
+    qv::StationDef st;
+    st.strName = QStringLiteral("S");
+    qv::FlowNode n = mk(QStringLiteral("n"), QStringLiteral("ShapeMatch"));
+    n.params.set(QStringLiteral("refImage"), QStringLiteral("assets/S/n.ref.png"));
+    n.params.set(QStringLiteral("modelRoi"), roi);
+    st.flow.nodes << n;
+    sol.stations.push_back(st);
+    const QString strDir = tmp.path() + QStringLiteral("/pkg");
+    QString strErr;
+    REQUIRE(exportTemplate(sol, reg, QStringLiteral("S"), QStringLiteral("n"), strDir, &strErr, strRecipes));   // 20261112 ZJH 第一次存（没有掩模）：一个好包
+    BundleContent cGood;
+    REQUIRE(readTemplateBundle(reg, QStringLiteral("ShapeMatch"), strDir, &cGood, &strErr));
+    // 20261112 ZJH 第二次存：节点有了掩模，但文件夹里 mask.hobj 的位置被一个目录占着（旧文件删不掉 → 拷掩模失败）
+    QDir().mkpath(strDir + QStringLiteral("/mask.hobj"));
+    sol.stations[0].flow.node(QStringLiteral("n"))->params.set(QStringLiteral("maskFile"), QStringLiteral("assets/S/n.mask.hobj"));
+    CHECK_FALSE(exportTemplate(sol, reg, QStringLiteral("S"), QStringLiteral("n"), strDir, &strErr, strRecipes));
+    BundleContent cHalf;
+    CHECK_FALSE(readTemplateBundle(reg, QStringLiteral("ShapeMatch"), strDir, &cHalf, &strErr));   // 20261112 ZJH 半截的包不能被当成功读出
+    CHECK(strErr.contains(QStringLiteral("template.json")));
+}
+
+TEST_CASE("S3d exportTemplateItem failing half-way leaves no bundle that readTemplateBundle accepts") {
+    qv::ToolRegistry& reg = unitRegistry();
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strRecipes = tmp.path() + QStringLiteral("/recipes");
+    QDir().mkpath(strRecipes + QStringLiteral("/assets/S"));
+    HalconCpp::HImage img;
+    QVariantMap roi;
+    REQUIRE(shapeScene(QStringLiteral("cross"), 110.0, 480, 360, &img, &roi));
+    img.WriteImage("png", 0, (strRecipes + QStringLiteral("/assets/S/a.ref.png")).toStdString().c_str());
+    HalconCpp::HRegion hoMask;
+    hoMask.GenRectangle1(10.0, 10.0, 30.0, 30.0);
+    hoMask.WriteRegion((strRecipes + QStringLiteral("/assets/S/a.mask.hobj")).toStdString().c_str());
+    TemplateItem a;
+    a.strName = QStringLiteral("A");
+    a.strRefImage = QStringLiteral("assets/S/a.ref.png");
+    a.roiModel = roi;
+    qv::Solution sol;
+    qv::StationDef st;
+    st.strName = QStringLiteral("S");
+    qv::FlowNode n = mk(QStringLiteral("多"), QStringLiteral("ShapeMatch"));
+    n.params.set(keyTemplates(), serializeTemplates(QVector<TemplateItem>{a}));
+    st.flow.nodes << n;
+    sol.stations.push_back(st);
+    const QString strDir = tmp.path() + QStringLiteral("/pkg");
+    QString strErr;
+    REQUIRE(exportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 0, strDir, &strErr, strRecipes));
+    QDir().mkpath(strDir + QStringLiteral("/mask.hobj"));
+    a.strMaskFile = QStringLiteral("assets/S/a.mask.hobj");
+    sol.stations[0].flow.node(QStringLiteral("多"))->params.set(keyTemplates(), serializeTemplates(QVector<TemplateItem>{a}));
+    CHECK_FALSE(exportTemplateItem(sol, reg, QStringLiteral("S"), QStringLiteral("多"), 0, strDir, &strErr, strRecipes));
+    BundleContent cHalf;
+    CHECK_FALSE(readTemplateBundle(reg, QStringLiteral("ShapeMatch"), strDir, &cHalf, &strErr));
 }
