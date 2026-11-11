@@ -128,6 +128,7 @@ public:
     bool enumArrowsShown(const QString& strKey) const;               // 用例看：下拉页签露着 ‹ › 没有（不是下拉页签 = 假）
     bool enumHasChevron(const QString& strKey) const;                // 用例看：值上带 ▾ 没有（不是下拉页签 = 假）
     QStringList enumMenuTexts(const QString& strKey) const;          // 用例看：单击值弹出的各项的字（不是下拉页签 = 空）
+    bool enumOptionEnabled(const QString& strKey, const QString& strValue) const;   // 20261111 ZJH 用例看：下拉页签点开的菜单里这一项能不能点（灰掉 = 假；不在选项里 = 假）
     bool pickEnumOption(const QString& strKey, const QString& strValue);   // 用例口：弹出的选项里点一项（不在选项里 = 假；与菜单项同一条路）
     // ---- 20261102 ZJH P4-4（第 4 条「图片文件夹选成了文件」）：路径页签选目录还是选文件，与属性表同一口径（vision::effectiveParamType）----
     bool pathTabFolder(const QString& strKey) const;                 // 用例看：路径页签选目录（真）还是选文件（不是路径页签 = 假）

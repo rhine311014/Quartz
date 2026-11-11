@@ -3,6 +3,7 @@
 #include "FramePick.h"     // 20261026 ZJH P2-c1：按相机挑帧（与编辑区取样共用）
 #include "FastBmpRead.h"   // 20260919 ZJH 8 位灰度 BMP 快路径（用户 09-19「压到 ms 级」）
 #include "Overlay.h"
+#include "PeerImageName.h"   // 20261111 ZJH 评审 G1：同组帧（_C<n>）文件名判据，文件夹回放跳过它们
 #include "PathExpand.h"   // 20260908 ZJH abi::expandEnv：imageFile 里的 ${HALCONEXAMPLES} 等变量读图时才展开
 #include <QDir>
 #include <QFileInfo>
@@ -90,7 +91,8 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
                                                 QStringLiteral("jpeg"), QStringLiteral("tif"), QStringLiteral("tiff")};
                 for (const QFileInfo& fi : dir.entryInfoList(QDir::Files, QDir::Name)) {   // 自然序（QDir::Name）保证 01、02… 的稳定顺序
                     // 20261031 ZJH 扩展名按小写比，认得的收进列表（绝对路径）
-                    if (lstExt.contains(fi.suffix().toLower())) m_lstFolder << fi.absoluteFilePath();
+                    // 20261111 ZJH 评审 G1：同组帧（…_S12_C2.bmp）不收，只放每件的主帧——否则件数翻 N 倍、第一路交替吃到第二路的图
+                    if (lstExt.contains(fi.suffix().toLower()) && !abi::isPeerImageFileName(fi.fileName())) m_lstFolder << fi.absoluteFilePath();
                 }
                 if (m_lstFolder.isEmpty())  // 20261031 ZJH 一张图都没有：缓存原因
                     m_strLoadError = QCoreApplication::translate("ImageSourceTool", "文件夹没有图片（png/bmp/jpg/tif）：%1").arg(strDirPath);

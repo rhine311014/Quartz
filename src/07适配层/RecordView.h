@@ -55,6 +55,9 @@ struct RecordView {
     qint64                                     nWallMs = 0;
     // 20261109 ZJH CPK 统计 P2：这一件随件落盘的数（RunRecord::mapVals 原样，隐式共享）——页签的工具字段 / 对位结果统计项按键取值。尾部追加
     QMap<QString, double>                      mapVals;
+    // 20261111 ZJH 多图像源（文件 / 文件夹）工位：主帧是哪一路的（桥在放掉源帧、在途上限丢像素之前从 pFrame->strCamera 抄下，路的帧标签 routeFrameTag；
+    // 空 = 普通记录，界面当第一路）。显示出口放掉源帧后界面靠它认主图是哪一路。尾部追加
+    QString                                    strFrameCamera;
 };
 
 // 20260903 ZJH 节流器给界面的计数快照：nPass 判定口径，nNotOk = 有帧、未中止、判定不通过

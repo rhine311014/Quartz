@@ -33,6 +33,7 @@
 #include <QEventLoop>
 #include <QSignalSpy>
 #include <QFile>
+#include <QImage>   // 20261111 ZJH 评审 G1：列目录用例写小图
 #include <QJsonObject>
 #include <QMutex>
 #include <QRegularExpression>   // 20261104 ZJH P5-6b：认涂抹预览的临时文件名
@@ -2592,6 +2593,33 @@ TEST_CASE("P1-1 setup image: with no frame a file source reads its picture, a fo
     CHECK(sourceImageDir(p1Station(QString(), QString())).isEmpty());   // 20261101 ZJH 相机来源没有目录
 }
 
+// 20261111 ZJH 多图像源调机图第 3 件：文件夹来源里按名字排第一的那张读不出，不静默「没有图」——按名字序找第一张读得出来的；一张都读不出才没有图并说原因
+TEST_CASE("setup image: a folder whose first picture by name is unreadable falls to the first readable one; nothing readable gives no picture and says why") {
+    QTemporaryDir tmp;                                   // 20261111 ZJH 临时目录
+    REQUIRE(tmp.isValid());
+    const QString strDir = tmp.path() + QStringLiteral("/imgs");   // 20261111 ZJH 图片文件夹
+    QDir().mkpath(strDir);                                          // 20261111 ZJH 建出来
+    QFile bad(strDir + QStringLiteral("/a_00.png"));                // 20261111 ZJH 排第一的：扩展名是 png、内容是文字
+    REQUIRE(bad.open(QIODevice::WriteOnly));
+    bad.write("not an image");                                      // 20261111 ZJH 写一句文字
+    bad.close();                                                    // 20261111 ZJH 落盘
+    grayImage(70).WriteImage("png", 0, (strDir + QStringLiteral("/b_01.png")).toStdString().c_str());   // 20261111 ZJH 排第二的是好图
+    grayImage(90).WriteImage("png", 0, (strDir + QStringLiteral("/c_02.png")).toStdString().c_str());   // 20261111 ZJH 第三张
+    SetupImage si = setupImageOf(p1Station(QStringLiteral("folder"), strDir), QString(), nullptr, nullptr);
+    CHECK(si.pFrame != nullptr);                                                       // 20261111 ZJH 有图
+    CHECK(p1Same(si.strFile, strDir + QStringLiteral("/b_01.png")));                   // 20261111 ZJH 是排下来第一张读得出的
+    CHECK(si.eOrigin == SetupImageOrigin::SourceFile);
+    // 20261111 ZJH 一张读得出的都没有：没有图、说原因
+    QDir().mkpath(tmp.path() + QStringLiteral("/allbad"));                              // 20261111 ZJH 全坏的文件夹
+    QFile bad2(tmp.path() + QStringLiteral("/allbad/z.png"));                           // 20261111 ZJH 唯一一张读不出
+    REQUIRE(bad2.open(QIODevice::WriteOnly));
+    bad2.write("nope");                                                                  // 20261111 ZJH 写一句文字
+    bad2.close();                                                                        // 20261111 ZJH 落盘
+    si = setupImageOf(p1Station(QStringLiteral("folder"), tmp.path() + QStringLiteral("/allbad")), QString(), nullptr, nullptr);
+    CHECK(si.pFrame == nullptr);
+    CHECK_FALSE(si.strProblem.isEmpty());
+}
+
 TEST_CASE("P1-1 template page current image: through the setup image hook the current source shows the image source's own picture by name; with nothing it says how to get one, never 'the station is not running'") {
     CtlRig rig;                                                   // 20261101 ZJH 方案、recipes、审计
     const QString strDir = p1Folder(rig.tmp.path());              // 20261101 ZJH 图片文件夹
@@ -3834,4 +3862,19 @@ TEST_CASE("model box follows the match 11-10: on an image where the part moved, 
     REQUIRE(rig.pCtl->train());
     REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
     CHECK(fnRoi() == ctlRoi(17, 19, 47, 49));
+}
+
+// 20261111 ZJH 评审 G1：编辑器列目录取图（sourceFolderImages）与图像源算子同口径——同组帧（_C<n>）不收，调机钉的「第一张」才与运行读的一致
+TEST_CASE("sourceFolderImages: peer frames (_C<n>) are skipped like the image-source tool") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    for (const char* szName : {"NG_100000_001_S1.png", "NG_100000_001_S1_C2.png", "NG_100001_001_S2.png"}) {
+        QImage img(4, 4, QImage::Format_Grayscale8);
+        img.fill(0);
+        REQUIRE(img.save(tmp.path() + QLatin1Char('/') + QString::fromLatin1(szName)));
+    }
+    const QStringList lst = sourceFolderImages(tmp.path());
+    REQUIRE(lst.size() == 2);
+    CHECK(lst.at(0).endsWith(QStringLiteral("NG_100000_001_S1.png")));
+    CHECK(lst.at(1).endsWith(QStringLiteral("NG_100001_001_S2.png")));
 }

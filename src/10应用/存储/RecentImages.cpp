@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2c-T6：记录库里最近的生产图。筛选口径与只读连接见 RecentImages.h
 #include "RecentImages.h"
+#include "PersistPolicy.h"   // 20261111 ZJH 评审 G1：isPersistPeerImageName，最近图像不交出同组帧文件
 
 #include <QCoreApplication>   // 文字翻译
 #include <QDir>
@@ -52,6 +53,8 @@ QVector<RecentImage> listRecentImages(const QString& strDbPath, const QString& s
                     const QString strRel = q.value(3).toString();  // 20261031 ZJH 第 4 列是存图路径，通常相对数据根
                     const QString strAbs = QDir::isAbsolutePath(strRel) ? strRel : QDir(strDataRoot).filePath(strRel);  // 20261031 ZJH 相对路径拼上数据根得到绝对路径
                     if (!QFileInfo::exists(strAbs)) continue;   // 20261011 ZJH 图被清盘删了：跳过、不占名额
+                    // 20261111 ZJH 评审 G1：runs.image 指到同组帧（_C<n>）时（第一路缺席会这样）不交出——回测样本只要每件一张主帧
+                    if (vision::isPersistPeerImageName(QFileInfo(strAbs).fileName())) continue;
                     RecentImage r;  // 20261031 ZJH 组一条结果
                     r.strPath = strAbs;  // 20261031 ZJH 图的绝对路径
                     r.nTsMs = q.value(0).toLongLong();          // 20261031 ZJH 第 1 列：那一轮的时刻（毫秒）

@@ -512,3 +512,34 @@ TEST_CASE("Q16a 评审 A-A12 / B-M3 属性面板: 依赖链往上走——卡尺
     CHECK_FALSE(fnVisible(QStringLiteral("pos"), QStringLiteral("widest"), QStringLiteral("pairSelect")));
     CHECK(fnVisible(QStringLiteral("pos"), QStringLiteral("widest"), QStringLiteral("edgeSelect")));
 }
+// 20261111 ZJH 属性表：几何运算「取卡尺的边」所选卡尺是单边模式时，edgeA / edgeB 行的「第二边 / 两边中点」记为不可选，当前值不动
+TEST_CASE("PropertyModel GeoCalc edge rows: a single-edge caliper marks second edge and midpoint as off, a pair-mode caliper marks nothing, the stored value stays") {
+    Solution s = Solution::makeDefault();
+    StationDef* pDef = s.station(QStringLiteral("工位1"));
+    REQUIRE(pDef);
+    FlowNode caliperPos; caliperPos.strName = QStringLiteral("卡尺单"); caliperPos.strType = QStringLiteral("Caliper");
+    caliperPos.params.set(QStringLiteral("mode"), QStringLiteral("pos"));
+    FlowNode caliperPair; caliperPair.strName = QStringLiteral("卡尺对"); caliperPair.strType = QStringLiteral("Caliper");
+    FlowNode geo; geo.strName = QStringLiteral("几何运算"); geo.strType = QStringLiteral("GeoCalc");
+    geo.params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺单"));
+    geo.params.set(QStringLiteral("nodeB"), QStringLiteral("卡尺对"));
+    geo.params.set(QStringLiteral("edgeA"), QStringLiteral("edge2"));   // 20261111 ZJH 当前值已是第二边
+    pDef->flow.nodes.push_back(caliperPos);
+    pDef->flow.nodes.push_back(caliperPair);
+    pDef->flow.nodes.push_back(geo);
+    PropertyModel model;
+    model.setNode(s, toolRegistry(), QStringLiteral("工位1"), QStringLiteral("几何运算"));
+    const PropertyRow* pA = nullptr;
+    const PropertyRow* pB = nullptr;
+    const QVector<PropertyRow> rows = model.rows();
+    for (const PropertyRow& r : rows) {
+        if (r.strKey == QStringLiteral("edgeA")) pA = &r;
+        if (r.strKey == QStringLiteral("edgeB")) pB = &r;
+    }
+    REQUIRE(pA != nullptr);
+    REQUIRE(pB != nullptr);
+    CHECK(pA->lstEnumOff == QStringList({QStringLiteral("edge2"), QStringLiteral("mid")}));
+    CHECK_FALSE(pA->strEnumOffWhy.isEmpty());
+    CHECK(pA->varValue.toString() == QStringLiteral("edge2"));   // 20261111 ZJH 不自动改值
+    CHECK(pB->lstEnumOff.isEmpty());
+}

@@ -91,6 +91,8 @@
 #include <QFile>                  // 20261014 ZJH Q10c-T4 写 .seq 文件
 #include <QTabWidget>             // 20261014 ZJH Q10c-T4 设备窗口的分页
 #include <QTableWidget>           // 20261014 ZJH Q10c-T4 采集序列列表
+#include <QGridLayout>            // 20261111 ZJH 场景 historyroutes：路格的网格布局
+#include <QLabel>                 // 20261111 ZJH 场景 historyroutes：路格的角标与图
 #include "AssemblyAssembler.h"   // 20261011 ZJH Q2e-T7 台架的向导钩子走组合根那一跳（createAssembly / removeAssembly / applyAssemblyDef）
 #include "CommConfig.h"          // 20261107 ZJH 场景 alignplc：编辑器的 comm 段校验 = 组合根注入的 CommConfig::fromJson
 #include "AsmSteps.h"            // 20261107 ZJH 场景 alignplc：提示与 ② 标定的仿真提醒同一句（asmCalibSimMotionWarn）
@@ -112,6 +114,7 @@
 #include "StationGrid.h"         // 20261011 ZJH Q3-T6：格子上的「改模板」
 #include "ImageViewPort.h"       // 20261026 ZJH P2-e2：格子此刻画的帧（场景 gridcams）
 #include "StationPopOut.h"       // 20261026 ZJH P2-e2 评审 I3：副格弹窗（场景 gridcams）
+#include "StationFrameSource.h"   // 20261111 ZJH routeFrameTag（场景 gridroutes）
 #include "StationTile.h"         // 20261026 ZJH 同上：弹窗里那一格的视图
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
@@ -8011,6 +8014,349 @@ int scenarioGridCams() {
     pump(200);
     expect(!pGrid->stations().contains(QStringLiteral("双 · CamD")), "after the switch the grid follows the plan", pGrid->stations().join(QLatin1Char('|')));
     return g_nFails == 0 ? 0 : 1;   // 20261026 ZJH 子进程按它退出（expect 只计数）
+}
+
+// 20261111 ZJH 多图像源（文件 / 文件夹）工位每一路一格——场景 gridroutes：工位「双源」有两个图像源（流程顺序 Z源、A源；各挂一个测量节点）、「单」只有一个文件图像源。
+// 网格三格（「双源」「双源 · A源」「单」）；一条带同组帧的记录两格各画各的帧（两路图幅 / 灰度不同便于断言）、各格只画自己那一路的图元；
+// 第一路缺图、A 路顶替成主帧时主格清空、A 格画它；记录没带像素（桥在途上限）时主格不清、路格清掉（同相机副格）；A 路停用后重装 → 收成一格（「双源」「单」）
+int scenarioGridRoutes() {
+    auto* pReg = new qv::ToolRegistry();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    auto* pHost = new qv::PluginHost();
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("grid-routes")));
+    qv::StationDef stTwo;   // 20261111 ZJH 两路文件来源
+    stTwo.strName = QStringLiteral("双源");
+    qv::FlowNode nZ;
+    nZ.strName = QStringLiteral("Z源");
+    nZ.strType = QStringLiteral("ImageSource");
+    nZ.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    qv::FlowNode nA;
+    nA.strName = QStringLiteral("A源");
+    nA.strType = QStringLiteral("ImageSource");
+    nA.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    qv::FlowNode nMeasZ;
+    nMeasZ.strName = QStringLiteral("测Z");
+    nMeasZ.strType = QStringLiteral("Caliper");
+    qv::FlowNode nMeasA;
+    nMeasA.strName = QStringLiteral("测A");
+    nMeasA.strType = QStringLiteral("Caliper");
+    stTwo.flow.nodes << nZ << nA << nMeasZ << nMeasA;
+    stTwo.flow.edges << qv::FlowEdge{QStringLiteral("Z源"), QStringLiteral("测Z"), QString()} << qv::FlowEdge{QStringLiteral("A源"), QStringLiteral("测A"), QString()};
+    pSol->stations.push_back(stTwo);
+    qv::StationDef stOne;   // 20261111 ZJH 单个文件图像源：一格
+    stOne.strName = QStringLiteral("单");
+    qv::FlowNode nOne;
+    nOne.strName = QStringLiteral("图像源");
+    nOne.strType = QStringLiteral("ImageSource");
+    nOne.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    stOne.flow.nodes << nOne;
+    pSol->stations.push_back(stOne);
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());
+    pWin->resize(1400, 900);
+    pWin->show();
+    pump(400);
+    StationGrid* pGrid = pWin->findChild<StationGrid*>();
+    expect(pGrid != nullptr, "grid found");
+    if (!pGrid) return 1;
+    const QString kSub = QStringLiteral("双源 · A源");   // 20261111 ZJH A 路那一格的键
+    const QString strTagZ = qv::routeFrameTag(QStringLiteral("Z源"));   // 20261111 ZJH Z 路标签
+    const QString strTagA = qv::routeFrameTag(QStringLiteral("A源"));   // 20261111 ZJH A 路标签
+    // 20261111 ZJH ① 三格：多路工位每路一格、挨着；单个文件源还是一格
+    expect(pGrid->stations() == (QStringList{QStringLiteral("双源"), kSub, QStringLiteral("单")}), "one tile per route of the two-source station", pGrid->stations().join(QLatin1Char('|')));
+    expect(pGrid->stationOfTile(kSub) == QStringLiteral("双源") && pGrid->stationOfTile(QStringLiteral("单")) == QStringLiteral("单"), "the route tile belongs to its station");
+    // 20261111 ZJH ② 一条带同组帧的记录：两格各画各的帧（Z 路 640×480 灰 60；A 路 320×240 灰 160）、各画各路的图元
+    const auto fnImage = [](int nW, int nH, double dGray) {   // 20261111 ZJH 一张 nW × nH、灰度 dGray 的图
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", nW, nH);
+        return img.ScaleImage(0.0, dGray);
+    };
+    auto pMain = std::make_shared<quartz::abi::Frame>();   // 20261111 ZJH 主帧（Z 路）挂 A 路的帧
+    pMain->strCamera = strTagZ;
+    pMain->hoImage = fnImage(640, 480, 60.0);
+    pMain->nPartNo = 3;
+    auto pPeer = std::make_shared<quartz::abi::Frame>();
+    pPeer->strCamera = strTagA;
+    pPeer->hoImage = fnImage(320, 240, 160.0);
+    pMain->vecPeers.push_back(pPeer);
+    auto pPack = std::make_shared<qv::DisplayPack>();   // 20261111 ZJH 两路各一条图元
+    quartz::abi::OverlayItem ovZ;
+    ovZ.strNode = QStringLiteral("测Z");
+    quartz::abi::OverlayItem ovA;
+    ovA.strNode = QStringLiteral("测A");
+    pPack->overlays << ovZ << ovA;
+    RecordView rv;
+    rv.strStation = QStringLiteral("双源");
+    rv.bOk = true;
+    rv.bHasFrame = true;
+    rv.pFrame = pMain;
+    rv.nPartNo = 3;
+    rv.pDisplay = pPack;
+    rv.strFrameCamera = strTagZ;
+    pWin->onFlushed(rv.strStation, rv, StationCounters());
+    pump(300);
+    const auto fnTag = [pGrid](const QString& strKey) {   // 20261111 ZJH 某格此刻画的是哪一路的帧
+        ImageViewPort* pView = pGrid->view(strKey);
+        const quartz::abi::FramePtr pF = pView ? pView->currentFrame() : nullptr;
+        return pF ? pF->strCamera : QStringLiteral("<none>");
+    };
+    const auto fnWidth = [pGrid](const QString& strKey) {   // 20261111 ZJH 某格此刻画的帧的图宽（没有 = -1）
+        ImageViewPort* pView = pGrid->view(strKey);
+        const quartz::abi::FramePtr pF = pView ? pView->currentFrame() : nullptr;
+        return pF && pF->hoImage.IsInitialized() ? static_cast<int>(pF->hoImage.Width().L()) : -1;
+    };
+    const auto fnOverlayNodes = [pGrid](const QString& strKey) {   // 20261111 ZJH 某格此刻画的图元属于哪几个节点
+        QStringList lst;
+        ImageViewPort* pView = pGrid->view(strKey);
+        HalconView* pHv = pView ? qobject_cast<HalconView*>(pView->widget()) : nullptr;   // 20261111 ZJH 显示包挂在 HalconView 上（窄接口没有它）
+        if (pHv && pHv->displayPack()) for (const quartz::abi::OverlayItem& it : pHv->displayPack()->overlays) lst << it.strNode;
+        return lst;
+    };
+    expect(fnTag(QStringLiteral("双源")) == strTagZ && fnWidth(QStringLiteral("双源")) == 640, "the first tile draws the first route's frame", fnTag(QStringLiteral("双源")));
+    expect(fnTag(kSub) == strTagA && fnWidth(kSub) == 320, "the second route's tile draws its own route's frame", fnTag(kSub));
+    expect(fnOverlayNodes(QStringLiteral("双源")) == QStringList{QStringLiteral("测Z")}, "the first tile only draws its route's overlays", fnOverlayNodes(QStringLiteral("双源")).join(QLatin1Char('|')));
+    expect(fnOverlayNodes(kSub) == QStringList{QStringLiteral("测A")}, "the second tile only draws its route's overlays", fnOverlayNodes(kSub).join(QLatin1Char('|')));
+    // 20261111 ZJH ③ 第一路这一轮读图失败：A 路顶替成主帧——主格清空（不画 A 的图）、A 格画它
+    auto pSwap = std::make_shared<quartz::abi::Frame>();
+    pSwap->strCamera = strTagA;
+    pSwap->hoImage = fnImage(320, 240, 100.0);
+    pSwap->nPartNo = 4;
+    auto pPackSwap = std::make_shared<qv::DisplayPack>();   // 20261111 ZJH 只有 A 路的图元
+    pPackSwap->overlays << ovA;
+    RecordView rvSwap = rv;
+    rvSwap.pFrame = pSwap;
+    rvSwap.pDisplay = pPackSwap;
+    rvSwap.strFrameCamera = strTagA;
+    rvSwap.nPartNo = 4;
+    pWin->onFlushed(rvSwap.strStation, rvSwap, StationCounters());
+    pump(300);
+    expect(fnTag(QStringLiteral("双源")) == QStringLiteral("<none>"), "a first route without an image clears the main tile instead of showing the other route's image", fnTag(QStringLiteral("双源")));
+    expect(fnTag(kSub) == strTagA && fnWidth(kSub) == 320, "the second route's tile draws the frame that took over the main slot", fnTag(kSub));
+    // 20261111 ZJH ④ 回到两路都有图的那一轮；再来一条没带像素的记录（桥在途上限）：主格不清、路格照相机副格的口径清掉
+    pWin->onFlushed(rv.strStation, rv, StationCounters());
+    pump(300);
+    expect(fnTag(QStringLiteral("双源")) == strTagZ && fnTag(kSub) == strTagA, "both tiles draw again once both routes have images", fnTag(QStringLiteral("双源")) + QLatin1Char('|') + fnTag(kSub));
+    RecordView rvNoPix = rv;   // 20261111 ZJH 没带像素的记录：只更新判定与件号
+    rvNoPix.pFrame.reset();
+    rvNoPix.nPartNo = 5;
+    pWin->onFlushed(rvNoPix.strStation, rvNoPix, StationCounters());
+    pump(300);
+    // 20261111 ZJH 与相机多格同口径：主格不清（桥在途上限只是没给像素），副格那一路这一轮没有图就清掉
+    expect(fnTag(QStringLiteral("双源")) == strTagZ && fnTag(kSub) == QStringLiteral("<none>"), "a record without pixels leaves the main tile and clears the route tile (same as the camera tiles)", fnTag(QStringLiteral("双源")) + QLatin1Char('|') + fnTag(kSub));
+    // 20261111 ZJH ⑤ 点路格：选中它的工位，外框落在这一格
+    emit pGrid->tileClicked(kSub);
+    pump(100);
+    expect(pWin->currentStation() == QStringLiteral("双源") && pGrid->selected() == kSub, "click the route tile selects its station with the frame on that tile", pGrid->selected());
+    // 20261111 ZJH ⑥ A 路停用后重装：格子收成一格（「双源」「单」），主格照旧画主帧
+    pSol->stations[0].flow.nodes[1].bEnabled = false;
+    pWin->refreshGridTiles();
+    pump(300);
+    expect(pGrid->stations() == (QStringList{QStringLiteral("双源"), QStringLiteral("单")}), "one route left: the tiles collapse back to one", pGrid->stations().join(QLatin1Char('|')));
+    expect(pGrid->selected() == QStringLiteral("双源"), "the selection comes back on the station's only tile", pGrid->selected());
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 子进程按它退出（expect 只计数）
+}
+
+// 20261111 ZJH 多路存图 步 3 —— 场景 historyroutes：历史面板点开多路工位的一件时，大图区按路数分格并排看各路（各格是各路的图、角标是路名），列表缩略图仍是主路；
+// 单路工位点开仍是一格。工位「双源」两个文件图像源（Z源、A源）、「三源」三个、「单」一个。
+// 判据：台账里主路字段是第一路（Z 路 640×480 灰 60）、各路图幅 / 灰度对得上；点开双源 NG 件 → 2 格（同一行并排）、角标 Z源 / A源、图是各自的；
+// 点开三源 → 3 格（2×2 摆法，第三格在第二行）；点开双源 OK 件 → 各路缩略图；点开单路工位 → 路格收起、一格图位露出。
+int scenarioHistoryRoutes() {
+    auto* pReg = new qv::ToolRegistry();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    auto* pHost = new qv::PluginHost();
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("history-routes")));
+    const auto fnSourceNode = [](const QString& strName, const QString& strSource) {   // 20261111 ZJH 一个图像源节点
+        qv::FlowNode n;
+        n.strName = strName;
+        n.strType = QStringLiteral("ImageSource");
+        n.params.set(QStringLiteral("source"), strSource);
+        return n;
+    };
+    qv::StationDef stTwo;   // 20261111 ZJH 两路
+    stTwo.strName = QStringLiteral("双源");
+    stTwo.flow.nodes << fnSourceNode(QStringLiteral("Z源"), QStringLiteral("folder")) << fnSourceNode(QStringLiteral("A源"), QStringLiteral("file"));
+    pSol->stations.push_back(stTwo);
+    qv::StationDef stThree;   // 20261111 ZJH 三路
+    stThree.strName = QStringLiteral("三源");
+    stThree.flow.nodes << fnSourceNode(QStringLiteral("路一"), QStringLiteral("file")) << fnSourceNode(QStringLiteral("路二"), QStringLiteral("file"))
+                       << fnSourceNode(QStringLiteral("路三"), QStringLiteral("file"));
+    pSol->stations.push_back(stThree);
+    qv::StationDef stOne;   // 20261111 ZJH 单路
+    stOne.strName = QStringLiteral("单");
+    stOne.flow.nodes << fnSourceNode(QStringLiteral("图像源"), QStringLiteral("file"));
+    pSol->stations.push_back(stOne);
+    qv::StationDef stFour;   // 20261111 ZJH 评审轻微 1：四路（2×2），先点开它再点开两路件，看分格行列伸缩有没有复位
+    stFour.strName = QStringLiteral("四源");
+    stFour.flow.nodes << fnSourceNode(QStringLiteral("甲"), QStringLiteral("file")) << fnSourceNode(QStringLiteral("乙"), QStringLiteral("file"))
+                      << fnSourceNode(QStringLiteral("丙"), QStringLiteral("file")) << fnSourceNode(QStringLiteral("丁"), QStringLiteral("file"));
+    pSol->stations.push_back(stFour);
+    qv::StationDef stSlave;   // 20261111 ZJH 评审轻微 5：从机工位网格不给它摆副格（不在本机画），历史仍要按路分
+    stSlave.strName = QStringLiteral("从机双源");
+    stSlave.strExecutor = QStringLiteral("slave:从机1");
+    stSlave.flow.nodes << fnSourceNode(QStringLiteral("左"), QStringLiteral("file")) << fnSourceNode(QStringLiteral("右"), QStringLiteral("file"));
+    pSol->stations.push_back(stSlave);
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());
+    pWin->resize(1400, 900);
+    pWin->show();
+    pump(400);
+    auto* pStore = new HistoryStore(200, 50);   // 20261111 ZJH 历史台账（故意不释放）
+    pWin->setHistoryStore(pStore);              // 20261111 ZJH 装上：窗口同时给它装多路拆分函数
+    HistoryPanel* pHist = pWin->findChild<HistoryPanel*>();
+    expect(pHist != nullptr, "history panel found");
+    if (!pHist) return 1;
+    const auto fnImage = [](int nW, int nH, double dGray) {   // 20261111 ZJH 一张 nW × nH、灰度 dGray 的图
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", nW, nH);
+        return img.ScaleImage(0.0, dGray);
+    };
+    const auto fnFrame = [&fnImage](const QString& strNode, int nW, int nH, double dGray) {   // 20261111 ZJH 一路的帧（路标签 = routeFrameTag）
+        auto pF = std::make_shared<quartz::abi::Frame>();
+        pF->strCamera = qv::routeFrameTag(strNode);
+        pF->hoImage = fnImage(nW, nH, dGray);
+        return pF;
+    };
+    // 20261111 ZJH 造记录：主帧 + 同组帧；strFrameCamera = 主帧那一路的标签（桥抄下来的）
+    const auto fnRecord = [](const QString& strStation, quint64 nSeq, bool bOk, const std::shared_ptr<quartz::abi::Frame>& pMain) {
+        RecordView rv;
+        rv.strStation = strStation;
+        rv.nRunSeq = nSeq;
+        rv.bOk = bOk;
+        rv.bHasFrame = true;
+        rv.pFrame = pMain;
+        rv.strFrameCamera = pMain->strCamera;
+        return rv;
+    };
+    auto pTwoNg = fnFrame(QStringLiteral("Z源"), 640, 480, 60.0);   // 20261111 ZJH 双源 NG 件：Z 路 640×480 灰 60、A 路 320×240 灰 160
+    pTwoNg->vecPeers.push_back(fnFrame(QStringLiteral("A源"), 320, 240, 160.0));
+    pStore->onRecord(fnRecord(QStringLiteral("双源"), 1, false, pTwoNg));
+    auto pThree = fnFrame(QStringLiteral("路一"), 640, 480, 50.0);   // 20261111 ZJH 三源 NG 件：三路灰 50 / 100 / 150
+    pThree->vecPeers.push_back(fnFrame(QStringLiteral("路二"), 640, 480, 100.0));
+    pThree->vecPeers.push_back(fnFrame(QStringLiteral("路三"), 640, 480, 150.0));
+    pStore->onRecord(fnRecord(QStringLiteral("三源"), 2, false, pThree));
+    pStore->onRecord(fnRecord(QStringLiteral("单"), 3, false, fnFrame(QStringLiteral("图像源"), 200, 100, 90.0)));   // 20261111 ZJH 单路 NG 件
+    auto pTwoOk = fnFrame(QStringLiteral("Z源"), 640, 480, 60.0);   // 20261111 ZJH 双源 OK 件
+    pTwoOk->vecPeers.push_back(fnFrame(QStringLiteral("A源"), 320, 240, 160.0));
+    pStore->onRecord(fnRecord(QStringLiteral("双源"), 4, true, pTwoOk));
+    auto pFour = fnFrame(QStringLiteral("甲"), 320, 240, 40.0);   // 20261111 ZJH 四源 NG 件：四路灰 40 / 80 / 120 / 200
+    pFour->vecPeers.push_back(fnFrame(QStringLiteral("乙"), 320, 240, 80.0));
+    pFour->vecPeers.push_back(fnFrame(QStringLiteral("丙"), 320, 240, 120.0));
+    pFour->vecPeers.push_back(fnFrame(QStringLiteral("丁"), 320, 240, 200.0));
+    pStore->onRecord(fnRecord(QStringLiteral("四源"), 5, false, pFour));
+    auto pTwoB = fnFrame(QStringLiteral("Z源"), 640, 480, 60.0);   // 20261111 ZJH 双源 NG 件（第二件）：紧接着点开它
+    pTwoB->vecPeers.push_back(fnFrame(QStringLiteral("A源"), 320, 240, 160.0));
+    pStore->onRecord(fnRecord(QStringLiteral("双源"), 6, false, pTwoB));
+    auto pSlave = fnFrame(QStringLiteral("左"), 320, 240, 70.0);   // 20261111 ZJH 从机双源 NG 件：网格没摆它的副格
+    pSlave->vecPeers.push_back(fnFrame(QStringLiteral("右"), 320, 240, 170.0));
+    pStore->onRecord(fnRecord(QStringLiteral("从机双源"), 7, false, pSlave));
+    const auto fnGray = [](const QImage& img) { return img.isNull() ? -1 : qGray(img.pixel(img.width() / 2, img.height() / 2)); };   // 20261111 ZJH 图中心的灰度（空图 -1）
+    // 20261111 ZJH ① 台账：主路字段 = 第一路；各路图幅 / 灰度各自对得上；单路工位不留各路
+    const HistoryEntry* pEntTwo = pStore->find(QStringLiteral("双源"), 1);
+    expect(pEntTwo != nullptr && pEntTwo->vecRoutes.size() == 2, "a two-route NG part keeps two route entries", pEntTwo ? QString::number(pEntTwo->vecRoutes.size()) : QStringLiteral("no entry"));
+    if (!pEntTwo || pEntTwo->vecRoutes.size() != 2) return 1;
+    expect(pEntTwo->vecRoutes[0].strLabel == QStringLiteral("Z源") && pEntTwo->vecRoutes[1].strLabel == QStringLiteral("A源"), "route labels are the image-source node names in flow order",
+           pEntTwo->vecRoutes[0].strLabel + QLatin1Char('|') + pEntTwo->vecRoutes[1].strLabel);
+    expect(std::abs(fnGray(pEntTwo->imgThumb) - 60) <= 3 && pEntTwo->imgPreview.width() == 640, "the list thumbnail (main fields) is the first route's image",
+           QStringLiteral("gray=%1 w=%2").arg(fnGray(pEntTwo->imgThumb)).arg(pEntTwo->imgPreview.width()));
+    expect(pEntTwo->vecRoutes[0].imgPreview.width() == 640 && std::abs(fnGray(pEntTwo->vecRoutes[0].imgPreview) - 60) <= 3, "route 1 preview is the first route's image");
+    expect(pEntTwo->vecRoutes[1].imgPreview.width() == 320 && std::abs(fnGray(pEntTwo->vecRoutes[1].imgPreview) - 160) <= 3, "route 2 preview is the second route's image",
+           QStringLiteral("w=%1 gray=%2").arg(pEntTwo->vecRoutes[1].imgPreview.width()).arg(fnGray(pEntTwo->vecRoutes[1].imgPreview)));
+    const HistoryEntry* pEntOne = pStore->find(QStringLiteral("单"), 3);
+    expect(pEntOne != nullptr && pEntOne->vecRoutes.isEmpty() && !pEntOne->imgPreview.isNull(), "a single-route station keeps no per-route images (unchanged)");
+    // 20261111 ZJH ② 面板：重摆后点开各件。每次点开后都重新取控件（点开会重摆路格）
+    pHist->setStore(pStore);   // 20261111 ZJH 当场按台账重摆（面板没上屏时定时器重摆不走）
+    pump(50);
+    const auto fnSelect = [pHist](const QString& strStation, quint64 nSeq) {   // 20261111 ZJH 在列表里点开某一件
+        QTableWidget* pTable = nullptr;   // 20261111 ZJH 最近 N 件列表（四列：件号、时间、结果、时延；检查项表也是 QTableWidget，按列数认）
+        for (QTableWidget* pCand : pHist->findChildren<QTableWidget*>()) if (pCand->columnCount() == 4 && !pTable) pTable = pCand;
+        if (!pTable) return false;
+        pTable->clearSelection();
+        for (int r = 0; r < pTable->rowCount(); ++r) {   // 20261111 ZJH 找那一行
+            const QTableWidgetItem* pItem = pTable->item(r, 0);
+            if (pItem && pItem->data(Qt::UserRole).toString() == strStation && pItem->data(Qt::UserRole + 1).toULongLong() == nSeq) {
+                pTable->selectRow(r);
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto fnTiles = [pHist](const char* pszName) {   // 20261111 ZJH 某类控件按路序号排好
+        QList<QLabel*> lst = pHist->findChildren<QLabel*>(QString::fromLatin1(pszName));
+        std::sort(lst.begin(), lst.end(), [](const QLabel* a, const QLabel* b) { return a->property("routeIndex").toInt() < b->property("routeIndex").toInt(); });
+        return lst;
+    };
+    const auto fnRouteImage = [](const QLabel* pLabel) { return pLabel->property("routeImage").value<QImage>(); };   // 20261111 ZJH 那一格存着的源小图
+    // 20261111 ZJH ②-a 双源 NG：两格、同一行并排、角标是路名、图是各自的
+    expect(fnSelect(QStringLiteral("双源"), 1), "select the two-route NG part in the list");
+    pump(50);
+    QList<QLabel*> lstImg = fnTiles("historyRouteImage");
+    QList<QLabel*> lstName = fnTiles("historyRouteName");
+    expect(lstImg.size() == 2 && lstName.size() == 2, "opening a two-route part splits the image area into two tiles", QStringLiteral("%1/%2").arg(lstImg.size()).arg(lstName.size()));
+    if (lstImg.size() != 2 || lstName.size() != 2) return 1;
+    expect(lstName[0]->text() == QStringLiteral("Z源") && lstName[1]->text() == QStringLiteral("A源"), "each tile's corner label is its route name", lstName[0]->text() + QLatin1Char('|') + lstName[1]->text());
+    expect(fnRouteImage(lstImg[0]).width() == 640 && std::abs(fnGray(fnRouteImage(lstImg[0])) - 60) <= 3, "tile 1 shows the first route's image");
+    expect(fnRouteImage(lstImg[1]).width() == 320 && std::abs(fnGray(fnRouteImage(lstImg[1])) - 160) <= 3, "tile 2 shows the second route's image");
+    QWidget* pGridHost = pHist->findChild<QWidget*>(QStringLiteral("historyRouteGrid"));
+    QLabel* pSingle = pHist->findChild<QLabel*>(QStringLiteral("historyImage"));
+    expect(pGridHost && pSingle && pGridHost->isVisibleTo(pHist) && !pSingle->isVisibleTo(pHist), "the route grid is shown and the single image slot is hidden");
+    const auto fnCell = [pGridHost](const QLabel* pLabel, int* pRow, int* pCol) {   // 20261111 ZJH 某格在路格网格里的行列（格 = 角标与图的父控件）
+        auto* pGl = pGridHost ? qobject_cast<QGridLayout*>(pGridHost->layout()) : nullptr;
+        if (!pGl) return false;
+        const int nIdx = pGl->indexOf(pLabel->parentWidget());
+        if (nIdx < 0) return false;
+        int nRs = 0, nCs = 0;
+        pGl->getItemPosition(nIdx, pRow, pCol, &nRs, &nCs);
+        return true;
+    };
+    int nR0 = -1, nC0 = -1, nR1 = -1, nC1 = -1;
+    expect(fnCell(lstImg[0], &nR0, &nC0) && fnCell(lstImg[1], &nR1, &nC1) && nR0 == 0 && nR1 == 0 && nC0 == 0 && nC1 == 1, "two routes sit side by side in one row",
+           QStringLiteral("(%1,%2)(%3,%4)").arg(nR0).arg(nC0).arg(nR1).arg(nC1));
+    // 20261111 ZJH ②-b 三源 NG：三格、2×2 摆法（第三格在第二行第一列）
+    expect(fnSelect(QStringLiteral("三源"), 2), "select the three-route part");
+    pump(50);
+    lstImg = fnTiles("historyRouteImage");
+    lstName = fnTiles("historyRouteName");
+    expect(lstImg.size() == 3 && lstName.size() == 3, "opening a three-route part gives three tiles", QString::number(lstImg.size()));
+    if (lstImg.size() != 3 || lstName.size() != 3) return 1;
+    expect(lstName[0]->text() == QStringLiteral("路一") && lstName[2]->text() == QStringLiteral("路三"), "three tiles are labelled with their route names");
+    expect(std::abs(fnGray(fnRouteImage(lstImg[0])) - 50) <= 3 && std::abs(fnGray(fnRouteImage(lstImg[1])) - 100) <= 3 && std::abs(fnGray(fnRouteImage(lstImg[2])) - 150) <= 3, "each of the three tiles shows its own route's image");
+    pGridHost = pHist->findChild<QWidget*>(QStringLiteral("historyRouteGrid"));
+    int nR2 = -1, nC2 = -1;
+    expect(fnCell(lstImg[2], &nR2, &nC2) && nR2 == 1 && nC2 == 0, "three routes use the 2x2 shape: the third tile is on the second row", QStringLiteral("(%1,%2)").arg(nR2).arg(nC2));
+    // 20261111 ZJH ②-c 双源 OK 件：各路缩略图
+    expect(fnSelect(QStringLiteral("双源"), 4), "select the two-route OK part");
+    pump(50);
+    lstImg = fnTiles("historyRouteImage");
+    expect(lstImg.size() == 2 && !fnRouteImage(lstImg[0]).isNull() && !fnRouteImage(lstImg[1]).isNull() && fnRouteImage(lstImg[0]).width() <= 160, "an OK part shows each route's thumbnail",
+           QString::number(lstImg.size()));
+    // 20261111 ZJH ②-d 单路工位：路格收起、单图位露出（与老版一样一格）
+    expect(fnSelect(QStringLiteral("单"), 3), "select the single-route part");
+    pump(50);
+    pGridHost = pHist->findChild<QWidget*>(QStringLiteral("historyRouteGrid"));
+    pSingle = pHist->findChild<QLabel*>(QStringLiteral("historyImage"));
+    expect(pSingle && pSingle->isVisibleTo(pHist) && (!pGridHost || !pGridHost->isVisibleTo(pHist)), "a single-route part shows the one image slot and no route grid");
+    expect(pSingle && !pSingle->pixmap().isNull(), "the single image slot holds the part's image");
+    expect(pHist->findChildren<QLabel*>(QStringLiteral("historyRouteImage")).isEmpty() || !pGridHost || !pGridHost->isVisibleTo(pHist), "no route tile is left showing");
+    // 20261111 ZJH ②-e 评审轻微 1：先点开四路件（2×2）再点开两路件——两格都要占满分格区高度（行伸缩得复位，不能留着第二行的伸缩让下半格空着）
+    expect(fnSelect(QStringLiteral("四源"), 5), "select the four-route part");
+    pump(50);
+    expect(fnTiles("historyRouteImage").size() == 4, "the four-route part gives four tiles", QString::number(fnTiles("historyRouteImage").size()));
+    expect(fnSelect(QStringLiteral("双源"), 6), "select a two-route part right after the four-route one");
+    pump(100);
+    lstImg = fnTiles("historyRouteImage");
+    pGridHost = pHist->findChild<QWidget*>(QStringLiteral("historyRouteGrid"));
+    expect(lstImg.size() == 2 && pGridHost, "the two-route part gives two tiles", QString::number(lstImg.size()));
+    if (lstImg.size() == 2 && pGridHost) {
+        const int nHostH = pGridHost->height();               // 20261111 ZJH 分格区高度
+        const int nCellH = lstImg[0]->parentWidget()->height();   // 20261111 ZJH 第一格（角标 + 图）的高度
+        expect(nHostH > 0 && nCellH * 10 >= nHostH * 8, "after a four-route part the two-route tiles still fill the grid area's height (stretch reset)",
+               QStringLiteral("cell=%1 host=%2").arg(nCellH).arg(nHostH));
+        auto* pGl = qobject_cast<QGridLayout*>(pGridHost->layout());
+        expect(pGl && pGl->rowStretch(1) == 0, "the second row's stretch is reset to 0", pGl ? QString::number(pGl->rowStretch(1)) : QStringLiteral("no layout"));
+    }
+    // 20261111 ZJH ②-f 评审轻微 5：网格没给它摆副格的多路工位（从机工位），历史照样按路分
+    const HistoryEntry* pEntSlave = pStore->find(QStringLiteral("从机双源"), 7);
+    expect(pEntSlave != nullptr && pEntSlave->vecRoutes.size() == 2, "a multi-route station the grid has no extra tile for still splits by route in history",
+           pEntSlave ? QString::number(pEntSlave->vecRoutes.size()) : QStringLiteral("no entry"));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 子进程按它退出（expect 只计数）
 }
 
 // 20261026 ZJH P2-e2b（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）场景 gridasm：装配工位四个位置、两台相机（相机1 目标1 + 对象1、相机2 目标2 + 对象2）——
@@ -17362,7 +17708,76 @@ int scenarioSummaryInsert() {
     QStringList lstInto5 = fnInto(strJudge5);
     lstInto5.sort();
     expect(!strJudge5.isEmpty() && lstInto5 == lstWant, "judge after two geocalcs still takes all four calipers", lstInto5.join(QLatin1Char(',')));
+    // ---- ⑥ 20261111 ZJH 插汇总类工具时，锚点已有的汇总类下游不被改挂；非汇总类下游照旧接管 ----
+    const QString strSrc6 = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261111 ZJH 另起一支
+    const QString strCal6 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc6, &strWhy);          // 20261111 ZJH 锚点卡尺
+    pump(300);
+    const QString strGeo6 = pEd->insertTool(QStringLiteral("GeoCalc"), QStringLiteral("几何运算"), strCal6, &strWhy);     // 20261111 ZJH 卡尺下游已有一个几何运算
+    pump(400);
+    expect(!strCal6.isEmpty() && !strGeo6.isEmpty() && fnInto(strGeo6) == QStringList{strCal6}, "geocalc sits under the anchor caliper", strWhy);
+    const QString strJudge6 = pEd->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strCal6, &strWhy);          // 20261111 ZJH 再给这个卡尺插判定
+    pump(500);
+    expect(!strJudge6.isEmpty() && fnInto(strJudge6) == QStringList{strCal6}, "judge hangs under the caliper", strWhy);
+    expect(fnInto(strGeo6) == QStringList{strCal6}, "the existing geocalc stays under the caliper (not re-hung under the judge)", fnInto(strGeo6).join(QLatin1Char(',')));
+    pEd->undoRedo(true);   // 20261111 ZJH 撤销插入的判定：几何运算仍在卡尺下
+    pump(400);
+    expect(!fnFlow().node(strJudge6) && fnInto(strGeo6) == QStringList{strCal6}, "undoing the judge leaves the geocalc where it was", fnInto(strGeo6).join(QLatin1Char(',')));
+    // 20261111 ZJH 非汇总类下游：锚点 = 匹配，下面一个卡尺（非汇总）+ 一个几何运算（汇总）；插判定后卡尺被接管（判定 → 卡尺），几何运算留在匹配下
+    const QString strSrc7 = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strMatch7 = pEd->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("轮廓匹配"), strSrc7, &strWhy);
+    const QString strCalA = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strMatch7, &strWhy);   // 20261111 ZJH 非汇总类下游
+    pump(300);
+    const QString strGeo7 = pEd->insertTool(QStringLiteral("GeoCalc"), QStringLiteral("几何运算"), strMatch7, &strWhy, true);   // 20261111 ZJH 并列分支：汇总类下游也挂在匹配下
+    pump(400);
+    const QString strJudge7 = pEd->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strMatch7, &strWhy);
+    pump(500);
+    expect(!strCalA.isEmpty() && !strGeo7.isEmpty() && !strJudge7.isEmpty(), "second flow built", strWhy);
+    expect(fnInto(strCalA) == QStringList{strJudge7}, "a non-summary successor is still taken over (judge -> caliper)", fnInto(strCalA).join(QLatin1Char(',')));
+    expect(fnInto(strGeo7) == QStringList{strMatch7}, "the summary successor stays under the anchor", fnInto(strGeo7).join(QLatin1Char(',')));
     return g_nFails;   // 20261110 ZJH 失败条数（expect 只计数）
+}
+
+// 20261111 ZJH 场景 cpknotsynced：刚插进来的工具还没同步进方案时，读数右键里「加入 CPK 统计」不再直接消失，而是一项置灰、带说明；同步完（方案里有节点了）正常可点
+int scenarioCpkNotSynced() {
+    auto* pRig = new AsmUiRig();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261111 ZJH 真编辑器
+    ToolWorkspace* pTw = pEd->toolWorkspace();       // 20261111 ZJH 工具页
+    auto* pSession = new UndoSession(pRig->sol);     // 20261111 ZJH 方案会话的撤销栈（故意不释放）
+    pEd->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    expect(pTw != nullptr, "workspace exists");
+    if (!pTw) return g_nFails;
+    QString strWhy;   // 20261111 ZJH 插工具的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc, &strWhy);
+    pump(500);   // 20261111 ZJH 先同步完：下面这个才是「在草稿里、还没进方案」
+    // 20261111 ZJH 造「草稿里有、方案里还没有」：降成操作员（没有改流程的权限，同步进方案被拒，草稿照样能加）。生产上这是同步还没跑完的那一小段空窗
+    PermGuard::instance().login(QStringLiteral("uichild-op"), Role::Operator);
+    const QString strGeo = pEd->insertTool(QStringLiteral("GeoCalc"), QStringLiteral("几何运算"), strCal, &strWhy);
+    pump(300);
+    expect(!strGeo.isEmpty(), "insert geocalc", strWhy);
+    if (strGeo.isEmpty()) return g_nFails;
+    expect(pRig->sol.station(kPlain)->flow.node(strGeo) == nullptr, "precondition: the new tool is in the draft but not in the solution yet");
+    const QString strNotSynced = QStringLiteral("加入 CPK 统计（稍等，工具还没同步）");   // 20261111 ZJH 期望的置灰项
+    const QStringList lstEarly = pTw->targetMenuTexts(QStringLiteral("value"));   // 20261111 ZJH 此刻（还没同步）的菜单
+    expect(lstEarly.contains(strNotSynced), "not-synced: a greyed explanatory item shows instead of nothing", lstEarly.join(QLatin1Char('|')));
+    expect(!lstEarly.contains(QStringLiteral("加入 CPK 统计")), "not-synced: no clickable add item", lstEarly.join(QLatin1Char('|')));
+    expect(!pTw->requestCpkAdd(QStringLiteral("value")), "not-synced: the click path does nothing");
+    expect(!pTw->targetMenuTexts(QStringLiteral("ok")).join(QLatin1Char('|')).contains(QStringLiteral("加入 CPK 统计")), "not-synced: ok never shows the item");
+    // 20261111 ZJH 恢复权限、再动一下画布（排一次同步）：草稿整份进方案，节点就位
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    const QString strJudge = pEd->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strCal, &strWhy);
+    pump(600);
+    expect(!strJudge.isEmpty() && pRig->sol.station(kPlain)->flow.node(strGeo) != nullptr, "synced: the geocalc is in the solution now", strWhy);
+    pEd->focusNode(kPlain, strGeo);
+    pump(300);
+    const QStringList lstLate = pTw->targetMenuTexts(QStringLiteral("value"));
+    expect(lstLate.contains(QStringLiteral("加入 CPK 统计")) && !lstLate.contains(strNotSynced), "synced: the normal item is back", lstLate.join(QLatin1Char('|')));
+    return g_nFails;   // 20261111 ZJH 失败条数（expect 只计数）
 }
 
 int runAsmUiChild(int argc, char** argv) {
@@ -17413,6 +17828,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("sideparams")) nRc = scenarioSideParams(); // 20261104 ZJH P2a 右栏上块对所有工具露（说明、未标定、分组、图像源、群组）
     else if (strScenario == QStringLiteral("sideedit")) nRc = scenarioSideEdit();     // 20261104 ZJH P2a 右栏参数行改了就生效（撤销、钳位、依赖、开放、打字不打断）
     else if (strScenario == QStringLiteral("summaryinsert")) nRc = scenarioSummaryInsert(); // 20261110 ZJH P3 汇总类工具插入时收兄弟、填缺省；一键进 CPK
+    else if (strScenario == QStringLiteral("cpknotsynced")) nRc = scenarioCpkNotSynced();   // 20261111 ZJH 工具还没同步进方案时「加入 CPK 统计」置灰带说明
     else if (strScenario == QStringLiteral("fieldcards")) nRc = scenarioFieldCards(); // 20261104 ZJH P2b 检测工位的工具页（全上卡、「+」退役、标题一句、读数、列表 / 画布）
     else if (strScenario == QStringLiteral("imageset")) nRc = scenarioImageSetBand(); // 20261103 ZJH S1a 图集带（20261104 ZJH P3a：收成图下一条可展开的带）
     else if (strScenario == QStringLiteral("srccards")) nRc = scenarioSourceCards();     // 20261104 ZJH P3a 图像源工具页卡片、灰掉的原因、右栏两组、触发 / 超时 / 来源一步撤销
@@ -17444,6 +17860,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("aface")) nRc = scenarioAFace();           // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("tplstatus")) nRc = scenarioTplStatus();   // 20261011 ZJH Q3-T5
     else if (strScenario == QStringLiteral("gridcams")) nRc = scenarioGridCams();     // 20261026 ZJH P2-e2 多相机工位每台一格
+    else if (strScenario == QStringLiteral("gridroutes")) nRc = scenarioGridRoutes();   // 20261111 ZJH 多图像源工位每一路一格
+    else if (strScenario == QStringLiteral("historyroutes")) nRc = scenarioHistoryRoutes();   // 20261111 ZJH 多路存图：历史点开多路工位的一件分格看各路
     else if (strScenario == QStringLiteral("gridasm")) nRc = scenarioGridAsm();       // 20261026 ZJH P2-e2b 装配按相机合格
     else if (strScenario == QStringLiteral("lineverdict")) nRc = scenarioLineVerdict();   // 20261026 ZJH P2-e1 单机整线条
     else if (strScenario == QStringLiteral("dashtpl")) nRc = scenarioDashTemplates();   // 20261015 ZJH Q12c-T3
@@ -17686,9 +18104,17 @@ TEST_CASE("P2a side edit: a side row edit is written at once as one undo step an
 }
 
 // 20261110 ZJH P3：汇总类工具（判定 / 几何运算）插入时把并列的卡尺全接进来、填好引用缺省，一次撤销；读数右键一键加入 CPK 统计
-TEST_CASE("P3 summary insert: inserting a judge or geocalc on one of four sibling calipers wires all four in with their references filled, one undo removes it all, an anchor without siblings behaves as before, and the readout menu adds a field to CPK once with the node limits as the spec") {
+TEST_CASE("P3 summary insert: inserting a judge or geocalc on one of four sibling calipers wires all four in with their references filled, one undo removes it all, an anchor without siblings behaves as before, an existing summary successor of the anchor is not re-hung under the new summary tool (non-summary ones still are), and the readout menu adds a field to CPK once with the node limits as the spec") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("summaryinsert"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261111 ZJH 工具还没同步进方案时，读数右键「加入 CPK 统计」是带说明的置灰项（不再直接消失）；同步完恢复可点
+TEST_CASE("P3 cpk not synced: the readout menu shows a greyed add-to-CPK item with a note while the tool is not yet synced into the solution, and the normal item once it is") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("cpknotsynced"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }
@@ -18367,6 +18793,20 @@ TEST_CASE("P2-e1 line verdict bar: hidden with fewer than two participants (a ve
 TEST_CASE("P2-e2 production grid cameras: a two-camera station gets a tile per camera drawing its own frame; clicking a camera tile selects its station with the frame on that tile; an unchanged plan keeps the tiles; a camera added on reassembly gets a tile and the latest record is redrawn") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("gridcams"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Routes production grid: a station with two file/folder image sources gets a tile per route drawing its own route's frame and overlays; a first route without an image clears the main tile while the second route's tile draws the frame that took over; a record without pixels leaves the main tile and clears the route tile; clicking a route tile selects its station; one route left collapses the tiles back to one") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("gridroutes"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("History routes: opening a multi-route part in the history panel splits the image area into one tile per route (side by side, 2x2 for three) each showing its own route's image with the route name in the corner; the list thumbnail stays the first route's; opening a single-route part still shows one image") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("historyroutes"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

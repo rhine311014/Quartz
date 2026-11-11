@@ -53,6 +53,11 @@ QString fallbackTip(const PropertyRow& row) {
     return lstPart.join(QStringLiteral(" · "));  // 20261031 ZJH 各段用「 · 」串起来交回
 }
 
+// 20261111 ZJH 灰项的悬停说明：几何运算「取卡尺的边」里第二边 / 两边中点为什么点不了（两套下拉共用）
+QString geoCalcEdgeOffWhy() {
+    return QCoreApplication::translate("quartz::ui::PropertyModel", "所选卡尺是单边模式");   // 20261111 ZJH 单边模式的卡尺只有第一边
+}
+
 // 20261031 ZJH 参数悬停提示的全文：有说明 = 说明加一行事实，没说明 = 只有事实
 QString paramTooltip(const PropertyRow& row) {
     const QString strFacts = fallbackTip(row);   // 键名 · 范围 · 缺省——规格里本来就有的事实
@@ -213,6 +218,9 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
                 row.lstEnumValue << strCur;  // 20261031 ZJH 值与显示一一对应
             }
         }
+        // 20261111 ZJH 几何运算「取卡尺的边」：所选卡尺是单边模式时，第二边 / 两边中点列着但点不了（当前值已是它们时不改值，运行时照报）
+        row.lstEnumOff = vision::geoCalcEdgeOffValues(pStation->flow, *pNode, spec.strKey, &registry);   // 20261111 ZJH 不可选的取值
+        if (!row.lstEnumOff.isEmpty()) row.strEnumOffWhy = geoCalcEdgeOffWhy();                          // 20261111 ZJH 灰项的悬停说明
         m_vecRows.push_back(row);            // 20261031 ZJH 这一行建好，加进表
     }
 }

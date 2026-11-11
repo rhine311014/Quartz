@@ -20,6 +20,7 @@ public:
     QString edgeA() const { return m_strEdgeA; }    // 20261110 ZJH 元素 A 接卡尺时取哪条边：edge1 / edge2 / mid
     QString edgeB() const { return m_strEdgeB; }    // 20261110 ZJH 元素 B 接卡尺时取哪条边：edge1 / edge2 / mid
     QString measure() const { return m_strMeasure; }  // 20261031 ZJH 度量或构造的种类
+    QString unit() const { return m_strUnit; }        // 20261111 ZJH 长度类度量的输出单位：px（缺省）/ mm（先经工位标定换到物理坐标再运算）
     double  valueMin() const { return m_dValueMin; }  // 20261031 ZJH 度量值下限（交点与构造不看它）
     double  valueMax() const { return m_dValueMax; }  // 20261031 ZJH 度量值上限（交点与构造不看它）
 private:
@@ -30,6 +31,7 @@ private:
     QString m_strEdgeA = QStringLiteral("edge1");     // 20261110 ZJH 接卡尺时缺省取第一条边（老配方没有这个键，缺省值保证行为不变）
     QString m_strEdgeB = QStringLiteral("edge1");     // 20261110 ZJH 同上，元素 B
     QString m_strMeasure = QStringLiteral("distance");  // 20261031 ZJH 缺省度量距离
+    QString m_strUnit = QStringLiteral("px");           // 20261111 ZJH 缺省像素（老配方没有这个键，缺省值保证行为不变）
     // 20260905 ZJH 哨兵参数：∓1e9 视为「不限」，见 CheckItem::unlimited；varMin/varMax 必须与哨兵值本身相等，
     // 不能钳成「合理」的较小值——否则 FlowEngine 的两级 validate() 会把哨兵静默钳掉（Task 3 踩过的坑）
     double  m_dValueMin = -1e9, m_dValueMax = 1e9;

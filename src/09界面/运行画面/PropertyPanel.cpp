@@ -28,6 +28,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStandardItemModel>   // 20261111 ZJH 下拉里灰掉某几项（几何运算的边下拉）
 #include <QStyle>   // 20261012 ZJH Q5-T6：属性变了重新套样式
 #include <QTimer>   // 20261012 ZJH Q5-T6：高亮到期
 #include <QTreeWidget>
@@ -767,7 +768,18 @@ QWidget* PropertyPanel::makeEditor(const PropertyRow& row) {
         // 20260904 ZJH lstEnumText/lstEnumValue 按下标一一对应（ParamSpec 的约定）：显示文字给人看，userData 是真正要提交的值；
         // 两张表长度理论上相等，取较短者兜底，避免规格写漏一半时越界
         const int nCount = static_cast<int>(std::min(row.lstEnumText.size(), row.lstEnumValue.size()));
-        for (int i = 0; i < nCount; ++i) pWidget->addItem(row.lstEnumText[i], row.lstEnumValue[i]);  // 20261031 ZJH 逐项加入：显示文字配上真正要提交的值
+        for (int i = 0; i < nCount; ++i) {
+            pWidget->addItem(row.lstEnumText[i], row.lstEnumValue[i]);  // 20261031 ZJH 逐项加入：显示文字配上真正要提交的值
+            // 20261111 ZJH 列着但点不了的项（几何运算：所选卡尺是单边模式时的第二边 / 两边中点）灰掉，悬停说为什么；当前值不动
+            if (row.lstEnumOff.contains(row.lstEnumValue[i].toString())) {
+                if (auto* pItems = qobject_cast<QStandardItemModel*>(pWidget->model())) {   // 20261111 ZJH 下拉缺省的条目模型
+                    if (QStandardItem* pItem = pItems->item(i)) {
+                        pItem->setEnabled(false);                                            // 20261111 ZJH 这一项灰掉（列表里点不了）
+                        pItem->setToolTip(row.strEnumOffWhy);                                // 20261111 ZJH 悬停：为什么灰
+                    }
+                }
+            }
+        }
         const int nIndex = pWidget->findData(row.varValue);   // 20260904 ZJH QVariant 比较用 findData，不用字符串比大小
         // 20260904 ZJH 防御性编程自查发现：addItem 从空到非空那一下会把 currentIndex 自动跳到 0（Qt 的默认行为），
         // 如果这里当 nIndex<0（当前值不在枚举表里，比如规格升级、方案文件被手改坏）时什么都不做，编辑器会停在

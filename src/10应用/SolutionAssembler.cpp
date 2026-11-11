@@ -432,6 +432,12 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
             // 20261109 ZJH CPK 统计 P3（设计「P3 定」origin）：装配节拍来源（对位工位）这里先按文件来源登记，AssemblyAssembler::build 再按它拍照位置用的相机补登
             //（本装配器不认识装配定义：本文件还编进 quartz_host，那里不链装配库）
             if (m_pPersist) m_pPersist->noteStation(def.strName, true, {});   // 20261109 ZJH 先登文件来源（对位工位由组合根补登，见上）
+            // 20261111 ZJH 多路存图：多图像源（文件 / 文件夹）工位把各路的帧标签（流程顺序）告诉出口，文件名后缀序号按路在表里的固定位置给；单源 / 装配工位 imageSourceRoutesOf 为空，不登记
+            if (m_pPersist) {
+                QStringList lstRouteTags;   // 20261111 ZJH 各路帧标签
+                for (const QString& strRouteNode : imageSourceRoutesOf(def)) lstRouteTags << routeFrameTag(strRouteNode);   // 20261111 ZJH 与运行时显示帧挂的标签同一个写法
+                if (!lstRouteTags.isEmpty()) m_pPersist->noteStationRoutes(def.strName, lstRouteTags);   // 20261111 ZJH 有多路才登记
+            }
             pRunner->setCommAccess(makeStationComm(pRunner.get()));   // 20260913 ZJH M4-P4：RunContext::pComm 的生产注入（20261011 ZJH Q2d：包了一层，加触发工位）
             m_vecRunners.push_back(std::move(pRunner));               // 20261031 ZJH 收进工位表
             continue;   // 20260909 ZJH 整段相机装配跳过；节拍器的启动在 startAll()（build() 只组装，不起任何线程）

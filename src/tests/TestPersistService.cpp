@@ -18,6 +18,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QSize>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -418,4 +419,236 @@ TEST_CASE("落盘出口 ⑧: 清盘删了图，行里改成「已清理」") {
     }, 10000));
     ps.stop();
     CHECK(ps.status().nDeletedFiles == 1);
+}
+
+// ============================================================================
+// 20261111 ZJH 多路存图（多相机 / 多图像源工位每一拍的帧是「主帧 + 同组帧」）：每一路都存，文件名按路在工位里的固定位置加 _C<序号+1>；
+// 数据库不改（runs.image 仍只记主路路径）。判据——
+//   ① 主帧 + 2 个同组帧（图幅各异）：落盘 3 个文件、后缀对、各文件图幅对应各自那一路；runs 仍一行、image 是主路路径；
+//   ② 抽样（每 N 件存一件）：各路同存同不存，抽样计数每件只前进一次；
+//   ③ 某一路缺席时不存它、其余路后缀不变；某一路令牌被占满时只丢这一路（主路与库行不受影响）；
+//   ④ 路标签工位（"@route/…"，文件来源）与真相机工位（相机名）两种同组帧都存。
+// ============================================================================
+namespace {
+
+// 20261111 ZJH 一个同组帧的造法：标签（相机名或路标签）与图幅
+struct PeerSpec {
+    QString strTag;   // 20261111 ZJH 同组帧的 strCamera
+    int     nW = 80;  // 20261111 ZJH 图宽
+    int     nH = 60;  // 20261111 ZJH 图高
+};
+
+// 20261111 ZJH 造一条多路记录：主帧标签 strMainTag、主帧 64×48；同组帧各按自己的图幅与标签挂进 vecPeers
+RunRecord makeMultiRec(const QString& strStation, const QString& strMainTag, quint64 nSeq, bool bOk, const QVector<PeerSpec>& vecPeers) {
+    RunRecord rec = makeRec(strStation, strMainTag, nSeq, bOk);   // 20261111 ZJH 主帧沿用 makeRec 的造法
+    auto pMain = std::make_shared<quartz::abi::Frame>(*rec.pFrame);   // 20261111 ZJH 主帧外壳：要往里挂同组帧
+    for (const PeerSpec& spec : vecPeers) {   // 20261111 ZJH 逐个造同组帧
+        auto pPeer = std::make_shared<quartz::abi::Frame>();   // 20261111 ZJH 一个同组帧
+        pPeer->strCamera = spec.strTag;   // 20261111 ZJH 标签
+        HalconCpp::HImage ho;   // 20261111 ZJH 它的图
+        ho.GenImageConst("byte", spec.nW, spec.nH);
+        pPeer->hoImage = ho.AddNoiseWhite(60);   // 20261111 ZJH 带噪声，写出来的文件不是空的
+        pMain->vecPeers.push_back(pPeer);   // 20261111 ZJH 挂进主帧的同组帧
+    }
+    rec.pFrame = pMain;   // 20261111 ZJH 换成带同组帧的主帧
+    return rec;
+}
+
+// 20261111 ZJH 今天这个工位的 NG 目录（树 = images 或 images_replay）
+QString ngDirOf(const QString& strRoot, const char* pszTree, const QString& strStation) {
+    return strRoot + QStringLiteral("/data/") + QLatin1String(pszTree) + QLatin1Char('/') + dayString(QDateTime::currentMSecsSinceEpoch())
+           + QLatin1Char('/') + stationDirName(strStation) + QStringLiteral("/NG");   // 20261111 ZJH 拼出目录
+}
+
+// 20261111 ZJH NG 目录里按名字过滤出的文件名，排序
+QStringList ngFiles(const QString& strRoot, const char* pszTree, const QString& strStation, const QString& strFilter) {
+    QStringList lst = QDir(ngDirOf(strRoot, pszTree, strStation)).entryList({strFilter}, QDir::Files);   // 20261111 ZJH 按过滤串列文件
+    lst.sort();   // 20261111 ZJH 排序后好比较
+    return lst;   // 20261111 ZJH 文件名表
+}
+
+// 20261111 ZJH NG 目录里第一个匹配过滤串的文件的图幅，没有或读不出为 0×0
+QSize firstImageSize(const QString& strRoot, const char* pszTree, const QString& strStation, const QString& strFilter) {
+    const QStringList lst = ngFiles(strRoot, pszTree, strStation, strFilter);   // 20261111 ZJH 匹配的文件
+    if (lst.isEmpty()) return QSize(0, 0);   // 20261111 ZJH 没有这个文件
+    HalconCpp::HImage img;   // 20261111 ZJH 读回来的图
+    img.ReadImage((ngDirOf(strRoot, pszTree, strStation) + QLatin1Char('/') + lst.first()).toStdString().c_str());
+    Hlong nW = 0, nH = 0;   // 20261111 ZJH 图幅
+    img.GetImageSize(&nW, &nH);
+    return QSize(static_cast<int>(nW), static_cast<int>(nH));   // 20261111 ZJH 交回
+}
+
+}
+
+TEST_CASE("PersistService multi-route: main frame plus two peers (different sizes) writes three files with route suffixes, one runs row recording only the main path") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    PersistService ps(baseCfg(), true, tmp.path());   // 20261111 ZJH 只存 NG，bmp
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));
+    ps.noteStation(QStringLiteral("工位1"), false, {QStringLiteral("Cam1"), QStringLiteral("Cam2"), QStringLiteral("Cam3")});   // 20261111 ZJH 三相机工位
+    for (const char* psz : {"Cam1", "Cam2", "Cam3"}) ps.noteCamera(QString::fromLatin1(psz), false);   // 20261111 ZJH 都是真相机
+    ps.onRecord(makeMultiRec(QStringLiteral("工位1"), QStringLiteral("Cam1"), 1, false,
+                             {PeerSpec{QStringLiteral("Cam2"), 80, 60}, PeerSpec{QStringLiteral("Cam3"), 96, 72}}));
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 3; }, 10000), statusText(ps.status()));
+    ps.stop();
+    const QString strSt = QStringLiteral("工位1");   // 20261111 ZJH 工位名
+    // 20261111 ZJH 三个文件：主路无后缀、_C2、_C3
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*")).size() == 3);
+    const QStringList lstMain = ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1.bmp"));
+    REQUIRE(lstMain.size() == 1);
+    REQUIRE(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C2.bmp")).size() == 1);
+    REQUIRE(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C3.bmp")).size() == 1);
+    // 20261111 ZJH 各文件的图幅是各自那一路的
+    CHECK(firstImageSize(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1.bmp")) == QSize(64, 48));
+    CHECK(firstImageSize(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C2.bmp")) == QSize(80, 60));
+    CHECK(firstImageSize(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C3.bmp")) == QSize(96, 72));
+    // 20261111 ZJH 库里仍一行，image 是主路路径（不带后缀）
+    Reader rd(dbOf(tmp.path()));
+    CHECK(rd.scalar(QStringLiteral("SELECT COUNT(*) FROM runs")).toInt() == 1);
+    const QString strImg = rd.scalar(QStringLiteral("SELECT image FROM runs WHERE run_seq = 1")).toString();
+    INFO(strImg.toStdString());
+    CHECK(strImg.endsWith(QStringLiteral("/") + lstMain.first()));
+    CHECK_FALSE(strImg.contains(QStringLiteral("_C")));
+    CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 1")).toInt() == static_cast<int>(ImageState::Queued));
+    // 20261111 ZJH 状态里按文件计数：入队 3、没有被拒
+    CHECK(ps.status().nImagesQueued == 3);
+    CHECK(ps.status().nImagesRejected == 0);
+}
+
+TEST_CASE("PersistService multi-route: sampling decides once per part - all routes of a sampled part are saved together, the counter advances once per part") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    StorageConfig cfg = baseCfg();
+    cfg.images.mode = ImageSaveMode::Sample;   // 20261111 ZJH 抽样
+    cfg.images.nSampleEvery = 2;               // 20261111 ZJH 每 2 件存 1 件：第 1、3 件
+    cfg.images.bSampleKeepNg = false;          // 20261111 ZJH NG 也按抽样
+    cfg.nInFlightPerCamera = 8;                // 20261111 ZJH 在途上限放宽：连着交几件时主路不被令牌拦（令牌用例单独测）
+    PersistService ps(cfg, true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));
+    ps.noteStation(QStringLiteral("工位1"), false, {QStringLiteral("Cam1"), QStringLiteral("Cam2"), QStringLiteral("Cam3")});
+    for (const char* psz : {"Cam1", "Cam2", "Cam3"}) ps.noteCamera(QString::fromLatin1(psz), false);
+    for (quint64 nSeq = 1; nSeq <= 4; ++nSeq) {   // 20261111 ZJH 四件，每件三路
+        ps.onRecord(makeMultiRec(QStringLiteral("工位1"), QStringLiteral("Cam1"), nSeq, false, {PeerSpec{QStringLiteral("Cam2")}, PeerSpec{QStringLiteral("Cam3")}}));
+    }
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 6; }, 10000), statusText(ps.status()));   // 20261111 ZJH 2 件 × 3 路
+    ps.stop();
+    const QString strSt = QStringLiteral("工位1");   // 20261111 ZJH 工位名
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*")).size() == 6);
+    for (const char* pszSeq : {"1", "3"}) {   // 20261111 ZJH 被抽中的两件三路都在
+        const QString strSeq = QString::fromLatin1(pszSeq);   // 20261111 ZJH 轮次号
+        CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S") + strSeq + QStringLiteral(".bmp")).size() == 1);
+        CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S") + strSeq + QStringLiteral("_C2.bmp")).size() == 1);
+        CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S") + strSeq + QStringLiteral("_C3.bmp")).size() == 1);
+    }
+    for (const char* pszSeq : {"2", "4"}) {   // 20261111 ZJH 没抽中的两件一路都没有
+        CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S") + QString::fromLatin1(pszSeq) + QStringLiteral("*")).isEmpty());
+    }
+}
+
+TEST_CASE("PersistService multi-route: an absent route is not saved and the other routes keep their suffixes; the suffix follows the route's fixed slot") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    StorageConfig cfg = baseCfg();
+    cfg.nInFlightPerCamera = 8;   // 20261111 ZJH 在途上限放宽：连着交三件时主路不被令牌拦（令牌用例单独测）
+    PersistService ps(cfg, true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));
+    const QStringList lstRoutes = {QStringLiteral("@route/甲"), QStringLiteral("@route/乙"), QStringLiteral("@route/丙")};   // 20261111 ZJH 三路，流程顺序
+    ps.noteStation(QStringLiteral("文件多源"), true, {});
+    ps.noteStationRoutes(QStringLiteral("文件多源"), lstRoutes);   // 20261111 ZJH 登记路表：后缀序号按它定
+    // 20261111 ZJH 第 1 件：乙缺席——主帧甲 + 同组帧丙
+    ps.onRecord(makeMultiRec(QStringLiteral("文件多源"), lstRoutes[0], 1, false, {PeerSpec{lstRoutes[2], 96, 72}}));
+    // 20261111 ZJH 第 2 件：三路齐
+    ps.onRecord(makeMultiRec(QStringLiteral("文件多源"), lstRoutes[0], 2, false, {PeerSpec{lstRoutes[1], 80, 60}, PeerSpec{lstRoutes[2], 96, 72}}));
+    // 20261111 ZJH 第 3 件：甲缺席，主帧顶上乙（displayFrameFor 的做法）+ 同组帧丙——乙仍按自己的固定位置 _C2
+    ps.onRecord(makeMultiRec(QStringLiteral("文件多源"), lstRoutes[1], 3, false, {PeerSpec{lstRoutes[2], 96, 72}}));
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 2 + 3 + 2; }, 10000), statusText(ps.status()));
+    ps.stop();
+    const QString strSt = QStringLiteral("文件多源");   // 20261111 ZJH 工位名
+    // 20261111 ZJH 第 1 件：主路 + _C3，没有 _C2
+    CHECK(ngFiles(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S1.bmp")).size() == 1);
+    CHECK(ngFiles(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S1_C2.bmp")).isEmpty());
+    CHECK(firstImageSize(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S1_C3.bmp")) == QSize(96, 72));
+    // 20261111 ZJH 第 2 件：三路齐，丙的后缀与上一件一致
+    CHECK(firstImageSize(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S2_C2.bmp")) == QSize(80, 60));
+    CHECK(firstImageSize(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S2_C3.bmp")) == QSize(96, 72));
+    // 20261111 ZJH 第 3 件：甲缺席，乙当主帧、文件名带 _C2（按固定位置，不是下标），丙 _C3；没有无后缀的文件
+    CHECK(ngFiles(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S3.bmp")).isEmpty());
+    CHECK(ngFiles(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S3_C2.bmp")).size() == 1);
+    CHECK(ngFiles(tmp.path(), kImageTreeReplay, strSt, QStringLiteral("*_S3_C3.bmp")).size() == 1);
+    // 20261111 ZJH 库里每件一行，第 3 件的 image 记的是它的主帧（乙）那个带 _C2 的文件
+    Reader rd(dbOf(tmp.path()));
+    CHECK(rd.scalar(QStringLiteral("SELECT COUNT(*) FROM runs")).toInt() == 3);
+    CHECK(rd.scalar(QStringLiteral("SELECT image FROM runs WHERE run_seq = 3")).toString().endsWith(QStringLiteral("_S3_C2.bmp")));
+}
+
+TEST_CASE("PersistService multi-route: when one route's in-flight token is exhausted only that route is dropped; the main route, other routes and the runs row are unaffected") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    StorageConfig cfg = baseCfg();
+    cfg.images.strFormatNg = QStringLiteral("png");   // 20261111 ZJH png 写得慢
+    cfg.nInFlightPerCamera = 1;                        // 20261111 ZJH 每键只许 1 张在途
+    PersistService ps(cfg, true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));
+    ps.noteStation(QStringLiteral("工位A"), false, {QStringLiteral("CamA1"), QStringLiteral("CamA2"), QStringLiteral("Cam3")});
+    ps.noteStation(QStringLiteral("工位B"), false, {QStringLiteral("CamB1"), QStringLiteral("CamB2"), QStringLiteral("Cam3")});   // 20261111 ZJH 与工位 A 共用第三台相机：令牌键同一个
+    for (const char* psz : {"CamA1", "CamA2", "Cam3", "CamB1", "CamB2"}) ps.noteCamera(QString::fromLatin1(psz), false);
+    // 20261111 ZJH 工位 A 的这一件：Cam3 那一路是张大图（写得久，占着 Cam3 的唯一一格）
+    ps.onRecord(makeMultiRec(QStringLiteral("工位A"), QStringLiteral("CamA1"), 1, false, {PeerSpec{QStringLiteral("CamA2")}, PeerSpec{QStringLiteral("Cam3"), 4000, 3000}}));
+    REQUIRE(ps.status().nImagesWritten < 3);   // 20261111 ZJH 前提：大图还在写
+    // 20261111 ZJH 工位 B 紧接着来一件：Cam3 那一路取不到令牌；主路与第二路用的是自己的键
+    ps.onRecord(makeMultiRec(QStringLiteral("工位B"), QStringLiteral("CamB1"), 2, false, {PeerSpec{QStringLiteral("CamB2")}, PeerSpec{QStringLiteral("Cam3")}}));
+    INFO(statusText(ps.status()));
+    CHECK(ps.status().nImagesRejected == 1);   // 20261111 ZJH 只丢这一路，计入现有被拒统计
+    REQUIRE(waitUntil([&ps] { return ps.status().nImagesWritten == 3 + 2; }, 20000));
+    ps.stop();
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, QStringLiteral("工位B"), QStringLiteral("*_S2.png")).size() == 1);      // 20261111 ZJH 主路在
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, QStringLiteral("工位B"), QStringLiteral("*_S2_C2.png")).size() == 1);   // 20261111 ZJH 第二路在
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, QStringLiteral("工位B"), QStringLiteral("*_S2_C3.png")).isEmpty());     // 20261111 ZJH 被丢的那一路没有
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, QStringLiteral("工位A"), QStringLiteral("*_C3.png")).size() == 1);      // 20261111 ZJH 工位 A 的大图写成了
+    Reader rd(dbOf(tmp.path()));
+    CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 2")).toInt() == static_cast<int>(ImageState::Queued));   // 20261111 ZJH 库行不受影响
+    CHECK(rd.scalar(QStringLiteral("SELECT COUNT(*) FROM runs")).toInt() == 2);
+}
+
+TEST_CASE("PersistService multi-route: both peer kinds are saved - route-tag frames of a file station and camera-name frames of a real-camera station") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    PersistService ps(baseCfg(), true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));
+    const QStringList lstRoutes = {QStringLiteral("@route/甲"), QStringLiteral("@route/乙")};   // 20261111 ZJH 文件多源工位的两路
+    ps.noteStation(QStringLiteral("文件多源"), true, {});
+    ps.noteStationRoutes(QStringLiteral("文件多源"), lstRoutes);
+    ps.noteStation(QStringLiteral("双相机"), false, {QStringLiteral("CamX"), QStringLiteral("CamY")});   // 20261111 ZJH 真相机双机工位
+    ps.noteCamera(QStringLiteral("CamX"), false);
+    ps.noteCamera(QStringLiteral("CamY"), false);
+    ps.onRecord(makeMultiRec(QStringLiteral("文件多源"), lstRoutes[0], 1, false, {PeerSpec{lstRoutes[1], 80, 60}}));
+    ps.onRecord(makeMultiRec(QStringLiteral("双相机"), QStringLiteral("CamX"), 2, false, {PeerSpec{QStringLiteral("CamY"), 80, 60}}));
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 4; }, 10000), statusText(ps.status()));
+    ps.stop();
+    CHECK(ngFiles(tmp.path(), kImageTreeReplay, QStringLiteral("文件多源"), QStringLiteral("*_S1_C2.bmp")).size() == 1);   // 20261111 ZJH 路标签那一路进回放树
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, QStringLiteral("双相机"), QStringLiteral("*_S2_C2.bmp")).size() == 1);      // 20261111 ZJH 相机名那一路进生产树
+    CHECK(ngFiles(tmp.path(), kImageTreeReplay, QStringLiteral("文件多源"), QStringLiteral("*_S1.bmp")).size() == 1);     // 20261111 ZJH 两个工位的主路也都在
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, QStringLiteral("双相机"), QStringLiteral("*_S2.bmp")).size() == 1);
+}
+
+// 20261111 ZJH 评审轻微 3：方案相机表里有空串时，位置表要去空名（与 stationTriggerCameras 同口径），否则后缀跳号：{"", CamA, CamB} 里 CamB 应是 _C2 而不是 _C3
+TEST_CASE("PersistService multi-route: an empty camera name in the station's camera table is dropped, so the second camera is still _C2") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    PersistService ps(baseCfg(), true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));
+    ps.noteStation(QStringLiteral("工位1"), false, {QString(), QStringLiteral("CamA"), QStringLiteral("CamB")});   // 20261111 ZJH 相机表里混进一个空名
+    for (const char* psz : {"CamA", "CamB"}) ps.noteCamera(QString::fromLatin1(psz), false);
+    ps.onRecord(makeMultiRec(QStringLiteral("工位1"), QStringLiteral("CamA"), 1, false, {PeerSpec{QStringLiteral("CamB"), 80, 60}}));
+    REQUIRE_MESSAGE(waitUntil([&ps] { return ps.status().nImagesWritten == 2; }, 10000), statusText(ps.status()));
+    ps.stop();
+    const QString strSt = QStringLiteral("工位1");
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C2.bmp")).size() == 1);   // 20261111 ZJH 第二台是 _C2
+    CHECK(ngFiles(tmp.path(), kImageTreeProd, strSt, QStringLiteral("*_S1_C3.bmp")).isEmpty());     // 20261111 ZJH 没有跳号的 _C3
 }

@@ -1493,6 +1493,8 @@ bool ToolWorkspace::fillTargetMenu(QMenu& menu, const QString& strField, bool bW
             const CpkQuickState eCpk = m_fnCpkState(ownerOrSelf(m_model, pLimRes->strOwner), pLimRes->strField);   // 20261110 ZJH P3：此刻的状态（草稿名 → 宿主换方案名）
             if (eCpk == CpkQuickState::CanAdd) menu.addAction(tr("加入 CPK 统计"), this, [this, strField] { requestCpkAdd(strField); });   // 20261110 ZJH P3：与用例同一条路
             else if (eCpk == CpkQuickState::Added) menu.addAction(tr("已加入 CPK 统计"))->setEnabled(false);   // 20261110 ZJH P3：已加入：灰着只作提示
+            // 20261111 ZJH 工具刚插进来还没同步进方案：置灰并说明（同步完这一项自动恢复可点；点不了，requestCpkAdd 也只认 CanAdd）
+            else if (eCpk == CpkQuickState::NotSynced) menu.addAction(tr("加入 CPK 统计（稍等，工具还没同步）"))->setEnabled(false);
         }
     }
     addExposeActions(menu, strField, false);   // 20261015 ZJH Q13c-T3：「设为配方结果」/「取消开放」
@@ -1731,6 +1733,7 @@ bool ToolWorkspace::setParam(const QString& strKey, const QVariant& value) {
     case WsTabKind::Enum: {           // 20261031 ZJH 下拉页签
         const int nIdx = static_cast<int>(pTab->lstEnumValues.indexOf(value.toString()));   // 20261021 ZJH 第几个选项
         if (nIdx < 0) return false;   // 20261021 ZJH 不是选项之一
+        if (pTab->lstEnumOff.contains(value.toString())) return false;   // 20261111 ZJH 灰掉的选项不能再选（当前值已是它时不经这里、也就不改）
         const QVariant varC = pTab->lstEnumRaw.value(nIdx, value.toString());   // 20261021 ZJH Q17 评审 A-5：规格原值（整数枚举写整数）
         emit paramEdited(strNode, strKeyC, varC);  // 20261031 ZJH 交给编辑器写，可撤销
         return true;                  // 20261031 ZJH 已交
@@ -2702,6 +2705,7 @@ void ToolWorkspace::fillChannelMenu(QMenu& menu, const QString& strTabId) const 
 void ToolWorkspace::fillEnumMenu(QMenu& menu, const QString& strTabId) const {
     const WsParamTab* pTab = paramTab(strTabId);                   // 20261102 ZJH 按标识现找页签（建页签时的数据可能已过时）
     if (!pTab || pTab->eKind != WsTabKind::Enum) return;           // 20261102 ZJH 不是下拉页签：什么都不摆
+    menu.setToolTipsVisible(true);                                 // 20261111 ZJH 灰项悬停要能显示说明
     auto* pSelf = const_cast<ToolWorkspace*>(this);                // 20261102 ZJH 菜单项的回调要写参数（摆菜单本身不改状态）
     for (int i = 0; i < pTab->lstEnumValues.size(); ++i) {         // 20261021 ZJH 每个选项一项
         const QString strValue = pTab->lstEnumValues[i];           // 20261031 ZJH 这一项的取值
@@ -2711,6 +2715,11 @@ void ToolWorkspace::fillEnumMenu(QMenu& menu, const QString& strTabId) const {
         pAct->setData(strValue);                                   // 20261102 ZJH 记下取值（用例口按它找）
         pAct->setCheckable(true);                                  // 20261031 ZJH 能打勾
         pAct->setChecked(strValue == pTab->varValue.toString());   // 20261031 ZJH 当前取值那项打勾
+        // 20261111 ZJH 列着但点不了的项（几何运算：所选卡尺是单边模式时的第二边 / 两边中点）灰掉，悬停说为什么；当前值已是它时仍打着勾、不改值
+        if (pTab->lstEnumOff.contains(strValue)) {
+            pAct->setEnabled(false);                               // 20261111 ZJH 灰掉：菜单里点不了
+            pAct->setToolTip(pTab->strEnumOffWhy);                 // 20261111 ZJH 悬停：为什么灰
+        }
     }
 }
 
@@ -2742,6 +2751,16 @@ QStringList ToolWorkspace::enumMenuTexts(const QString& strKey) const {
     QStringList lst;                     // 20261102 ZJH 交回
     for (const QAction* pAct : menu.actions()) lst << pAct->text();   // 20261102 ZJH 逐项
     return lst;                          // 20261102 ZJH 交回
+}
+
+// 20261111 ZJH 用例看：下拉页签点开的菜单里这一项能不能点（灰掉 = 假；不在选项里 = 假）
+bool ToolWorkspace::enumOptionEnabled(const QString& strKey, const QString& strValue) const {
+    QMenu menu;                          // 20261111 ZJH 不弹，只摆
+    fillEnumMenu(menu, strKey);          // 20261111 ZJH 摆
+    for (const QAction* pAct : menu.actions()) {   // 20261111 ZJH 找取值对上的那项
+        if (pAct->data().toString() == strValue) return pAct->isEnabled();   // 20261111 ZJH 灰掉的 = 假
+    }
+    return false;                        // 20261111 ZJH 不在选项里
 }
 
 // 20261102 ZJH P4-3 用例口：弹出的选项里点一项（与菜单项同一条路：触发那一项）

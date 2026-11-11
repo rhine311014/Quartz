@@ -20,11 +20,23 @@
 - **修改内容**: 用户 11-11 报匹配工具只能判个数、不能设查找个数。三种匹配的查找期键加 `numMatches`（右栏出数值框，下限为 0 的把 0 显示成「全部」）；查找个数 ≠ 1 时评估按个数收实例（0 取规格上限），过门限的记入 `EvalOutcome::vecFound`，图上逐个画 OK 色圈与「找到 #序号 分数」，效果条与「测试」说个数与第 1 个的位置，涂抹预览同样带；「别处也能匹配」的多找只在个数 = 1 时做。个数 ≠ 1 而没开逐个检测时行下出提示与「打开逐个检测」按钮（`setPerInstance` / `writeEntryPerInstance`，可撤销）；别处改查找期键 / 搜索框时模板页重评（训练在途只欠着）。场景 `tplnummatches`，控制器用例 `NumMatches controller*` 等。遗留：形变匹配描述符模式 0 只找 1 个（`DeformableMatchTool.cpp` 的 `max(1, …)`），未改
 - **关联功能**: 模板页右栏、匹配工具
 
+### 16:08 - 存图与历史评审修复
+- **修改文件**: `src/01视觉内核/abi/PeerImageName.h`（新增）、`abi/CMakeLists.txt`、`PersistPolicy.h/.cpp`、`src/06检测工具/01图像源/ImageSourceTool.cpp`、`ImageSet.cpp`、`ImageSetPanel`、`src/09界面/模板制作/SetupImage.cpp`、`RecentImages.cpp`、`SimCamera.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/07适配层/HistoryStore.cpp`、`src/09界面/运行画面/HistoryPanel.cpp`、`RunWindow.cpp`、`src/09界面/工具流程/ToolWorkspaceRows.cpp`、`src/10应用/存储/PersistService.cpp`、`resources/i18n/quartz_en.ts` 及对应用例
+- **修改类型**: 修改
+- **修改内容**: 文件夹图像源、图集、调机列目录、最近图像、仿真相机统一跳过带 `_C<n>` 的同组帧文件（abi::isPeerImageFileName，一份判据）；几何运算「上游没有输出」的文字改准；历史分格清格时复位行列伸缩、回看大图预算按张数计、历史分路不再依赖网格副格；相机表有空名时后缀不跳号；主帧写图任务不再顺带钉住同组帧
+- **关联功能**: 存图、图集、历史面板、几何运算
+
 ### 15:45 - 每相机标定评审修复
 - **修改文件**: `src/01视觉内核/CalibSet.h/.cpp`、`Station.h/.cpp`、`Solution.cpp`、`StationRunner.cpp`、`src/06检测工具/01图像源/ImageSourceParams.cpp`、`src/07适配层/LocalFlowRunner.h/.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.cpp`、`运行画面/RunWindow.cpp`、`src/10应用/CalibHost.h/.cpp`（新增）、`CMakeLists.txt`、`StationEdit.cpp`、`StationRename.*`、`main.cpp`、`src/tests/TestCalibP4Fix.cpp`（新增）、`TestCalibPerCamera.cpp`、`TestCalibWizardLogic.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`、`src/06检测工具/README.md`
 - **修改类型**: 修改
 - **修改内容**: 评审查出严重 2、重要 4，全部修掉。① 标定归属按相机名不按位置：移除 / 替换 / 重排第一台相机后各台标定跟着名字走，不再白拿别人的。② 产线的「节点 → 相机」绑定跟着引擎重算引用的时机同步重算（热改输入图、图像源相机、换型、PLC 会话覆盖）。③ 来源解析改用内核现成的引用解析，隐藏槽与缺省输入图不再误判。④ 多相机工位的读盘图像源要指明相机，没指明就报不能换算，不借主相机。⑤ 试跑的标定缓存每个文件只留最新一份。⑥ 向导底图来源不明时明说。相机改名按换了一台新相机处理；单相机工位接在几何校正后的毫米读数由原来的重复去畸变变为正确值，按旧值定的上下限要复核。宿主的向导接线抽成 CalibHost 并补了界面用例
 - **关联功能**: 标定向导、多相机工位、像素转物理
+
+### 15:30 - 存图与历史每路都存
+- **修改文件**: `src/01视觉内核/PersistPolicy.h/.cpp`、`StationFrameSource.h/.cpp`、`src/10应用/IRunPersist.h`、`SolutionAssembler.cpp`、`src/10应用/存储/PersistService.h/.cpp`、`src/07适配层/HistoryStore.h/.cpp`、`src/09界面/运行画面/HistoryPanel.h/.cpp`、`RunWindow.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestPersistPolicy.cpp`、`TestPersistService.cpp`、`TestDiskJanitor.cpp`、`TestHistoryStore.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多相机 / 多路工位每一路都存图：主路文件名不变，同组帧在扩展名前加 `_C<n>`，同一件各路同存同不存、抽样只算一次，数据库不改表（runs.image 仍记主路）；清盘认带后缀的文件；历史条目带各路缩略图，点开多路件按路分格并排
+- **关联功能**: 存图、清盘、历史面板
 
 ### 14:52 - 修切主题残留
 - **修改文件**: `src/09界面/主题/Theme.cpp`、`src/09界面/装配/AsmDashboard.cpp`、`src/09界面/装配/AsmStageBoard.cpp`、`src/tests/ThemeProbe.h`（新增）、`src/tests/TestAsmUi.cpp`
@@ -32,11 +44,48 @@
 - **修改内容**: 用户 11-11 报明暗切换后调机态右栏上半留着深色底、暗色下最下面一段是亮底。根因：`Theme::apply` 先设样式表后设调色板——套了应用样式表的子控件收不到调色板变更，只在样式表重新 polish 时按当时的应用调色板取一次，取到的是上一套主题；滚动区视口不吃样式表、按调色板 Window 填底，于是一直画上一套主题的页面色。改成先 `setPalette` 后 `setStyleSheet`。同类：装配看板表头 / 脚注 / 金标结论的字色、阶段板提示行字色原来只设一次，改用 `bindThemedStyle` 随主题重设。新增测试工具 `ThemeProbe.h`（切主题后抓像素对令牌、逐控件扫残留）与场景 `tplthemeswap` / `tplthemeswapl` / `themepanels`（顶栏、工位格、看板、整页右栏、工具流程、工作区、阶段板、模板页）。相关用例 TestAsmUi 120 例、界面设计器 / 工具流程 / 主题 140 例全绿；全量待合并后跑
 - **关联功能**: 主题切换、调机态右栏
 
+### 14:40 - 四条小缺口
+- **修改文件**: `src/01视觉内核/NodeRefs.h/.cpp`、`src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`、`ToolWorkspace.h/.cpp`、`src/09界面/运行画面/PropertyModel.h/.cpp`、`PropertyPanel.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestGeoCalc.cpp`、`TestNodeRefs.cpp`、`TestToolWorkspaceRows.cpp`、`TestPropertyModel.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 所选卡尺是单边模式时几何运算 edgeA / edgeB 下拉的「第二边 / 两边中点」置灰（工作区与属性面板两处）；上游节点这一轮没有任何输出时报专门的文字；已删 / 改名节点的钉图缓存当场清；文件夹选图缓存加 5 秒时限，试跑、上一张 / 下一张、从文件打开时立即重列（网络盘目录修改时刻不更新也能认到新图）
+- **关联功能**: 几何运算、多路工位调机图
+
+### 14:10 - 写入方跟上启用口径
+- **修改文件**: `src/01视觉内核/Solution.cpp`、`src/09界面/设备页/StationBindingModel.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/节点设置/PreviewStripSetupView.h`、`src/tests/TestDeviceModels.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: useCameraSource / setFrameSourceKey / bindCameraToStation 改按 frameSourceOf 认定的那个图像源去写（第一个图像源停用时不再写到停用节点上）；第 2 路没有钉住的图时模板训练的工作图不再退回用第一路的调机图
+- **关联功能**: 设备页绑相机、多路工位模板训练
+
 ### 14:00 - 检测工位标定：分层、分相机、手填当量
 - **修改文件**: `src/01视觉内核/CalibTable.h/.cpp`、`CalibSolver.h/.cpp`、`CalibSet.h/.cpp`（新增）、`Station.h/.cpp`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`abi/ICalibView.h`、`abi/RunContext.h`、`abi/ToolPluginAbi.h`、`src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`、`22几何校正/RectifyTool.cpp`、`13几何运算/GeoCalcTool.cpp`、`README.md`、`src/07适配层/LocalFlowRunner.*`、`BatchRunner.*`、`TemplateEval.*`、`AsmTuneJob.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.*`、`SourceCameraPanel.*`、`SourceCameraEdit.h`、`模板制作/TemplatePageController.cpp`、`节点设置/NodeSetupWindow.cpp`、`运行画面/RunWindow.*`、`src/10应用/main.cpp`、`PrecisionWiring.*`、`StationEdit.cpp`、`StationRename.*`、`src/tests/TestCalibLayers.cpp`（新增）、`TestCalibPerCamera.cpp`（新增）、`TestCalibTable.cpp`、`TestCalibWizardLogic.cpp`、`TestPixelToPhysical.cpp`、`TestLocalFlowRunner.cpp`、`TestPrecisionWiring.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`TestAbi.cpp`、`TestSourceRules.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`（新增）
 - **修改类型**: 新增
 - **修改内容**: 用户 11-11 四件事一起做。① 比例标定能直接填像素当量，X、Y 分开。② 标定拆成内参层（标定板）与映射层（比例或九点），各存各的、做一种不覆盖另一种，每层可单独清除并可撤销；老文件照读，能用旧格式表达的仍写旧格式。③ 运行时按层取用：映射基于去畸变像素且内参指纹一致就先去畸变再套映射；内参变了映射没重做明确报错；几何校正只看内参层；校正后的图再接像素转物理不再重复去畸变。④ 多相机工位每台相机各一份标定：按相机归属、老的单份归主相机、这一路没标定明确报错不借用别的路、输入跨相机报配置错误；向导带相机打开，可「从其它相机复制标定」并标明来源。接口版本 5 → 6。评审重要 6 条已修
 - **关联功能**: 标定向导、像素转物理、几何校正、图像源页
+
+### 12:50 - 多路工位评审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/01视觉内核/StationFrameSource.h/.cpp`、`src/07适配层/LocalFlowRunner.cpp`、`src/09界面/模板制作/SetupImage.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/06检测工具/README.md`、`src/09界面/运行画面/RunWindow.cpp`、`GridTiles.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`、`TestGeoCalc.cpp`、`TestStationFrameSource.cpp`
+- **修改类型**: 修改
+- **修改内容**: 第 2 路钉图缓存改成每路只留当前一张（原来每翻一张留一张，会吃光内存）；记下的调机图不在当前来源文件夹时不再用它（storedPinBelongs 两路共用）；记下的图有效时不列目录；第 2 路工具训练 / 画掩模的工作图取本路钉住的图；毫米档 signed 与线-线距离的符号取像素档；工位认「第一个启用的图像源」为主（enabledImageSourcesOf）；第一路是相机的混合工位不因别的路有图而自动重算；切到毫米且节点不在第一路时顶栏提示（每路标定落地后改成按本路换算）；值已进 CPK 后切单位提示核对规格
+- **关联功能**: 多路工位调机、几何运算、CPK
+
+### 11:33 - 运行画面每路图像源一格
+- **修改文件**: `src/01视觉内核/StationFrameSource.h/.cpp`、`DisplayPack.h/.cpp`、`StationRunner.h/.cpp`、`src/07适配层/RecordView.h`、`SignalBridge.cpp`、`src/09界面/运行画面/GridTiles.h/.cpp`、`RunWindow.cpp`、`src/tests/TestStationFrameSource.cpp`、`TestDisplayPack.cpp`、`TestSolutionAssembler.cpp`、`TestSignalBridge.cpp`、`TestGridTiles.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多个文件 / 文件夹图像源的工位在运行网格里每一路一格（沿用多相机「格子 + 同组帧」，imageSourceRoutesOf / routeFrameTag / tileRoutesOf / overlayRouteOf），各格只画本路图元；第一路按流程顺序认，不再按节点名排序；第一路这一拍没图时主格清空；记录带上主帧是哪一路（RecordView::strFrameCamera）
+- **关联功能**: 运行画面、多路工位
+
+### 11:05 - 几何运算出毫米与 CPK 小修
+- **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`、`GeoCalcParams.h/.cpp`、`src/06检测工具/00公共/ToolHelpers.h`、`05像素转物理/PixelToPhysicalTool.cpp`、`src/09界面/统计/CpkQuickAdd.h/.cpp`、`src/09界面/编辑器/FlowCanvas.h/.cpp`、`FlowEditController.cpp`、`src/09界面/工具流程/ToolWorkspace.cpp`、`resources/i18n/quartz_en.ts`、`tools_en.ts`、`src/tests/TestGeoCalc.cpp`、`TestCpk.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 几何运算新增参数 unit（px / mm），毫米档先把点经标定换到世界坐标再运算，没标定报错；「计算」规则的上下限带成 CPK 规格；插入汇总类工具不再接管锚点已有的汇总类下游；上游被条件跳过、单边卡尺选第二边各报准确文字；工具未同步时右键出置灰的「加入 CPK 统计」；补三菱板卡通信界面 31 条英文
+- **关联功能**: 几何运算、CPK、工具流程插入、翻译
+
+### 10:30 - 第二路起可换调机图
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/07适配层/LocalFlowRunner.cpp`、`src/09界面/模板制作/SetupImage.cpp`、`src/09界面/运行画面/HalconView.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`、`TestLocalFlowRunner.cpp`、`TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 调机图小签与上一张 / 下一张 / 从文件打开跟着选中节点所属那一路走，第 2 路起换图写本路图像源的 setupImage 并进撤销栈；第一路钉不到图不再连累其余几路；文件夹里排第一的图读不出时钉后面第一张读得出的；第 2 路节点画 ROI 前把大图摆成本路的图（原来按第一路的图算坐标）
+- **关联功能**: 多路工位调机
+
 
 ### 00:46 - 评审修复与全量
 - **修改文件**: `src/09界面/工具流程/ToolConnect.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/编辑器/NodeImageViews.cpp/.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestGeoCalc.cpp`、`TestAsmUi.cpp`、`TestToolFlowUi.cpp`

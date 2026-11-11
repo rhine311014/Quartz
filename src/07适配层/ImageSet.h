@@ -22,6 +22,7 @@ struct ImageSetEntry {
 struct ImageSet {
     QString                 strDir;       // 20261031 ZJH 图集目录
     QVector<ImageSetEntry>  vecEntries;   // 按相对名字排序
+    int                     nSkippedPeers = 0;   // 20261111 ZJH 评审 G1：扫描时跳过的同组帧（_C<n>）张数，汇总里告诉用户
 };
 
 // 20260915 ZJH 扫目录（本层 + 一层子目录）；目录不存在返回 false 并写 pErr。空目录不算错（返回 true、空表）

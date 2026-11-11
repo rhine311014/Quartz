@@ -1,6 +1,7 @@
 #include "PersistPolicy.h"
 #include <QDate>
 #include <QDateTime>
+#include "PeerImageName.h"   // 20261111 ZJH 评审 G1：同组帧文件名判据（与图像源算子共用）
 #include <QRegularExpression>
 
 namespace quartz::vision {
@@ -62,21 +63,39 @@ QString dayString(qint64 nMsEpoch) {
 
 // 20261031 ZJH 拼出相对数据根的图路径（子树 / 日期 / 工位 / 判定 / 文件名）
 QString imageRelPath(const QString& strTree, qint64 nMsEpoch, const QString& strStation, bool bOk, quint64 nPartNo, quint64 nRunSeq,
-                     const QString& strExt) {
+                     const QString& strExt, int nRoute) {
     const QDateTime dt = QDateTime::fromMSecsSinceEpoch(nMsEpoch);   // 20260927 ZJH 本地墙钟：现场按「几点几分」找图
     const QString strVerdict = bOk ? QStringLiteral("OK") : QStringLiteral("NG");  // 20261031 ZJH 判定段的文字，目录与文件名前缀共用
     // 20260927 ZJH 用拼接不用链式 .arg()：工位名是用户起的，里面若有「%1」，第二次 .arg() 会把它当占位符替换掉，路径就错了
     QString s = strTree + QLatin1Char('/') + dt.toString(QStringLiteral("yyyy-MM-dd")) + QLatin1Char('/') + stationDirName(strStation)
                 + QLatin1Char('/') + strVerdict + QLatin1Char('/') + strVerdict + QLatin1Char('_') + dt.toString(QStringLiteral("HHmmss_zzz"));
     if (nPartNo != 0) s += QStringLiteral("_P") + QString::number(nPartNo);   // 20260927 ZJH 件号未知不写（评审 v2 R4）
-    return s + QStringLiteral("_S") + QString::number(nRunSeq) + QLatin1Char('.') + strExt;  // 20261031 ZJH 补上运行序号与扩展名，交回完整相对路径
+    s += QStringLiteral("_S") + QString::number(nRunSeq);   // 20261031 ZJH 补上运行序号
+    if (nRoute > 0) s += QStringLiteral("_C") + QString::number(nRoute + 1);   // 20261111 ZJH 多路存图：同组帧加 _C<序号+1>（第一条同组帧 _C2），主路（0）不加、文件名与老版一字不差
+    return s + QLatin1Char('.') + strExt;  // 20261031 ZJH 补上扩展名，交回完整相对路径
+}
+
+// 20261111 ZJH 由主路相对路径推第 nRoute 路的相对路径：去掉主路径上已有的 _C<n> 后缀（没有就不去），按路序号重新加（0 不加）；目录与扩展名原样
+QString peerImageRelPath(const QString& strMainRel, int nRoute) {
+    // 20261111 ZJH 抓三段：「…_S<轮次>」「可选的 _C<n>」「.扩展名」，整串锚定；认不出这种形状（空串、别的文件）就交回空串
+    static const QRegularExpression s_re(QStringLiteral("^(.*_S\\d+)(?:_C\\d+)?(\\.[A-Za-z0-9]+)$"));
+    const QRegularExpressionMatch m = s_re.match(strMainRel);   // 20261111 ZJH 匹配结果
+    if (!m.hasMatch()) return QString();   // 20261111 ZJH 不是本出口写的路径形状：不推
+    QString strOut = m.captured(1);   // 20261111 ZJH 去掉后缀的主体
+    if (nRoute > 0) strOut += QStringLiteral("_C") + QString::number(nRoute + 1);   // 20261111 ZJH 同组路加后缀，主路不加
+    return strOut + m.captured(2);   // 20261111 ZJH 接回扩展名，交回
 }
 
 // 20261031 ZJH 文件名是否本出口写的（清盘只删认得的文件）
 bool isPersistImageName(const QString& strFileName) {
-    // 20260927 ZJH 评审 v2（R4）：判定前缀只认大写 OK / NG（出口只写大写），件号段可省；扩展名不分大小写。整串锚定——多一个字符都不认
-    static const QRegularExpression s_re(QStringLiteral("^(OK|NG)_\\d{6}_\\d{3}(_P\\d+)?_S\\d+\\.(?i:bmp|png|tif|tiff|jpg|jpeg)$"));
+    // 20260927 ZJH 评审 v2（R4）：判定前缀只认大写 OK / NG（出口只写大写），件号段可省；扩展名不分大小写。整串锚定——多一个字符都不认；20261111 ZJH 多路存图：_S 段后可带一段 _C<n>（同组帧）
+    static const QRegularExpression s_re(QStringLiteral("^(OK|NG)_\\d{6}_\\d{3}(_P\\d+)?_S\\d+(_C\\d+)?\\.(?i:bmp|png|tif|tiff|jpg|jpeg)$"));
     return s_re.match(strFileName).hasMatch();  // 20261031 ZJH 整串匹配才算
+}
+
+// 20261111 ZJH 评审 G1：文件名是不是同组帧（_C<n>）：判据在 abi/PeerImageName.h（算子 DLL 与内核共用同一份）
+bool isPersistPeerImageName(const QString& strFileName) {
+    return abi::isPeerImageFileName(strFileName);   // 20261111 ZJH 直接转给共用判据
 }
 
 // 20261031 ZJH 目录名是否是合法的日期

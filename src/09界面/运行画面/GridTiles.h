@@ -46,6 +46,13 @@ QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function
 // 单相机工位交回空表（一格画全部）
 QHash<QString, QString> overlayCameraOf(const vision::StationDef& st, const vision::ToolRegistry& registry);
 
+// 20261111 ZJH 多图像源（文件 / 文件夹）工位的「路」推广相机：一个工位的几格各画哪个「相机」（recordViewForTile 的 lstCameras）。
+// 相机工位（两台及以上）= stationTriggerCameras 原样；文件 / 文件夹多源工位 = 各路的帧标签（routeFrameTag，流程顺序）；其余空表
+QStringList tileRoutesOf(const vision::StationDef& st);
+// 20261111 ZJH 同上，节点 → 图元画在哪一格：相机工位原样走 overlayCameraOf；文件 / 文件夹多源工位按节点所属那一路（baseSourceNode 上游查找）给路的帧标签，
+// 所属图像源不在路里（停用的、相机来源的）不收 = 画在第一格
+QHash<QString, QString> overlayRouteOf(const vision::StationDef& st, const vision::ToolRegistry& registry);
+
 // 20261026 ZJH 一条记录拆给某一格。lstCameras = 工位一次触发的相机表（stationTriggerCameras；第一台 = 主帧那台）。
 // tile.strCamera 空 = 主帧 + 主格的图元（mapNodeCam 里画在别的格子那几台以外的：第一台的、不读图的、相机名配错的）；
 // 不空 = 同组里那台相机的帧（显示出口缩过的优先，见 RecordView::vecPeers；没缩过的从主帧的同组帧里找）+ 读那台的节点的图元。

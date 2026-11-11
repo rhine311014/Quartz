@@ -553,3 +553,73 @@ TEST_CASE("Q10a review binding rows: a hardware-sync row shows its sync line; ed
     CHECK(pSt->nSyncLine == 2);
     CHECK(pSt->nSyncPulseMs == 9);
 }
+
+// 20261111 ZJH 写入方与读口径对齐：认来源的是「第一个启用的图像源」（frameSourceOf），绑相机 / 写来源也要写它，不能写被停用的第一个
+namespace {
+// 20261111 ZJH 两个读盘图像源的工位；bFirstOn 为 false 时第一个停用（第二个启用）
+StationDef twoSourceStationOf(const QString& strName, bool bFirstOn) {
+    StationDef def = fileStationOf(strName);   // 20261111 ZJH 先有一个读盘图像源「图像源」
+    FlowNode second;                           // 20261111 ZJH 第二个图像源
+    second.strName = QStringLiteral("图像源 2");
+    second.strType = QStringLiteral("ImageSource");
+    second.params.set(QStringLiteral("source"), QStringLiteral("file"));
+    second.params.set(QStringLiteral("imageFile"), QStringLiteral("b.png"));
+    def.flow.nodes << second;
+    def.flow.nodes[0].bEnabled = bFirstOn;     // 20261111 ZJH 第一个是否启用
+    return def;
+}
+// 20261111 ZJH 某节点的 source 参数
+QString sourceOf(const StationDef* pDef, const QString& strNode) {
+    const FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;
+    return pNode ? pNode->params.value(QStringLiteral("source")).toString() : QStringLiteral("<none>");
+}
+}
+
+TEST_CASE("write side follows the first enabled image source: useCameraSource / setFrameSourceKey / bindCameraToStation") {
+    QJsonObject cam;
+    cam.insert(QStringLiteral("brand"), QStringLiteral("Hik"));
+    // 20261111 ZJH 第一个停用：三个入口改写的都是第二个
+    {
+        Solution solution = Solution::makeEmpty(QStringLiteral("w1"));
+        solution.cameras.insert(QStringLiteral("Cam1"), cam);
+        solution.stations.push_back(twoSourceStationOf(QStringLiteral("工位"), false));
+        QString strErr;
+        REQUIRE(solution.useCameraSource(QStringLiteral("工位"), &strErr));
+        const StationDef* pDef = solution.station(QStringLiteral("工位"));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源")) == QStringLiteral("file"));      // 被停用的不动
+        CHECK(sourceOf(pDef, QStringLiteral("图像源 2")) == QStringLiteral("camera"));  // 启用的被改
+        CHECK(frameSourceOf(*pDef).kind == FrameSourceKind::Camera);
+        REQUIRE(solution.setFrameSourceKey(QStringLiteral("工位"), QStringLiteral("folder"), &strErr));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源")) == QStringLiteral("file"));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源 2")) == QStringLiteral("folder"));
+        CHECK(frameSourceOf(*pDef).kind == FrameSourceKind::Folder);
+    }
+    {
+        Solution solution = Solution::makeEmpty(QStringLiteral("w2"));
+        solution.cameras.insert(QStringLiteral("Cam1"), cam);
+        solution.stations.push_back(twoSourceStationOf(QStringLiteral("工位"), false));
+        BindUndo undo;
+        REQUIRE(bindCameraToStation(&solution, QStringLiteral("Cam1"), QStringLiteral("工位"), &undo).isEmpty());
+        const StationDef* pDef = solution.station(QStringLiteral("工位"));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源")) == QStringLiteral("file"));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源 2")) == QStringLiteral("camera"));
+        CHECK(frameSourceOf(*pDef).kind == FrameSourceKind::Camera);
+        CHECK(undo.strOldSource == QStringLiteral("file"));
+        CHECK(undoBindCamera(&solution, undo).isEmpty());                                // 退回：写回的也是第二个
+        CHECK(sourceOf(solution.station(QStringLiteral("工位")), QStringLiteral("图像源 2")) == QStringLiteral("file"));
+    }
+    // 20261111 ZJH 都启用：改的仍是第一个
+    {
+        Solution solution = Solution::makeEmpty(QStringLiteral("w3"));
+        solution.cameras.insert(QStringLiteral("Cam1"), cam);
+        solution.stations.push_back(twoSourceStationOf(QStringLiteral("工位"), true));
+        QString strErr;
+        REQUIRE(solution.useCameraSource(QStringLiteral("工位"), &strErr));
+        const StationDef* pDef = solution.station(QStringLiteral("工位"));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源")) == QStringLiteral("camera"));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源 2")) == QStringLiteral("file"));
+        REQUIRE(solution.setFrameSourceKey(QStringLiteral("工位"), QStringLiteral("folder"), &strErr));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源")) == QStringLiteral("folder"));
+        CHECK(sourceOf(pDef, QStringLiteral("图像源 2")) == QStringLiteral("file"));
+    }
+}

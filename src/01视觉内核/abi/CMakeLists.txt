@@ -29,6 +29,8 @@ add_library(quartz_abi SHARED
     CheckItem.h
     Overlay.h
     PathExpand.h
+    # 20261111 ZJH 评审 G1：同组帧（_C<n>）文件名判据，图像源算子与内核共用；header-only，不进导出表
+    PeerImageName.h
     # 20260909 ZJH T2 P1：基准系点变换口径（像素口径）的唯一实现，八个下游算子共用；同样是 header-only，不进导出表
     BaseTransform.h
     # 20260914 ZJH HC11：算子参数规格签名，主从握手比对用；同样 header-only，不进导出表

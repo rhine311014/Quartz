@@ -8,6 +8,7 @@
 #include "FlowClipboard.h"  // 20260914 ZJH M1-T7b：节点整体复制/粘贴的编码与粘贴
 #include "FlowReorder.h"    // 20260914 ZJH M1-T7c：向导视图上移/下移的边计划
 #include "NodeRefs.h"       // 20260926 ZJH D1-A2：剪贴参数随改名改写引用
+#include "ToolConnect.h"    // 20261111 ZJH isSummaryTool：插汇总类工具时不接管锚点已有的汇总类下游
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：引用体检角标
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b P3e：逐个检测区（卡片角色与外框，与引擎、体检同一个纯函数）
 #include "FlowListRows.h"      // 20260928 ZJH ⑤b P3e：外框标题的文字（instanceFrameTitle）
@@ -1774,7 +1775,7 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
 }
 
 // 20261029 ZJH P3 终审修 F2：见头文件
-int FlowCanvas::takeOverSuccessors(const QString& strFrom, const QString& strNew, int* pRebound) {
+int FlowCanvas::takeOverSuccessors(const QString& strFrom, const QString& strNew, int* pRebound, bool bKeepSummaryTargets) {
     if (pRebound) *pRebound = 0;   // 20261029 ZJH 先当没改绑
     if (!m_pModel) return 0;       // 20261029 ZJH 防御：没有模型
     const vision::FlowNode* pFrom = m_pModel->flow().node(strFrom);   // 20261029 ZJH 锚点
@@ -1787,6 +1788,11 @@ int FlowCanvas::takeOverSuccessors(const QString& strFrom, const QString& strNew
         // 20261029 ZJH 只要锚点的普通出线；新工具自己那条、条件的支不算
         if (e.strFrom != strFrom || e.strTo == strNew || !e.strBranch.isEmpty() || setTo.contains(e.strTo)) continue;
         if (!nodeLockReason(e.strTo).isEmpty()) continue;   // 20261029 ZJH 连进锁着的节点（卡槽、阶段门、定位节点）：留在锚点上
+        // 20261111 ZJH 插的是汇总类工具：锚点已有的汇总类下游（几何运算 / 判定 / 计算）不改挂，留在锚点上与新工具并列（用户：给卡尺再插判定，原来的几何运算不该跑到判定下面）
+        if (bKeepSummaryTargets && m_pRegistry) {
+            const vision::FlowNode* pTo = m_pModel->flow().node(e.strTo);   // 20261111 ZJH 后继节点
+            if (pTo && isSummaryTool(*m_pRegistry, pTo->strType)) continue;   // 20261111 ZJH 汇总类后继：不接管
+        }
         setTo.insert(e.strTo);   // 20261029 ZJH 记下这个后继
         vecRemove.push_back(e);  // 20261029 ZJH 换掉 A→B
         vision::FlowEdge eNew;   // 20261029 ZJH 新→B

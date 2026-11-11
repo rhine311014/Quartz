@@ -101,3 +101,28 @@ TEST_CASE("Q2c-T6 最近生产图：库不在说原因、要 0 张给空") {
     CHECK_FALSE(strErr.isEmpty());
     CHECK(listRecentImages(tmp.path() + QStringLiteral("/没有.sqlite"), tmp.path(), QStringLiteral("工位1"), QString(), 0, false, nullptr).isEmpty());
 }
+
+// 20261111 ZJH 评审 G1：runs.image 指到同组帧文件（第一路缺席时会这样）时，最近图像不交出它——回测样本只要每件一张主帧
+TEST_CASE("RecentImages: a record whose image is a peer frame (_C<n>) is skipped") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strRoot = tmp.path();
+    const QString strDb = strRoot + QStringLiteral("/db/records.sqlite");
+    RecordStore::Config cfg;
+    cfg.strDbPath = strDb;
+    cfg.nRecordDays = 0;
+    RecordStore store(cfg);
+    REQUIRE(store.start());
+    const QString strMain = QStringLiteral("images/2026-10-11/工位1/NG/NG_080100_000_S1.bmp");     // 20261111 ZJH 主路图
+    const QString strPeer = QStringLiteral("images/2026-10-11/工位1/NG/NG_080200_000_S2_C2.bmp");   // 20261111 ZJH 同组帧（更新）
+    REQUIRE(store.submit(RecordOp::insert(recentRow(QStringLiteral("工位1"), QStringLiteral("配方甲"), 1, false, recentTs(1), strMain, ImageState::Queued))));
+    REQUIRE(store.submit(RecordOp::insert(recentRow(QStringLiteral("工位1"), QStringLiteral("配方甲"), 2, false, recentTs(2), strPeer, ImageState::Queued))));
+    touchImage(strRoot, strMain);
+    touchImage(strRoot, strPeer);
+    store.stop();
+    QString strErr;
+    const QVector<RecentImage> vec = listRecentImages(strDb, strRoot, QStringLiteral("工位1"), QStringLiteral("配方甲"), 20, false, &strErr);
+    INFO(strErr.toStdString());
+    REQUIRE(vec.size() == 1);   // 20261111 ZJH 同组帧那条被跳过
+    CHECK(vec[0].strPath.endsWith(QStringLiteral("S1.bmp")));
+}

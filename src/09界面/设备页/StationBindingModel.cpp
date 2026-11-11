@@ -168,15 +168,18 @@ QString bindCameraToStation(vision::Solution* pSolution, const QString& strCamer
     if (pDef->strExecutor != QStringLiteral("local"))                      // 20261031 ZJH 从机工位：本机不装配，拒绝
         return QCoreApplication::translate("quartz::ui::StationBindingModel", "工位 %1 是从机工位，本机不装配，不能绑本机相机").arg(strStation);
     const QStringList lstNew = camerasWith(pDef->lstCameras, strCamera);   // 换掉第一台，其余原样
-    const bool bFile = vision::frameSourceOf(*pDef).kind != vision::FrameSourceKind::Camera;   // 要不要一并改成相机取图
+    const vision::StationFrameSource srcDef = vision::frameSourceOf(*pDef);   // 20261111 ZJH 工位现在的帧来源（认定来源的图像源节点名也从它取）
+    const bool bFile = srcDef.kind != vision::FrameSourceKind::Camera;        // 要不要一并改成相机取图
+    const QString strSourceNode = srcDef.strNode;   // 20261111 ZJH 认定来源的图像源节点名（空 = 没有图像源 / 装配工位：退回第一个图像源）
     // ① 副本上预演：换相机、改来源，再过 bindingProblem（与工位页「应用」同一道关）——有问题真方案一点不动。
     // 副本上直接改字段，不走写回接口（那会在副本上也记一遍审计）
     vision::Solution copy = *pSolution;
     vision::StationDef* pCopy = copy.station(strStation);  // 20261031 ZJH 副本里的这个工位
     pCopy->lstCameras = lstNew;  // 20261031 ZJH 副本换相机
     if (bFile) {                 // 20261031 ZJH 文件来源：副本上一并改成相机取图
-        for (vision::FlowNode& node : pCopy->flow.nodes) {  // 20261031 ZJH 找第一个图像源节点
+        for (vision::FlowNode& node : pCopy->flow.nodes) {  // 20261031 ZJH 找认定来源的图像源节点（第一个启用的）
             if (node.strType != QStringLiteral("ImageSource")) continue;           // 20261031 ZJH 不是图像源跳过
+            if (!strSourceNode.isEmpty() && node.strName != strSourceNode) continue;   // 20261111 ZJH 不是认定来源的那个跳过
             node.params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 同 Solution::useCameraSource：第一个图像源节点
             break;
         }
@@ -190,8 +193,9 @@ QString bindCameraToStation(vision::Solution* pSolution, const QString& strCamer
     undo.strStation = strStation;  // 20261031 ZJH 绑的是哪个工位
     undo.lstOldCameras = pDef->lstCameras;  // 20261031 ZJH 绑之前的相机列表
     if (bFile) {                   // 20261031 ZJH 要改来源时才记原来源
-        for (const vision::FlowNode& node : pDef->flow.nodes) {  // 20261031 ZJH 找第一个图像源节点
+        for (const vision::FlowNode& node : pDef->flow.nodes) {  // 20261031 ZJH 找认定来源的图像源节点（第一个启用的）
             if (node.strType != QStringLiteral("ImageSource")) continue;                  // 20261031 ZJH 不是图像源跳过
+            if (!strSourceNode.isEmpty() && node.strName != strSourceNode) continue;      // 20261111 ZJH 不是认定来源的那个跳过
             undo.strOldSource = node.params.value(QStringLiteral("source")).toString();   // file / folder
             break;
         }

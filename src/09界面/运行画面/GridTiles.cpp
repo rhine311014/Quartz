@@ -6,6 +6,7 @@
 #include <QCoreApplication>       // 20261026 ZJH P2-e2b：标题文案翻译
 #include "DisplayPack.h"          // 20261026 ZJH 拆图元要拷一份显示包
 #include "ImageBinding.h"         // 20261026 ZJH imageCamerasOf（节点 → 读的相机，与工具副标题同一个判法）
+#include "NodeImageViews.h"       // 20261111 ZJH baseSourceNode（多图像源工位：节点所属那一路）
 #include "Logger.h"               // 20261026 ZJH 评审 m6：格子键撞名记一笔
 #include "NodeRefs.h"             // 20261026 ZJH 评审 I4：referencedTargets（不读图的节点跟它引用的节点走）
 #include "ToolRegistry.h"         // 20261026 ZJH 同上：槽规格
@@ -104,6 +105,22 @@ QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function
         }
         const QString strTrig = fnTrigger ? fnTrigger(st) : QString();   // 20261026 ZJH 触发方式的文字
         const QStringList lstCams = vision::stationTriggerCameras(st);   // 20261026 ZJH 一次触发的相机表
+        // 20261111 ZJH 文件 / 文件夹多图像源工位：每一路一格（第一格键 = 工位名、画主帧，标题写第一路图像源名；其余键「工位 · 节点名」，相机字段放那一路的帧标签）
+        const QStringList lstRoutes = vision::imageSourceRoutesOf(st);   // 20261111 ZJH 各路图像源节点名（单源 / 相机来源为空）
+        if (!lstRoutes.isEmpty()) {
+            vecTiles.push_back(GridTile{st.strName, st.strName, QString(), lstRoutes.first() + QStringLiteral(" · ") + strTrig});   // i18n: skip（分隔符）；20261111 ZJH 第一格
+            // 20261111 ZJH 第二路起各一格
+            for (qsizetype i = 1; i < lstRoutes.size(); ++i) {
+                const QString strKey = st.strName + QStringLiteral(" · ") + lstRoutes.at(i);   // i18n: skip（分隔符）；20261111 ZJH 副格键「工位 · 节点名」
+                if (setUsed.contains(strKey)) {   // 20261111 ZJH 撞名（真有工位叫这个）：这一路不单摆格子，记一笔
+                    QZ_LOGW("GridTiles", QStringLiteral("格子键「%1」与已有的工位 / 格子重名，图像源 %2 不单摆格子").arg(strKey, lstRoutes.at(i)));   // 20261111 ZJH 记警告：格子键撞名
+                    continue;
+                }
+                setUsed.insert(strKey);   // 20261111 ZJH 用掉
+                vecTiles.push_back(GridTile{strKey, st.strName, vision::routeFrameTag(lstRoutes.at(i)), strTrig});   // 20261111 ZJH 键、工位、路标签、标题（位置初始化：同头文件字段顺序）
+            }
+            continue;   // 20261111 ZJH 这个工位摆完了
+        }
         // 20261102 ZJH 单相机（或文件来源）工位：一格，键 = 工位名（老方案、老用例、冻结 / 弹窗照旧）
         if (lstCams.size() < 2) {
             vecTiles.push_back(GridTile{st.strName, st.strName, QString(), strTrig});  // 20261031 ZJH 一格：键与工位都是工位名、画主帧、标题条后段写触发方式
@@ -170,12 +187,60 @@ QHash<QString, QString> overlayCameraOf(const vision::StationDef& st, const visi
     return mapOut;   // 20261026 ZJH 交回
 }
 
+// 20261111 ZJH 一个工位的几格各画哪个「相机」：相机工位原样（stationTriggerCameras）；文件 / 文件夹多源工位 = 各路的帧标签（流程顺序）；其余空表
+QStringList tileRoutesOf(const vision::StationDef& st) {
+    const QStringList lstCams = vision::stationTriggerCameras(st);   // 20261111 ZJH 一次触发的相机表
+    if (!lstCams.isEmpty()) return lstCams;   // 20261111 ZJH 相机工位：原样交回（与原来各处直接调 stationTriggerCameras 一字不差）
+    QStringList lstTags;   // 20261111 ZJH 各路的帧标签
+    for (const QString& strNode : vision::imageSourceRoutesOf(st)) lstTags << vision::routeFrameTag(strNode);   // 20261111 ZJH 多源工位：每一路一个标签，单源 / 其余为空表
+    return lstTags;   // 20261111 ZJH 交回
+}
+
+// 20261111 ZJH 节点 → 图元画在哪一格：相机工位原样走 overlayCameraOf；文件 / 文件夹多源工位按节点所属那一路（baseSourceNode 沿连线往上游找图像源）
+QHash<QString, QString> overlayRouteOf(const vision::StationDef& st, const vision::ToolRegistry& registry) {
+    const QStringList lstRoutes = vision::imageSourceRoutesOf(st);   // 20261111 ZJH 多源工位的各路图像源
+    if (lstRoutes.isEmpty()) return overlayCameraOf(st, registry);   // 20261111 ZJH 不是多源工位：照旧（单源 / 单相机交空表）
+    QHash<QString, QString> mapNodeRoute;   // 20261111 ZJH 节点 → 它所属那一路的帧标签
+    for (const vision::FlowNode& node : st.flow.nodes) {   // 20261111 ZJH 逐个节点找它挂在哪个图像源下面
+        const QString strSrc = baseSourceNode(st.flow, node.strName);   // 20261111 ZJH 这个节点所属那一路的图像源名（没有图像源 = 空）
+        if (lstRoutes.contains(strSrc)) mapNodeRoute.insert(node.strName, vision::routeFrameTag(strSrc));   // 20261111 ZJH 图像源在路里才收（停用的、相机来源的不收 = 画在第一格）
+    }
+    return mapNodeRoute;   // 20261111 ZJH 交回
+}
+
 // 20261031 ZJH 给某一格拆出它要画的那份记录：换成那台相机的帧，图元只留归这一格的
 RecordView recordViewForTile(const RecordView& v, const GridTile& tile, const QStringList& lstCameras, const QHash<QString, QString>& mapNodeCam) {
     RecordView r = v;     // 20261026 ZJH 标量、判定、件号、计数原样
     r.vecPeers.clear();   // 20261026 ZJH 一格只画一张：同组的不往下带
+    // 20261111 ZJH 多图像源工位（lstCameras 是路的帧标签）：每一格画自己那一路的帧。主帧是哪一路看记录的 strFrameCamera（空 / 不是路标签当第一路）——
+    // 第一路这一轮没图时下一路顶替成主帧，所以第一格不一定是主帧；不是主帧的那一路从同组帧里找（显示出口缩过的优先，同相机分支）。找不到 = 没有这一路的图
+    const bool bRoute = !lstCameras.isEmpty() && vision::isRouteFrameTag(lstCameras.first());   // 20261111 ZJH 路模式
+    if (bRoute) {
+        const QString strTarget = tile.strCamera.isEmpty() ? lstCameras.first() : tile.strCamera;   // 20261111 ZJH 这一格画哪一路（主格 = 第一路）
+        const QString strMain = vision::isRouteFrameTag(v.strFrameCamera) ? v.strFrameCamera : lstCameras.first();   // 20261111 ZJH 主帧是哪一路
+        if (strTarget != strMain) {   // 20261111 ZJH 这一格画的不是主帧那一路：主帧与它的缩图都不是它的
+            r.pFrame.reset();      // 20261111 ZJH 主帧不是这一路的：先放掉，下面从同组帧里找
+            r.pReduced.reset();    // 20261111 ZJH 主帧的缩图同样不是这一路的
+            bool bPeerFound = false;   // 20261111 ZJH 显示出口给过它的那张
+            for (const RecordView::PeerImage& peer : v.vecPeers) {   // 20261111 ZJH 显示出口逐路缩过的
+                if (peer.strCamera != strTarget) continue;   // 20261111 ZJH 不是这一路：看下一路
+                r.pFrame = peer.pFrame;       // 20261111 ZJH 源帧（出口放掉了就是空）
+                r.pReduced = peer.pReduced;   // 20261111 ZJH 缩图
+                bPeerFound = true;   // 20261111 ZJH 找到了
+                break;               // 20261111 ZJH 一路只有一张：不再往后找
+            }
+            if (!bPeerFound && v.pFrame) {   // 20261111 ZJH 没经过出口：从主帧的同组帧里找
+                for (const abi::FramePtr& pPeer : v.pFrame->vecPeers) {
+                    if (pPeer && pPeer->strCamera == strTarget) {   // 20261111 ZJH 是这一路的帧
+                        r.pFrame = pPeer;   // 20261111 ZJH 这一格画它
+                        break;              // 20261111 ZJH 找到就停
+                    }
+                }
+            }
+        }
+    }
     // 20261026 ZJH 副格：换成那台相机的帧
-    if (!tile.strCamera.isEmpty()) {
+    if (!bRoute && !tile.strCamera.isEmpty()) {
         r.pFrame.reset();     // 20261026 ZJH 主帧不是它的
         r.pReduced.reset();   // 20261026 ZJH 主帧的缩图也不是
         bool bFound = false;  // 20261026 ZJH 显示出口给过它的那张
