@@ -1488,6 +1488,12 @@ bool ToolWorkspace::fillTargetMenu(QMenu& menu, const QString& strField, bool bW
     if (bWithLimits && pLimRes && !pLimRes->bImage) {                 // 20261102 ZJH 图像结果没有上下限；放置区弹出的连接候选不带
         menu.addSeparator();   // 20261102 ZJH 与连接 / 断开隔开
         menu.addAction(tr("设上下限…"), this, [this, strField] { requestLimits(strField); });   // 20261102 ZJH 与用例同一条路
+        // 20261110 ZJH P3 一键进 CPK：紧挨「设上下限…」——能加的出「加入 CPK 统计」，已加过的出灰着的「已加入 CPK 统计」（不重复加）
+        if (m_fnCpkState) {
+            const CpkQuickState eCpk = m_fnCpkState(ownerOrSelf(m_model, pLimRes->strOwner), pLimRes->strField);   // 20261110 ZJH P3：此刻的状态（草稿名 → 宿主换方案名）
+            if (eCpk == CpkQuickState::CanAdd) menu.addAction(tr("加入 CPK 统计"), this, [this, strField] { requestCpkAdd(strField); });   // 20261110 ZJH P3：与用例同一条路
+            else if (eCpk == CpkQuickState::Added) menu.addAction(tr("已加入 CPK 统计"))->setEnabled(false);   // 20261110 ZJH P3：已加入：灰着只作提示
+        }
     }
     addExposeActions(menu, strField, false);   // 20261015 ZJH Q13c-T3：「设为配方结果」/「取消开放」
     for (const WsResultTab& r : m_model.vecResults) {   // 20261021 ZJH Q17-P1：「+」加的（没开放的）能收起
@@ -2875,6 +2881,16 @@ bool ToolWorkspace::requestLimits(const QString& strField) {
     if (!m_model.bValid || m_bAsmMode || !pRes || pRes->bImage) return false;   // 20261102 ZJH 没选工具 / 装配模式 / 不在 / 图像结果：没有这一项
     emit limitsRequested(ownerOrSelf(m_model, pRes->strOwner), pRes->strField);  // 20261102 ZJH 工具（群组里是成员）+ 字段
     return true;   // 20261102 ZJH 发出去了
+}
+
+// 20261110 ZJH P3 用例口：点「加入 CPK 统计」——只有能加且没加过的数值结果才发（菜单上同样的判据）；群组里按成员发
+bool ToolWorkspace::requestCpkAdd(const QString& strField) {
+    const WsResultTab* pRes = findResultTab(m_model, strField);   // 20261110 ZJH 按标识找结果页签
+    if (!m_model.bValid || m_bAsmMode || !pRes || pRes->bImage || !m_fnCpkState) return false;   // 20261110 ZJH 没选工具 / 装配模式 / 不在 / 图像结果 / 宿主没给：没有这一项
+    const QString strOwner = ownerOrSelf(m_model, pRes->strOwner);   // 20261110 ZJH 工具（群组里是成员）
+    if (m_fnCpkState(strOwner, pRes->strField) != CpkQuickState::CanAdd) return false;   // 20261110 ZJH 加不了 / 已加过：不发
+    emit cpkAddRequested(strOwner, pRes->strField);   // 20261110 ZJH 交宿主（编辑器转运行画面：一步写方案、进撤销）
+    return true;   // 20261110 ZJH 发出去了
 }
 
 // 20261102 ZJH 用例口：点「去标定」——不露时不发（与按钮看不见点不着一致）

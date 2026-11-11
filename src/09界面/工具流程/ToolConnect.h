@@ -9,6 +9,7 @@
 #include "Flow.h"
 #include "NodeRefCheck.h"   // RefNeed
 #include "NodeRefs.h"       // NodeRefFormat
+#include "ParamSet.h"       // 20261110 ZJH P3：插入计划里的参数缺省
 #include "ToolRegistry.h"
 
 #include <QString>
@@ -22,7 +23,14 @@ struct ToolInsertPlan {
     QString strAnchor;          // 锚点：新工具接在它后面（选中的工具；20261029 ZJH 选中的在群组里 = 群组拓扑序最后一个成员；没选中 = 拓扑序最后一个；流程空 = 空；20261103 ZJH 图像源 = 空：自成一支）
     bool bTakesImage = false;   // 新工具吃不吃图
     QString strImageKey;        // 吃图时的输入图「节点.字段」：从锚点往上游找最近的出图节点（没有 = 空，留规格缺省）
+    // 20261110 ZJH P3：汇总类工具（判定 / 几何运算 / 计算）插入时，锚点的「并列兄弟」（同一个上游、自己没有下游的同层节点，按流程存放顺序，不含锚点）。
+    // 新工具除了接锚点，还要各接一条边把它们都接进来（保证执行顺序）；非汇总类 / 没有兄弟 = 空，行为与原来一致
+    QStringList lstSiblings;
+    // 20261110 ZJH P3：新工具引用参数的缺省（判定的 useNodes = 全部接进来的节点；几何运算的 nodeA = 锚点、nodeB = 下一个兄弟）。没有兄弟 = 空
+    abi::ParamSet psDefaults;
 };
+// 20261110 ZJH P3：汇总类工具——不吃图、读别的工具输出字段的那一类（判定 Judge、几何运算 GeoCalc、计算 Calc）。库里没有现成的分类标志，这里是唯一出处
+bool isSummaryTool(const vision::ToolRegistry& registry, const QString& strType);
 // 20261011 ZJH 出插入计划。strSelected 不在流程里按没选中处理
 ToolInsertPlan planToolInsert(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strType, const QString& strSelected);
 

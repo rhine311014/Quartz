@@ -32,6 +32,33 @@ TEST_CASE("B5 底图键: 第一个图像源，名字不写死") {
     CHECK(baseImageKey(empty).isEmpty());
 }
 
+// 20261110 ZJH 多图像源：底图键按选中节点所属那一路算（图像源自己 = 自己的图；下游工具 = 沿边往上游找到的图像源；找不到退回第一个）
+TEST_CASE("multi-source base key: follows the selected node's own image source, falls back to the first") {
+    vision::Flow f;   // 20261110 ZJH 图像源 → 卡尺甲；图像源 2 → 预处理 → 卡尺乙；游离的「判定」没有上游
+    f.nodes = {node("图像源", "ImageSource", QString()), node("图像源 2", "ImageSource", QString()), node("卡尺甲", "Caliper", QString()),
+               node("预处理", "Preprocess", QString()), node("卡尺乙", "Caliper", QString()), node("判定", "Judge", QString())};
+    f.edges = {{QStringLiteral("图像源"), QStringLiteral("卡尺甲")}, {QStringLiteral("图像源 2"), QStringLiteral("预处理")},
+               {QStringLiteral("预处理"), QStringLiteral("卡尺乙")}};
+    CHECK(baseImageKey(f, QStringLiteral("图像源 2")) == QStringLiteral("图像源 2.image"));   // 20261110 ZJH 选中第二个图像源：它自己的图
+    CHECK(baseImageKey(f, QStringLiteral("图像源")) == QStringLiteral("图像源.image"));       // 20261110 ZJH 选中第一个：第一路
+    CHECK(baseImageKey(f, QStringLiteral("卡尺甲")) == QStringLiteral("图像源.image"));       // 20261110 ZJH 下游工具：所属那一路（第一路）
+    CHECK(baseImageKey(f, QStringLiteral("卡尺乙")) == QStringLiteral("图像源 2.image"));     // 20261110 ZJH 隔着预处理的下游：第二路
+    CHECK(baseImageKey(f, QStringLiteral("判定")) == QStringLiteral("图像源.image"));         // 20261110 ZJH 上游找不到图像源：退回第一个
+    CHECK(baseImageKey(f, QString()) == QStringLiteral("图像源.image"));                       // 20261110 ZJH 没选中：退回第一个
+    CHECK(baseImageKey(f, QStringLiteral("不存在")) == QStringLiteral("图像源.image"));       // 20261110 ZJH 名字不在流程里：退回第一个
+}
+
+TEST_CASE("multi-source base key: a single image source flow behaves as before for every node") {
+    vision::Flow f;   // 20261110 ZJH 单图像源：图像源 → 卡尺
+    f.nodes = {node("图像源", "ImageSource", QString()), node("卡尺", "Caliper", QString())};
+    f.edges = {{QStringLiteral("图像源"), QStringLiteral("卡尺")}};
+    CHECK(baseImageKey(f, QStringLiteral("卡尺")) == baseImageKey(f));
+    CHECK(baseImageKey(f, QStringLiteral("图像源")) == baseImageKey(f));
+    vision::Flow empty;   // 20261110 ZJH 没有图像源：空串
+    empty.nodes = {node("卡尺", "Caliper", QString())};
+    CHECK(baseImageKey(empty, QStringLiteral("卡尺")).isEmpty());
+}
+
 TEST_CASE("B5 可切选项: 输入取 imageFrom，读底图时不单列") {
     const QString strBase = QStringLiteral("图像源.image");
     const QSet<QString> setKeys = {strBase, QStringLiteral("预处理.image"), QStringLiteral("去模糊.image")};

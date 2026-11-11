@@ -1207,6 +1207,7 @@ private:
     // 20261102 ZJH P3-3（第 10 条「判定入口难找」）：工作区结果页签右键「设上下限…」——按此刻的记录 / 试跑现建总表，有这个工具的项就切到
     // 「上下限」页、选中那一项、进下限格编辑；一项都没有不切页，编辑器顶栏说原因（先试跑一帧或开线）
     void openLimitSheetFor(const QString& strStation, const QString& strNode, const QString& strField);
+    void addCpkToolField(const QString& strStation, const QString& strNode, const QString& strField);   // 20261110 ZJH P3 一键进 CPK：工作区右键「加入 CPK 统计」——一步写统计项（+ 节点判定限当规格），进撤销栈
     static constexpr int kLimitRefreshMs = 1000;   // 20261102 ZJH P3-4：总表跟着刷新的节流间隔（毫秒）
     QTimer* m_pLimitRefreshTimer = nullptr;        // 20261102 ZJH P3-4：排着的那一次刷新（单发；构造时建）
     QElapsedTimer m_tLimitRefresh;                 // 20261102 ZJH P3-4：上次刷新总表到现在（没刷过 = 无效）

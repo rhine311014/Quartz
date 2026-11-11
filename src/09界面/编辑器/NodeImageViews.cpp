@@ -17,6 +17,35 @@ QString baseImageKey(const vision::Flow& flow) {
     return QString();   // 没有图像源：不知道底图对应哪个键，调用方据此不做「等于底图」的剔除
 }
 
+// 20261110 ZJH 多图像源：选中节点所属那一路的图像源名（规则见头文件）。底图键、没试跑时的钉住图、取样图都按它认，只此一处
+QString baseSourceNode(const vision::Flow& flow, const QString& strNode) {
+    QStringList lstQueue{strNode};   // 20261110 ZJH 广度优先的待查队列，从选中节点自己起
+    QSet<QString> setSeen{strNode};  // 20261110 ZJH 查过的节点名（防环，也防菱形上游重复入队）
+    // 20261110 ZJH 逐个出队：是图像源就定论，否则把它的直接上游入队
+    for (int i = 0; i < lstQueue.size(); ++i) {
+        const vision::FlowNode* pNode = flow.node(lstQueue.at(i));   // 20261110 ZJH 队里这个名字对应的节点（名字不在流程里为空）
+        if (!pNode) continue;   // 20261110 ZJH 找不到节点：不展开
+        if (pNode->strType == QLatin1String("ImageSource")) return pNode->strName;   // 20261110 ZJH 最近的图像源：就是它
+        // 20261110 ZJH 直接上游入队（没见过的才收）
+        for (const QString& strPre : flow.predecessors(pNode->strName)) {
+            if (setSeen.contains(strPre)) continue;   // 20261110 ZJH 已经查过或排着：跳过
+            setSeen.insert(strPre);                   // 20261110 ZJH 记下
+            lstQueue << strPre;                       // 20261110 ZJH 入队
+        }
+    }
+    // 20261110 ZJH 上游没有图像源：退回第一个图像源（没有图像源 = 空串）
+    for (const vision::FlowNode& n : flow.nodes) {
+        if (n.strType == QLatin1String("ImageSource")) return n.strName;   // 20261110 ZJH 流程里第一个图像源
+    }
+    return QString();   // 20261110 ZJH 没有图像源
+}
+
+// 20261110 ZJH 多图像源：选中节点自己的底图键（规则见头文件）
+QString baseImageKey(const vision::Flow& flow, const QString& strNode) {
+    const QString strSrc = baseSourceNode(flow, strNode);   // 20261110 ZJH 这个节点所属那一路的图像源名
+    return strSrc.isEmpty() ? QString() : abi::ResultTable::keyOf(strSrc, QStringLiteral("image"));   // 20261110 ZJH 拼图键（没有图像源 = 空串）
+}
+
 // 20261031 ZJH 一个节点在预览条上能切的图：输入图一张、输出图若干
 NodeImageViews nodeImageViews(const vision::FlowNode& node, const QVector<abi::FieldDesc>& vecFields,
                               const QSet<QString>& setImageKeys, const QString& strBaseKey) {

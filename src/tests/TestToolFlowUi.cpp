@@ -5007,6 +5007,99 @@ int scenarioDrawStale(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261110 ZJH 多图像源显示评审 B2 / B3 场景 multiview：两个图片文件夹来源的图像源（图像尺寸、灰度各不相同），各带一把卡尺。
+//   ① 没试跑：选第 2 路的图像源 / 卡尺，画面替身 = 第 2 路文件夹里的那张（按尺寸认）；选第 1 路的没有替身
+//   ② 没试跑：第 2 路卡尺开取样，取样图是第 2 路那张（不是第 1 路的）；关取样回来
+//   ③ 试跑之后同样成立
+// ============================================================================
+int scenarioMultiView(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/mv1"), strDir2 = strRoot + QStringLiteral("/mv2");   // 20261110 ZJH 两路的图片文件夹
+    QDir().mkpath(strDir1);   // 20261110 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261110 ZJH 建目录
+    {
+        HalconCpp::HImage img1;                                  // 20261110 ZJH 第 1 路：64×48、灰 50
+        img1.GenImageConst("byte", 64, 48);                      // 20261110 ZJH 造图
+        img1 = img1.ScaleImage(0.0, 50.0);                       // 20261110 ZJH 全换成 50
+        img1.WriteImage("png", 0, (strDir1 + QStringLiteral("/a.png")).toStdString().c_str());   // 20261110 ZJH 落盘
+        HalconCpp::HImage img2;                                  // 20261110 ZJH 第 2 路：96×72、灰 200
+        img2.GenImageConst("byte", 96, 72);                      // 20261110 ZJH 造图
+        img2 = img2.ScaleImage(0.0, 200.0);                      // 20261110 ZJH 全换成 200
+        img2.WriteImage("png", 0, (strDir2 + QStringLiteral("/a.png")).toStdString().c_str());   // 20261110 ZJH 落盘
+    }
+    auto* pRig = new ToolUiRig();   // 20261110 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261110 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261110 ZJH 清空
+        flow.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺甲"), QStringLiteral("Caliper"))
+                   << mk(QStringLiteral("图像源 2"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺乙"), QStringLiteral("Caliper"));   // 20261110 ZJH 两路
+        flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("folder"));        // 20261110 ZJH 第 1 路：图片文件夹
+        flow.nodes[0].params.set(QStringLiteral("imageFile"), strDir1);                      // 20261110 ZJH 指着第 1 个目录
+        flow.nodes[2].params.set(QStringLiteral("source"), QStringLiteral("folder"));        // 20261110 ZJH 第 2 路：图片文件夹
+        flow.nodes[2].params.set(QStringLiteral("imageFile"), strDir2);                      // 20261110 ZJH 指着第 2 个目录
+        flow.nodes[1].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));     // 20261110 ZJH 卡尺甲读第 1 路
+        flow.nodes[3].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源 2.image"));   // 20261110 ZJH 卡尺乙读第 2 路
+        flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺甲")} << qv::FlowEdge{QStringLiteral("图像源 2"), QStringLiteral("卡尺乙")};   // 20261110 ZJH 两条互不相干的链
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261110 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261110 ZJH 顶栏（试跑一帧）
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261110 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261110 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261110 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261110 ZJH 改参不自动重跑：试跑只由场景发起
+    pStrip->setParent(nullptr);               // 20261110 ZJH 预览条做成可见顶层窗口（大图要露面）
+    pStrip->resize(900, 640);                 // 20261110 ZJH 尺寸
+    pStrip->show();                           // 20261110 ZJH 露面
+    pump(200);                                // 20261110 ZJH 界面跟上
+    HalconView* pView = pStrip->view();       // 20261110 ZJH 大图
+    expect(pView != nullptr, "strip has a view");
+    if (!pView) return 1;                     // 20261110 ZJH 没有大图测不下去
+    // 20261110 ZJH 画面上此刻那张图的宽 x 高（没有图 = 0x0）
+    auto fnShownSize = [pView]() {
+        const HalconCpp::HImage img = pView->shownImage();   // 20261110 ZJH 画面上那张
+        Hlong nW = 0, nH = 0;                                 // 20261110 ZJH 宽、高
+        if (img.IsInitialized()) img.GetImageSize(&nW, &nH);  // 20261110 ZJH 取尺寸
+        return QStringLiteral("%1x%2").arg(static_cast<qlonglong>(nW)).arg(static_cast<qlonglong>(nH));   // 20261110 ZJH 「宽x高」
+    };
+    const QString strSt = QString::fromLatin1(kSt);   // 20261110 ZJH 工位名
+    // 20261110 ZJH ① 没试跑：第 1 路没有替身；第 2 路的图像源与卡尺画面都是第 2 路文件夹的那张
+    for (const QString& strOne : {QStringLiteral("图像源"), QStringLiteral("卡尺甲")}) {
+        pEd->focusNode(strSt, strOne);   // 20261110 ZJH 选第 1 路的
+        pump(100);                       // 20261110 ZJH 界面跟上
+        expect(!pView->hasDisplayOverride(), "route 1 node has no stand-in before a trial run", strOne);
+    }
+    for (const QString& strTwo : {QStringLiteral("图像源 2"), QStringLiteral("卡尺乙")}) {
+        pEd->focusNode(strSt, strTwo);   // 20261110 ZJH 选第 2 路的
+        pump(100);                       // 20261110 ZJH 界面跟上
+        expect(pView->hasDisplayOverride() && fnShownSize() == QStringLiteral("96x72"), "route 2 node shows the second folder's picture before a trial run", strTwo + QLatin1Char(' ') + fnShownSize());
+    }
+    // 20261110 ZJH ② 没试跑：第 2 路卡尺开取样，取样图是第 2 路那张
+    QString strWhy;   // 20261110 ZJH 开取样的原因
+    expect(pEd->setTouch(true, &strWhy), "touch on a route 2 caliper before a trial run", strWhy);
+    pump(100);        // 20261110 ZJH 界面跟上
+    expect(pView->hasDisplayOverride() && fnShownSize() == QStringLiteral("96x72"), "the sampling image is the second folder's picture", fnShownSize());
+    expect(pEd->setTouch(false, &strWhy), "touch off", strWhy);   // 20261110 ZJH 关取样
+    pump(100);        // 20261110 ZJH 界面跟上
+    // 20261110 ZJH ③ 试跑一帧（真跑：两个图像源各出自己的图）之后同样成立
+    QSignalSpy spyRun(pRunner, &LocalFlowRunner::finished);   // 20261110 ZJH 盯试跑回来
+    emit pBar->trialRunClicked();                             // 20261110 ZJH 与用户点顶栏同一条路
+    for (int i = 0; i < 400 && spyRun.isEmpty(); ++i) pump(50);   // 20261110 ZJH 最多等 20 s
+    pump(200);                                                // 20261110 ZJH 回来之后界面跟上
+    expect(!spyRun.isEmpty(), "the trial run comes back", pBar->hintText());
+    for (const QString& strOne : {QStringLiteral("图像源"), QStringLiteral("卡尺甲")}) {
+        pEd->focusNode(strSt, strOne);   // 20261110 ZJH 选第 1 路的
+        pump(100);                       // 20261110 ZJH 界面跟上
+        expect(!pView->hasDisplayOverride(), "route 1 node has no stand-in after a trial run", strOne);
+    }
+    for (const QString& strTwo : {QStringLiteral("图像源 2"), QStringLiteral("卡尺乙")}) {
+        pEd->focusNode(strSt, strTwo);   // 20261110 ZJH 选第 2 路的
+        pump(100);                       // 20261110 ZJH 界面跟上
+        expect(pView->hasDisplayOverride() && fnShownSize() == QStringLiteral("96x72"), "route 2 node shows the second folder's picture after a trial run", strTwo + QLatin1Char(' ') + fnShownSize());
+    }
+    return g_nFails == 0 ? 0 : 1;   // 20261110 ZJH 全过为 0
+}
+
+// ============================================================================
 // 20261102 ZJH 钉图 P1 场景 pinsetup（用户 11-02「还是不对每次都要运行，但是一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）：
 //   图像源（图片文件夹，3 张灰度各不相同的图）→ 判定
 //   ① 进工位芯片就是第一张；点三次「试跑一帧」→ 三次都在第一张上跑；点「下一张 ›」→ 调机图换成第二张、自动整条跑过；Ctrl+Z → 回第一张（又跑一遍）
@@ -7544,6 +7637,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("listdblclick")) nRc = scenarioListDblClick(strRoot);   // 20261104 ZJH P1 评审第 9 条：清单双击（独立 = 只运行本节点，宿主接管 = 画布双击）
     else if (strScenario == QStringLiteral("sidepick")) nRc = scenarioSidePick(strRoot);          // 20261104 ZJH P2 评审第 3、4 条 右栏「选引用…」与摘要行只读
     else if (strScenario == QStringLiteral("fieldws")) nRc = scenarioFieldWs(strRoot);            // 20261104 ZJH P2b 工作区的检测排法开关（缺省旧样子）
+    else if (strScenario == QStringLiteral("multiview")) nRc = scenarioMultiView(strRoot);   // 20261110 ZJH 多图像源：没试跑 / 试跑后画面替身与取样图都是自己那一路的
     else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);           // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
     else if (strScenario == QStringLiteral("pinlive")) nRc = scenarioPinLive(strRoot);             // 20261102 ZJH 钉图 P2 改了当场重算、调手柄时结果上屏
     else if (strScenario == QStringLiteral("pinbusy")) nRc = scenarioPinBusy(strRoot);             // 20261102 ZJH 钉图 P2 忙时合并不丢最后一次
@@ -7890,6 +7984,14 @@ TEST_CASE("P4-4 path tab: with the image source set to a folder the image path t
 }
 
 // 20261102 ZJH 钉图 P1（用户 11-02「一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）
+TEST_CASE("multi-source view: with two folder-source image sources, a node on route 2 shows and samples route 2's own picture before and after a trial run, route 1 keeps no stand-in") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("multiview"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS multiview")));
+}
+
 TEST_CASE("pin P1 setup image: a folder source's trial runs stay on the pinned picture, next changes it and runs, undo goes back, a production record does not change it, it is stored in the recipe, use latest frame pins a camera frame as a recipe asset") {
     QString strOut;   // 20261102 ZJH 子进程输出
     const int nRc = runToolUiChildProcess(QStringLiteral("pinsetup"), &strOut);   // 20261102 ZJH 跑场景

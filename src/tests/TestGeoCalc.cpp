@@ -9,6 +9,8 @@
 #include "ResultTable.h"
 #include <QCoreApplication>
 #include <QJsonObject>
+#include <QVariantMap>
+#include <HalconCpp.h>
 #include <cmath>
 #include <limits>
 using namespace quartz::vision;
@@ -531,4 +533,173 @@ TEST_CASE("几何运算 A-14: 中点/两点构线/垂线/平行线/角平分线�
         INFO("孔3 到「两孔连线」的距离 " << table.scalar("垂距.value")[0].toDouble() << "（应为 55 = 60 − 半径 5）");
         CHECK(table.scalar("垂距.value")[0].toDouble() == doctest::Approx(55.0).epsilon(1e-9));
     }
+}
+
+// 20261110 ZJH 卡尺接几何运算：两个并列卡尺抓到的边直接当点 / 线喂给几何运算，量贴合间距并按上下限判 OK/NG
+namespace {
+// 20261110 ZJH 竖条图：底 30、列 [dC0, dC1] 灰 220；沿列方向量，边在 dC0-0.5 与 dC1+0.5
+HalconCpp::HImage vBarImg(double dC0, double dC1) {
+    HalconCpp::HImage img; img.GenImageConst("byte", 300, 300); img = img.ScaleImage(0.0, 30.0);  // 20261110 ZJH 底图
+    HalconCpp::HRegion bar; bar.GenRectangle1(0.0, dC0, 299.0, dC1);                              // 20261110 ZJH 竖条区域
+    return img.PaintRegion(bar, 220.0, "fill");                                                    // 20261110 ZJH 画上亮条
+}
+// 20261110 ZJH 横条图：行 [dR0, dR1] 灰 220
+HalconCpp::HImage hBarImg(double dR0, double dR1) {
+    HalconCpp::HImage img; img.GenImageConst("byte", 300, 300); img = img.ScaleImage(0.0, 30.0);  // 20261110 ZJH 底图
+    HalconCpp::HRegion bar; bar.GenRectangle1(dR0, 0.0, dR1, 299.0);                              // 20261110 ZJH 横条区域
+    return img.PaintRegion(bar, 220.0, "fill");                                                    // 20261110 ZJH 画上亮条
+}
+// 20261110 ZJH 跑一个卡尺节点：szImage 是输入图所在节点名，量测框中心 (dRow,dCol)、角度 dPhi
+void runCaliper(ToolRegistry& registry, ResultTable& table, const char* szNode, const char* szImage, double dRow, double dCol, double dPhi) {
+    std::unique_ptr<ITool> pCal = registry.create(QStringLiteral("Caliper"));  // 20261110 ZJH 新建卡尺
+    REQUIRE(pCal);
+    ParamSet ps;  // 20261110 ZJH 卡尺参数
+    ps.set("imageFrom", QStringLiteral("%1.image").arg(QString::fromUtf8(szImage)));  // 20261110 ZJH 读哪张图
+    ps.set("measureRoi", QVariantMap{{"row", dRow}, {"col", dCol}, {"phi", dPhi}, {"len1", 60.0}, {"len2", 10.0}});  // 20261110 ZJH 量测框
+    QString strErr;
+    REQUIRE_MESSAGE(pCal->applyParams(ps, &strErr), strErr.toStdString());
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = QString::fromUtf8(szNode);
+    REQUIRE(pCal->run(ctx) == ToolStatus::Ok);  // 20261110 ZJH 量不到也是 Ok，由结果字段表达
+}
+// 20261110 ZJH 配好一个几何运算并跑一次，交回它的状态；错误文本写进 pErr
+ToolStatus runGeo(ToolRegistry& registry, ResultTable& table, const ParamSet& ps, QString* pErr) {
+    std::unique_ptr<ITool> pGeo = registry.create(QStringLiteral("GeoCalc"));  // 20261110 ZJH 新建几何运算
+    REQUIRE(pGeo);
+    QString strApply;
+    REQUIRE_MESSAGE(pGeo->applyParams(ps, &strApply), strApply.toStdString());
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("间距");
+    const ToolStatus st = pGeo->run(ctx);  // 20261110 ZJH 跑
+    *pErr = ctx.strError;                  // 20261110 ZJH 带出错误文本
+    return st;
+}
+}
+TEST_CASE("GeoCalc caliper input: point-point and point-line distance read straight from caliper edges, limits judge OK/NG") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);  // 20261110 ZJH 装插件（卡尺与几何运算同一个注册表）
+    REQUIRE(pKeep);
+    ResultTable table;
+    // 20261110 ZJH 卡尺1 在 (100,100)：条列 80..119，边1 列 79.5、边2 列 119.5；卡尺2 在 (150,100) 读右移 5 的条：边1 列 84.5
+    table.setImage("图1", "image", vBarImg(80.0, 119.0));
+    table.setImage("图2", "image", vBarImg(85.0, 124.0));
+    runCaliper(registry, table, "卡尺1", "图1", 100.0, 100.0, 0.0);
+    runCaliper(registry, table, "卡尺2", "图2", 150.0, 100.0, 0.0);
+    // 20261110 ZJH 缺省 edge1：卡尺1 边点 (100,79.5)，卡尺2 边点 (150,84.5)
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("卡尺1")); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QStringLiteral("卡尺2")); ps.set("kindB", QStringLiteral("point"));
+    ps.set("measure", QStringLiteral("distance"));
+    ps.set("valueMin", 50.0); ps.set("valueMax", 51.0);
+    QString strErr;
+    // 20261110 ZJH ① 点到点 = hypot(50, 5)
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    const double dPP = table.scalar("间距.value")[0].toDouble();
+    INFO("点到点 " << dPP);
+    CHECK(std::abs(dPP - std::hypot(50.0, 5.0)) < 0.02);
+    CHECK(table.scalar("间距.ok")[0].toBool());   // ③ 50..51 内 OK
+    // 20261110 ZJH ② 点到线：卡尺1 边点到卡尺2 边1 那条竖线（列 84.5）= 5，与点点不同
+    ps.set("kindB", QStringLiteral("line"));
+    ps.set("valueMin", 4.9); ps.set("valueMax", 5.1);
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    const double dPL = table.scalar("间距.value")[0].toDouble();
+    INFO("点到线 " << dPL);
+    CHECK(std::abs(dPL - 5.0) < 0.02);
+    CHECK(std::abs(dPL - dPP) > 40.0);            // 两种距离结果确实不同
+    CHECK(table.scalar("间距.ok")[0].toBool());
+    // 20261110 ZJH ③ 超限 NG：上限收到 4
+    ps.set("valueMax", 4.0);
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    CHECK_FALSE(table.scalar("间距.ok")[0].toBool());
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 5.0) < 0.02);  // 值照出，只是判 NG
+    // 20261110 ZJH 第二边与两边中点：A 取边2（列 119.5）、B 取边2（列 124.5）线 → 5；A 取中点（列 99.5）到 B 边1 线（84.5）→ 15
+    ps.set("valueMin", -1e9); ps.set("valueMax", 1e9);
+    ps.set("edgeA", QStringLiteral("edge2")); ps.set("edgeB", QStringLiteral("edge2"));
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 5.0) < 0.02);
+    ps.set("edgeA", QStringLiteral("mid")); ps.set("edgeB", QStringLiteral("edge1"));
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 15.0) < 0.02);
+}
+TEST_CASE("GeoCalc caliper input: rotated caliper (phi=90deg) gives the correct edge line direction") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);  // 20261110 ZJH 装插件
+    REQUIRE(pKeep);
+    ResultTable table;
+    // 20261110 ZJH 横条：卡尺沿行方向量（phi=90°），边是水平线；两张图的条相差 5 行
+    table.setImage("图1", "image", hBarImg(80.0, 119.0));
+    table.setImage("图2", "image", hBarImg(85.0, 124.0));
+    const double dHalfPi = 1.5707963267948966;  // 20261110 ZJH 90°
+    runCaliper(registry, table, "卡尺1", "图1", 100.0, 60.0, dHalfPi);
+    runCaliper(registry, table, "卡尺2", "图2", 100.0, 200.0, dHalfPi);
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("卡尺1")); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QStringLiteral("卡尺2")); ps.set("kindB", QStringLiteral("line"));
+    ps.set("measure", QStringLiteral("distance"));
+    QString strErr;
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    // 20261110 ZJH 水平线之间的垂距只看行差 5，与两个卡尺的列位置（60 / 200）无关
+    INFO("旋转卡尺点到线 " << table.scalar("间距.value")[0].toDouble());
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 5.0) < 0.02);
+}
+TEST_CASE("GeoCalc caliper input: caliper that found no edge yields NaN, ok=false and an error text, never 0; plain row/col input unchanged") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);  // 20261110 ZJH 装插件
+    REQUIRE(pKeep);
+    ResultTable table;
+    table.setImage("图1", "image", vBarImg(80.0, 119.0));
+    HalconCpp::HImage imgBlank; imgBlank.GenImageConst("byte", 300, 300);   // 20261110 ZJH 全黑图：没有边
+    table.setImage("图空", "image", imgBlank);
+    runCaliper(registry, table, "卡尺1", "图1", 100.0, 100.0, 0.0);
+    runCaliper(registry, table, "卡尺空", "图空", 150.0, 100.0, 0.0);
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("卡尺1")); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QStringLiteral("卡尺空")); ps.set("kindB", QStringLiteral("point"));
+    ps.set("measure", QStringLiteral("distance"));
+    QString strErr;
+    // 20261110 ZJH ⑤ 没抓到边：值是 NaN（不是 0）、判 NG、给出点名的错误
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("间距.value")[0].toDouble()));
+    CHECK_FALSE(table.scalar("间距.ok")[0].toBool());
+    CHECK(strErr.contains(QStringLiteral("卡尺空")));
+    // 20261110 ZJH ④ 老输入不变：row/col 点 + row1..col2 线，垂距 50
+    putCircle(table, "找圆", 100.0, 100.0, 20.0);
+    putLine(table, "拟合线", 150.0, 0.0, 150.0, 200.0);
+    ParamSet ps2;
+    ps2.set("nodeA", QStringLiteral("找圆")); ps2.set("kindA", QStringLiteral("point"));
+    ps2.set("nodeB", QStringLiteral("拟合线")); ps2.set("kindB", QStringLiteral("line"));
+    ps2.set("measure", QStringLiteral("distance"));
+    REQUIRE(runGeo(registry, table, ps2, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 50.0) < 1e-9);
+}
+TEST_CASE("GeoCalc caliper input: caliper at phi=30deg gives the correct edge line direction (point-to-line distance, explicit absolute tolerance)") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);  // 20261110 ZJH 装插件
+    REQUIRE(pKeep);
+    ResultTable table;
+    const double dPhi = 30.0 * 3.14159265358979323846 / 180.0;   // 20261110 ZJH 30°（弧度）
+    const double dSin = std::sin(dPhi), dCos = std::cos(dPhi);   // 20261110 ZJH 三角值
+    // 20261110 ZJH 主轴 u = (行 -sinφ, 列 cosφ)（量测方向），副轴 v = (行 cosφ, 列 sinφ)（边线方向）
+    const double dShift = 7.0;                                   // 20261110 ZJH 第二张图的条沿主轴挪 7 px
+    const double dSlide = 40.0;                                  // 20261110 ZJH 卡尺 2 沿边线方向再错开 40 px：方向写错时距离会明显偏离 7
+    // 20261110 ZJH 两张图：转 30° 的条（沿主轴半宽 20、沿副轴半长 130），条 2 沿主轴挪 dShift
+    auto fnTiltedBar = [&](double dRowC, double dColC) {
+        HalconCpp::HImage img; img.GenImageConst("byte", 300, 300); img = img.ScaleImage(0.0, 30.0);   // 20261110 ZJH 底图
+        HalconCpp::HRegion bar; bar.GenRectangle2(dRowC, dColC, dPhi, 20.0, 130.0);                      // 20261110 ZJH 转角条
+        return img.PaintRegion(bar, 220.0, "fill");                                                       // 20261110 ZJH 画亮条
+    };
+    table.setImage("图1", "image", fnTiltedBar(150.0, 150.0));
+    table.setImage("图2", "image", fnTiltedBar(150.0 - dSin * dShift, 150.0 + dCos * dShift));
+    runCaliper(registry, table, "卡尺1", "图1", 150.0, 150.0, dPhi);                                                         // 20261110 ZJH 卡尺 1 在条 1 中心
+    runCaliper(registry, table, "卡尺2", "图2", 150.0 - dSin * dShift + dCos * dSlide, 150.0 + dCos * dShift + dSin * dSlide, dPhi);   // 20261110 ZJH 卡尺 2 在条 2 中心再沿副轴错开
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("卡尺1")); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QStringLiteral("卡尺2")); ps.set("kindB", QStringLiteral("line"));
+    ps.set("measure", QStringLiteral("distance"));
+    QString strErr;
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    const double dDist = table.scalar("间距.value")[0].toDouble();   // 20261110 ZJH 点到线距离
+    INFO("phi=30° 点到线 " << dDist);
+    // 20261110 ZJH 两条边线平行、相距 dShift；与卡尺沿边线方向错开多少无关。方向分量的符号 / 对调写错会得到约 38 而不是 7
+    CHECK(std::abs(dDist - dShift) < 0.5);
 }

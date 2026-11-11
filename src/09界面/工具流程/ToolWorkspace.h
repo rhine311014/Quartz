@@ -7,6 +7,7 @@
 //   下方：后续卡片（上半白底写参数名，下半蓝底写工具）；最底下「放在此处以创建连接」放置区；右下状态栏「实例名：耗时」
 // 连接在页签上右键「连接自… / 连接至… / 断开连接」从候选里选（候选来自 ToolConnect 的纯函数）。本部件不写任何东西：只发信号，编辑器经守卫执行
 // ============================================================================
+#include "CpkQuickAdd.h"        // 20261110 ZJH P3：结果右键「加入 CPK 统计」的状态
 #include "DisplayPack.h"         // vision::NodeBrief
 #include "Flow.h"
 #include "ToolWorkspaceRows.h"   // WsModel
@@ -186,6 +187,10 @@ public:
     // ---- 20261102 ZJH P3-3（用户 11-01 现场走查第 10 条「判定入口难找」）：结果页签右键「设上下限…」----
     QStringList targetMenuTexts(const QString& strField);            // 用例看：结果页签右键菜单里各项的字（子菜单写标题、分隔线不算；弹不出菜单 = 空）
     bool requestLimits(const QString& strField);                     // 用例口：点「设上下限…」（不是数值结果页签 = 假；与菜单项同一条路）
+    // 20261110 ZJH P3 一键进 CPK：结果页签 / 读数右键「加入 CPK 统计」。宿主给状态函数（工具名 = 草稿名，群组里是成员；字段）——不给 = 菜单不出这一项
+    using CpkStateFn = std::function<CpkQuickState(const QString& strNode, const QString& strField)>;
+    void setCpkStateFn(CpkStateFn fn) { m_fnCpkState = std::move(fn); }
+    bool requestCpkAdd(const QString& strField);                     // 20261110 ZJH P3 用例口：点「加入 CPK 统计」（不是能加的数值结果 / 已加过 = 假；与菜单项同一条路）
     // ---- 20261104 ZJH P2b（设计 2026-11-03-quartz-field-layout-design §4 P2，原型工具页）：检测排法的工具页——开关缺省是旧样子（装配节点工作区、独立编辑器照旧）----
     //   现场档参数全部上卡（卡片行放不下换行，不撑宽）；参数 / 结果「+」不露（加卡片 / 加读数挪进卡片 / 读数的右键）；
     //   输入图 / 引用的连接器页签收成标题条上一句「← 接在「X」后面」（点开能改连接），输入图另做一张下拉卡；结果做成图下的大读数（数值大字 + 名 + 单位，没过标红）；
@@ -258,6 +263,7 @@ signals:
     void calibRequested();                                                      // 20261102 ZJH P3-2：点了「未标定」提示上的「去标定」（编辑器转运行画面的标定入口）
     void calibHintDueChanged(bool bDue);                                        // 20261104 ZJH P2a：「未标定」提示该不该露变了（换工具、标定、装配模式；整页右栏上块跟着露 / 藏）
     void limitsRequested(const QString& strNode, const QString& strField);      // 20261102 ZJH P3-3：结果页签右键「设上下限…」（strNode = 工具，群组里是成员；编辑器转运行画面开上下限页）
+    void cpkAddRequested(const QString& strNode, const QString& strField);      // 20261110 ZJH P3：点了「加入 CPK 统计」（strNode = 工具，群组里是成员；编辑器转运行画面写统计项）
     void fieldLayoutChanged(bool bOn);                                          // 20261104 ZJH P2b：按不按检测排法摆变了（setFieldLayout / 装配模式进出；编辑器按新出法重出模型）
     void resultImageRequested(const QString& strNode, const QString& strField); // 20261104 ZJH P2b：点了图像类读数小签（strNode = 工具，群组里是成员；编辑器让预览条显示那张图）
 
@@ -401,6 +407,7 @@ private:
     QStringList m_lstPlcChannels;                         // 方案 comm 段里能读写寄存器的通道（宿主给）
     QStringList m_lstSendChannels;                        // 20261101 ZJH P2 追加：方案 comm 段里能发报文的通道（文本 / ASCII，宿主给）
     std::function<void(PlcRowsDialog&)> m_fnRowsHook;     // 用例注入：开表格时交给它（空 = 真弹）
+    CpkStateFn m_fnCpkState;                              // 20261110 ZJH P3：宿主给的「这个结果在 CPK 上的状态」（空 = 不出菜单项）
     // ---- 20261102 ZJH P3-2 ----
     bool m_bStationCalibrated = true;         // 宿主给的「这个工位标定了」（缺省真：没接宿主的工作区不露提示）
     bool m_bCalibDue = false;                 // 20261104 ZJH P2a：提示此刻该不该露（变了发 calibHintDueChanged）

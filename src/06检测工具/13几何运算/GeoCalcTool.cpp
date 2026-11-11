@@ -15,11 +15,54 @@ struct GeoElem {
     QString strKind;  // 20261031 ZJH 元素类型：point / line / circle
     double  dRow = 0, dCol = 0, dRadius = 0;                     // point / circle
     double  dR1 = 0, dC1 = 0, dR2 = 0, dC2 = 0;                  // line
+    bool    bMissed = false;  // 20261110 ZJH 来源是卡尺且这一轮没抓到边（坐标是 NaN）；别的来源恒为假
 };
 // 20260928 ZJH ⑤a：读上游数值字段的 readOne 合进 ToolHelpers.h 的 readNumber（与像素转物理、位置修正三份合一，口径逐字相同，
 // 多了「多值」一档：这里读的 row/col/radius/row1…col2 全仓都是单值，那一档实际走不到，合一是为了只剩一份口径）
-bool readElem(const abi::ResultTable& table, const QString& strNode, const QString& strKind, GeoElem* pOut, QString* pErr) {
+// 20261110 ZJH 上游是不是卡尺：卡尺不出 row/col（点）也不出 row1..col2（线），只出 edge1Row 等边坐标。
+// 键是否存在以本轮已写进结果表为准（卡尺每轮开头就把边坐标预写成 NaN，没抓到边也在）；圆没有卡尺来源
+bool isCaliperSource(const abi::ResultTable& table, const QString& strNode, const QString& strKind) {
+    if (strKind == QStringLiteral("circle")) return false;  // 20261110 ZJH 卡尺抓的是边，不当圆
+    const bool bOwnKeys = strKind == QStringLiteral("line")  // 20261110 ZJH 线看 row1，点看 row：自己有这些键就按老办法读（拟合直线、构造出的点线等）
+                              ? table.hasScalar(abi::ResultTable::keyOf(strNode, QStringLiteral("row1")))
+                              : table.hasScalar(abi::ResultTable::keyOf(strNode, QStringLiteral("row")));
+    return !bOwnKeys && table.hasScalar(abi::ResultTable::keyOf(strNode, QStringLiteral("edge1Row")));  // 20261110 ZJH 没有自己的键、有卡尺的边坐标才算
+}
+// 20261110 ZJH 读卡尺的一个边点：edge1 / edge2 / mid（两边中点）。NaN 原样带出（没抓到边由调用方按 bMissed 报）
+bool readCaliperPoint(const abi::ResultTable& table, const QString& strNode, const QString& strEdge, double* pRow, double* pCol, QString* pErr) {
+    double dR1 = 0, dC1 = 0, dR2 = 0, dC2 = 0;  // 20261110 ZJH 两条边的行列
+    // 20261110 ZJH 第一边总要读（单边模式下它就是唯一的边）
+    if (!readNumber(table, strNode, QStringLiteral("edge1Row"), &dR1, pErr) || !readNumber(table, strNode, QStringLiteral("edge1Col"), &dC1, pErr)) return false;
+    if (strEdge == QStringLiteral("edge1")) { *pRow = dR1; *pCol = dC1; return true; }  // 20261110 ZJH 第一边：就是它
+    // 20261110 ZJH 第二边与中点都要第二条边的坐标（单边模式它是 NaN，随后按没抓到边报）
+    if (!readNumber(table, strNode, QStringLiteral("edge2Row"), &dR2, pErr) || !readNumber(table, strNode, QStringLiteral("edge2Col"), &dC2, pErr)) return false;
+    if (strEdge == QStringLiteral("edge2")) { *pRow = dR2; *pCol = dC2; return true; }  // 20261110 ZJH 第二边
+    *pRow = (dR1 + dR2) * 0.5; *pCol = (dC1 + dC2) * 0.5;  // 20261110 ZJH 两边中点
+    return true;  // 20261110 ZJH 中点读齐了
+}
+// 20261110 ZJH 把卡尺当线读：过边点、方向垂直于量测方向（卡尺输出 edgeDirRow/edgeDirCol 单位向量），线段取边点两侧各一个半长
+bool readCaliperLine(const abi::ResultTable& table, const QString& strNode, const QString& strEdge, GeoElem* pOut, QString* pErr) {
+    double dRow = 0, dCol = 0, dDirR = 0, dDirC = 0, dHalf = 0;  // 20261110 ZJH 边点、边线方向、半长
+    if (!readCaliperPoint(table, strNode, strEdge, &dRow, &dCol, pErr)) return false;  // 20261110 ZJH 边点读不到：接线错误
+    if (!readNumber(table, strNode, QStringLiteral("edgeDirRow"), &dDirR, pErr) || !readNumber(table, strNode, QStringLiteral("edgeDirCol"), &dDirC, pErr)
+        || !readNumber(table, strNode, QStringLiteral("edgeHalfLen"), &dHalf, pErr)) return false;  // 20261110 ZJH 方向与半长读不到：接线错误
+    pOut->dR1 = dRow - dDirR * dHalf; pOut->dC1 = dCol - dDirC * dHalf;  // 20261110 ZJH 线起点：边点往反方向走半个边长
+    pOut->dR2 = dRow + dDirR * dHalf; pOut->dC2 = dCol + dDirC * dHalf;  // 20261110 ZJH 线终点：边点往正方向走半个边长
+    return true;  // 20261110 ZJH 线读齐了
+}
+bool readElem(const abi::ResultTable& table, const QString& strNode, const QString& strKind, const QString& strEdge, GeoElem* pOut, QString* pErr) {
     pOut->strKind = strKind;  // 20261031 ZJH 先记下类型，叠加与类型检查要用
+    if (isCaliperSource(table, strNode, strKind)) {  // 20261110 ZJH 上游是卡尺：取它抓到的边点 / 边线
+        if (strKind == QStringLiteral("line")) {  // 20261110 ZJH 当线：边线
+            if (!readCaliperLine(table, strNode, strEdge, pOut, pErr)) return false;  // 20261110 ZJH 读不到是接线错误
+            pOut->bMissed = !(std::isfinite(pOut->dR1) && std::isfinite(pOut->dC1) && std::isfinite(pOut->dR2) && std::isfinite(pOut->dC2));  // 20261110 ZJH 有 NaN = 没抓到边
+        } else {  // 20261110 ZJH 当点：边点
+            if (!readCaliperPoint(table, strNode, strEdge, &pOut->dRow, &pOut->dCol, pErr)) return false;  // 20261110 ZJH 读不到是接线错误
+            pOut->dRadius = 0.0;  // 20261110 ZJH 点：半径记 0
+            pOut->bMissed = !(std::isfinite(pOut->dRow) && std::isfinite(pOut->dCol));  // 20261110 ZJH NaN = 没抓到边
+        }
+        return true;  // 20261110 ZJH 卡尺来源读完（NaN 顺着往下传，由 run 报错）
+    }
     if (strKind == QStringLiteral("line"))  // 20261031 ZJH 线：读两端点四个坐标，任一读不到即失败
         return readNumber(table, strNode, QStringLiteral("row1"), &pOut->dR1, pErr)
             && readNumber(table, strNode, QStringLiteral("col1"), &pOut->dC1, pErr)
@@ -178,9 +221,17 @@ abi::ToolStatus GeoCalcTool::run(abi::ToolContext& ctx) {
     GeoElem a, b;  // 20261031 ZJH 两个上游元素
     // 20260905 ZJH 上游键不存在（节点名写错、上游没跑）→ BadInput：这是接线错误，不是业务 NG，
     // 与"键在但值是 NaN"（下面算术里自然传播）严格分档，见任务说明的错误路径表
-    if (!readElem(table, m_params.nodeA(), m_params.kindA(), &a, &ctx.strError)) return abi::ToolStatus::BadInput;
+    if (!readElem(table, m_params.nodeA(), m_params.kindA(), m_params.edgeA(), &a, &ctx.strError)) return abi::ToolStatus::BadInput;
     // 20261031 ZJH 元素 B 同样读不到就报输入错误
-    if (!readElem(table, m_params.nodeB(), m_params.kindB(), &b, &ctx.strError)) return abi::ToolStatus::BadInput;
+    if (!readElem(table, m_params.nodeB(), m_params.kindB(), m_params.edgeB(), &b, &ctx.strError)) return abi::ToolStatus::BadInput;
+    // 20261110 ZJH 上游卡尺这一轮没抓到边：坐标是 NaN，下面的算术让度量值顺成 NaN（判 NG，不会出 0）；这里只补一句点名的原因。
+    // 不报 BadInput：没抓到边是业务结果（零件缺失、定位偏），与卡尺自己「量不到边是业务 NG、状态 Ok」同一口径
+    if (a.bMissed || b.bMissed) {
+        QStringList lstMissed;  // 20261110 ZJH 没抓到边的卡尺节点名
+        if (a.bMissed) lstMissed << m_params.nodeA();  // 20261110 ZJH 元素 A 的卡尺
+        if (b.bMissed) lstMissed << m_params.nodeB();  // 20261110 ZJH 元素 B 的卡尺
+        ctx.strError = QCoreApplication::translate("GeoCalcTool", "上游卡尺「%1」这一轮没抓到边（或没有所选的那条边），量不出来").arg(lstMissed.join(QStringLiteral("」「")));
+    }
     const QString strM = m_params.measure();  // 20261031 ZJH 度量种类
     // 20260905 ZJH 类型要求先查，查不过是接线错误（BadInput），不是业务 NG——
     // 现场把「点」接到要求「线」的口上，应该立刻看到一条说得清的错误，而不是一个永远 NG 的节点

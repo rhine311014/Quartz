@@ -487,6 +487,8 @@ signals:
     // 20261102 ZJH P3-3（用户 11-01 现场走查第 10 条「判定入口难找」）：工作区结果页签右键「设上下限…」——宿主切到上下限页、选中这一项、进下限格编辑。
     // strNode 是方案名（草稿名已换掉），strField = 结果字段
     void limitSheetRequested(const QString& strStation, const QString& strNode, const QString& strField);
+    // 20261110 ZJH P3 一键进 CPK：工作区结果页签 / 读数右键「加入 CPK 统计」——宿主（运行画面）一步写统计项 + 规格、进撤销栈、说一句。strNode 是方案名（草稿名已换掉）
+    void cpkAddRequested(const QString& strStation, const QString& strNode, const QString& strField);
     // 20261102 ZJH P3-4（第 11 条「上下限页不认试跑」）：本地试跑跑完、结果画上了（有显示包才发）——宿主开着的上下限总表据此刷新
     void trialFinished(const QString& strStation);
     // 20261104 ZJH P5-4 编辑器当前工位名下的位置工位换了调机图（六步页「拍」、模板页从文件打开、撤销 / 重做那一步）——宿主刷卡上的图、开着的模板页
@@ -657,6 +659,7 @@ private:
     abi::FramePtr stampPinFrame(const abi::FramePtr& pFrame);    // 20261102 ZJH 盘上读的图：拷一份、盖上帧号与时刻（帧身份各不相同）
     abi::FramePtr latestFrameFor(const QString& strStation) const;   // 20261102 ZJH 这个工位此刻最新的一帧（运行格子帧与记录帧取新的；没有为空）
     QHash<QString, abi::FramePtr> secondaryPinFrames(const vision::Flow& flow);   // 20261102 ZJH 第二个起的文件来源图像源各钉各的帧（草稿名 → 帧）
+    abi::FramePtr routePinFrame(const vision::Flow& flow, const QString& strNode) const;   // 20261110 ZJH B2 / B3：节点所属那一路（第 2 路起、文件 / 文件夹来源）钉住的帧；否则空
     QString setupChipText(const PinnedImage& pin, const vision::StationDef* pDef) const;   // 20261102 ZJH 芯片上那句
     QString pinName(const PinnedImage& pin) const;   // 20261102 ZJH 调机图的叫法：盘上的图 = 文件名；相机帧 = 「相机 时刻」
     void showPinOnPreview(const PinnedImage& pin);   // 20261102 ZJH 调机图摆上大图（没有图 / 图上正在编辑 / 宿主钉着图时不动）

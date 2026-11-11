@@ -1,6 +1,32 @@
 # 开发记录
 
+## [2026-11-11]
+
+### 00:46 - 评审修复与全量
+- **修改文件**: `src/09界面/工具流程/ToolConnect.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/编辑器/NodeImageViews.cpp/.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestGeoCalc.cpp`、`TestAsmUi.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审后修：插入几何运算时两卡尺缺省按点到点（kindA / kindB 一并写）；没试跑时第二个起的图像源及其下游工具显示与取样都用它自己那一路钉住的图（`baseSourceNode`、`routePinFrame`）；条件节点两支上的节点不算并列兄弟；几何运算只连锚点与 nodeB、判定 / 计算连全部兄弟，下游全是汇总类工具的仍算兄弟；nodeB 取下一个卡尺；删空的 MdFuncTransport 翻译上下文；补 phi=30° 卡尺点到线用例与多图像源界面场景 `multiview`。全量 4646 例全绿
+- **关联功能**: 多相机工位调机、工具流程插入
+
 ## [2026-11-10]
+
+### 23:44 - 插入自动接全与一键进 CPK
+- **修改文件**: `src/09界面/工具流程/ToolConnect.h/.cpp`、`ToolWorkspace.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/统计/CpkQuickAdd.h/.cpp`（新增）、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestCpk.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 插入判定 / 几何运算 / 计算时把锚点同层并列的测量工具一并接上并填好引用参数缺省（判定 useNodes、几何运算 nodeA / nodeB），整个插入一步撤销；工具读数与结果页签右键「加入 CPK 统计」，节点上下限带成规格限，已加入的不重复加，进撤销栈
+- **关联功能**: 工具流程插入、CPK 统计
+
+### 23:11 - 几何运算认卡尺边点
+- **修改文件**: `src/06检测工具/03卡尺/CaliperTool.cpp`、`src/06检测工具/13几何运算/GeoCalcParams.h/.cpp`、`GeoCalcTool.cpp`、`resources/i18n/tools_en.ts`、`quartz_en.ts`、`src/tests/TestGeoCalc.cpp`
+- **修改类型**: 修改
+- **修改内容**: 卡尺新增输出 edgeDirRow / edgeDirCol / edgeHalfLen（边线方向与半长）；几何运算的点 / 线输入可直接选卡尺，新增参数 edgeA / edgeB（第一边 / 第二边 / 两边中点），两卡尺点到点、点到线距离配上下限判定；只出像素，毫米仍走「像素转物理」节点
+- **关联功能**: 卡尺、几何运算（贴合间隙测量）
+
+### 23:05 - 多图像源显示跟选中走
+- **修改文件**: `src/09界面/编辑器/NodeImageViews.h/.cpp`、`FlowEditController.cpp`、`src/07适配层/LocalFlowRunner.cpp`、`src/tests/TestNodeImageViews.cpp`、`TestLocalFlowRunner.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多相机工位里底图按选中节点所属那一路的图像源取（原来只认第一个图像源，四个图像源看到同一张图）；第二个起的读盘图像源路径无效 / 没图时自己报错，不再静默吃第一路的图
+- **关联功能**: 多相机工位调机
 
 ### 17:35 - 相机插件评审修复
 - **修改文件**: `src/03相机/插件/埃科/ItekCamera.cpp`、`src/03相机/插件/奥普特/OptCamera.cpp`、`src/tests/TestOptCamera.cpp`、`src/tests/TestItekCamera.cpp`、`.gitignore`
