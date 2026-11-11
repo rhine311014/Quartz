@@ -1,6 +1,8 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-11-10 17:40
+> 保存时间: 2026-11-11 17:22
+> 触发原因（最新，「模板页三个问题」会话，分支 fix-template-page-3bugs，工作树 trusting-bhabha-091810）: 里程碑——用户 11-11 实测报的三个问题已本地提交、未合并未推送：**7bca6c40**（切主题残留：`Theme::apply` 先设样式表后设调色板，改成先调色板）、**39e0e30b**（模板页右栏可设查找个数并画出全部实例；ROI 编辑态空白处左键拖图）。分支上只跑了相关用例文件（全绿）+ 全目标构建 0 警告，**全量两遍与合并由 p3-visual / ui-field-layout 会话做**。待实机确认：切主题后右栏观感；按在模型框上拖框是否照常跟着动、右键拖是否被 HALCON 原生窗口吞、手柄是否超出 16 逻辑像素余量；真图（7 个圆）上查找个数的效果。遗留：形变匹配描述符模式 0 只找 1 个（`DeformableMatchTool.cpp` 的 `max(1, …)`）；滚动区视口画页面底色而非面板色（旧现象）；i18n check 的 1 处漏包 `GeoCalcTool.cpp:233` 是 main 原有；`python scripts/i18n.py update` 会扫进 31 条不属于本次的板卡串（本次英文条目是手工加的）；独立工作树 `.claude/worktrees/agent-a9f029ddebf8328f8`（分支 worktree-agent-a9f029ddebf8328f8）是问题三的临时工作树，内容已并入 39e0e30b，可删
+> 以下为此前各会话的记录，保存时间 2026-11-10 17:40
 > 触发原因（最新，实机硬件会话，分支 claude/camera-plc-hardware-test-abe41d）: 里程碑——**三菱 CC-Link IE 板卡通信已提交 81913739**（传输 melsecBoard，经 MdFunc32 桥接 MC 3E；工作线程、共用句柄重开、M 非对齐、掉线站冷却期；工控机实测通过）。**OPT 与埃科相机插件已提交 09fdabe0**（工控机真机通过、评审已修、全量 4423 全绿）（`src/03相机/插件/奥普特`、`src/03相机/插件/埃科`、TestOptCamera / TestItekCamera、根与测试 CMakeLists、.gitignore、DEVLOG）。工控机连法与硬件清单见记忆 ipc-remote-hardware-rig（`ssh ipc`，ZeroTier）。未做：完整软件在工控机上看实时画面（工控机没装 HALCON 26.05 运行时）；16K 线扫相机（没接硬件）；两台相机的 IP 是 GVCP 强制 IP 临时改的（OPT 169.254.129.10、埃科 197.168.5.10，断电恢复）；W 地址仍按十进制填。本机没有埃科运行时，埃科插件在笔记本上只能编译、加载用例软跳过
 > 以下为此前各会话的记录，保存时间 2026-11-10 14:36
 > 触发原因（最新，P1 会话 p3-visual / ui-field-layout）: 里程碑——用户测过、14:30「合 main」；main 已是 18400a47（ui-mark-chain，含 CPK P4），还缺界面页两个提交 4f807770 / 3f190a84：正把 main 合进本分支、过闸门后给第二条合并命令。续做见正文最上面一节（68 个 0）
