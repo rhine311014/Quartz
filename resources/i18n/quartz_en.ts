@@ -33153,6 +33153,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>只有形状匹配能挂多份模板</source>
             <translation>Only shape matching can hold several templates</translation>
         </message>
+        <message>
+            <source>「%1」没有「逐个检测」</source>
+            <translation>"%1" has no "Per-instance inspection"</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateArtifacts</name>
@@ -33419,6 +33423,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>没跑成：%1</source>
             <translation>Did not run: %1</translation>
+        </message>
+        <message>
+            <source>全部</source>
+            <translation>All</translation>
+        </message>
+        <message>
+            <source> · 找到 %1 个（查找个数 %2）</source>
+            <translation> · Found %1 (find count %2)</translation>
         </message>
     </context>
     <context>
@@ -33817,6 +33829,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Drag the search box and change the parameters on the right: takes effect at once</translation>
         </message>
         <message>
+            <source>滚轮缩放；框外空白处按住左键拖动平移图像；画框、涂掩模时用右键或中键拖动平移</source>
+            <translation>Scroll to zoom; hold the left button on empty space outside the box and drag to pan the image; while drawing a box or painting a mask, drag with the right or middle button to pan</translation>
+        </message>
+        <message>
             <source>测试中…</source>
             <translation>Testing...</translation>
         </message>
@@ -34199,6 +34215,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出</source>
             <translation>Rest the mouse on a part to see a model box suggestion (light blue; red = not ideal), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click Sample again to exit</translation>
+        </message>
+        <message>
+            <source>全部</source>
+            <translation>All</translation>
+        </message>
+        <message>
+            <source>找到 #%1 %2</source>
+            <translation>Found #%1 %2</translation>
+        </message>
+        <message>
+            <source>找到多个时，下游工具只量排第 1 的那个；要每个都量，打开「逐个检测」</source>
+            <translation>When several are found, downstream tools measure only the top-ranked one; to measure each one, turn on "Per-instance inspection"</translation>
+        </message>
+        <message>
+            <source>打开逐个检测</source>
+            <translation>Turn on per-instance inspection</translation>
         </message>
     </context>
     <context>
@@ -34762,6 +34794,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>工件</source>
             <translation>Part</translation>
+        </message>
+        <message>
+            <source>全部</source>
+            <translation>All</translation>
+        </message>
+        <message>
+            <source>测试：找到 %1 个（查找个数 %2），最高分 %3</source>
+            <translation>Test: found %1 (find count %2), best score %3</translation>
         </message>
     </context>
     <context>

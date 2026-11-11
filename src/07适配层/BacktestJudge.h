@@ -44,6 +44,9 @@ struct EvalOutcome {
     };
     QVector<Instance> vecInstances;   // 这一次找到的各实例，按分数从高到低（EvalTarget::nCollectInstances > 0 才收）
     QVector<Instance> vecOthers;      // 除最高那个以外也过门限的实例（多找的那一次回来后写进线上那次的结果）
+    // 20261111 ZJH 用户 11-11：节点的查找个数 ≠ 1（要的就是多个）时，这一次过门限的实例（含最高那个，按分数从高到低）——是「预期内的多个结果」，
+    // 与 vecOthers（只找 1 个时「别处也能匹配」的警告）语义不同；查找个数 = 1 时为空
+    QVector<Instance> vecFound;
     bool       bMultiPending = false; // 多找的那一次已发出、还没回来
     RecordView view;             // 那一轮的显示数据（叠加、检查项）
     // 20261105 ZJH P6-2 几何定位读到的位置（像素：x = 列、y = 行；没读到为 NaN）

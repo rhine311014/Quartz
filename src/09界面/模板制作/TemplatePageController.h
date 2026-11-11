@@ -197,6 +197,11 @@ public:
     bool        searchBoxCapable() const;
     QVariantMap searchBox() const;
     bool        setSearchBox(const QVariantMap& roi);
+    // 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：查找个数（numMatches）进模板页右栏——
+    int         foundCount() const;               // 20261111 ZJH 这一帧「找到几个」：查找个数 ≠ 1 时 = 过门限的实例数；= 1 时 = 找到 1 / 0
+    bool        numMatchesHintDue() const;        // 20261111 ZJH 要不要在查找个数那行下面提示「下游只量排第 1 的」：个数 ≠ 1、工具有逐个检测、且它还没开
+    bool        setPerInstance(bool bOn, QString* pErr);   // 20261111 ZJH 就地打开 / 关掉节点的「逐个检测」（写方案、进撤销栈、重评）
+    void        onNodeParamsElsewhere(const QString& strStation, const QString& strNode, const QString& strKey);   // 20261111 ZJH 别处（下面的参数面板）改了这个节点的参数：页面跟上
     QVariantMap onlineModel() const { return m_onlineModel; }      // 线上建模键
 
     // ---- 多模板 / 训练集 ----
@@ -346,6 +351,7 @@ private:
     void startWideRetry();                            // 20261102 ZJH 第 1 刀 A5：按上一次的评估目标、角度窗放到整圈再评一次（作业空闲时；忙就作罢）
     // 20261106 ZJH 现场简化 P1b：这次找到了要不要多找一次看图上有没有别处也过门限（三种匹配、节点只找 1 个）；多找那一次按上一次的目标放宽查找个数
     bool wantsMultiCheck(const EvalOutcome& o) const;
+    int  nodeNumMatches(const TemplateEntry& e) const;   // 20261111 ZJH 节点此刻的查找个数（三种匹配以外 = 1；0 = 全部）
     void startMultiCheck();
     bool permit();                                    // 权限（没有就提示）
     // 20261011 ZJH Q2c 评审 F11：权限（框可能开嵌套事件循环，期间回测回来会重列清单）——调用方框前拷好条目，框后核这一条还在
@@ -470,6 +476,7 @@ private:
     std::unique_ptr<EvalTarget>          m_pLastEvalTarget;         // 20261102 ZJH 第 1 刀 A5：最近一次发出的线上评估目标（全角度再找一次照它改角度窗；空 = 没记过）
     int                                  m_nWideToken = 0;          // 20261102 ZJH 第 1 刀 A5：全角度那一次的请求号（0 = 没在跑）
     bool                                 m_bWideWanted = false;     // 20261102 ZJH 第 1 刀 A5：刚回来的那次要补全角度（等排着的作业开完再发）
+    int                                  m_nEvalNum = 1;            // 20261111 ZJH 最近一次评估发出时节点的查找个数（回来时按它判「找到几个」，期间用户改了也不串）
     int                                  m_nMultiToken = 0;         // 20261106 ZJH 现场简化 P1b：多找那一次的请求号（0 = 没在跑）
     bool                                 m_bMultiWanted = false;    // 20261106 ZJH 现场简化 P1b：刚回来的那次要多找一次（等排着的作业开完再发）
     Pending                              m_pending;       // 在途训练

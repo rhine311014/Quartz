@@ -2766,6 +2766,13 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
         }
         if (m_pAsmWizard) m_pAsmWizard->refreshCardImages();   // 20261104 ZJH 三排卡换图
     });
+    // 20261111 ZJH 用户 11-11：整页右栏下面的参数面板（逐个检测）、编辑器属性表改了某节点的参数——模板页选中的正是它时跟上
+    // （提示行显隐、右栏编辑器刷值；查找个数 / 最低分数 / 角度窗 / 搜索框等查找期键变了还重评，评审 S3）。组合根另接了一条 paramCommitted → refreshParams，所以不能整体 disconnect：只断自己存的这一条
+    QObject::disconnect(m_connTplParamSync);   // 20261111 ZJH 再接一次不叠：先断自己上一条（没接过 = 空连接，什么都不做）
+    m_connTplParamSync = connect(pEditor, &FlowEditController::paramCommitted, this, [this](const QString& strStation, const QString& strNode, const QString& strKey) {
+        if (!m_pTemplatePage) return;   // 20261111 ZJH 还没挂模板页
+        if (TemplatePageController* pCtl = m_pTemplatePage->controller()) pCtl->onNodeParamsElsewhere(strStation, strNode, strKey);   // 20261111 ZJH 选中的是它才动
+    });
     // 20261109 ZJH 对位 Mark 工具链：名下位置工位的链改了（加 / 删工具、取数、交点，含撤销 / 重做）——模板页重列清单（链上的工具与取数是条目）、
     // 六步页两条链条与卡上的一句话跟上
     disconnect(pEditor, &FlowEditController::markChainChangedFor, this, nullptr);   // 20261109 ZJH 再接一次不叠：先断开

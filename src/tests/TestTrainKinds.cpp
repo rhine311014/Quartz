@@ -120,6 +120,15 @@ TEST_CASE("Q2c-T2 训练能力表：几处口径钉死（与插件注释逐条�
     const TrainKeys kDef = trainKeysOf(QStringLiteral("DeformableMatch"), kindsReg().paramSpecs(QStringLiteral("DeformableMatch")));
     CHECK(kDef.lstLive.contains(QStringLiteral("angleStart")));
     CHECK(kDef.lstModel.contains(QStringLiteral("angleStep")));
+    // 20261111 ZJH 用户 11-11「匹配工具只有判定搜索个数没有设置搜索个数」：三种匹配的「查找个数」是模板页右栏的查找期键（改了就生效）；
+    // 「逐个检测」（专家档）不进查找期键——它在整页右栏下面的参数面板里，模板页只给「就地打开」的小按钮
+    for (const char* szType : {"ShapeMatch", "NccMatch", "DeformableMatch"}) {   // 20261111 ZJH 三种匹配逐个看
+        INFO("类型 ", std::string(szType));
+        const TrainKeys kType = trainKeysOf(QString::fromLatin1(szType), kindsReg().paramSpecs(QString::fromLatin1(szType)));   // 20261111 ZJH 这个工具的键集
+        CHECK(kType.lstLive.contains(QStringLiteral("numMatches")));        // 20261111 ZJH 查找个数在查找期键里
+        CHECK_FALSE(kType.lstLive.contains(QStringLiteral("perInstance")));   // 20261111 ZJH 逐个检测不在（避免和参数面板重复一行）
+        CHECK_FALSE(kType.lstLive.contains(QStringLiteral("countMin")));      // 20261111 ZJH 个数下限也不在（参数面板里有）
+    }
     // 20261011 ZJH 显示名
     CHECK(trainKindText(TrainKind::Template) == QStringLiteral("模板"));
     CHECK(trainKindText(TrainKind::None).isEmpty());

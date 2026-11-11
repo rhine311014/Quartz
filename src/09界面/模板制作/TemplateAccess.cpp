@@ -285,6 +285,24 @@ bool writeEntryLive(vision::Solution* pSol, const vision::ToolRegistry& registry
     return pSol->setParam(e.strStation, e.strNode, strKey, value, registry, pErr);   // 20261011 ZJH 节点键：逐键审计、热更新
 }
 
+// 20261111 ZJH 用户 11-11：写节点的「逐个检测」（见头文件）
+bool writeEntryPerInstance(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, bool bOn, QString* pErr) {
+    vision::StationDef* pSt = pSol ? pSol->station(e.strStation) : nullptr;  // 20261111 ZJH 条目所在工位
+    vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;     // 20261111 ZJH 条目的节点
+    // 20261111 ZJH 节点没了：报工位与节点名
+    if (!pNode) return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "工位 %1 没有节点 %2").arg(e.strStation, e.strNode));
+    const QVector<abi::ParamSpec> specs = registry.paramSpecs(pNode->strType);  // 20261111 ZJH 节点的参数规格
+    const TrainKeys keys = trainKeysOf(pNode->strType, specs);                  // 20261111 ZJH 这个工具的各类键
+    bool bHasSpec = false;   // 20261111 ZJH 规格里有没有「逐个检测」
+    for (const abi::ParamSpec& s : specs) {   // 20261111 ZJH 逐条规格找
+        if (s.strKey == QLatin1String("perInstance") && s.type == abi::ParamType::Bool) bHasSpec = true;   // 20261111 ZJH 找到（开关型）
+    }
+    if (!bHasSpec || !keys.lstLive.contains(QStringLiteral("numMatches"))) {   // 20261111 ZJH 不是能找多个的匹配类、或没有这个开关：当场拒
+        return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "「%1」没有「逐个检测」").arg(e.strNode));   // 20261111 ZJH 报哪个节点没有
+    }
+    return pSol->setParam(e.strStation, e.strNode, QStringLiteral("perInstance"), bOn, registry, pErr);   // 20261111 ZJH 节点键：校验、热更新、审计
+}
+
 // 20261031 ZJH 离线评估用的节点参数覆盖：放好候选建模键、压低查找门限、只让这一份参与
 QVariantMap evalOverrides(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QVariantMap& model, double dFloor) {
     QVariantMap out;   // 20261011 ZJH 交给 prepareEvalFlow 的覆盖

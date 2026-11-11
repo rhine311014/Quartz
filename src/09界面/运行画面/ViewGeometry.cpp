@@ -584,4 +584,77 @@ QVariantMap regularPolygonRoi(int nVertices, double dCenterRow, double dCenterCo
     return QVariantMap{{QStringLiteral("rows"), rows}, {QStringLiteral("cols"), cols}};  // 20261031 ZJH 交回多边形 ROI 表
 }
 
+// 20261111 ZJH 按下点相对 ROI 外接框（外扩 dMargin）在里面 / 外面 / 说不清（见头文件）
+RoiHit roiHitAt(const QString& strShape, const QVariantMap& roi, double dRow, double dCol, double dMargin) {
+    // 20261111 ZJH 按下点或余量不是有限值、余量为负：说不清
+    if (!std::isfinite(dRow) || !std::isfinite(dCol) || !std::isfinite(dMargin) || dMargin < 0.0) return RoiHit::Unknown;
+    // 20261111 ZJH 按键取一个有限的数：缺键、转不成数、非有限值都交回假（不按 0 兜底——0 会把框算到左上角去，误判成「外面」）
+    const auto fnNum = [&roi](const char* pszKey, double* pdOut) {
+        const QString strKey = QString::fromLatin1(pszKey);   // 20261111 ZJH 键名
+        if (!roi.contains(strKey)) return false;               // 20261111 ZJH 缺键
+        bool bOk = false;                                      // 20261111 ZJH 转数成没成
+        const double dVal = roi.value(strKey).toDouble(&bOk);  // 20261111 ZJH 转成数
+        if (!bOk || !std::isfinite(dVal)) return false;        // 20261111 ZJH 转不成 / 非有限
+        *pdOut = dVal;                                         // 20261111 ZJH 交出
+        return true;                                           // 20261111 ZJH 取到了
+    };
+    double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;   // 20261111 ZJH 外接框（上、左、下、右）
+    if (strShape == QStringLiteral("rect1")) {           // 20261111 ZJH 轴向矩形：两角（两角顺序不保证，取小 / 大）
+        double dKr1 = 0.0, dKc1 = 0.0, dKr2 = 0.0, dKc2 = 0.0;   // 20261111 ZJH 键 r1、c1、r2、c2 的值
+        if (!fnNum("r1", &dKr1) || !fnNum("c1", &dKc1) || !fnNum("r2", &dKr2) || !fnNum("c2", &dKc2)) return RoiHit::Unknown;   // 20261111 ZJH 缺键：说不清
+        dR1 = std::min(dKr1, dKr2); dR2 = std::max(dKr1, dKr2);   // 20261111 ZJH 上下
+        dC1 = std::min(dKc1, dKc2); dC2 = std::max(dKc1, dKc2);   // 20261111 ZJH 左右
+    } else if (strShape == QStringLiteral("rect2") || strShape == QStringLiteral("circle") || strShape == QStringLiteral("ellipse")
+               || strShape == QStringLiteral("annulus")) {   // 20261111 ZJH 有中心的几种：旋转矩形按自己的方向判，其余中心 ± 外接半高 / 半宽
+        double dRowC = 0.0, dColC = 0.0;                 // 20261111 ZJH 中心
+        if (!fnNum("row", &dRowC) || !fnNum("col", &dColC)) return RoiHit::Unknown;   // 20261111 ZJH 没中心：说不清
+        double dHalfRow = 0.0, dHalfCol = 0.0;           // 20261111 ZJH 外接框的半高（行方向）、半宽（列方向）（盖住整个图形与它的手柄）
+        if (strShape == QStringLiteral("rect2")) {       // 20261111 ZJH 旋转矩形：评审 M1——点转到框自己的方向上逐轴判（原来用半对角线外接圆，框 300×200 时上下各约 80 像素的空白被判成里面）
+            double dL1 = 0.0, dL2 = 0.0, dPhi = 0.0;     // 20261111 ZJH 两个半长、转角（弧度）
+            if (!fnNum("len1", &dL1) || !fnNum("len2", &dL2) || !fnNum("phi", &dPhi)) return RoiHit::Unknown;   // 20261111 ZJH 缺键 / 非有限：说不清
+            const double dDr = dRow - dRowC, dDc = dCol - dColC;   // 20261111 ZJH 按下点相对中心的偏移（行、列）
+            // 20261111 ZJH 约定同 HALCON gen_rectangle2：phi 是 len1 轴相对水平轴逆时针的弧度，图像行向下 →
+            // len1 方向的单位向量 (行, 列) = (−sinφ, cosφ)，len2 方向 = (−cosφ, −sinφ)（取反向无所谓：下面按绝对值比）
+            const double dAlong1 = -dDr * std::sin(dPhi) + dDc * std::cos(dPhi);   // 20261111 ZJH 偏移沿 len1 轴的分量
+            const double dAlong2 = -dDr * std::cos(dPhi) - dDc * std::sin(dPhi);   // 20261111 ZJH 偏移沿 len2 轴的分量
+            // 20261111 ZJH 两轴都在「半长 + 手柄余量」之内才算里面（含边上）；半长按绝对值（负数不当真）
+            const bool bInBox = std::abs(dAlong1) <= std::abs(dL1) + dMargin && std::abs(dAlong2) <= std::abs(dL2) + dMargin;
+            return bInBox ? RoiHit::Inside : RoiHit::Outside;   // 20261111 ZJH 交回落点
+        } else if (strShape == QStringLiteral("circle")) {   // 20261111 ZJH 圆：半径
+            double dRadius = 0.0;                        // 20261111 ZJH 半径
+            if (!fnNum("radius", &dRadius)) return RoiHit::Unknown;
+            dHalfRow = dHalfCol = std::abs(dRadius);     // 20261111 ZJH 圆的外接框：半高 = 半宽 = 半径（负数不当真）
+        } else if (strShape == QStringLiteral("ellipse")) {  // 20261111 ZJH 椭圆：评审 M1——转过之后的外接框（原来用长半轴的正方形，长条椭圆两侧的空白被判成里面）
+            double dRa = 0.0, dRb = 0.0, dPhi = 0.0;     // 20261111 ZJH 两个半轴、转角（弧度）
+            if (!fnNum("ra", &dRa) || !fnNum("rb", &dRb) || !fnNum("phi", &dPhi)) return RoiHit::Unknown;   // 20261111 ZJH 缺键：说不清
+            const double dSin = std::sin(dPhi), dCos = std::cos(dPhi);   // 20261111 ZJH 转角的正余弦（ra 轴方向 (行, 列) = (−sinφ, cosφ)，同 gen_ellipse）
+            dHalfRow = std::hypot(dRa * dSin, dRb * dCos);   // 20261111 ZJH 半高 = √((ra·sinφ)² + (rb·cosφ)²)（hypot 取绝对值，不假定 ra ≥ rb）
+            dHalfCol = std::hypot(dRa * dCos, dRb * dSin);   // 20261111 ZJH 半宽 = √((ra·cosφ)² + (rb·sinφ)²)
+        } else {                                         // 20261111 ZJH 圆环：外圆为准；内圆被拖得比外圆大时取大的那个
+            double dIn = 0.0, dOut = 0.0;                // 20261111 ZJH 内径、外径
+            if (!fnNum("rIn", &dIn) || !fnNum("rOut", &dOut)) return RoiHit::Unknown;
+            dHalfRow = dHalfCol = std::max(std::abs(dIn), std::abs(dOut));   // 20261111 ZJH 大的那个（半径按绝对值）
+        }
+        dR1 = dRowC - dHalfRow; dR2 = dRowC + dHalfRow;  // 20261111 ZJH 上下
+        dC1 = dColC - dHalfCol; dC2 = dColC + dHalfCol;  // 20261111 ZJH 左右
+    } else if (strShape == QStringLiteral("polygon")) {  // 20261111 ZJH 多边形：顶点外接框
+        const QVariantList lstR = roi.value(QStringLiteral("rows")).toList();   // 20261111 ZJH 顶点行
+        const QVariantList lstC = roi.value(QStringLiteral("cols")).toList();   // 20261111 ZJH 顶点列
+        if (lstR.isEmpty() || lstR.size() != lstC.size()) return RoiHit::Unknown;   // 20261111 ZJH 没顶点 / 行列对不上：说不清
+        for (qsizetype i = 0; i < lstR.size(); ++i) {    // 20261111 ZJH 逐个顶点撑开外接框
+            bool bOkR = false, bOkC = false;             // 20261111 ZJH 行、列转数成没成
+            const double dR = lstR.at(i).toDouble(&bOkR), dC = lstC.at(i).toDouble(&bOkC);   // 20261111 ZJH 这一个顶点
+            if (!bOkR || !bOkC || !std::isfinite(dR) || !std::isfinite(dC)) return RoiHit::Unknown;   // 20261111 ZJH 坏顶点：说不清
+            if (i == 0) { dR1 = dR2 = dR; dC1 = dC2 = dC; continue; }   // 20261111 ZJH 第一个顶点起头
+            dR1 = std::min(dR1, dR); dR2 = std::max(dR2, dR);   // 20261111 ZJH 上下撑开
+            dC1 = std::min(dC1, dC); dC2 = std::max(dC2, dC);   // 20261111 ZJH 左右撑开
+        }
+    } else {
+        return RoiHit::Unknown;                          // 20261111 ZJH 别的形状（画笔、全图等）：说不清
+    }
+    // 20261111 ZJH 外扩之后的外接框里（含边上）= 图形 / 手柄上；之外才是空白
+    const bool bIn = dRow >= dR1 - dMargin && dRow <= dR2 + dMargin && dCol >= dC1 - dMargin && dCol <= dC2 + dMargin;
+    return bIn ? RoiHit::Inside : RoiHit::Outside;       // 20261111 ZJH 交回落点
+}
+
 }
