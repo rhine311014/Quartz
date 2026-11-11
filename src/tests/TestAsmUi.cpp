@@ -17811,6 +17811,7 @@ int runAsmUiChild(int argc, char** argv) {
     quartz::foundation::Logger::instance().start(logCfg);
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
     int nRc = 91;
+    bool bFirstHalf = true;   // 20261111 ZJH 场景在前半段表里认领了没有（表太长拆成两段，见下面拆开处的说明）
     if (strScenario == QStringLiteral("board")) nRc = scenarioBoard();
     else if (strScenario == QStringLiteral("switch")) nRc = scenarioSwitch();
     else if (strScenario == QStringLiteral("lock")) nRc = scenarioLock();
@@ -17873,6 +17874,9 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardio")) nRc = scenarioWizardIo();               // 20261018 ZJH Q13e-T5
     else if (strScenario == QStringLiteral("boardrobot")) nRc = scenarioBoardRobot();   // 20261012 ZJH Q9a-T4
     else if (strScenario == QStringLiteral("wizardrobotchan")) nRc = scenarioWizardRobotChan();   // 20261012 ZJH Q9a 评审 B-M1
+    else bFirstHalf = false;   // 20261111 ZJH 前半段没有这个场景：交给后半段
+    // 20261111 ZJH 场景表拆成两段：MSVC 的 else-if 链超过约 128 层报 C1061「块嵌套太深」（两条分支各加几个场景合并后越线）。往后加场景加在后半段末尾；再长就再拆一段
+    if (bFirstHalf) {}   // 20261111 ZJH 前半段已认领：后半段整段跳过
     else if (strScenario == QStringLiteral("wizardcalibpoint")) nRc = scenarioWizardCalibPoint();   // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("tablecalib")) nRc = scenarioTableCalib();               // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("wizardpick")) nRc = scenarioWizardPick();               // 20261013 ZJH Q9c-T6
