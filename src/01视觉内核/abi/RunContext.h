@@ -4,7 +4,7 @@
 #include <QString>
 #include <atomic>
 namespace quartz::abi {
-class ICommAccess; class ICalibView; class IInferenceEngine;  // 20261031 ZJH 前向声明：本结构只存它们的指针，不必包含实现头
+class ICommAccess; class ICalibView; class ICalibSource; class IInferenceEngine;  // 20261031 ZJH 前向声明：本结构只存它们的指针，不必包含实现头
 // 20260903 ZJH 一次运行共享的东西（spec §5.4），由 StationRunner 准备；算子经 ToolContext 间接访问。
 // ABI 规则：本结构与 ToolContext 的任何字段增删改序 = 升 kAbiVersion。S0-b3 一次加齐可预见字段后冻结（abi v2）
 struct RunContext {
@@ -19,5 +19,7 @@ struct RunContext {
     // 20260903 ZJH 本轮截止（nowUs 单位），0 = 无限。S1 起由 StationRunner::runOne 按 StationDef.budgetMs 填（S0-b3 终审 M2 的
     // 生产写入方）；引擎在节点间查它，算子在长循环里查 ToolContext::deadlinePassed()
     qint64             nDeadlineUs = 0;
+    // 20261111 ZJH P4（abi v6）：按节点问「本节点那台相机的标定」（多路检测工位每台相机各自一份）。**尾部追加**，空 = 宿主没给，算子退回上面的 pCalib（主相机那一份）
+    const ICalibSource* pCalibs = nullptr;
 };
 }

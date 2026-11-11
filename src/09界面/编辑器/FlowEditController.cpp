@@ -1,4 +1,5 @@
 #include "FlowEditController.h"
+#include "CalibSet.h"   // 20261111 ZJH P4：calibCameraKeyOf（选中工具量的是哪台相机）
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "AsmSlots.h"   // 20261011 ZJH Q2a-T11 装配的位置工位 / 记录工位：固定节点与卡槽区节点加结构锁
 #include "AsmMarkChain.h"   // 20261109 ZJH 对位 Mark 工具链：链的增删与取数（纯逻辑）
@@ -594,8 +595,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         if (strStation == m_strStation) editStationTrigger(static_cast<vision::TriggerMode>(nMode));   // 20261103 ZJH 页没过期才改（数据 = 枚举值）
     });
     connect(m_pSourceCams, &SourceCameraPanel::removeCameraRequested, this, &FlowEditController::onRemoveSourceCamera);   // 20261103 ZJH 移除一台相机
-    connect(m_pSourceCams, &SourceCameraPanel::calibRequested, this, [this](const QString& strStation) {   // 20261026 ZJH 「去标定…」
-        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(strStation);   // 20261026 ZJH 组合根走运行画面标定入口（调机态 + 标定权限两道闸）
+    connect(m_pSourceCams, &SourceCameraPanel::calibRequested, this, [this](const QString& strStation, const QString& strCamera) {   // 20261026 ZJH 「去标定…」（20261111 ZJH P4：带上卡上指着的相机）
+        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(strStation, strCamera);   // 20261026 ZJH 组合根走运行画面标定入口（调机态 + 标定权限两道闸）
     });
     // 20261026 ZJH P2-c3 评审 I7：切调机态 / 生产态——页上能不能改跟着变（生产态灰着：生产态的改动不进撤销、编辑区也不在屏上）
     connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { refreshSourcePageIfChanged(); });
@@ -756,7 +757,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pWorkspace, &ToolWorkspace::plcChannelCreateRequested, this, [this](const QString& strNode) { createPlcChannel(strNode, nullptr); });
     // 20261102 ZJH P3-2：「未标定」提示上的「去标定」——与图像源页「去标定…」同一条路（组合根走运行画面标定入口：调机态 + 标定权限两道闸）
     connect(m_pWorkspace, &ToolWorkspace::calibRequested, this, [this] {
-        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(m_strStation);   // 20261102 ZJH 这个工位的标定
+        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(m_strStation, selectedToolCamera());   // 20261102 ZJH 这个工位的标定（20261111 ZJH P4：选中工具量的那台相机）
     });
     // 20261102 ZJH P3-3：结果页签右键「设上下限…」——草稿名换成方案名（总表按方案认节点；方案里还没有它就照原名，宿主照实说找不到）再交宿主
     connect(m_pWorkspace, &ToolWorkspace::limitsRequested, this, [this](const QString& strNode, const QString& strField) {
@@ -820,7 +821,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pSideParams, &SideParamPanel::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });
     // 20261104 ZJH 「去标定」：同工作区快速信息页那一颗（组合根走运行画面标定入口：调机态 + 标定权限两道闸）
     connect(m_pSideParams, &SideParamPanel::calibRequested, this, [this] {
-        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(m_strStation);   // 20261104 ZJH 这个工位的标定
+        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(m_strStation, selectedToolCamera());   // 20261104 ZJH 这个工位的标定（20261111 ZJH P4：选中工具量的那台相机）
     });
     // 20261104 ZJH 「未标定」提示该不该露：判据只在工作区算一份（wsCalibHintDue），右栏跟着露 / 藏
     connect(m_pWorkspace, &ToolWorkspace::calibHintDueChanged, m_pSideParams, &SideParamPanel::setCalibHint);
@@ -1445,7 +1446,17 @@ void FlowEditController::refreshWorkspaceCalib() {
     const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261102 ZJH 方案里的这个工位
     // 20261102 ZJH 装配工位与它的位置 / 记录工位用装配自己的标定（不走 strCalibration）：按标定过，不说「未标定」
     const bool bAsmCalib = pDef && (vision::isAssemblyStation(*pDef) || !vision::assemblyOwnerOf(*pDef).isEmpty());
-    m_pWorkspace->setStationCalibrated(!pDef || !pDef->strCalibration.isEmpty() || bAsmCalib);   // 20261102 ZJH 工位不在方案里按标定过（不露提示）
+    // 20261111 ZJH P4（每台相机各自一份标定）：按选中工具量的那台相机判——这一路没标定就露「未标定」（别的路标过也不算）
+    const bool bCalibrated = !pDef || !pDef->calibrationOf(selectedToolCamera()).isEmpty();
+    m_pWorkspace->setStationCalibrated(bCalibrated || bAsmCalib);   // 20261102 ZJH 工位不在方案里按标定过（不露提示）
+}
+
+// 20261111 ZJH P4：选中工具量的是哪台相机（沿数值 / 图的来源上溯到图像源；空 = 主相机 / 单相机 / 没选工具 / 跨相机）
+QString FlowEditController::selectedToolCamera() const {
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261111 ZJH 工位
+    if (!pDef || pDef->lstCameras.size() < 2) return QString();          // 20261111 ZJH 单相机：没有「哪一路」
+    const QString strKey = vision::calibCameraKeyOf(m_model.effectiveFlow(), currentNode(), pDef->lstCameras.value(0), vision::paramSpecsOf(m_registry));   // 20261111 ZJH 相机键（空 = 主相机）
+    return strKey.isEmpty() ? pDef->lstCameras.value(0) : strKey;       // 20261111 ZJH 主相机也给真名（向导标题写哪台）
 }
 
 // 20261031 ZJH 别的窗口提交了参数：输入图待应用撤掉、角标与图像源页跟上，再重摆面板与工作区
@@ -4224,8 +4235,17 @@ void FlowEditController::refreshSourcePage() {
         if (strSrc == QLatin1String("file") || strSrc == QLatin1String("folder")) continue;
         model.vecSources.push_back(qMakePair(n.strName, n.params.value(QStringLiteral("camera")).toString().trimmed()));   // 20261026 ZJH 名字、读哪台（「移除」看有没有人在读）
     }
-    model.dMmPerPixel = m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(pDef->strName) : 0.0;   // 20261026 ZJH 工位标定的像素当量
+    model.dMmPerPixel = m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(pDef->strName, QString()) : 0.0;   // 20261026 ZJH 工位标定的像素当量（20261111 ZJH P4：主相机那一份）
+    model.strCalibNote = m_srcHooks.fnCalibNote ? m_srcHooks.fnCalibNote(pDef->strName, QString()) : QString();   // 20261111 ZJH 两层共存：标定的状态说明
     model.bCalibConfigured = !pDef->strCalibration.isEmpty();                                   // 20261026 ZJH 配了标定文件
+    // 20261111 ZJH P4（每台相机各自一份标定）：每台相机各取各的（像素当量、状态说明、配没配文件）
+    for (const QString& strCam : model.lstCameras) {
+        SourceCameraPanel::Model::CamCalib cc;   // 20261111 ZJH 这台相机的
+        cc.dMmPerPixel = m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(pDef->strName, strCam) : 0.0;
+        cc.strNote = m_srcHooks.fnCalibNote ? m_srcHooks.fnCalibNote(pDef->strName, strCam) : QString();
+        cc.bConfigured = !pDef->calibrationOf(strCam).isEmpty();
+        model.mapCamCalib.insert(strCam, cc);
+    }
     const bool bSetup = AppMode::instance().mode() == AppMode::Mode::Setup;                     // 20261026 ZJH 评审 I7：调机态才改（同设备窗口、标定入口）
     model.bEditCamera = bSetup && PermGuard::instance().can(Capability::EditDevice);           // 20261026 ZJH 改相机要「设备设置」
     model.bCanCalib = bSetup && PermGuard::instance().can(Capability::Calibrate);              // 20261026 ZJH 评审 I5：去标定要「标定」
@@ -4404,7 +4424,13 @@ QString FlowEditController::sourcePageSignature() const {
             lst << n.strName << n.params.value(QStringLiteral("camera")).toString() << n.params.value(QStringLiteral("source")).toString()
                 << (n.paramLocked(QStringLiteral("camera")) ? QStringLiteral("L") : QString());
         }
-        lst << QString::number(m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(m_strStation) : 0.0, 'g', 12) << pDef->strCalibration;   // 20261026 ZJH 像素当量
+        lst << QString::number(m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(m_strStation, QString()) : 0.0, 'g', 12) << pDef->strCalibration;   // 20261026 ZJH 像素当量
+        lst << (m_srcHooks.fnCalibNote ? m_srcHooks.fnCalibNote(m_strStation, QString()) : QString());   // 20261111 ZJH 标定状态说明（重标定后页跟上）
+        // 20261111 ZJH P4：其余相机各自的标定（重标定 / 复制后页跟上）
+        for (const QString& strCam : pDef->lstCameras) {
+            lst << strCam << QString::number(m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(m_strStation, strCam) : 0.0, 'g', 12) << pDef->calibrationOf(strCam)
+                << (m_srcHooks.fnCalibNote ? m_srcHooks.fnCalibNote(m_strStation, strCam) : QString());
+        }
         lst << m_solution.cameras.keys().join(QLatin1Char('|')) << stationCamerasNoEditWhy();   // 20261103 ZJH 方案相机段（「加进本工位」那几项）与能不能改相机表（含改流程权限）
         lst << QString::number(static_cast<int>(pDef->trigger)) << stationTriggerNoEditWhy();   // 20261103 ZJH U5：触发与能不能改（撤 / 重做换回触发时页跟上）
         for (const vision::StationDef& st : m_solution.stations) lst << st.lstCameras.join(QLatin1Char('|'));   // 20261103 ZJH 各工位用着的相机（下拉里「也在用」那一句）
@@ -5669,7 +5695,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
         refreshSetupBar();                                     // 20261102 ZJH 刚按 ③ 定下来的芯片跟上
     }
     req.nBudgetMs    = pDef ? pDef->nBudgetMs : 0;   // 工位的节拍预算；查不到工位就不限时（0）
-    req.strCalibration = pDef ? pDef->strCalibration : QString();   // 20260927 ZJH ③ P4：本工位标定，与产线同一个文件
+    if (pDef) applyStationCalibration(&req, *pDef);   // 20261111 ZJH P4：本工位各相机的标定，与产线同一份（20260927 ZJH ③ P4）
     // 20260927 ZJH ③ P3：这一轮的通信安排。拦截模式（缺省）：写 / 发按产线口径校验后拦下、读不给占位值；只有用户手点 +
     // 「试跑真发」开着 + 产线停着 + 不是从机时才把试跑自有池放进去（makeTrialPlan / decideTrialComm）。操作人在派工这一刻抄下
     req.comm = makeTrialPlan(origin, m_fnTrialDryRun, m_pLive, m_pLiveGate, m_fnProductionRunning && m_fnProductionRunning(),

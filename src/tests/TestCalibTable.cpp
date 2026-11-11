@@ -22,6 +22,7 @@
 #include <QJsonObject>
 #include <QUuid>
 #include <cmath>
+#include <limits>
 
 using namespace quartz::vision;
 
@@ -327,7 +328,7 @@ TEST_CASE("标定承载 ⑥: 三种模式 load(save()) 恒等") {
     {
         CalibTable c;
         REQUIRE(c.setScale(0.0123, &strErr));
-        c.setNote(QStringLiteral("比例标定：拿 10 mm 量块量出 813 px"));
+        c.setMapNote(QStringLiteral("比例标定：拿 10 mm 量块量出 813 px"));   // 20261111 ZJH 逐层接口（旧的主层 setNote 已删）
         vecCases.push_back(c);
     }
     {
@@ -340,7 +341,7 @@ TEST_CASE("标定承载 ⑥: 三种模式 load(save()) 恒等") {
         REQUIRE_MESSAGE(c.setPlate(syntheticPlate(), &strErr), strErr.toStdString());
         CalibResidual r;
         r.nCount = 12; r.dRmsPx = 0.031; r.dMaxPx = 0.078; r.dRmsMm = 0.0009; r.dMaxMm = 0.0021;
-        c.setResidual(r);                                 // 板标定的重投影残差由求解器补，这里模拟它
+        c.setIntrinsicsResidual(r);                                 // 板标定的重投影残差由求解器补，这里模拟它
         vecCases.push_back(c);
     }
 
@@ -368,18 +369,20 @@ TEST_CASE("标定承载 ⑥: 三种模式 load(save()) 恒等") {
         REQUIRE(dst.pixelToWorldMm(123.0, 234.0, &dX2, &dY2));
         CHECK(dX1 == doctest::Approx(dX2).epsilon(1e-12));
         CHECK(dY1 == doctest::Approx(dY2).epsilon(1e-12));
-        // 存盘的 JSON 里只准出现当前模式那一块，另外两块不许写（写了会让人以为它们也生效）
+        // 20261111 ZJH P4 裁定：按内容写最低版本——单层、比例 X = Y、基于原始像素的标定写 version 1（已发布的 1.0.0 也读得了）：
+        // 只写**当前那一层**（顶层 mode + 对应块），另一种块不许写（写了会让人以为它也生效）
         QFile f(strPath);
         REQUIRE(f.open(QIODevice::ReadOnly));
         const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
         f.close();
         CHECK(o.value(QStringLiteral("unit")).toString() == QStringLiteral("mm"));
-        CHECK(o.contains(calibModeToString(src.mode())));
+        CHECK(o.value(QStringLiteral("version")).toInt() == 1);
+        CHECK(o.value(QStringLiteral("mode")).toString() == calibModeToString(src.mode()));
         int nBlocks = 0;
-        for (const QString& strKey : {QStringLiteral("scale"), QStringLiteral("nPoint"), QStringLiteral("plate")}) {
-            if (o.contains(strKey)) ++nBlocks;
-        }
+        for (const QString& strKey : {QStringLiteral("scale"), QStringLiteral("nPoint"), QStringLiteral("plate")}) if (o.contains(strKey)) ++nBlocks;
         CHECK(nBlocks == 1);
+        CHECK_FALSE(o.contains(QStringLiteral("intrinsics")));
+        CHECK_FALSE(o.contains(QStringLiteral("mapping")));
         QFile::remove(strPath);
     }
 }
@@ -463,8 +466,9 @@ TEST_CASE("标定承载 ⑥: 非法输入一律拒绝，且不留半套模型") 
     CHECK(stillGood());
 
     // 文件层：版本不认识、模式不认识，都必须响亮地拒绝而不是读进认得的那部分
+    // （20261111 ZJH 两层共存后认 1 与 2，所以「比本程序新」从 2 改成 3）
     QJsonObject oBadVer;
-    oBadVer.insert(QStringLiteral("version"), 2);
+    oBadVer.insert(QStringLiteral("version"), 3);
     oBadVer.insert(QStringLiteral("mode"), QStringLiteral("scale"));
     CHECK_FALSE(calib.fromJson(oBadVer, &strErr));
     CHECK(stillGood());
@@ -571,4 +575,122 @@ TEST_CASE("标定承载 ⑥: mm 与 µm 换算") {
     CHECK(CalibTable::unitToMm(250.0, QStringLiteral("um")) == doctest::Approx(0.25));
     // 未知单位一律当 mm 处理（不抛、不返回 NaN）：单位是参数校验该挡的事，换算函数只做换算
     CHECK(CalibTable::mmToUnit(0.25, QStringLiteral("inch")) == doctest::Approx(0.25));
+}
+
+// ============================================================================
+// ⑦ 20261111 P1：比例标定 X / Y 分开（手填像素当量）
+// ============================================================================
+// 20261111 ZJH 判据三条：① X ≠ Y 时各轴各乘各的、长度按方向、面积乘 sx·sy；② X = Y 时与 setScale(d) **逐位相同**
+//（模型、点级映射、长度、面积、标称比例、worldFromPixel、存盘文件）；③ 非法输入拒绝且不留半套模型
+TEST_CASE("标定承载 ⑦ P1: X / Y 分开的比例标定——各轴各乘各的，长度依方向、面积乘 sx·sy") {
+    CalibTable calib;
+    QString strErr;
+    REQUIRE_MESSAGE(calib.setScaleXY(0.05, 0.02, &strErr), strErr.toStdString());
+    CHECK(calib.hasScale());
+    CHECK(calib.mode() == CalibMode::Scale);
+    CHECK_FALSE(calib.nonlinear());                       // 比例模型就是矩阵本身
+    CHECK(calib.scaleX() == 0.05);
+    CHECK(calib.scaleY() == 0.02);
+    // 标称比例：X ≠ Y 时取几何平均（与九点各向异性下「√|雅可比行列式|」同一口径）
+    CHECK(calib.mmPerPixel() == doctest::Approx(std::sqrt(0.05 * 0.02)).epsilon(1e-12));
+
+    // X 跟 col、Y 跟 row：(row=200, col=100) → (X=100·0.05, Y=200·0.02)
+    double dX = 0.0, dY = 0.0;
+    REQUIRE(calib.pixelToWorldMm(200.0, 100.0, &dX, &dY));
+    CHECK(dX == doctest::Approx(100.0 * 0.05).epsilon(1e-12));
+    CHECK(dY == doctest::Approx(200.0 * 0.02).epsilon(1e-12));
+    double dRow = 0.0, dCol = 0.0;
+    REQUIRE(calib.worldMmToPixel(dX, dY, &dRow, &dCol));   // 反向闭合：逆矩阵也要各轴各除各的
+    CHECK(dRow == doctest::Approx(200.0).epsilon(1e-12));
+    CHECK(dCol == doctest::Approx(100.0).epsilon(1e-12));
+    // worldFromPixel 与点级映射同一个答案
+    double dMy = 0.0;
+    const double dMx = calib.worldFromPixel().AffineTransPoint2d(200.0, 100.0, &dMy);
+    CHECK(dMx == doctest::Approx(dX).epsilon(1e-12));
+    CHECK(dMy == doctest::Approx(dY).epsilon(1e-12));
+
+    // 长度依方向：0 rad 沿 +col → sx；π/2 沿 −row → sy；任意角 θ：L·√((sx·cosθ)² + (sy·sinθ)²)
+    const double dLen = 200.0;
+    CHECK(calib.lengthMmAt(200.0, 300.0, dLen, 0.0) == doctest::Approx(dLen * 0.05).epsilon(1e-9));
+    CHECK(calib.lengthMmAt(200.0, 300.0, dLen, kPi / 2.0) == doctest::Approx(dLen * 0.02).epsilon(1e-9));
+    const double dTheta = 30.0 * kPi / 180.0;
+    const double dExpect = dLen * std::sqrt(std::pow(0.05 * std::cos(dTheta), 2) + std::pow(0.02 * std::sin(dTheta), 2));
+    CHECK(calib.lengthMmAt(200.0, 300.0, dLen, dTheta) == doctest::Approx(dExpect).epsilon(1e-9));
+    // 面积 = 像素面积 × sx·sy
+    CHECK(calib.areaMm2At(200.0, 300.0, 1000.0) == doctest::Approx(1000.0 * 0.05 * 0.02).epsilon(1e-9));
+
+    // 存盘读回：两个比例都回来，且点级映射逐位相同
+    const QString strPath = tempCalibPath();
+    REQUIRE_MESSAGE(calib.save(strPath, &strErr), strErr.toStdString());
+    CalibTable back;
+    REQUIRE_MESSAGE(back.load(strPath, &strErr), strErr.toStdString());
+    QFile::remove(strPath);
+    CHECK(back.scaleX() == 0.05);
+    CHECK(back.scaleY() == 0.02);
+    double dBx = 0.0, dBy = 0.0;
+    REQUIRE(back.pixelToWorldMm(200.0, 100.0, &dBx, &dBy));
+    CHECK(dBx == dX);
+    CHECK(dBy == dY);
+    // 不是比例模式时两个 getter 给 0
+    CalibTable plate;
+    REQUIRE(plate.setPlate(syntheticPlate(), &strErr));
+    CHECK(plate.scaleX() == 0.0);
+    CHECK(plate.scaleY() == 0.0);
+}
+
+// 20261111 ZJH X = Y 必须与改之前（单个标量）逐位相同：这条是「老用户的结果不许变」的钉子
+TEST_CASE("标定承载 ⑦ P1: X = Y 时与单标量比例标定逐位相同") {
+    const double dS = 0.0123;
+    CalibTable one, two;
+    QString strErr;
+    REQUIRE(one.setScale(dS, &strErr));
+    REQUIRE(two.setScaleXY(dS, dS, &strErr));
+    CHECK(one.mmPerPixel() == dS);                        // 标称比例就是 s 本身，不是 √(s·s) 的舍入
+    CHECK(two.mmPerPixel() == one.mmPerPixel());
+    // 点级映射：X = s·col、Y = s·row 精确到位（HALCON 仿射 0·row + s·col + 0）
+    for (const QPair<double, double>& pt : QVector<QPair<double, double>>{{200.0, 100.0}, {7.5, 1234.25}, {0.0, 0.0}}) {
+        double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;
+        REQUIRE(one.pixelToWorldMm(pt.first, pt.second, &dX1, &dY1));
+        REQUIRE(two.pixelToWorldMm(pt.first, pt.second, &dX2, &dY2));
+        CHECK(dX1 == dS * pt.second);
+        CHECK(dY1 == dS * pt.first);
+        CHECK(dX2 == dX1);
+        CHECK(dY2 == dY1);
+        double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;
+        REQUIRE(one.worldMmToPixel(dX1, dY1, &dR1, &dC1));
+        REQUIRE(two.worldMmToPixel(dX1, dY1, &dR2, &dC2));
+        CHECK(dR2 == dR1);
+        CHECK(dC2 == dC1);
+        CHECK(two.lengthMmAt(pt.first, pt.second, 150.0, 0.7) == one.lengthMmAt(pt.first, pt.second, 150.0, 0.7));
+        CHECK(two.areaMm2At(pt.first, pt.second, 321.0) == one.areaMm2At(pt.first, pt.second, 321.0));
+    }
+    // 矩阵逐元相同
+    const HalconCpp::HTuple tupA = one.worldFromPixel().ConvertToTuple();
+    const HalconCpp::HTuple tupB = two.worldFromPixel().ConvertToTuple();
+    REQUIRE(tupA.Length() == tupB.Length());
+    for (int i = 0; i < static_cast<int>(tupA.Length()); ++i) CHECK(tupA[i].D() == tupB[i].D());
+    // 存盘文件逐字节相同（X = Y 不能因为多了一个键而变样）
+    // 20261111 ZJH 评审 m1：「做的时间」精确到秒、两张表各取一次，跨整秒会不等——比较时把两边映射块的 time 键拿掉（时间不是模型的一部分）
+    QJsonObject oOne = one.toJson(), oTwo = two.toJson();
+    for (QJsonObject* po : {&oOne, &oTwo}) { QJsonObject m = po->value(QStringLiteral("mapping")).toObject(); m.remove(QStringLiteral("time")); po->insert(QStringLiteral("mapping"), m); }
+    CHECK(oOne == oTwo);
+}
+
+TEST_CASE("标定承载 ⑦ P1: X / Y 比例必须都是有限正数，拒绝时不留半套模型") {
+    CalibTable calib;
+    QString strErr;
+    REQUIRE(calib.setScaleXY(0.05, 0.02, &strErr));
+    auto stillGood = [&calib]() {
+        double dX = 0.0, dY = 0.0;
+        return calib.scaleX() == 0.05 && calib.scaleY() == 0.02 && calib.pixelToWorldMm(100.0, 200.0, &dX, &dY)
+               && dX == doctest::Approx(10.0) && dY == doctest::Approx(2.0);
+    };
+    CHECK_FALSE(calib.setScaleXY(0.0, 0.02, &strErr));
+    CHECK(stillGood());
+    CHECK_FALSE(calib.setScaleXY(0.05, -0.02, &strErr));
+    CHECK(stillGood());
+    CHECK_FALSE(calib.setScaleXY(std::nan(""), 0.02, &strErr));
+    CHECK(stillGood());
+    CHECK_FALSE(calib.setScaleXY(0.05, std::numeric_limits<double>::infinity(), &strErr));
+    CHECK(stillGood());
 }

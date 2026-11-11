@@ -575,22 +575,32 @@ void SourceCameraPanel::rebuild() {
         QWidget* pBody = nullptr;   // 20261104 ZJH 本体
         newCard(QStringLiteral("pixel"), tr("像素当量"), WsScope::None, &pBody);   // 20261104 ZJH 卡（标定文件是工位的，不分配方）
         QString strPx;   // 20261026 ZJH 像素当量那一句
+        // 20261111 ZJH P4（每台相机各自一份标定）：多相机工位按卡上指着的那台相机取；单相机 / 没给按相机分的表时退回主相机那一份
+        const bool bPerCam = m_model.lstCameras.size() > 1 && m_model.mapCamCalib.contains(m_strChosen);
+        const Model::CamCalib cc = bPerCam ? m_model.mapCamCalib.value(m_strChosen)
+                                           : Model::CamCalib{m_model.dMmPerPixel, m_model.strCalibNote, m_model.bCalibConfigured};
         // 20261031 ZJH 有像素当量：写数值
-        if (m_model.dMmPerPixel > 0.0) strPx = tr("%1 mm/px（工位标定）").arg(m_model.dMmPerPixel, 0, 'g', 6);
+        if (cc.dMmPerPixel > 0.0) strPx = bPerCam ? tr("%1 mm/px（相机 %2 的标定）").arg(cc.dMmPerPixel, 0, 'g', 6).arg(m_strChosen) : tr("%1 mm/px（工位标定）").arg(cc.dMmPerPixel, 0, 'g', 6);
+        // 20261111 ZJH 两层共存：标定在但不可用（映射要重做）时，说的是状态说明，不是「没装载」（那会让人去查文件）
+        else if (cc.bConfigured && !cc.strNote.isEmpty()) strPx = tr("标定不可用");
         // 20261031 ZJH 配了标定文件却是 0：没装载
-        else if (m_model.bCalibConfigured) strPx = tr("标定文件没装载（工位没起来，或文件坏了）");
-        else strPx = tr("没标定（结果是像素）");  // 20261031 ZJH 没配标定
+        else if (cc.bConfigured) strPx = tr("标定文件没装载（工位没起来，或文件坏了）");
+        else strPx = bPerCam ? tr("这一路（相机 %1）没标定（结果是像素）").arg(m_strChosen) : tr("没标定（结果是像素）");  // 20261031 ZJH 没配标定（P4：多相机说清是哪一路）
+        // 20261111 ZJH 状态说明（比例 X ≠ Y 的两个值 / 叠用情况 / 映射要重做）接在后面另起一行
+        if (!cc.strNote.isEmpty()) strPx += QLatin1Char('\n') + cc.strNote;
         auto* pPx = new QLabel(strPx, pBody);                // 20261026 ZJH 只读
+        pPx->setWordWrap(true);                              // 20261111 ZJH 状态说明可能较长：自动折行
         pPx->setObjectName(QStringLiteral("srcPixelSize"));  // 20261026 ZJH 用例按名字找
         static_cast<QHBoxLayout*>(pBody->layout())->addWidget(pPx, 1);   // 20261104 ZJH 字吃满
         auto* pCalib = new QPushButton(tr("去标定…"), pBody);  // 20261031 ZJH 「去标定」按钮
         pCalib->setObjectName(QStringLiteral("srcCalib"));   // 20261026 ZJH 用例按名字找
         pCalib->setEnabled(m_model.bCanCalib);               // 20261026 ZJH 评审 I5：调机态 + 标定权限（同顶栏「标定」）
         const QString strSt = m_model.strStation;   // 20261026 ZJH 按下时的工位
+        const QString strCamNow = m_model.lstCameras.size() > 1 ? m_strChosen : QString();   // 20261111 ZJH P4：多相机工位标卡上指着的那台
         // 20261026 ZJH 交编辑器（组合根再过一遍闸）。20261104 ZJH P3 评审第 1 条：路径框打了字没回车的先交（标定窗开着时它不该悬着）
-        connect(pCalib, &QPushButton::clicked, this, [this, strSt] {
-            flushPending();                 // 20261104 ZJH 先交路径
-            emit calibRequested(strSt);     // 20261104 ZJH 再去标定
+        connect(pCalib, &QPushButton::clicked, this, [this, strSt, strCamNow] {
+            flushPending();                       // 20261104 ZJH 先交路径
+            emit calibRequested(strSt, strCamNow);     // 20261104 ZJH 再去标定（20261111 ZJH P4：带上相机）
         });
         static_cast<QHBoxLayout*>(pBody->layout())->addWidget(pCalib);   // 20261104 ZJH 字右边
     }

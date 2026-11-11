@@ -1123,7 +1123,7 @@ void NodeSetupWindow::runLocal(const QString& strStopAfter, const QString& strHi
     // 20260928 ZJH ⑤b P4（R14）：本节点在逐个检测区里、已经在看某一个——自动单跑只跑它（执行器退化成运行到此时引擎不看它，照样全跑）
     req.nOnlyInstance = (bOnlyThis && !m_strInstSource.isEmpty()) ? m_nInstViewed : -1;
     req.nBudgetMs    = pDef->nBudgetMs;          // 20261031 ZJH 工位的节拍预算
-    req.strCalibration = pDef->strCalibration;   // 20260927 ZJH ③ P4：本工位标定，与产线同一个文件
+    applyStationCalibration(&req, *pDef);   // 20261111 ZJH P4：本工位各相机的标定，与产线同一份（20260927 ZJH ③ P4）
     // 20260927 ZJH ③ P3：通信一律只拦截（来源 Auto、不给真通道）：写 / 发按产线口径校验后拦下并显示内容，读不给占位值
     req.comm = makeTrialPlan(TrialOrigin::Auto, m_fnTrialDryRun, nullptr, nullptr, false, false, QString());   // 不真发：用不到操作人
     // 20260909 ZJH 帧 = 工作图。**只有真有图时才给帧**：给一个 hoImage 未初始化的空 Frame，会让执行器的
@@ -1597,7 +1597,7 @@ void NodeSetupWindow::runCavityJob(CavityJob job) {
     const QVector<abi::ParamSpec>& vecSpecs = m_registry.paramSpecs(pNode->strType);                    // 20261031 ZJH 这个算子的参数规格
     LocalRunRequest req;  // 20261031 ZJH 本地运行请求
     req.strStation     = m_strStation;           // 20261031 ZJH 跑哪个工位
-    req.strCalibration = pDef->strCalibration;   // 与试跑同口径：本工位标定
+    applyStationCalibration(&req, *pDef);   // 20261111 ZJH P4：与试跑同口径：本工位各相机的标定
     req.comm = makeTrialPlan(TrialOrigin::Auto, m_fnTrialDryRun, nullptr, nullptr, false, false, QString());   // 通信一律只拦截
     req.nBudgetMs = 0;   // 不设截止：整盘找全部比产线一件慢得多，工位预算会把示教截断
     HalconCpp::HImage hoFrame;   // 这一轮的帧

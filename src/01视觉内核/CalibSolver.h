@@ -215,8 +215,13 @@ struct CalibLengthCheck {
 class CalibSolver {
 public:
     // 20260913 ZJH 比例标定：已知长度 / 它的像素长度。放在这里而不是让调用方自己除，
-    // 是为了让「三种模式都从求解器出」这件事在界面侧是一致的，也集中做参数校验
+    // 是为了让「三种模式都从求解器出」这件事在界面侧是一致的，也集中做参数校验。
+    // 20261111 ZJH 两层共存（solveScaleXY / solveNPoint 同）：只换 pOut 的映射层，pOut 里已有的内参层原样保留；
+    // pOut 有内参层（且去得了畸变）时新映射自动建立在「按内参去畸变后的像素」上，没有内参层就基于原始像素
     static bool solveScale(double dKnownLengthMm, double dPixelLength, CalibTable* pOut, QString* pErr);
+
+    // 20261111 ZJH P1：比例标定的第二种输入——直接填像素当量，X（沿列、横向）/ Y（沿行、纵向）分开，mm/px，都必须是有限正数
+    static bool solveScaleXY(double dXMmPerPixel, double dYMmPerPixel, CalibTable* pOut, QString* pErr);
 
     // 20260913 ZJH N 点标定。薄封装，残差由 CalibTable::setNPoint 自己算
     static bool solveNPoint(const QVector<CalibPointPair>& vecPoints, bool bProjective,

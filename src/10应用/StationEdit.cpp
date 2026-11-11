@@ -386,10 +386,17 @@ bool renameStationOnLine(vision::Solution* pSol, const QString& strOld, const QS
     in.bCopyDirs = bOthersUseOld;                      // 20261031 ZJH 别的流程也有旧名工位时拷而不搬
     vision::StationDef* pRenamed = solAfter.station(strTo);   // 20261024 ZJH 改名后的那个工位（试改名成了，一定在）
     in.strCalibration = pRenamed ? pRenamed->strCalibration : QString();   // 20261024 ZJH 评审 8：它的标定文件
+    if (pRenamed) { in.mapCameraCalibrations = pRenamed->mapCameraCalibrations; in.strPrimaryCamera = pRenamed->lstCameras.value(0); }   // 20261111 ZJH P4：其余相机各自的标定文件也跟着判
     RenameDiskPlan plan;  // 20261031 ZJH 盘上计划（定计划时回填）
     StationRenameNames names;  // 20261031 ZJH 新旧名对照（定计划时回填）
     if (!planStationRename(in, solAfter, strFrom, strTo, &plan, &names, pErr)) return false;   // 20261024 ZJH 拒：方案与盘上原样
     if (pRenamed && !plan.strNewCalibration.isEmpty()) pRenamed->strCalibration = plan.strNewCalibration;   // 20261024 ZJH 标定文件跟着改了名
+    // 20261111 ZJH P4：其余相机的标定文件跟着改了名
+    if (pRenamed) {
+        for (auto it = plan.mapNewCameraCalibrations.constBegin(); it != plan.mapNewCameraCalibrations.constEnd(); ++it) {
+            pRenamed->mapCameraCalibrations.insert(it.key(), it.value());   // 20261111 ZJH 这台相机换成新路径
+        }
+    }
     // 20261024 ZJH 改名后的方案里各节点参数的资产路径也换（当前配方存盘时按它写）
     for (vision::StationDef& st : solAfter.stations) {
         // 20261031 ZJH 每个节点参数里的资产路径按新旧名对照换

@@ -81,5 +81,30 @@ public:
         if (pWhy) *pWhy = QCoreApplication::translate("ICalibView", "这个标定不支持出校正图");  // 20261031 ZJH 调用方要原因就写「不支持」
         return false;  // 20261031 ZJH 缺省一律做不出校正图
     }
+
+    // 20261111 ZJH 两层共存追加 ⑦：hasScale() 为假时的人话原因。「根本没有标定」返回空串（调用方自己说「没有标定」）；
+    // 「有标定但不能用」才有内容——例如映射是在旧内参去畸变后的像素上做的、内参重做过：「内参变了，映射要重做」。
+    // 不是纯虚函数：缺省返回空串，老实现与用例里的假实现不必补
+    virtual QString unusableReason() const { return QString(); }
+
+    // 20261111 ZJH 两层共存追加 ⑧：一句给人看的状态说明（没有要说的返回空串）：叠用中 / 映射没和内参叠用（把映射重做一次就能叠用）/ 映射要重做。
+    // 工位像素当量那一栏等界面显示用；缺省返回空串
+    virtual QString statusNote() const { return QString(); }
+};
+
+// 20261111 ZJH P4（用户 11-11：多路检测工位每台相机各自一份标定）：一个节点此刻该用的标定。
+// 宿主装配时沿「数值 / 图是从哪张图上来的」把每个节点绑到它的来源相机，再取那台相机的标定；工具经 RunContext::pCalibs 按节点名问。
+struct CalibBinding {
+    const ICalibView* pCalib = nullptr;   // 本节点那台相机的标定；空 = 没有可用的标定（原因看 strWhy，strWhy 也空 = 单相机工位没标定，工具说自己的老句子）
+    QString           strWhy;             // 不能给标定的人话原因：输入来自几台不同相机（先各自换算成毫米再合并）、这一路（相机 X）没有标定、一路经过几何校正一路没有
+    QString           strCamera;          // 来源相机名（空 = 主相机 / 单相机工位）：错误文案与界面用
+    QString           strRectifyNode;     // 输入链上经过的几何校正（Rectify mode = calib）节点名；空 = 没经过。经过时节点量到的像素坐标是校正图坐标，不能再按原图去畸变
+};
+
+// 20261111 ZJH P4：按节点名问标定的来源（StationRunner / 本地试跑各自实现）。RunContext 末尾追加的 pCalibs 指向它，空 = 宿主没给（算子退回 pCalib）
+class ICalibSource {
+public:
+    virtual ~ICalibSource() = default;   // 20261111 ZJH 虚析构
+    virtual CalibBinding bindingOf(const QString& strNode) const = 0;   // 20261111 ZJH 这个节点的标定绑定；节点不在流程里按主相机处理
 };
 }

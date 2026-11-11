@@ -106,9 +106,11 @@ const QVector<abi::ParamSpec>& ImageSourceParams::specs() {
         cam.strGroup = QStringLiteral("采集");                 // 20261026 ZJH 与来源、帧序号同一组
         cam.type = abi::ParamType::Text;                      // 20261026 ZJH 相机名（P2-c3 图像源页给下拉）
         cam.varDefault = QString();                           // 20261026 ZJH 空 = 工位第一台
-        cam.strDependKey = QStringLiteral("source");          // 20261026 ZJH 只在相机来源下显示
-        cam.lstShowWhen = {QStringLiteral("camera")};         // 20261031 ZJH 只在相机来源下显示
-        cam.strTip = QStringLiteral("多相机工位：读哪台相机的图（工位相机之一）；空 = 工位第一台。单相机工位留空");  // 20261031 ZJH 悬停说明
+        cam.strDependKey = QStringLiteral("source");          // 20261026 ZJH 显隐跟着「图像来源」走
+        // 20261111 ZJH P4 评审 I2：读文件 / 文件夹时也要能填——多相机工位里「这些图是哪台相机拍的」决定用哪台相机的标定换算毫米（不填就无法换算，不借主相机的）
+        cam.lstShowWhen = {QStringLiteral("camera"), QStringLiteral("file"), QStringLiteral("folder")};
+        cam.strTip = QStringLiteral("多相机工位：相机来源 = 读哪台相机的图（工位相机之一），空 = 工位第一台；读文件 / 文件夹 = 这些图是哪台相机拍的"
+                                    "（决定用哪台相机的标定换算毫米，不填就无法换算）。单相机工位留空");  // 20261031 ZJH 悬停说明（20261111 ZJH P4 评审 I2：读盘也要填）
         // 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：调机图——编辑器调机时钉住的那张图，
         // 编辑器的换图按钮（上一张 / 下一张 / 从文件打开 / 用最新一帧）写它，记进配方（换型跟着换）。**算子与产线都不读它**（applyParams 只存值）。
         // 盘上的图存绝对路径；相机帧存成配方资产、这里存 assets/… 相对路径（另存配方按 assets/ 前缀拷走）。

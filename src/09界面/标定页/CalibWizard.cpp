@@ -20,6 +20,8 @@
 #include <QIcon>             // 20261107 ZJH 缩略图项的图标
 #include <QJsonDocument>     // 20261108 ZJH T3：打开已有标定时读标定文件还原板型
 #include <QListWidget>       // 20261107 ZJH 板图缩略图条
+#include <QMessageBox>        // 20261111 ZJH P2：清除某一层前的确认框
+#include <QInputDialog>        // 20261111 ZJH P4：选从哪台相机复制
 #include <QPointer>          // 20261107 ZJH 取帧回来时向导可能已关
 #include <QSignalBlocker>    // 20261107 ZJH 重排缩略图不发「换了选中」
 #include <QStyle>            // 20261107 ZJH 横向滚动条的高度（缩略图条定高）
@@ -105,6 +107,16 @@ QPixmap calibModeSketch(CalibWizardMode mode, const ThemeTokens& t, qreal dDpr) 
 CalibWizard::CalibWizard(const QString& strStation, const abi::FramePtr& pFrame, const QString& strExistingCalib, QWidget* pParent)
     : QDialog(pParent), m_strStation(strStation), m_pFrame(pFrame), m_strExisting(strExistingCalib) {
     setWindowTitle(tr("标定向导 · %1").arg(strStation));  // 20261031 ZJH 窗口标题带上工位名
+    // 20261111 ZJH P2：工位已有标定先读进来（第 ① 步要说已有哪几层、求解从它出发只换自己那一层）；读不出就当没有（原因进日志）
+    if (!m_strExisting.isEmpty()) {
+        QString strLoadErr;   // 20261111 ZJH 读文件失败的原因
+        if (!m_tableBase.load(m_strExisting, &strLoadErr)) {
+            QZ_LOGW("CalibWizard", QStringLiteral("工位 %1 已有的标定文件读不出：%2").arg(strStation, strLoadErr));   // 20261111 ZJH 进日志
+            m_tableBase = vision::CalibTable();   // 20261111 ZJH 读失败时 load 不改原状态，这里显式清成空表
+            // 20261111 ZJH 评审 I3：文件**在**却读不出（版本太新 / 手改坏）≠ 没有标定——不能当成「新建」静默覆盖；明说，保存前要确认。文件根本不在 = 没有标定，照旧
+            if (QFileInfo::exists(abi::resolveRecipePath(m_strExisting))) m_strExistingErr = strLoadErr;
+        }
+    }
     resize(1180, 720);  // 20261031 ZJH 初始窗口大小，左右两栏都放得下
     auto* pRoot = new QVBoxLayout(this);               // 20261031 ZJH 自上而下的总布局
     m_pStepTitle = new QLabel(this);                   // 20261031 ZJH 顶部步骤标题
@@ -200,7 +212,7 @@ QWidget* CalibWizard::buildModePage() {
     };
     // 20261031 ZJH 比例标定卡
     addCard(m_pRadScale, CalibWizardMode::Scale, tr("比例标定"),
-            tr("最快：量一段已知长度占多少像素。适合镜头正对、畸变可忽略的场合。"));
+            tr("最快：量一段已知长度占多少像素，或直接填已知的像素当量（横向、纵向可以分开填）。适合镜头正对、畸变可忽略的场合。"));   // 20261111 ZJH P1：加手填像素当量
     // 20261031 ZJH 九点标定卡
     addCard(m_pRadNPoint, CalibWizardMode::NPoint, tr("九点标定"),
             tr("像素点与机械坐标一一对应（至少 3 对，投影模式 4 对）。适合机械手抓取、有视角倾斜的场合。"));
@@ -211,13 +223,33 @@ QWidget* CalibWizard::buildModePage() {
                "下一步选板型：棋盘格、对称 / 非对称圆点、Halcon 风格圆点板、DM 码棋盘格（同 AlignSim「图案」）或 HALCON 官方标定板。"));   // 20261108 ZJH T3 照新下拉的顺序
     m_pRadScale->setChecked(true);  // 20261031 ZJH 缺省选比例
     m_pRadPlate->setObjectName(QStringLiteral("calibModePlate"));   // 20261107 ZJH 对象名（用例按名找）
-    // 20261031 ZJH 工位已有标定：提示做完本向导会覆盖
-    if (!m_strExisting.isEmpty()) {
-        // 20261031 ZJH 已有的标定文件名写进提示
-        auto* pOld = new QLabel(tr("这个工位已有标定：%1（做完本向导会覆盖）").arg(m_strExisting), pPage);
-        pOld->setWordWrap(true);    // 20261031 ZJH 长路径自动折行
-        pLayout->addWidget(pOld);   // 20261031 ZJH 提示摆在模式卡下面
-    }
+    m_pRadScale->setObjectName(QStringLiteral("calibModeScale"));   // 20261111 ZJH P2 对象名（用例按名找）
+    m_pRadNPoint->setObjectName(QStringLiteral("calibModeNPoint")); // 20261111 ZJH P2 对象名（用例按名找）
+    // 20261111 ZJH P2（用户 11-11「内参标定和九点标定比例标定都是共存关系，不应该选了其他的就替换掉内参标定」）：
+    // 原来这里是「这个工位已有标定：xxx（做完本向导会覆盖）」——现在两层各存各的，改成说清已有哪几层、这次选的模式替换哪层保留哪层，
+    // 并给每一层一个单独清除的入口（要确认；清除后的标定走保存同一条宿主通路，一步可撤销）
+    m_pLayerInfo = new QLabel(pPage);                                       // 20261111 ZJH 已有的层与这次的处置
+    m_pLayerInfo->setObjectName(QStringLiteral("calibLayerInfo"));          // 20261111 ZJH 对象名（用例按名找）
+    m_pLayerInfo->setWordWrap(true);                                        // 20261111 ZJH 长句自动折行
+    m_pLayerInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);       // 20261111 ZJH 允许选中复制（路径 / 型号）
+    pLayout->addWidget(m_pLayerInfo);                                       // 20261111 ZJH 摆在模式卡下面
+    auto* pClearRow = new QHBoxLayout;                                      // 20261111 ZJH 两颗清除按钮一行
+    m_pClearIntr = new QPushButton(tr("清除内参层…"), pPage);               // 20261111 ZJH 清内参层
+    m_pClearIntr->setObjectName(QStringLiteral("calibClearIntr"));          // 20261111 ZJH 对象名（用例按名找）
+    m_pClearMap = new QPushButton(tr("清除映射层…"), pPage);                // 20261111 ZJH 清映射层
+    m_pClearMap->setObjectName(QStringLiteral("calibClearMap"));            // 20261111 ZJH 对象名（用例按名找）
+    connect(m_pClearIntr, &QPushButton::clicked, this, [this] { onClearLayerClicked(vision::CalibLayer::Intrinsics); });   // 20261111 ZJH 点了先确认
+    connect(m_pClearMap, &QPushButton::clicked, this, [this] { onClearLayerClicked(vision::CalibLayer::Mapping); });       // 20261111 ZJH 点了先确认
+    m_pCopyFrom = new QPushButton(tr("从其它相机复制标定…"), pPage);   // 20261111 ZJH P4：手动复制（用户 11-11「增加手动复制功能方便测试」）
+    m_pCopyFrom->setObjectName(QStringLiteral("calibCopyFrom"));      // 20261111 ZJH 对象名（用例按名找）
+    m_pCopyFrom->setToolTip(tr("把另一台相机已做好的标定（内参层 + 映射层）整份复制给这一路，方便测试；复制来的会标明来源，不是真标定"));   // 20261111 ZJH 悬停说明
+    m_pCopyFrom->setVisible(false);                                   // 20261111 ZJH 没有可复制的相机时藏起（setCopySources 再露）
+    connect(m_pCopyFrom, &QPushButton::clicked, this, [this] { onCopyClicked(); });   // 20261111 ZJH 点了选相机并确认
+    pClearRow->addWidget(m_pClearIntr); pClearRow->addWidget(m_pClearMap); pClearRow->addWidget(m_pCopyFrom); pClearRow->addStretch(1);   // 20261111 ZJH 靠左，余宽留空
+    pLayout->addLayout(pClearRow);                                          // 20261111 ZJH 摆在说明下面
+    // 20261111 ZJH 选了别的模式，「这次会替换哪层」那句跟着变
+    for (QRadioButton* pRad : {m_pRadScale, m_pRadNPoint, m_pRadPlate}) connect(pRad, &QRadioButton::toggled, this, [this] { updateLayerInfo(); });
+    updateLayerInfo();                                                      // 20261111 ZJH 先刷一次
     pLayout->addStretch(1);         // 20261031 ZJH 弹簧把内容顶到上面
     return pPage;                   // 20261031 ZJH 交回选模式页
 }
@@ -231,10 +263,21 @@ QWidget* CalibWizard::buildInputPage() {
     {
         auto* pW = new QWidget(pPage);          // 20261031 ZJH 比例输入页
         auto* pForm = new QFormLayout(pW);      // 20261031 ZJH 表单：一行一项
+        m_pScaleForm = pForm;                   // 20261111 ZJH P1：输入方式切换时按它藏 / 露行
+        // 20261111 ZJH P1（用户 11-11「更新一个手动输入像素当量功能」）：比例标定两种输入方式——量已知长度（原来的做法，量出一个值、X = Y）/ 直接填像素当量（X、Y 分开）
+        m_pScaleMethod = new QComboBox(pW);     // 20261111 ZJH 输入方式下拉
+        m_pScaleMethod->setObjectName(QStringLiteral("calibScaleMethod"));   // 20261111 ZJH 对象名（用例按名找）
+        m_pScaleMethod->addItem(tr("量已知长度"), 0);       // 20261111 ZJH 项数据 0 = 量长度（缺省，同原来）
+        m_pScaleMethod->addItem(tr("直接填像素当量"), 1);   // 20261111 ZJH 项数据 1 = 手填 X / Y
+        m_pScaleMethod->setToolTip(tr("量已知长度：在图上点一段已知长度的两端，量出一个比例（横竖相同）。"
+                                      "直接填像素当量：已经知道每个像素是多少毫米（例如像元尺寸 ÷ 放大倍率），横向、纵向分开填"));   // 20261111 ZJH 悬停说明两种方式
+        pForm->addRow(tr("输入方式"), m_pScaleMethod);      // 20261111 ZJH 第一行
         // 20261031 ZJH 已知长度：0.0001 到 100000 mm，4 位小数，缺省 10 mm
         m_pKnownMm = new QDoubleSpinBox(pW); m_pKnownMm->setRange(0.0001, 100000.0); m_pKnownMm->setDecimals(4); m_pKnownMm->setValue(10.0); m_pKnownMm->setSuffix(QStringLiteral(" mm"));
         // 20261031 ZJH 像素长度：0 到 1e7 px，2 位小数（点两点会自动填）
         m_pPixelLen = new QDoubleSpinBox(pW); m_pPixelLen->setRange(0.0, 1e7); m_pPixelLen->setDecimals(2); m_pPixelLen->setSuffix(QStringLiteral(" px"));
+        m_pKnownMm->setObjectName(QStringLiteral("calibScaleKnown"));    // 20261111 ZJH 对象名（用例按名找）
+        m_pPixelLen->setObjectName(QStringLiteral("calibScalePixel"));   // 20261111 ZJH 对象名（用例按名找）
         auto* pPick = new QPushButton(tr("在图上点两点"), pW);  // 20261031 ZJH 进入点选两点
         m_pScalePts = new QLabel(tr("还没点"), pW);          // 20261031 ZJH 回显点的两点与长度
         // 20261031 ZJH 点选目标 1 = 比例，从起点开始点
@@ -242,6 +285,56 @@ QWidget* CalibWizard::buildInputPage() {
         pForm->addRow(tr("已知长度"), m_pKnownMm);            // 20261031 ZJH 已知长度一行
         pForm->addRow(tr("像素长度"), m_pPixelLen);           // 20261031 ZJH 像素长度一行
         pForm->addRow(pPick, m_pScalePts);                // 20261031 ZJH 点选按钮与回显一行
+        // 20261111 评审 m5：手敲 / 手改像素长度后，原来「点两点」的回显（含「已按内参去畸变」）作废——数不再是点出来的
+        connect(m_pPixelLen, &QDoubleSpinBox::valueChanged, this, [this] { if (!m_bSettingPixelLen) m_pScalePts->setText(tr("还没点")); });
+        // 20261111 ZJH 裁定 2：有内参层（且去得了畸变）时，手填的像素长度 / 像素当量按「去畸变后的像素」理解——在输入框旁说清（没有内参层不露）
+        m_pUndistHintLen = new QLabel(tr("已有内参层：这里的像素长度按「去畸变后的像素」理解（在图上点两点会自动去畸变；手敲的数请用去畸变后的量）"), pW);
+        m_pUndistHintLen->setObjectName(QStringLiteral("calibUndistHintLen"));   // 20261111 ZJH 对象名（用例按名找）
+        m_pUndistHintLen->setWordWrap(true);
+        pForm->addRow(QString(), m_pUndistHintLen);
+        // 20261111 ZJH P1：直接填像素当量——X（横向、沿列）/ Y（纵向、沿行）两个框，都 > 0。范围 1e-6 ~ 1000 mm/px（1 nm/px 到 1 m/px，覆盖显微到大视场），
+        // 8 位小数：像素当量常是 0.0001725 这种（3.45 µm ÷ 20 倍），6 位小数会丢掉第 4 位有效数字、读数偏 0.3%
+        auto fnMakeEq = [pW](const char* szName) {
+            auto* pSpin = new QDoubleSpinBox(pW);                      // 20261111 ZJH 一个像素当量框
+            pSpin->setRange(0.000001, 1000.0);                         // 20261111 ZJH 下限 > 0：0 会让所有读数变成 0
+            pSpin->setDecimals(8);                                     // 20261111 ZJH 8 位小数
+            pSpin->setSingleStep(0.0001);                              // 20261111 ZJH 步长 0.1 µm/px
+            pSpin->setValue(0.01);                                     // 20261111 ZJH 缺省 10 µm/px（只是个起点，现场要改）
+            pSpin->setSuffix(QStringLiteral(" mm/px"));                // 20261111 ZJH 单位
+            pSpin->setObjectName(QString::fromLatin1(szName));         // 20261111 ZJH 对象名（用例按名找）
+            return pSpin;                                              // 20261111 ZJH 交回
+        };
+        m_pPixelEqX = fnMakeEq("calibPixelEqX");   // 20261111 ZJH X 方向（横向，沿列）
+        m_pPixelEqY = fnMakeEq("calibPixelEqY");   // 20261111 ZJH Y 方向（纵向，沿行）
+        m_pPixelEqX->setToolTip(tr("图像横向（沿列）每个像素对应多少毫米"));   // 20261111 ZJH 悬停说明
+        m_pPixelEqY->setToolTip(tr("图像纵向（沿行）每个像素对应多少毫米"));   // 20261111 ZJH 悬停说明
+        m_pPixelEqSame = new QCheckBox(tr("X、Y 相同（只填 X）"), pW);          // 20261111 ZJH 方便只填一个
+        m_pPixelEqSame->setObjectName(QStringLiteral("calibPixelEqSame"));      // 20261111 ZJH 对象名（用例按名找）
+        m_pPixelEqHint = new QLabel(pW);                                       // 20261111 ZJH 换成 µm/px 的回显，防单位看错
+        m_pPixelEqHint->setObjectName(QStringLiteral("calibPixelEqHint"));      // 20261111 ZJH 对象名（用例按名找）
+        pForm->addRow(tr("X 方向（横向，列）"), m_pPixelEqX);   // 20261111 ZJH X 一行
+        pForm->addRow(tr("Y 方向（纵向，行）"), m_pPixelEqY);   // 20261111 ZJH Y 一行
+        pForm->addRow(QString(), m_pPixelEqSame);               // 20261111 ZJH 相同勾选一行
+        pForm->addRow(QString(), m_pPixelEqHint);               // 20261111 ZJH 回显一行
+        m_pUndistHintEq = new QLabel(tr("已有内参层：这里的像素当量按「去畸变后的像素」理解（例如像元尺寸 ÷ 放大倍率，不含镜头畸变）"), pW);   // 20261111 ZJH 裁定 2
+        m_pUndistHintEq->setObjectName(QStringLiteral("calibUndistHintEq"));   // 20261111 ZJH 对象名（用例按名找）
+        m_pUndistHintEq->setWordWrap(true);
+        pForm->addRow(QString(), m_pUndistHintEq);
+        // 20261111 ZJH 回显与「X、Y 相同」联动：勾上时 Y 框灰着并跟着 X；每次变动都刷新回显
+        auto fnSyncEq = [this] {
+            const bool bSame = m_pPixelEqSame->isChecked();     // 20261111 ZJH 是否只填 X
+            m_pPixelEqY->setEnabled(!bSame);                    // 20261111 ZJH 相同时 Y 灰着
+            if (bSame && m_pPixelEqY->value() != m_pPixelEqX->value()) m_pPixelEqY->setValue(m_pPixelEqX->value());   // 20261111 ZJH 跟着 X（相等不写，免得递归发信号）
+            // 20261111 ZJH 回显：µm/px，横竖各一个
+            m_pPixelEqHint->setText(tr("= X %1 µm/px，Y %2 µm/px").arg(m_pPixelEqX->value() * 1000.0, 0, 'g', 6).arg(m_pPixelEqY->value() * 1000.0, 0, 'g', 6));
+        };
+        connect(m_pPixelEqX, &QDoubleSpinBox::valueChanged, this, fnSyncEq);   // 20261111 ZJH X 变了
+        connect(m_pPixelEqY, &QDoubleSpinBox::valueChanged, this, fnSyncEq);   // 20261111 ZJH Y 变了
+        connect(m_pPixelEqSame, &QCheckBox::toggled, this, fnSyncEq);          // 20261111 ZJH 勾选变了
+        // 20261111 ZJH 输入方式切换：量长度露「已知长度 / 像素长度 / 点两点」，直接填露「X / Y / 相同 / 回显」；换了就作废旧的求解结果
+        connect(m_pScaleMethod, &QComboBox::currentIndexChanged, this, [this] { updateScaleMethodRows(); m_bSolved = false; });
+        fnSyncEq();                      // 20261111 ZJH 先刷一次回显
+        updateScaleMethodRows();         // 20261111 ZJH 缺省方式（量长度）：藏起手填那几行
         m_pInputStack->addWidget(pW);                     // 20261031 ZJH 比例页放进叠放（下标 0）
     }
     // ---- 九点 ----
@@ -527,7 +620,7 @@ void CalibWizard::goTo(int nStep) {
     if (nStep == 4) {
         // 20261031 ZJH 说明文字：文件名、工位名与摘要各占一个占位
         m_pSaveText->setText(tr("将写入 recipes/%1，并写进方案里工位「%2」的标定字段。\n保存后重装工位使之生效（标定不是热更新对象）。\n\n%3")
-                                 .arg(calibFileFor(m_strStation), m_strStation, m_outcome.lstSummary.join(QLatin1Char('\n'))));
+                                 .arg(savedTarget(), m_strStation, m_outcome.lstSummary.join(QLatin1Char('\n'))));
     }
     m_pSteps->setCurrentIndex(nStep);  // 20261031 ZJH 翻到这一步
     // 20261031 ZJH 标题「第 n 步 / 5：步名」，步名按当时界面语言翻译
@@ -551,7 +644,141 @@ void CalibWizard::goTo(int nStep) {
     // 20261031 ZJH 输入页且工位没有画面：提示像素只能手填，其余清空提示
     m_pHint->setText(nStep == 1 && !(m_pFrame && m_pFrame->hoImage.IsInitialized())
                          ? tr("这个工位现在没有画面，像素点只能手填（先让工位出一帧再开向导可在图上点）")
-                         : QString());
+                         : (nStep == 1 ? m_strBaseNote : QString()));   // 20261111 ZJH 评审 I4：底图不是这台相机的图时，点选的这一步再提醒一遍
+}
+
+// 20261111 ZJH 评审 I4：宿主告知底图不是正在标的这台相机的图（来源不明 / 这一轮没有它的图）——在第 ① 步与点选的那一步明说，不拦
+void CalibWizard::setBaseFrameNote(const QString& strNote) {
+    m_strBaseNote = strNote;   // 20261111 ZJH 记下
+    updateLayerInfo();         // 20261111 ZJH 第 ① 步跟上
+}
+
+// 20261111 ZJH P4：这次标哪台相机、存哪个文件
+void CalibWizard::setCameraTarget(const QString& strCamera, const QString& strSaveRel) {
+    m_strCamera = strCamera;       // 20261111 ZJH 相机名
+    m_strSaveRel = strSaveRel;     // 20261111 ZJH 存到哪个文件
+    if (!m_strCamera.isEmpty()) setWindowTitle(tr("标定向导 · %1 · 相机 %2").arg(m_strStation, m_strCamera));   // 20261111 ZJH 标题带上相机
+    selectGrabCamera();            // 20261111 ZJH 从相机采图缺省选这台
+    updateLayerInfo();             // 20261111 ZJH 第 ① 步写明在标哪台相机
+}
+
+// 20261111 ZJH P4：保存 / 清除 / 复制要写的文件
+QString CalibWizard::savedTarget() const { return m_strSaveRel.isEmpty() ? calibFileFor(m_strStation) : m_strSaveRel; }
+
+// 20261111 ZJH P4：从相机采图的下拉缺省选这台相机
+void CalibWizard::selectGrabCamera() {
+    if (!m_pGrabCamera || m_strCamera.isEmpty()) return;   // 20261111 ZJH 没建 / 没指定
+    for (int i = 0; i < m_grabHooks.vecSources.size(); ++i) {   // 20261111 ZJH 候选与下拉同序
+        if (m_grabHooks.vecSources.at(i).strCamera == m_strCamera) { m_pGrabCamera->setCurrentIndex(i); return; }
+    }
+}
+
+// 20261111 ZJH P4：可复制的相机
+void CalibWizard::setCopySources(const QVector<CopySource>& vecSources) {
+    m_vecCopySources = vecSources;   // 20261111 ZJH 记下
+    updateLayerInfo();               // 20261111 ZJH 露 / 藏按钮
+}
+
+// 20261111 ZJH P4：点了「从其它相机复制标定…」：选相机 → 确认（缺省「否」）→ 复制
+void CalibWizard::onCopyClicked() {
+    if (m_vecCopySources.isEmpty()) return;   // 20261111 ZJH 没有可复制的
+    QStringList lstNames;                     // 20261111 ZJH 候选相机名
+    for (const CopySource& s : m_vecCopySources) lstNames << s.strCamera;
+    bool bOk = false;                         // 20261111 ZJH 选了没有
+    const QString strSrc = QInputDialog::getItem(this, tr("从其它相机复制标定"), tr("复制哪台相机的标定（内参层 + 映射层整份）："), lstNames, 0, false, &bOk);
+    if (!bOk || strSrc.isEmpty()) return;     // 20261111 ZJH 取消
+    const QMessageBox::StandardButton eBtn = QMessageBox::question(this, tr("复制标定"),
+        tr("把相机「%1」的标定整份复制给这一路（相机「%2」）？\n这一路原来的标定会被替换；复制来的标定会标明「复制自 %1」，不是这台相机真标的结果。\n复制后直接保存并关闭向导，运行画面可以撤销（Ctrl+Z）恢复。")
+            .arg(strSrc, m_strCamera.isEmpty() ? tr("本路") : m_strCamera),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);   // 20261111 ZJH 缺省「否」，Esc 也是「否」
+    if (eBtn != QMessageBox::Yes) return;     // 20261111 ZJH 没确认
+    QString strErr;                           // 20261111 ZJH 失败原因
+    if (!copyFrom(strSrc, &strErr)) m_pHint->setText(tr("复制失败：%1").arg(strErr));   // 20261111 ZJH 失败：提示行说原因，不关对话框
+}
+
+// 20261111 ZJH P4：把某台相机的标定整份复制成这一路的并保存、关闭
+bool CalibWizard::copyFrom(const QString& strSourceCamera, QString* pErr) {
+    QString strFile;                          // 20261111 ZJH 源相机的标定文件
+    for (const CopySource& s : m_vecCopySources) if (s.strCamera == strSourceCamera) strFile = s.strFile;
+    if (strFile.isEmpty()) { if (pErr) *pErr = tr("相机「%1」没有可复制的标定").arg(strSourceCamera); return false; }
+    if (strSourceCamera == m_strCamera) { if (pErr) *pErr = tr("不能从自己复制"); return false; }
+    vision::CalibTable tblSrc;                // 20261111 ZJH 源标定
+    if (!tblSrc.load(strFile, pErr)) return false;   // 20261111 ZJH 读不了：原因已写好
+    if (!tblSrc.hasIntrinsics() && !tblSrc.hasMapping()) { if (pErr) *pErr = tr("相机「%1」的标定是空的").arg(strSourceCamera); return false; }
+    tblSrc.setCopiedFrom(strSourceCamera, vision::CalibTable::isoNow());   // 20261111 ZJH 标明来源与时刻
+    const QString strRel = savedTarget();     // 20261111 ZJH 这一路的标定文件
+    if (!tblSrc.save(strRel, pErr)) return false;     // 20261111 ZJH 写盘失败：原因已写好
+    m_strSavedPath = strRel;                  // 20261111 ZJH 记下相对路径，宿主读去写进方案
+    m_strCopiedFrom = strSourceCamera;        // 20261111 ZJH 宿主据此记审计
+    QZ_LOGI("CalibWizard", QStringLiteral("工位 %1 相机「%2」标定复制自相机「%3」：%4").arg(m_strStation, m_strCamera, strSourceCamera, strRel));   // i18n: skip
+    accept();                                 // 20261111 ZJH 以接受关闭，宿主写方案、重装、登记撤销
+    return true;
+}
+
+// 20261111 ZJH P2：刷新第 ① 步的已有层说明与清除按钮
+void CalibWizard::updateLayerInfo() {
+    if (!m_pLayerInfo) return;   // 20261111 ZJH 构造途中（还没建）：不做
+    QStringList lstText;         // 20261111 ZJH 说明的几段
+    if (!m_strBaseNote.isEmpty()) lstText << m_strBaseNote;   // 20261111 ZJH 评审 I4：底图不是这台相机的图——排在最前
+    if (!m_strCamera.isEmpty()) lstText << tr("正在标定：相机「%1」（每台相机各自一份标定）").arg(m_strCamera);   // 20261111 ZJH P4：这一份是哪台相机的
+    if (!m_strExistingErr.isEmpty()) {   // 20261111 ZJH 评审 I3：已有文件读不出——明说，不当成「新建」
+        lstText << tr("已有标定文件读不出：%1。在这里保存会覆盖它（原文件内容会丢失；运行画面可撤销）").arg(m_strExistingErr);
+    } else {
+        if (m_tableBase.hasIntrinsics() || m_tableBase.hasMapping()) {   // 20261111 ZJH 有已有标定：先列层
+            lstText << tr("这个工位已有标定：%1").arg(m_strExisting);   // 20261111 ZJH 文件名
+            for (const QString& strLine : calibLayerLines(m_tableBase)) lstText << QStringLiteral("  ") + strLine;   // 20261111 ZJH 每层一行（缩进两格）
+            if (!m_tableBase.copiedFromCamera().isEmpty()) lstText << QStringLiteral("  ") + m_tableBase.statusNote();   // 20261111 ZJH P4：复制来的标明来源
+        }
+        lstText << calibPlanText(m_tableBase, mode());   // 20261111 ZJH 这次选的模式会替换哪层、保留哪层
+    }
+    m_pLayerInfo->setText(lstText.join(QLatin1Char('\n')));   // 20261111 ZJH 一并显示
+    m_pClearIntr->setEnabled(m_strExistingErr.isEmpty() && m_tableBase.hasIntrinsics());   // 20261111 ZJH 没有这一层就没得清；读不出的文件不清
+    m_pClearMap->setEnabled(m_strExistingErr.isEmpty() && m_tableBase.hasMapping());       // 20261111 ZJH 同上
+    if (m_pCopyFrom) m_pCopyFrom->setVisible(!m_vecCopySources.isEmpty());   // 20261111 ZJH P4：有别的相机已标定才露复制
+}
+
+// 20261111 ZJH P2：点了「清除某一层」：先弹确认（缺省「否」），确认了才清并关掉向导
+void CalibWizard::onClearLayerClicked(vision::CalibLayer eLayer) {
+    const bool bIntr = (eLayer == vision::CalibLayer::Intrinsics);   // 20261111 ZJH 清的是不是内参层
+    // 20261111 ZJH 说清清了会怎样：内参层——几何校正与去畸变都没了、基于它去畸变后做的映射也不可用；映射层——像素转物理没有换算了
+    const QString strText = bIntr
+        ? tr("清除内参层？\n几何校正与去畸变都用不了；若映射层是按它去畸变后做的，映射也会跟着不可用（要重做）。\n清除后会直接保存并关闭向导，运行画面可以撤销（Ctrl+Z）恢复。")
+        : tr("清除映射层？\n像素转物理没有换算了（若还有内参层，退回只用内参层）。\n清除后会直接保存并关闭向导，运行画面可以撤销（Ctrl+Z）恢复。");
+    const QMessageBox::StandardButton eBtn = QMessageBox::question(this, bIntr ? tr("清除内参层") : tr("清除映射层"), strText,
+                                                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No);   // 20261111 ZJH 缺省「否」，Esc 也是「否」
+    if (eBtn != QMessageBox::Yes) return;   // 20261111 ZJH 没确认：什么都不做
+    QString strErr;   // 20261111 ZJH 写盘失败的原因
+    if (!clearLayer(eLayer, &strErr)) m_pHint->setText(tr("清除失败：%1").arg(strErr));   // 20261111 ZJH 失败：提示行说原因，不关对话框
+}
+
+// 20261111 ZJH P2：把去掉某一层的标定写成工位的标定文件并关闭（宿主据此写方案、重装、登记撤销）
+bool CalibWizard::clearLayer(vision::CalibLayer eLayer, QString* pErr) {
+    vision::CalibTable tblNew = m_tableBase;   // 20261111 ZJH 从已有标定出发
+    if (eLayer == vision::CalibLayer::Intrinsics) tblNew.clearIntrinsics();   // 20261111 ZJH 去掉内参层
+    else tblNew.clearMapping();                                              // 20261111 ZJH 去掉映射层
+    const QString strRel = savedTarget();   // 20261111 ZJH 标定文件的相对路径（P4：这台相机那一份）
+    if (!tblNew.save(strRel, pErr)) return false;        // 20261111 ZJH 写盘失败：原因已写好
+    // 20261111 ZJH 评审 m3：清掉最后一层 = 这一路没有标定了——文件照写（撤销要靠字节变化登记），但不再把工位指到一份空标定上：交回空路径，宿主清掉方案里的引用
+    m_strSavedPath = (tblNew.hasIntrinsics() || tblNew.hasMapping()) ? strRel : QString();   // 20261111 ZJH 记下相对路径，宿主读去写进方案（空 = 清引用）
+    // 20261111 ZJH 记一行日志：工位、文件与清了哪一层
+    QZ_LOGI("CalibWizard", QStringLiteral("工位 %1 标定已清除一层并保存：%2（%3）").arg(m_strStation, strRel, eLayer == vision::CalibLayer::Intrinsics ? QStringLiteral("内参层") : QStringLiteral("映射层")));   // i18n: skip
+    accept();   // 20261111 ZJH 以接受关闭，宿主据此写方案并重装工位、登记撤销
+    return true;
+}
+
+// 20261111 ZJH P1：按输入方式藏 / 露比例页的行——量已知长度：已知长度、像素长度、点两点；直接填：X、Y、相同勾选、回显
+void CalibWizard::updateScaleMethodRows() {
+    const bool bDirect = (m_pScaleMethod->currentData().toInt() == 1);   // 20261111 ZJH 是不是直接填
+    m_pScaleForm->setRowVisible(m_pKnownMm, !bDirect);    // 20261111 ZJH 已知长度：量长度才用
+    m_pScaleForm->setRowVisible(m_pPixelLen, !bDirect);   // 20261111 ZJH 像素长度：量长度才用
+    m_pScaleForm->setRowVisible(m_pScalePts, !bDirect);   // 20261111 ZJH 「在图上点两点」与回显那一行：量长度才用
+    m_pScaleForm->setRowVisible(m_pPixelEqX, bDirect);    // 20261111 ZJH X：直接填才用
+    m_pScaleForm->setRowVisible(m_pPixelEqY, bDirect);    // 20261111 ZJH Y：直接填才用
+    m_pScaleForm->setRowVisible(m_pPixelEqSame, bDirect); // 20261111 ZJH 相同勾选：直接填才用
+    m_pScaleForm->setRowVisible(m_pPixelEqHint, bDirect); // 20261111 ZJH µm/px 回显：直接填才用
+    const bool bUndist = m_tableBase.canUndistort();      // 20261111 ZJH 裁定 2：有内参层且去得了畸变才露说明
+    if (m_pUndistHintLen) m_pScaleForm->setRowVisible(m_pUndistHintLen, !bDirect && bUndist);
+    if (m_pUndistHintEq) m_pScaleForm->setRowVisible(m_pUndistHintEq, bDirect && bUndist);
 }
 
 // 20261031 ZJH 按当前模式从输入页收集输入，不合法时写原因交回假
@@ -560,6 +787,13 @@ bool CalibWizard::collectInput(QString* pErr) {
     // 20261031 ZJH 按模式收不同的一组字段
     switch (m_input.mode) {
     case CalibWizardMode::Scale:  // 20261031 ZJH 比例模式
+        // 20261111 ZJH P1：直接填像素当量——X、Y 取两个框（勾了「X、Y 相同」Y 取 X）；框的范围下限 > 0，求解器还会再校验一遍
+        m_input.bScaleDirect = (m_pScaleMethod->currentData().toInt() == 1);
+        if (m_input.bScaleDirect) {
+            m_input.dPixelEqXMm = m_pPixelEqX->value();                                                  // 20261111 ZJH X 方向
+            m_input.dPixelEqYMm = m_pPixelEqSame->isChecked() ? m_pPixelEqX->value() : m_pPixelEqY->value();   // 20261111 ZJH Y 方向（相同时取 X）
+            break;   // 20261111 ZJH 直接填不看已知长度 / 像素长度
+        }
         m_input.dKnownLengthMm = m_pKnownMm->value();  // 20261031 ZJH 已知长度（mm）
         m_input.dPixelLength = m_pPixelLen->value();   // 20261031 ZJH 像素长度
         // 20261031 ZJH 像素长度不是正数：要点两点或手填
@@ -632,11 +866,22 @@ void CalibWizard::onPixelClicked(double dRow, double dCol) {
     m_dPick[m_nPickIndex][0] = dRow;  // 20261031 ZJH 记下这一点的行
     m_dPick[m_nPickIndex][1] = dCol;  // 20261031 ZJH 记下这一点的列
     if (m_nPickIndex == 0) { m_nPickIndex = 1; m_pHint->setText(tr("再点终点")); return; }  // 20261031 ZJH 点的是起点：等终点
-    const double dLen = pixelDistance(m_dPick[0][0], m_dPick[0][1], m_dPick[1][0], m_dPick[1][1]);  // 20261031 ZJH 两点之间的像素距离
+    double dLen = pixelDistance(m_dPick[0][0], m_dPick[0][1], m_dPick[1][0], m_dPick[1][1]);  // 20261031 ZJH 两点之间的像素距离
+    // 20261111 ZJH P3（两层共存）：量比例的两点，工位已有内参层（且去得了畸变）时，新比例会建立在「去畸变后的像素」上，
+    // 所以这段像素长度也要按去畸变后的两点量（画面边缘的畸变让原始像素距离偏大 / 偏小）；校验（目标 3）走合成映射，不用改
+    bool bUndistorted = false;   // 20261111 ZJH 这次量长度有没有按内参去过畸变
+    if (m_nPickTarget == 1 && m_tableBase.canUndistort()) {
+        double dRow1 = 0.0, dCol1 = 0.0, dRow2 = 0.0, dCol2 = 0.0;   // 20261111 ZJH 两点去畸变后的行列
+        if (m_tableBase.undistortPixel(m_dPick[0][0], m_dPick[0][1], &dRow1, &dCol1) && m_tableBase.undistortPixel(m_dPick[1][0], m_dPick[1][1], &dRow2, &dCol2)) {
+            dLen = pixelDistance(dRow1, dCol1, dRow2, dCol2);   // 20261111 ZJH 换成去畸变后的距离
+            bUndistorted = true;                                  // 20261111 ZJH 回显里注明
+        }
+    }
     // 20261031 ZJH 回显文字：两点坐标与长度
-    const QString strPts = QStringLiteral("A(%1, %2) B(%3, %4) = %5 px")
-                               .arg(m_dPick[0][0], 0, 'f', 1).arg(m_dPick[0][1], 0, 'f', 1).arg(m_dPick[1][0], 0, 'f', 1).arg(m_dPick[1][1], 0, 'f', 1).arg(dLen, 0, 'f', 2);
-    if (m_nPickTarget == 1) { m_pPixelLen->setValue(dLen); m_pScalePts->setText(strPts); }          // 20261031 ZJH 比例：像素长度填进数值框并回显
+    QString strPts = QStringLiteral("A(%1, %2) B(%3, %4) = %5 px")
+                         .arg(m_dPick[0][0], 0, 'f', 1).arg(m_dPick[0][1], 0, 'f', 1).arg(m_dPick[1][0], 0, 'f', 1).arg(m_dPick[1][1], 0, 'f', 1).arg(dLen, 0, 'f', 2);
+    if (bUndistorted) strPts += tr("（已按内参去畸变）");   // 20261111 ZJH 注明这个像素长度是去畸变后的
+    if (m_nPickTarget == 1) { m_bSettingPixelLen = true; m_pPixelLen->setValue(dLen); m_bSettingPixelLen = false; m_pScalePts->setText(strPts); }          // 20261031 ZJH 比例：像素长度填进数值框并回显
     else { m_pCheckPts->setText(strPts); runLengthCheck(); }  // 20261031 ZJH 实物校验：回显后立刻校验
     m_nPickTarget = 0;  // 20261031 ZJH 两点点完，退出点选
     m_pHint->clear();   // 20261031 ZJH 清掉点选提示
@@ -649,7 +894,7 @@ void CalibWizard::runSolve() {
     QApplication::setOverrideCursor(Qt::WaitCursor);  // 20261031 ZJH 求解可能要几秒，转成等待光标
     m_pSolveText->setPlainText(tr("正在计算…"));          // 20261031 ZJH 先给一句正在计算
     QApplication::processEvents();                    // 20261031 ZJH 让上面那句先画出来再开算
-    m_table = vision::CalibTable();                   // 20261031 ZJH 清成空标定表再求解
+    m_table = m_tableBase;                            // 20261111 ZJH P2：从已有标定出发求解——只换这次做的那一层，另一层原样保留（求解失败时 m_table 也不变）
     m_outcome = solveWizard(m_input, &m_table);       // 20261031 ZJH 求解，标定表写进成员
     QApplication::restoreOverrideCursor();            // 20261031 ZJH 恢复光标
     m_bSolved = m_outcome.bOk;                        // 20261031 ZJH 记下算没算成
@@ -696,17 +941,35 @@ void CalibWizard::runHoldout() {
 void CalibWizard::runLengthCheck() {
     if (!m_bSolved) { m_pVerifyText->appendPlainText(tr("先在第 ③ 步算出标定")); return; }  // 20261031 ZJH 没算出标定：先回第 ③ 步
     // 20261031 ZJH 用标定表把两点换成世界长度，跟标称比
-    const vision::CalibLengthCheck c = vision::CalibSolver::verifyKnownLength(m_table, m_dPick[0][0], m_dPick[0][1], m_dPick[1][0], m_dPick[1][1], m_pNominalMm->value());
+    // 20261111 ZJH 评审 I4：板模式校的是**刚解出的内参层**（m_table 里可能还留着旧映射——基于原始像素会校成旧比例，基于去畸变像素又会因内参已换而报「没有标定」）；
+    // 比例 / 九点校的是合成后的运行时标定（m_table，映射叠用内参）。结果后补一句运行时实际按什么算
+    vision::CalibTable tblFocus;   // 20261111 ZJH 板模式只含内参层的校验用表
+    const bool bBoardNow = isBoardMode();   // 20261111 ZJH 当前是不是板模式
+    if (bBoardNow) tblFocus.replaceLayerFrom(vision::CalibLayer::Intrinsics, m_table, nullptr);
+    const vision::CalibTable& tblVerify = bBoardNow ? tblFocus : m_table;   // 20261111 ZJH 校验用的表
+    const vision::CalibLengthCheck c = vision::CalibSolver::verifyKnownLength(tblVerify, m_dPick[0][0], m_dPick[0][1], m_dPick[1][0], m_dPick[1][1], m_pNominalMm->value());
     if (!c.bOk) { m_pVerifyText->appendPlainText(tr("实物校验失败：%1").arg(c.strError)); return; }  // 20261031 ZJH 校验失败：报原因
     m_pVerifyText->appendPlainText(tr("实物校验：标称 %1 mm，实测 %2 mm，偏差 %3 mm（%4%）")                 // 20261031 ZJH 写出标称、实测、偏差与相对偏差
                                        .arg(QString::number(c.dNominalMm, 'g', 6), QString::number(c.dMeasuredMm, 'g', 6),
                                             QString::number(c.dDeviationMm, 'g', 4), QString::number(c.dRelative * 100.0, 'g', 3)));
+    // 20261111 ZJH 评审 I4：板模式时说明运行时实际按什么算（已有映射层：校验的是这次的内参层，运行时还要叠映射）
+    if (bBoardNow && m_table.hasMapping()) {
+        const QString strRun = m_table.statusNote().isEmpty() ? m_table.layerNote() : m_table.statusNote();
+        m_pVerifyText->appendPlainText(tr("  以上校验的是这次解出的内参层；运行时实际按：%1").arg(strRun.isEmpty() ? tr("内参层 + 映射层") : strRun));
+    }
 }
 
 // 20261031 ZJH 第 ⑤ 步：写标定文件，记下相对路径并关掉对话框
 void CalibWizard::doSave() {
     if (!m_bSolved) { m_pHint->setText(tr("还没算出标定，回第 ③ 步")); return; }  // 20261031 ZJH 没算出标定不让保存
-    const QString strRel = calibFileFor(m_strStation);                  // 20261031 ZJH 标定文件的相对路径（按工位名起名）
+    // 20261111 ZJH 评审 I3：已有文件读不出时，保存会覆盖它——先问一句（缺省「否」）
+    if (!m_strExistingErr.isEmpty()) {
+        const QMessageBox::StandardButton eAsk = QMessageBox::question(this, tr("覆盖读不出的标定文件？"),
+            tr("这个工位已有的标定文件读不出（%1）。\n继续保存会把它覆盖掉，原来的内容会丢失（运行画面可以撤销）。确定覆盖？").arg(m_strExistingErr),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (eAsk != QMessageBox::Yes) return;   // 20261111 ZJH 没确认：不存
+    }
+    const QString strRel = savedTarget();                  // 20261031 ZJH 标定文件的相对路径（20261111 ZJH P4：这台相机那一份）
     QString strErr;  // 20261031 ZJH 写盘失败的原因
     // 20261031 ZJH 写盘失败：在提示行说原因，不关对话框
     if (!m_table.save(strRel, &strErr)) { m_pHint->setText(tr("写文件失败：%1").arg(strErr)); return; }
@@ -757,6 +1020,7 @@ void CalibWizard::setGrabHooks(const CalibGrabHooks& hooks) {
     QSignalBlocker block(m_pGrabCamera);               // 20261107 ZJH 填下拉不发信号
     m_pGrabCamera->clear();                            // 20261107 ZJH 先清空
     for (const CalibGrabSource& src : m_grabHooks.vecSources) m_pGrabCamera->addItem(src.strCamera);   // 20261107 ZJH 每台候选相机一项（与 vecSources 同序）
+    selectGrabCamera();                                // 20261111 ZJH P4：缺省选这一路的相机
     updateGrabRow();                                   // 20261107 ZJH 采图那一行跟上（露不露、下拉藏不藏、按钮灰不灰）
 }
 

@@ -66,6 +66,9 @@ add_executable(quartz
     # 20261024 ZJH P2-a5 工位改名的盘上那一层（资产路径 / 配方 / 布局 / 版本清单改写、搬目录、失败整体退回）
     StationRename.h
     StationRename.cpp
+    # 20261111 ZJH P4 评审：标定接线里可独立测的几块（标哪台相机 / 存哪个文件 / 复制来源 / 复制审计 / 按相机取像素当量）
+    CalibHost.h
+    CalibHost.cpp
     # 20261029 ZJH 审核 A6-2：不跟随链接 / 联接点的目录树操作（StationRename 收回源与拷 / 比对前核用；20261102 ZJH 原来共用的 AlignImport 随删 BV 删除）
     # 20261031 ZJH 审核 P3e：TreeNoFollow.h/.cpp 已下沉到 00工程底座（09界面 也要用），经 quartz_foundation 链接，这里不再列
     # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑（机器级配置 config/comm_plugins.json、声明式参数、动作 / 事件 JSON、事件队列、结果仓库）

@@ -3,6 +3,7 @@
 #include "Clock.h"
 #include "DisplayPack.h"
 #include "ITool.h"
+#include "CalibSet.h"     // 20261111 ZJH P4：按相机取标定 + 节点 → 来源相机
 #include "CalibTable.h"   // 20260927 ZJH ③ P4：试跑注入本工位标定
 #include "CrashGuard.h"   // 20260929 ZJH 规范审查 P0-8：试跑线程装崩溃守卫
 #include "ExceptionText.h"  // 20260929 ZJH 规范审查 P0-6：试跑兜底取异常文本（认得 HALCON）
@@ -97,6 +98,7 @@ public:
     // QMetaObject::invokeMethod 的字符串重载按名字调用（备用途径）；start() 目前仍走仿函数重载直接调用本方法，
     // 不必为跨线程调用给 LocalRunRequest 注册元类型
     Q_INVOKABLE void runAndReport(const LocalRunRequest& req);
+    int calibCacheEntries() const { return static_cast<int>(m_mapTableCache.size()); }   // 20261111 ZJH P4 评审 I3：诊断口
     // 20260909 ZJH 修复轮1 I3：析构前调用，给正在跑的这一轮 FlowEngine::run 一个提前收尾的机会——
     // FlowEngine::run 只在节点之间查 rc.pStop（见 runImpl 里 rc.pStop = &m_bStop），不能打断正在执行中的单个节点，
     // 但能让"这个节点跑完之后"的剩余节点不再继续跑，把析构 wait() 的等待上限从"整条流程剩余部分"缩到"当前这一个节点"
@@ -124,34 +126,80 @@ private:
     // 20260927 ZJH ③ P4：试跑注入本工位标定。按「解析后的绝对路径 + 修改时间 + 大小」缓存——重新标定后产线重装就拿到新的，
     // 试跑也必须跟上（只按路径缓存会一直用旧的）；装不上也按同一个键记下，同一个坏文件只警告一次（改参 0.3 秒自动重跑、
     // 批跑每张图都会来问）。只在工作线程上碰
-    std::unique_ptr<vision::CalibTable>   m_pCalib;       // 缓存的标定；装不上 / 没标定时为空
-    QString                               m_strCalibKey;  // m_pCalib 对应的键；空 = 还没问过
-    const abi::ICalibView* calibFor(const QString& strCalibration);   // 取（必要时装）这个工位的标定；没有返回空
+    // 20261111 ZJH P4：每个标定文件一份缓存（键 = 解析后的绝对路径 + 修改时间 + 大小），装不上的也按同一个键记成空，同一个坏文件只警告一次；多相机工位每台相机一个文件
+    // 20261111 ZJH P4 评审 I3：缓存**按文件路径只留最新一份**（文件变了换掉旧的，旧表连同它的几何校正映射随之释放），每一轮只留本轮用到的文件
+    //（换工位 / 清掉标定 / 撤掉相机后旧的就丢）——缓存大小以「这一轮请求的标定文件数」为上限，不再随反复重标无限增长
+    struct CalibCacheEntry {
+        QString                                    strStamp;   // 20261111 ZJH 修改时间 + 大小（文件变了就变）
+        std::shared_ptr<const vision::CalibTable>  pTable;     // 20261111 ZJH 装上了才非空
+        QString                                    strErr;     // 20261111 ZJH 装不上的原因
+    };
+    QHash<QString, CalibCacheEntry> m_mapTableCache;   // 20261111 ZJH 键 = 解析后的绝对路径
+    // 20261111 ZJH P4：按请求装这一轮的标定集（各相机的表来自缓存）；pKey 写这一轮全部标定文件的键拼接（拼进单跑复用的 strTableKey，没标定为空）
+    vision::CalibSet calibSetFor(const LocalRunRequest& req, QString* pKey);
+    // 20261111 ZJH 取（必要时装）一个标定文件；没有 / 装不上返回空（pErr 写装不上的原因）；pUsed 记下本轮用到的路径键
+    std::shared_ptr<const vision::CalibTable> tableFor(const QString& strPath, QString* pKey, QString* pErr, QSet<QString>* pUsed);
     std::atomic_bool                      m_bStop{false};  // 20260909 ZJH 修复轮1 I3：喂给 RunContext::pStop；一旦置位（只会被 requestStop() 置位一次，析构专用，不重置）就再也不会跑第二个节点
 };
 
-// 20261031 ZJH 取这个工位的标定：文件没变就用缓存，变了重新装，装不上交回空
-const abi::ICalibView* LocalFlowRunnerWorker::calibFor(const QString& strCalibration) {
-    if (strCalibration.isEmpty()) return nullptr;   // 工位没标定：与产线一样不注入，像素转物理报「没有标定」
-    // 缓存键：解析后的绝对路径（相对路径按 recipes/ 解析，与 CalibTable::load 同一条规则）+ 修改时间 + 大小
-    const QFileInfo fi(abi::resolveRecipePath(strCalibration));
-    // 20261031 ZJH 缓存键：绝对路径、修改时间、大小，文件不存在的记 -1
-    const QString strKey = QStringLiteral("%1|%2|%3")
-                               .arg(fi.absoluteFilePath())
-                               .arg(fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1)
-                               .arg(fi.exists() ? fi.size() : -1);
-    if (strKey == m_strCalibKey) return m_pCalib.get();   // 文件没变：用缓存（装不上的也不重试，不重复警告）
-    m_strCalibKey = strKey;  // 20261031 ZJH 记下这次的键（装不上也记，免得重复警告）
-    auto pCalib = std::make_unique<vision::CalibTable>();  // 20261031 ZJH 新的标定表
-    QString strErr;          // 20261031 ZJH 装不上的原因
-    if (pCalib->load(strCalibration, &strErr)) {           // 20261031 ZJH 装上了
-        m_pCalib = std::move(pCalib);                      // 20261031 ZJH 换上新标定
-    } else {                // 20261031 ZJH 装不上
-        m_pCalib.reset();   // 装不上：不注入（绝不给一个 1 mm/px 的假标定），节点照产线口径报「没有标定」
-        // 20261031 ZJH 记警告：哪个标定文件装不上、原因是什么
-        QZ_LOGW("LocalFlowRunner", QStringLiteral("试跑装不上工位标定 %1，像素转物理将报没有标定：%2").arg(strCalibration, strErr));
+// 20261111 ZJH P4：取一个标定文件：文件没变就用缓存，变了重新装（换掉旧的），装不上交回空
+std::shared_ptr<const vision::CalibTable> LocalFlowRunnerWorker::tableFor(const QString& strPath, QString* pKey, QString* pErr, QSet<QString>* pUsed) {
+    if (strPath.isEmpty()) return nullptr;   // 没标定：与产线一样不注入，像素转物理报「没有标定」
+    const QFileInfo fi(abi::resolveRecipePath(strPath));   // 20261111 ZJH 相对路径按 recipes/ 解析，与 CalibTable::load 同一条规则
+    const QString strAbs = fi.absoluteFilePath();           // 20261111 ZJH 缓存键：绝对路径
+    // 20261031 ZJH 戳：修改时间 + 大小，文件不存在的记 -1
+    const QString strStamp = QStringLiteral("%1|%2").arg(fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1).arg(fi.exists() ? fi.size() : -1);
+    if (pKey) *pKey += strAbs + QLatin1Char('|') + strStamp + QLatin1Char(';');   // 20261111 ZJH 拼进这一轮的标定键（单跑复用判据）
+    if (pUsed) pUsed->insert(strAbs);   // 20261111 ZJH 本轮用到了它
+    const auto it = m_mapTableCache.constFind(strAbs);   // 20261111 ZJH 缓存里有这个路径
+    if (it != m_mapTableCache.constEnd() && it->strStamp == strStamp) {   // 文件没变：用缓存（装不上的也不重试，不重复警告）
+        if (pErr) *pErr = it->strErr;
+        return it->pTable;
     }
-    return m_pCalib.get();  // 20261031 ZJH 交回缓存的标定，可能为空
+    auto pCalib = std::make_shared<vision::CalibTable>();  // 20261031 ZJH 新的标定表
+    QString strErr;          // 20261031 ZJH 装不上的原因
+    CalibCacheEntry entry;   // 20261111 ZJH 新的缓存项
+    entry.strStamp = strStamp;
+    if (pCalib->load(strPath, &strErr)) {           // 20261031 ZJH 装上了
+        entry.pTable = pCalib;                      // 20261111 ZJH 收下
+    } else {                // 20261031 ZJH 装不上：不注入（绝不给一个 1 mm/px 的假标定），节点照产线口径报「没有标定」
+        entry.strErr = strErr;
+        // 20261031 ZJH 记警告：哪个标定文件装不上、原因是什么
+        QZ_LOGW("LocalFlowRunner", QStringLiteral("试跑装不上工位标定 %1，像素转物理将报没有标定：%2").arg(strPath, strErr));
+    }
+    m_mapTableCache.insert(strAbs, entry);   // 20261111 ZJH 同一路径只留最新一份（换掉旧的）；装不上也记（空）
+    if (pErr) *pErr = entry.strErr;
+    return entry.pTable;
+}
+
+// 20261111 ZJH P4：按请求装这一轮的标定集：主相机 = strCalibration，其余 = mapCameraCalibrations；节点 → 来源相机的解析与产线同一份（CalibSet）
+vision::CalibSet LocalFlowRunnerWorker::calibSetFor(const LocalRunRequest& req, QString* pKey) {
+    QMap<QString, std::shared_ptr<const vision::CalibTable>> mapTables;   // 20261111 ZJH 相机键 → 表
+    QMap<QString, QString> mapErrors;   // 20261111 ZJH 相机键 → 装不上的原因
+    QSet<QString> setUsed;              // 20261111 ZJH 本轮用到的路径键
+    QString strErr;                     // 20261111 ZJH 一个文件装不上的原因
+    if (auto pMain = tableFor(req.strCalibration, pKey, &strErr, &setUsed)) mapTables.insert(QString(), pMain);   // 20261111 ZJH 主相机那一份
+    else if (!strErr.isEmpty()) mapErrors.insert(QString(), strErr);
+    for (auto it = req.mapCameraCalibrations.constBegin(); it != req.mapCameraCalibrations.constEnd(); ++it) {   // 20261111 ZJH 其余相机（QMap 按键序，键拼接稳定）
+        strErr.clear();
+        if (auto pTab = tableFor(it.value(), pKey, &strErr, &setUsed)) mapTables.insert(it.key(), pTab);
+        else if (!strErr.isEmpty()) mapErrors.insert(it.key(), strErr);
+    }
+    // 20261111 ZJH 评审 I3：只留本轮用到的文件——换了工位 / 清掉标定 / 撤掉相机后旧的释放（连同几何校正映射）
+    for (auto itC = m_mapTableCache.begin(); itC != m_mapTableCache.end();) {
+        if (setUsed.contains(itC.key())) ++itC; else itC = m_mapTableCache.erase(itC);
+    }
+    vision::CalibSet set;   // 20261111 ZJH 标定集
+    set.assemble(req.flow, req.strPrimaryCamera, req.nCameras, mapTables, vision::paramSpecsOf(m_registry), mapErrors);   // 20261111 ZJH 算每个节点的来源
+    return set;
+}
+
+// 20261111 ZJH P4：抄工位的全部相机标定到试跑请求
+void applyStationCalibration(LocalRunRequest* pReq, const vision::StationDef& def) {
+    pReq->strCalibration = def.strCalibration;                        // 20261111 ZJH 主相机那一份
+    pReq->mapCameraCalibrations = def.mapCameraCalibrations;          // 20261111 ZJH 其余相机各自的
+    pReq->strPrimaryCamera = def.lstCameras.value(0);                 // 20261111 ZJH 主相机名
+    pReq->nCameras = static_cast<int>(def.lstCameras.size());         // 20261111 ZJH 相机总数（< 2 = 单相机，行为同 P4 之前）
 }
 
 // 20261031 ZJH 拓扑键：节点名加类型排序后，接上按原始顺序的边，分号连接
@@ -284,6 +332,8 @@ void LocalFlowRunner::start(const LocalRunRequest& req) {
 }
 
 // 20261031 ZJH 同步跑一轮（测试、脚本用）：占不到忙标志就交回忙的错误，界面线程不要调
+int LocalFlowRunner::calibCacheEntries() const { return m_pWorker ? m_pWorker->calibCacheEntries() : 0; }   // 20261111 ZJH P4 评审 I3：诊断口
+
 LocalRunResult LocalFlowRunner::runSync(const LocalRunRequest& req) {
     // 20260909 ZJH 修复轮1 M2：改用 compare_exchange_strong 原子地占住 m_bBusy，不是"先 load 判断、再跑"的
     // 写法——旧写法在 busy() 检查与 runImpl() 真正开始之间有一条 TOCTOU 窗口，另一线程恰好在这中间调 start()
@@ -363,14 +413,16 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 那不是用户的错，是我们不该在这种时候答应单跑。退化时不报错、不提示，只是老老实实跑一遍"运行到此"，
     // 结果里的 strRanOnly 为空，调用方据此措辞
     // 20260929 ZJH ③ 修复（P4-3）：标定提前取——单跑能不能复用上一轮的表也看它
-    const abi::ICalibView* pCalib = calibFor(req.strCalibration);
+    QString strCalibKeys;   // 20261111 ZJH P4：这一轮全部标定文件的键拼接（没标定为空）
+    const vision::CalibSet calibSet = calibSetFor(req, &strCalibKeys);   // 20261111 ZJH P4：各相机的标定 + 节点 → 来源相机（试跑与产线同口径）
+    const abi::ICalibView* pCalib = calibSet.primary();
     // 20260929 ZJH ③ 修复（P4-3）：上一轮那张表属于谁。原来只认拓扑——执行器建一次用到底，换到同拓扑的另一个工位（跨工位复制粘贴）、
     // 重新标定、换了工作图之后单跑，读的还是上一轮那张表（别的工位 / 旧标定 / 旧图的上游结果）。现在还要同一工位、
     // 同一份标定（解析后的路径 + 修改时间 + 大小；没标定为空）、同一张输入帧（frameIdentity），任一不同就退回运行到此
     QString strFrameId = frameIdentity(req.pFrame.get());   // 20261101 ZJH 这一轮输入帧的身份
     // 20261101 ZJH P1-1 后续：拿回来的是上一轮盖过时刻的显示帧：认作那一轮的输入帧（只差这里盖的时刻）
     if (!m_strStampedIdentity.isEmpty() && strFrameId == m_strStampedIdentity) strFrameId = m_strStampedFrom;
-    const QString strTableKey = QStringList{strKey, req.strStation, req.strCalibration.isEmpty() ? QString() : m_strCalibKey,
+    const QString strTableKey = QStringList{strKey, req.strStation, strCalibKeys,
                                             strFrameId}.join(QChar(0x1F));
     QString strOnly;  // 20261031 ZJH 这一轮真要单跑的节点，空表示不单跑
     // 20260927 ZJH ④：目标上一轮是「不适用」（条件没放行，表里有 branch 标记）也允许单跑——引擎照上一轮的结论直接记「不适用、换一张图再调」，
@@ -426,6 +478,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     if (plan.pLive && plan.setLiveNodes.isEmpty()) plan.setLiveNodes = LocalFlowRunner::liveScope(req.flow, req.strStopAfter, req.strOnly);
     TrialCommAccess commAccess(plan, req.strStation);  // 20261031 ZJH 这一轮的通信替身（栈上，只属于这一轮）
     if (req.comm.pDryRun) rc.pComm = &commAccess;      // 20261031 ZJH 带了校验件才注入
+    rc.pCalibs = &calibSet;   // 20261111 ZJH P4：按节点问「本节点那台相机的标定」
     rc.pCalib = pCalib;   // 20260927 ZJH ③ P4：本工位标定（与产线同一个文件）；没有 / 装不上时为空。20260929 ZJH ③ 修复（P4-3）：上面提前取好
     // 20260928 ZJH ⑤b P4（R14）：只跑第几个原样交给引擎——引擎只在单跑且目标在区里时认它（退化成运行到此时 strOnly 为空，自然不看）；
     // 每一个跑完从隔离表收区内节点的图（逐个的图不写回主表）

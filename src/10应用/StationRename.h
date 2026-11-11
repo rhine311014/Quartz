@@ -13,6 +13,7 @@
 #include <QByteArray>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -85,6 +86,8 @@ struct RenameDiskPlan {
     StationRenameNames dropNames;  // 20261025 ZJH P2-b2：收回源退回时把版本清单改写回源的名字用（新名 → 旧名）
     QVector<FileStep> vecFiles;   // 后做
     QStringList lstTouched;       // 给人看的：改了哪些（相对 recipes 的路径），审计与确认框用
+    // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：其余相机的标定文件跟着改了名（键 = 相机名、值 = 新路径；没动的不在表里）
+    QMap<QString, QString> mapNewCameraCalibrations;
     QString strNewCalibration;    // 20261024 ZJH 评审 8：标定文件跟着改了名——工位的 calibration 要换成它（空 = 没动）
 };
 
@@ -99,6 +102,9 @@ struct RenamePlanInput {
     QString strRecipeDir;           // <recipes>：资产前缀相对它
     QStringList lstPrefixes;        // 当前方案的资产前缀（assetPrefixOf）之外再给的前缀（可空）；配方各自的 assetDir 与「assets」自己加
     bool bCopyDirs = false;         // 共享前缀（「assets」与别的流程配方的资产目录）下的目录拷而不搬
+    // 20261111 ZJH P4：其余相机此刻的标定文件（键 = 相机名、值 = 相对 recipes 的路径）；每台各自按 calibFileFor(工位, 相机) 的写法判跟不跟着改名
+    QMap<QString, QString> mapCameraCalibrations;
+    QString strPrimaryCamera;       // 20261111 ZJH P4 评审 S1：主相机（第一台）的名字——它的标定文件可能是带相机名的写法
     QString strCalibration;         // 20261024 ZJH 评审 8：改名工位此刻的 calibration（相对 recipes；空 = 没有标定文件）
 };
 // 20261031 ZJH 定计划：只读盘、不写盘，成功时回填计划与新旧名对照

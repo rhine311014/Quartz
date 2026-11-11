@@ -187,6 +187,9 @@ add_library(quartz_vision STATIC
     # 也是 <工位>.calib.json 的唯一读写方，运行期每个工位注入一个；求解在 CalibSolver 里，只在向导与单测跑
     CalibTable.h
     CalibTable.cpp
+    # 20261111 ZJH P4：一个工位全部相机的标定 + 节点 → 来源相机的静态解析（产线 StationRunner / 本地试跑 / 界面共用）
+    CalibSet.h
+    CalibSet.cpp
     # 20260913 ZJH M5 P2：标定求解器。与承载分家——求解只在向导与单测跑（一年几次），
     # 却要拖进标定板检测与多姿态非线性优化，不该出现在每个工位都要 new 一份的生产路径上
     CalibSolver.h

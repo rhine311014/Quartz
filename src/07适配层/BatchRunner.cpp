@@ -75,6 +75,7 @@ QVector<BatchItemResult> BatchRunner::runSync(const vision::Flow& flow, const QS
         // 20260927 ZJH ③ P3：通信一律只拦截（来源 Auto、不给真通道），每张新建一份校验件
         req.comm = makeTrialPlan(TrialOrigin::Auto, m_fnTrialDryRun, nullptr, nullptr, false, false, QString());
         if (m_fnCalibrationOf) req.strCalibration = m_fnCalibrationOf(strStation);   // 20260927 ZJH ③ P4：本工位标定
+        if (m_fnCalibrationFill) m_fnCalibrationFill(strStation, &req);               // 20261111 ZJH P4：各相机的标定
         const LocalRunResult res = m_runner.runSync(req);  // 20261031 ZJH 同步跑一轮
         if (m_fnItemHook) m_fnItemHook(static_cast<int>(out.size()), entry, res);   // 20261027 ZJH A3：结果包还在时交给调用方
         out.push_back(fromLocal(entry, res));              // 20261031 ZJH 转成批跑结果记下
@@ -130,6 +131,7 @@ void BatchRunner::runNext() {
     // 20260927 ZJH ③ P3：通信一律只拦截（来源 Auto、不给真通道），每张新建一份校验件
     req.comm = makeTrialPlan(TrialOrigin::Auto, m_fnTrialDryRun, nullptr, nullptr, false, false, QString());
     if (m_fnCalibrationOf) req.strCalibration = m_fnCalibrationOf(m_strStation);   // 20260927 ZJH ③ P4：本工位标定
+    if (m_fnCalibrationFill) m_fnCalibrationFill(m_strStation, &req);               // 20261111 ZJH P4：各相机的标定
     m_runner.start(req);   // 完成 → onRunnerFinished（主线程）
 }
 

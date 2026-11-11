@@ -6390,6 +6390,37 @@ This position is a calibration source: during the calibration walk the part move
         </message>
     </context>
     <context>
+        <name>CalibSet</name>
+        <message>
+            <source>这个节点的输入来自 %1 台不同相机（%2）：先各自换算成毫米再合并，不能把不同相机的像素放进同一个换算</source>
+            <translation>This node's inputs come from %1 different cameras (%2): convert each to millimetres first and then combine them; pixels of different cameras cannot go into one conversion</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>这个节点的输入一路经过几何校正、另一路没有（或经过不同的几何校正节点）：校正图与原图的坐标不是一套，不能放进同一个换算</source>
+            <translation>One input of this node went through geometric rectification and another did not (or they went through different rectification nodes): rectified and original images use different coordinates and cannot go into one conversion</translation>
+        </message>
+        <message>
+            <source>这一路是读盘图像、没有指明相机，无法换算毫米：请在图像源里填「相机」（这些图是哪台相机拍的），或换成相机来源</source>
+            <translation>This route reads images from disk without saying which camera took them, so millimetres cannot be computed: fill in the image source's "Camera" (which camera took these images), or switch to a camera source</translation>
+        </message>
+        <message>
+            <source>找不到这个节点的来源相机（沿输入追不到图像源）：检查它的输入是否接到了某个图像源</source>
+            <translation>Cannot find this node's source camera (its input does not lead back to any image source): check that its input is connected to an image source</translation>
+        </message>
+        <message>
+            <source>这一路（相机 %1）的标定文件装不上：%2；不会借用别的相机的标定</source>
+            <translation>The calibration file of this route (camera %1) cannot be loaded: %2; another camera's calibration is never borrowed</translation>
+        </message>
+        <message>
+            <source>这一路（相机 %1）没有标定：请给这台相机做一次标定；不会借用别的相机的标定</source>
+            <translation>This route (camera %1) has no calibration: calibrate this camera once; another camera's calibration is never borrowed</translation>
+        </message>
+    </context>
+    <context>
         <name>CalibSolver</name>
         <message>
             <source>内部错误：输出为空</source>
@@ -6643,8 +6674,24 @@ This position is a calibration source: during the calibration walk the part move
     <context>
         <name>CalibTable</name>
         <message>
+            <source>没有内参层，不能在去畸变后的像素上做映射</source>
+            <translation>No intrinsics layer: a mapping cannot be built on undistorted pixels</translation>
+        </message>
+        <message>
+            <source>这个镜头型号（%1）去不了畸变，映射只能基于原始像素做</source>
+            <translation>This lens type (%1) cannot be undistorted; the mapping can only be built on raw pixels</translation>
+        </message>
+        <message>
             <source>比例标定：mm/px 必须是有限正数，收到 %1</source>
             <translation>Scale calibration: mm/px must be a finite positive number; got %1</translation>
+        </message>
+        <message>
+            <source>比例标定：X 方向 mm/px 必须是有限正数，收到 %1</source>
+            <translation>Scale calibration: X mm/px must be a finite positive number, got %1</translation>
+        </message>
+        <message>
+            <source>比例标定：Y 方向 mm/px 必须是有限正数，收到 %1</source>
+            <translation>Scale calibration: Y mm/px must be a finite positive number, got %1</translation>
         </message>
         <message>
             <source>%1点标定至少要 %2 个点，收到 %3 个</source>
@@ -6661,6 +6708,14 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>N 点标定：第 %1 个点含非有限数</source>
             <translation>N-point calibration: point %1 contains a non-finite number</translation>
+        </message>
+        <message>
+            <source>N 点标定：第 %1 个点的像素去不了畸变</source>
+            <translation>N-point calibration: the pixel of point %1 cannot be undistorted</translation>
+        </message>
+        <message>
+            <source>映射层只能是比例或九点</source>
+            <translation>The mapping layer can only be scale or nine-point</translation>
         </message>
         <message>
             <source>标定板标定：未知镜头型号 %1</source>
@@ -6691,12 +6746,48 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Failed to build the calibration model: %1</translation>
         </message>
         <message>
-            <source>标定板标定：整幅图上只有 %1 个点映射成功，无法拟一阶近似</source>
-            <translation>Plate calibration: only %1 points across the whole image mapped successfully, so no first-order approximation can be fitted</translation>
+            <source>没有内参层，无法拟一阶近似</source>
+            <translation>No intrinsics layer, cannot fit the first-order approximation</translation>
         </message>
         <message>
-            <source>标定板标定：一阶近似拟合失败：%1</source>
-            <translation>Plate calibration: fitting the first-order approximation failed: %1</translation>
+            <source>整幅图上只有 %1 个点映射成功，无法拟一阶近似</source>
+            <translation>Only %1 points mapped successfully over the whole image, cannot fit the first-order approximation</translation>
+        </message>
+        <message>
+            <source>一阶近似拟合失败：%1</source>
+            <translation>First-order approximation fit failed: %1</translation>
+        </message>
+        <message>
+            <source>内参层没有了，映射要重做：这份映射是在按内参去畸变后的像素上做的，现在没有内参可去畸变</source>
+            <translation>The intrinsics layer is gone, the mapping must be redone: it was built on pixels undistorted with the intrinsics, and there are none to undistort with now</translation>
+        </message>
+        <message>
+            <source>这份内参去不了畸变，映射要重做（基于原始像素）</source>
+            <translation>These intrinsics cannot undistort; redo the mapping (on raw pixels)</translation>
+        </message>
+        <message>
+            <source>内参变了，映射要重做：这份映射是按旧内参去畸变后做的，与现在的内参对不上</source>
+            <translation>The intrinsics changed, the mapping must be redone: it was built after undistorting with the old intrinsics, which no longer match the current ones</translation>
+        </message>
+        <message>
+            <source>映射是在没有内参时做的，没有和内参叠用；把映射重做一次就能叠用</source>
+            <translation>The mapping was made without intrinsics and is not combined with them; redo the mapping once to combine them</translation>
+        </message>
+        <message>
+            <source>内参与映射叠用：先按内参去畸变，再套映射</source>
+            <translation>Intrinsics and mapping are combined: undistort with the intrinsics first, then apply the mapping</translation>
+        </message>
+        <message>
+            <source>比例 X %1 / Y %2 mm/px</source>
+            <translation>Scale X %1 / Y %2 mm/px</translation>
+        </message>
+        <message>
+            <source>复制自 %1（%2）</source>
+            <translation>Copied from %1 (%2)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
         </message>
         <message>
             <source>这个工位的标定没有内参与位姿（要用标定板标定）</source>
@@ -7110,8 +7201,8 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Channel %1: unknown kind "%2"; only master / slave are accepted</translation>
         </message>
         <message>
-            <source>通道 %1：transport.type 不认识「%2」，只接受 tcpClient / tcpServer / serial / udp</source>
-            <translation>Channel %1: unknown transport.type "%2"; only tcpClient / tcpServer / serial / udp are accepted</translation>
+            <source>通道 %1：transport.type 不认识「%2」，只接受 tcpClient / tcpServer / serial / udp / melsecBoard</source>
+            <translation>Channel %1: unknown transport.type "%2"; only tcpClient / tcpServer / serial / udp / melsecBoard are accepted</translation>
         </message>
         <message>
             <source>通道 %1：从站必须用 tcpServer 传输，收到「%2」</source>
@@ -7142,6 +7233,18 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Channel %1: unknown flow control "%2"; only none / hardware / software are accepted</translation>
         </message>
         <message>
+            <source>通道 %1：melsecBoard 的 transport.channel 为 %2，应在 1–32767（CC-Link IE 控制网板卡第 1 块是 151）</source>
+            <translation>Channel %1: melsecBoard transport.channel is %2, must be in 1–32767 (the first CC-Link IE Control board is 151)</translation>
+        </message>
+        <message>
+            <source>通道 %1：melsecBoard 的 transport.network 为 %2，应在 0–239</source>
+            <translation>Channel %1: melsecBoard transport.network is %2, must be in 0–239</translation>
+        </message>
+        <message>
+            <source>通道 %1：melsecBoard 的 transport.station 为 %2，应在 0–255</source>
+            <translation>Channel %1: melsecBoard transport.station is %2, must be in 0–255</translation>
+        </message>
+        <message>
             <source>通道 %1：tcpClient 传输缺少 transport.host</source>
             <translation>Channel %1: the tcpClient transport is missing transport.host</translation>
         </message>
@@ -7160,6 +7263,10 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>通道 %1：从站本切片只支持 modbusTcp 协议，收到「%2」</source>
             <translation>Channel %1: slave channels currently support only the modbusTcp protocol, got "%2"</translation>
+        </message>
+        <message>
+            <source>通道 %1：melsecBoard 传输只配 mc3e 协议，收到「%2」</source>
+            <translation>Channel %1: a melsecBoard transport only works with the mc3e protocol, got "%2"</translation>
         </message>
         <message>
             <source>通道 %1：protocol.unitId 为 %2，应在 0–255</source>
@@ -9231,6 +9338,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Cannot start the line control channel: %1</translation>
         </message>
         <message>
+            <source>板卡通道 %1 网络 %2 站 %3</source>
+            <translation>Board channel %1, network %2, station %3</translation>
+        </message>
+        <message>
             <source>PLC 字块：%1（%2 %3 · %4）· 基址 %5</source>
             <translation>PLC word block: %1 (%2 %3 · %4) · base %5</translation>
         </message>
@@ -9863,6 +9974,61 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>读取数量必须为正，收到 %1</source>
             <translation>The read count must be positive, got %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>MdFuncTransport</name>
+        <message>
+            <source>加载 MdFunc32.dll 失败（Windows 错误 %1）：这台电脑没装三菱 MELSEC 板卡驱动，或装的不是 64 位</source>
+            <translation>Failed to load MdFunc32.dll (Windows error %1): the Mitsubishi MELSEC board driver is not installed on this computer, or it is not the 64-bit one</translation>
+        </message>
+        <message>
+            <source>MdFunc32.dll 缺少 mdReceiveEx / mdSendEx / mdDevSetEx 等入口：板卡驱动版本太老</source>
+            <translation>MdFunc32.dll lacks entry points such as mdReceiveEx / mdSendEx / mdDevSetEx: the board driver is too old</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡只支持 Windows</source>
+            <translation>MELSEC boards are only supported on Windows</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1：上一笔调用还没有从驱动返回（网络 %2 站 %3 可能不在线）</source>
+            <translation>MELSEC board channel %1: the previous call has not returned from the driver (network %2 station %3 may be offline)</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1：网络 %2 站 %3 上一笔卡到超时，冷却中，%4 秒后再试</source>
+            <translation>MELSEC board channel %1: the previous call to network %2 station %3 timed out; cooling down, retry in %4 s</translation>
+        </message>
+        <message>
+            <source>MdFunc 函数表不完整</source>
+            <translation>The MdFunc function table is incomplete</translation>
+        </message>
+        <message>
+            <source>打开 MELSEC 板卡通道 %1 失败：mdOpen 返回 %2</source>
+            <translation>Failed to open MELSEC board channel %1: mdOpen returned %2</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1 未打开</source>
+            <translation>MELSEC board channel %1 is not open</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1：上一笔调用还没有从驱动返回</source>
+            <translation>MELSEC board channel %1: the previous call has not returned from the driver</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1 访问网络 %2 站 %3：驱动 %4 ms 内没有返回</source>
+            <translation>MELSEC board channel %1, network %2 station %3: the driver did not return within %4 ms</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1 的句柄已关闭（同一块板卡上的另一条通道正在重开）</source>
+            <translation>The handle of MELSEC board channel %1 has been closed (another channel on the same board is reopening)</translation>
+        </message>
+        <message>
+            <source>（网络号或站号不对）</source>
+            <translation> (wrong network or station number)</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1 访问网络 %2 站 %3 失败：MdFunc 返回 %4%5</source>
+            <translation>MELSEC board channel %1 failed to access network %2 station %3: MdFunc returned %4%5</translation>
         </message>
     </context>
     <context>
@@ -10667,6 +10833,10 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>近似换算要一个位置：上游 %1 没有 row/col（也没有两端点、两条边），结果表里也没有图像源的图幅</source>
             <translation>Approximate conversion needs a position: upstream %1 has no row/col (nor two endpoints or two edges), and the result table has no Image Source image size either</translation>
+        </message>
+        <message>
+            <source>上游量测在几何校正「%1」的校正图上做，但它这一轮没有给出像素尺寸 / 原点（校正失败或没跑）</source>
+            <translation>The upstream measurement was made on the rectified image of geometric rectification "%1", but it gave no pixel size / origin this round (rectification failed or did not run)</translation>
         </message>
         <message>
             <source>本工位没有标定：请在工位定义的 calibration 字段指一份 .calib.json，或先在标定页做一次标定</source>
@@ -12113,6 +12283,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
         <message>
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>输入已经是几何校正「%1」的校正图：不能再按标定校正一次</source>
+            <translation>The input is already the rectified image of geometric rectification "%1": it cannot be rectified by calibration again</translation>
         </message>
         <message>
             <source>这个工位没有标定</source>
@@ -15529,6 +15703,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>program exit</translation>
         </message>
         <message>
+            <source>注意：底图不是相机「%1」的图（来源不明的盘上图，或这一轮没有它的帧）：在这张图上点出来的比例 / 九点不能当这台相机的标定，请换这台相机的图再点，或直接手填</source>
+            <translation>Note: the base image is not camera "%1"'s image (an unidentified image from disk, or there is no frame of it this round): scale / nine-point picked on this image must not be taken as this camera's calibration; pick on this camera's image, or type the values in</translation>
+        </message>
+        <message>
             <source>标定</source>
             <translation>calibration</translation>
         </message>
@@ -15559,6 +15737,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
         <message>
             <source>标定工位「%1」（撤销只撤标定结果，平台不走回去）</source>
             <translation>Calibrate station "%1" (undo only reverts the calibration result, the platform does not move back)</translation>
+        </message>
+        <message>
+            <source>标定工位「%1」相机「%2」（撤销只撤标定结果，平台不走回去）</source>
+            <translation>Calibrate station "%1" camera "%2" (undo only reverts the calibration result; the stage does not move back)</translation>
         </message>
         <message>
             <source>改了工位「%1」的相机</source>
@@ -18799,10 +18981,6 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>Scale Calibration</translation>
         </message>
         <message>
-            <source>最快：量一段已知长度占多少像素。适合镜头正对、畸变可忽略的场合。</source>
-            <translation>Fastest: measure how many pixels a known length spans. Suits a lens facing straight on with negligible distortion.</translation>
-        </message>
-        <message>
             <source>九点标定</source>
             <translation>Nine-Point Calibration</translation>
         </message>
@@ -18813,10 +18991,6 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
         <message>
             <source>多张不同姿态的标定板图 → 内参与畸变。唯一能纠正镜头畸变与像面倾斜的一条路，精密测量选它。下一步选板型：棋盘格、对称 / 非对称圆点、Halcon 风格圆点板、DM 码棋盘格（同 AlignSim「图案」）或 HALCON 官方标定板。</source>
             <translation>Several calibration-board images in different poses → intrinsics and distortion. The only way to correct lens distortion and image-plane tilt; pick it for precision measurement. Next you choose the board type: chessboard, symmetric / asymmetric dots, Halcon-style dot board, DM-code chessboard (as AlignSim's "Pattern") or the HALCON official calibration plate.</translation>
-        </message>
-        <message>
-            <source>这个工位已有标定：%1（做完本向导会覆盖）</source>
-            <translation>This station already has a calibration: %1 (finishing this wizard overwrites it)</translation>
         </message>
         <message>
             <source>在图上点两点</source>
@@ -19005,8 +19179,76 @@ unchecked</translation>
             <translation>Plate images (several poses)</translation>
         </message>
         <message>
+            <source>最快：量一段已知长度占多少像素，或直接填已知的像素当量（横向、纵向可以分开填）。适合镜头正对、畸变可忽略的场合。</source>
+            <translation>Fastest: measure how many pixels a known length takes, or enter a known pixel equivalent directly (horizontal and vertical can differ). Suits lenses facing the part squarely with negligible distortion.</translation>
+        </message>
+        <message>
             <source>标定板（多姿态，求内参与畸变）</source>
             <translation>Calibration board (multi-pose, intrinsics and distortion)</translation>
+        </message>
+        <message>
+            <source>清除内参层…</source>
+            <translation>Clear intrinsics layer…</translation>
+        </message>
+        <message>
+            <source>清除映射层…</source>
+            <translation>Clear mapping layer…</translation>
+        </message>
+        <message>
+            <source>从其它相机复制标定…</source>
+            <translation>Copy calibration from another camera...</translation>
+        </message>
+        <message>
+            <source>把另一台相机已做好的标定（内参层 + 映射层）整份复制给这一路，方便测试；复制来的会标明来源，不是真标定</source>
+            <translation>Copy another camera's finished calibration (intrinsics + mapping layers) to this route, handy for testing; a copy is marked with its source and is not a real calibration</translation>
+        </message>
+        <message>
+            <source>量已知长度</source>
+            <translation>Measure a known length</translation>
+        </message>
+        <message>
+            <source>直接填像素当量</source>
+            <translation>Enter pixel equivalent directly</translation>
+        </message>
+        <message>
+            <source>量已知长度：在图上点一段已知长度的两端，量出一个比例（横竖相同）。直接填像素当量：已经知道每个像素是多少毫米（例如像元尺寸 ÷ 放大倍率），横向、纵向分开填</source>
+            <translation>Measure a known length: click both ends of a known length in the image to get one scale (same horizontally and vertically). Enter pixel equivalent directly: you already know how many millimetres a pixel is (e.g. pixel size ÷ magnification); horizontal and vertical are entered separately</translation>
+        </message>
+        <message>
+            <source>输入方式</source>
+            <translation>Input method</translation>
+        </message>
+        <message>
+            <source>已有内参层：这里的像素长度按「去畸变后的像素」理解（在图上点两点会自动去畸变；手敲的数请用去畸变后的量）</source>
+            <translation>Intrinsics layer present: the pixel length here is understood as "undistorted pixels" (picking two points on the image undistorts automatically; for a typed number please use the undistorted measurement)</translation>
+        </message>
+        <message>
+            <source>图像横向（沿列）每个像素对应多少毫米</source>
+            <translation>Millimetres per pixel along the image horizontal (along columns)</translation>
+        </message>
+        <message>
+            <source>图像纵向（沿行）每个像素对应多少毫米</source>
+            <translation>Millimetres per pixel along the image vertical (along rows)</translation>
+        </message>
+        <message>
+            <source>X、Y 相同（只填 X）</source>
+            <translation>X and Y are the same (enter X only)</translation>
+        </message>
+        <message>
+            <source>X 方向（横向，列）</source>
+            <translation>X direction (horizontal, columns)</translation>
+        </message>
+        <message>
+            <source>Y 方向（纵向，行）</source>
+            <translation>Y direction (vertical, rows)</translation>
+        </message>
+        <message>
+            <source>已有内参层：这里的像素当量按「去畸变后的像素」理解（例如像元尺寸 ÷ 放大倍率，不含镜头畸变）</source>
+            <translation>Intrinsics layer present: the pixel equivalent here is understood per "undistorted pixel" (e.g. pixel size ÷ magnification, without lens distortion)</translation>
+        </message>
+        <message>
+            <source>= X %1 µm/px，Y %2 µm/px</source>
+            <translation>= X %1 µm/px, Y %2 µm/px</translation>
         </message>
         <message>
             <source>Halcon 风格圆点板</source>
@@ -19143,6 +19385,90 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>This station has no image right now, so pixel points can only be typed in (let the station produce a frame before opening the wizard to click on the image)</translation>
         </message>
         <message>
+            <source>标定向导 · %1 · 相机 %2</source>
+            <translation>Calibration wizard · %1 · camera %2</translation>
+        </message>
+        <message>
+            <source>从其它相机复制标定</source>
+            <translation>Copy calibration from another camera</translation>
+        </message>
+        <message>
+            <source>复制哪台相机的标定（内参层 + 映射层整份）：</source>
+            <translation>Copy which camera's calibration (intrinsics + mapping layers, as a whole):</translation>
+        </message>
+        <message>
+            <source>复制标定</source>
+            <translation>Copy calibration</translation>
+        </message>
+        <message>
+            <source>把相机「%1」的标定整份复制给这一路（相机「%2」）？
+这一路原来的标定会被替换；复制来的标定会标明「复制自 %1」，不是这台相机真标的结果。
+复制后直接保存并关闭向导，运行画面可以撤销（Ctrl+Z）恢复。</source>
+            <translation>Copy camera "%1"'s calibration as a whole to this route (camera "%2")?
+This route's existing calibration will be replaced; the copy is marked "Copied from %1" and is not this camera's own calibration result.
+After copying, the wizard saves and closes immediately; you can undo (Ctrl+Z) on the run screen.</translation>
+        </message>
+        <message>
+            <source>本路</source>
+            <translation>this route</translation>
+        </message>
+        <message>
+            <source>复制失败：%1</source>
+            <translation>Copy failed: %1</translation>
+        </message>
+        <message>
+            <source>相机「%1」没有可复制的标定</source>
+            <translation>Camera "%1" has no calibration to copy</translation>
+        </message>
+        <message>
+            <source>不能从自己复制</source>
+            <translation>Cannot copy from itself</translation>
+        </message>
+        <message>
+            <source>相机「%1」的标定是空的</source>
+            <translation>Camera "%1"'s calibration is empty</translation>
+        </message>
+        <message>
+            <source>正在标定：相机「%1」（每台相机各自一份标定）</source>
+            <translation>Calibrating: camera "%1" (each camera has its own calibration)</translation>
+        </message>
+        <message>
+            <source>已有标定文件读不出：%1。在这里保存会覆盖它（原文件内容会丢失；运行画面可撤销）</source>
+            <translation>The existing calibration file cannot be read: %1. Saving here will overwrite it (its content will be lost; undo is available on the run screen)</translation>
+        </message>
+        <message>
+            <source>这个工位已有标定：%1</source>
+            <translation>This station already has a calibration: %1</translation>
+        </message>
+        <message>
+            <source>清除内参层？
+几何校正与去畸变都用不了；若映射层是按它去畸变后做的，映射也会跟着不可用（要重做）。
+清除后会直接保存并关闭向导，运行画面可以撤销（Ctrl+Z）恢复。</source>
+            <translation>Clear the intrinsics layer?
+Geometric rectification and undistortion will no longer work; if the mapping layer was built after undistorting with it, the mapping becomes unusable too (it must be redone).
+After clearing, the wizard saves and closes immediately; you can undo (Ctrl+Z) on the run screen.</translation>
+        </message>
+        <message>
+            <source>清除映射层？
+像素转物理没有换算了（若还有内参层，退回只用内参层）。
+清除后会直接保存并关闭向导，运行画面可以撤销（Ctrl+Z）恢复。</source>
+            <translation>Clear the mapping layer?
+Pixel-to-physical has no conversion any more (if an intrinsics layer remains, it falls back to the intrinsics alone).
+After clearing, the wizard saves and closes immediately; you can undo (Ctrl+Z) on the run screen.</translation>
+        </message>
+        <message>
+            <source>清除内参层</source>
+            <translation>Clear intrinsics layer</translation>
+        </message>
+        <message>
+            <source>清除映射层</source>
+            <translation>Clear mapping layer</translation>
+        </message>
+        <message>
+            <source>清除失败：%1</source>
+            <translation>Clear failed: %1</translation>
+        </message>
+        <message>
             <source>像素长度还是 0：在图上点两点，或直接填</source>
             <translation>The pixel length is still 0: click two points on the image, or type it in</translation>
         </message>
@@ -19169,6 +19495,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>再点终点</source>
             <translation>Now click the end point</translation>
+        </message>
+        <message>
+            <source>（已按内参去畸变）</source>
+            <translation> (undistorted with the intrinsics)</translation>
         </message>
         <message>
             <source>正在计算…</source>
@@ -19223,8 +19553,26 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Physical verification: nominal %1 mm, measured %2 mm, deviation %3 mm (%4%)</translation>
         </message>
         <message>
+            <source>  以上校验的是这次解出的内参层；运行时实际按：%1</source>
+            <translation>  The check above is of the intrinsics layer solved this time; at run time the actual basis is: %1</translation>
+        </message>
+        <message>
+            <source>内参层 + 映射层</source>
+            <translation>intrinsics layer + mapping layer</translation>
+        </message>
+        <message>
             <source>还没算出标定，回第 ③ 步</source>
             <translation>No calibration calculated yet; go back to step ③</translation>
+        </message>
+        <message>
+            <source>覆盖读不出的标定文件？</source>
+            <translation>Overwrite the unreadable calibration file?</translation>
+        </message>
+        <message>
+            <source>这个工位已有的标定文件读不出（%1）。
+继续保存会把它覆盖掉，原来的内容会丢失（运行画面可以撤销）。确定覆盖？</source>
+            <translation>This station's existing calibration file cannot be read (%1).
+Saving will overwrite it and its content will be lost (undo is available on the run screen). Overwrite?</translation>
         </message>
         <message>
             <source>写文件失败：%1</source>
@@ -19346,6 +19694,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Mode: %1</translation>
         </message>
         <message>
+            <source>比例：X %1 mm/px（%2 µm/px）/ Y %3 mm/px（%4 µm/px）</source>
+            <translation>Scale: X %1 mm/px (%2 µm/px) / Y %3 mm/px (%4 µm/px)</translation>
+        </message>
+        <message>
             <source>比例：%1 mm/px（%2 µm/px）%3</source>
             <translation>Scale: %1 mm/px (%2 µm/px)%3</translation>
         </message>
@@ -19398,6 +19750,98 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>  Advice: %1</translation>
         </message>
         <message>
+            <source>内参层：标定板，镜头 %1，%2 张姿态</source>
+            <translation>Intrinsics layer: calibration board, lens %1, %2 poses</translation>
+        </message>
+        <message>
+            <source>，重投影残差 RMS %1 px</source>
+            <translation>, reprojection residual RMS %1 px</translation>
+        </message>
+        <message>
+            <source>，%1 做的</source>
+            <translation>, made %1</translation>
+        </message>
+        <message>
+            <source>内参层：无</source>
+            <translation>Intrinsics layer: none</translation>
+        </message>
+        <message>
+            <source>映射层：比例 %1 mm/px</source>
+            <translation>Mapping layer: scale %1 mm/px</translation>
+        </message>
+        <message>
+            <source>映射层：比例 X %1 / Y %2 mm/px</source>
+            <translation>Mapping layer: scale X %1 / Y %2 mm/px</translation>
+        </message>
+        <message>
+            <source>映射层：%1 点标定（%2）</source>
+            <translation>Mapping layer: %1-point calibration (%2)</translation>
+        </message>
+        <message>
+            <source>投影</source>
+            <translation>projective</translation>
+        </message>
+        <message>
+            <source>仿射</source>
+            <translation>affine</translation>
+        </message>
+        <message>
+            <source>，基于去畸变像素</source>
+            <translation>, built on undistorted pixels</translation>
+        </message>
+        <message>
+            <source>，基于原始像素</source>
+            <translation>, built on raw pixels</translation>
+        </message>
+        <message>
+            <source>。%1</source>
+            <translation>. %1</translation>
+        </message>
+        <message>
+            <source>映射层：无</source>
+            <translation>Mapping layer: none</translation>
+        </message>
+        <message>
+            <source>这个工位还没有标定：这次新建内参层。</source>
+            <translation>This station has no calibration yet: this run creates the intrinsics layer.</translation>
+        </message>
+        <message>
+            <source>这个工位还没有标定：这次新建映射层。</source>
+            <translation>This station has no calibration yet: this run creates the mapping layer.</translation>
+        </message>
+        <message>
+            <source>这次选的是标定板：会替换内参层</source>
+            <translation>You chose a calibration board: this replaces the intrinsics layer</translation>
+        </message>
+        <message>
+            <source>，保留映射层</source>
+            <translation>, keeps the mapping layer</translation>
+        </message>
+        <message>
+            <source>（这份映射是按旧内参去畸变后做的，内参一换它就要重做）</source>
+            <translation> (this mapping was built after undistorting with the old intrinsics; once the intrinsics change it must be redone)</translation>
+        </message>
+        <message>
+            <source>。</source>
+            <translation>. </translation>
+        </message>
+        <message>
+            <source>这次选的是%1：会替换映射层</source>
+            <translation>You chose %1: this replaces the mapping layer</translation>
+        </message>
+        <message>
+            <source>比例标定</source>
+            <translation>Scale Calibration</translation>
+        </message>
+        <message>
+            <source>九点标定</source>
+            <translation>Nine-Point Calibration</translation>
+        </message>
+        <message>
+            <source>，保留内参层（新映射在按内参去畸变后的像素上建立，运行时先去畸变再套映射）</source>
+            <translation>, keeps the intrinsics layer (the new mapping is built on pixels undistorted with the intrinsics; at run time it undistorts first, then applies the mapping)</translation>
+        </message>
+        <message>
             <source>没有输出表</source>
             <translation>No output table</translation>
         </message>
@@ -19444,6 +19888,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>编码棋盘格求解失败</source>
             <translation>Coded checkerboard solving failed</translation>
+        </message>
+        <message>
+            <source>标定现状（两层共存）：</source>
+            <translation>Current calibration (both layers coexist):</translation>
         </message>
         <message>
             <source>比例 / 九点标定不用标定板</source>
@@ -28605,6 +29053,30 @@ Reference warning: %1</translation>
             <translation>Baud rate</translation>
         </message>
         <message>
+            <source>CC-Link IE 控制网板卡第 1 块是 151，第 2 块 152，依此类推</source>
+            <translation>The first CC-Link IE Control board is 151, the second 152, and so on</translation>
+        </message>
+        <message>
+            <source>板卡通道号</source>
+            <translation>Board channel number</translation>
+        </message>
+        <message>
+            <source>PLC 所在的网络号，以 PLC 网络参数为准</source>
+            <translation>The network number of the PLC, as set in the PLC's network parameters</translation>
+        </message>
+        <message>
+            <source>网络号</source>
+            <translation>Network number</translation>
+        </message>
+        <message>
+            <source>PLC 在这个网络里的站号，以 PLC 网络参数为准</source>
+            <translation>The station number of the PLC on this network, as set in the PLC's network parameters</translation>
+        </message>
+        <message>
+            <source>PLC 站号</source>
+            <translation>PLC station number</translation>
+        </message>
+        <message>
             <source>新建</source>
             <translation>New</translation>
         </message>
@@ -28696,8 +29168,16 @@ Reference warning: %1</translation>
             <translation>Modbus RTU (serial)</translation>
         </message>
         <message>
+            <source>三菱 CC-Link IE 板卡</source>
+            <translation>Mitsubishi CC-Link IE board</translation>
+        </message>
+        <message>
             <source>%1 %2，%3 波特</source>
             <translation>%1 %2, %3 baud</translation>
+        </message>
+        <message>
+            <source>%1 通道 %2，网络 %3 站 %4</source>
+            <translation>%1 channel %2, network %3 station %4</translation>
         </message>
         <message>
             <source>%1 %2:%3</source>
@@ -28722,6 +29202,18 @@ Reference warning: %1</translation>
         <message>
             <source>「波特率」要大于 0</source>
             <translation>“Baud rate” must be greater than 0</translation>
+        </message>
+        <message>
+            <source>「板卡通道号」要在 1–32767 之间（CC-Link IE 控制网第 1 块板卡是 151）</source>
+            <translation>"Board channel number" must be between 1 and 32767 (the first CC-Link IE Control board is 151)</translation>
+        </message>
+        <message>
+            <source>「网络号」要在 0–239 之间</source>
+            <translation>"Network number" must be between 0 and 239</translation>
+        </message>
+        <message>
+            <source>「PLC 站号」要在 0–255 之间</source>
+            <translation>"PLC station number" must be between 0 and 255</translation>
         </message>
         <message>
             <source>「IP 地址」不能空</source>
@@ -31287,6 +31779,22 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Switched to "%1"</translation>
         </message>
         <message>
+            <source>%1（未标定）</source>
+            <translation>%1 (not calibrated)</translation>
+        </message>
+        <message>
+            <source>%1（已标定）</source>
+            <translation>%1 (calibrated)</translation>
+        </message>
+        <message>
+            <source>标定哪台相机</source>
+            <translation>Calibrate which camera</translation>
+        </message>
+        <message>
+            <source>这个工位有多台相机，每台相机各自一份标定。标定哪一台？</source>
+            <translation>This station has several cameras, each with its own calibration. Which one to calibrate?</translation>
+        </message>
+        <message>
             <source>没有「改参数」权限：CPK 统计项与规格只能看</source>
             <translation>No "edit parameters" permission: CPK items and limits are read-only</translation>
         </message>
@@ -32290,6 +32798,14 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation>%1 mm/px (station calibration)</translation>
         </message>
         <message>
+            <source>%1 mm/px（相机 %2 的标定）</source>
+            <translation>%1 mm/px (camera %2's calibration)</translation>
+        </message>
+        <message>
+            <source>标定不可用</source>
+            <translation>Calibration unusable</translation>
+        </message>
+        <message>
             <source>标定文件没装载（工位没起来，或文件坏了）</source>
             <translation>Calibration file not loaded (the station did not start, or the file is broken)</translation>
         </message>
@@ -32312,6 +32828,10 @@ Starting now will judge every part NG. Start anyway?</translation>
         <message>
             <source>加一台相机</source>
             <translation>Add a camera</translation>
+        </message>
+        <message>
+            <source>这一路（相机 %1）没标定（结果是像素）</source>
+            <translation>This route (camera %1) is not calibrated (results are in pixels)</translation>
         </message>
         <message>
             <source>去标定…</source>
