@@ -246,6 +246,7 @@
 #include <windows.h>   // 20261010 ZJH SetErrorMode：崩溃不弹 WER 对话框
 #endif
 #include "UiChildSupport.h"   // 20261026 ZJH 子进程收尾（直接终止本进程）与父进程两段等待
+#include "ThemeProbe.h"       // 20261111 ZJH 切主题后抓像素对令牌（场景 tplthemeswap / themepanels）
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -5231,6 +5232,216 @@ int scenarioTplCols() {
     s1bExpectMinSize(pRig, "caliper again keeps the window minimum within 1600x900");
     if (g_nFails == 0) std::printf("PASS tplcols\n");   // 20261104 ZJH 全过
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
+}
+
+// 20261111 ZJH 场景 tplthemeswap / tplthemeswapl（用户 11-11 实机报：模板就地、模板区交到整页右栏时切主题有残留——
+// 暗 → 亮后上半「参数 · 轮廓匹配」仍是深色底、字看不见；暗色下最下面参数面板一段是亮底）。
+// 起始主题 eStart（像 main.cpp 那样建窗口之前就 apply），走到「调机态 + 选中形状匹配 + 模板就地 + 模板区交到整页右栏」，
+// 然后来回切三次主题；每次切完整窗抓图：模板区（交出去的容器、名字标签）、参数面板（整块、名字标签）的底是不是当前主题的面、字看不看得清。
+// 再去整页做（模板区收回本页自己的滚动区）切一次、回工作台（又交出去）切一次——两种排法都要跟
+int scenarioTplThemeSwap(ThemeKind eStart, const char* szPass) {   // 20261111 ZJH 起始主题、全过时打印的 PASS 名
+    Theme::instance().apply(eStart);   // 20261111 ZJH 同组合根：建窗口之前就套好主题（设置作用域已在子进程入口换到临时处）
+    pump(50);                          // 20261111 ZJH 样式表、调色板落定
+    auto* pRig = new AsmUiRig();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261111 ZJH 台架搭成
+    if (!pRig->bOk) return g_nFails;  // 20261111 ZJH 台架没搭成：做不下去
+    pRig->selectStation(kPlain);      // 20261111 ZJH 检测工位
+    pRig->enterSetup();               // 20261111 ZJH 调机态
+    QString strWhy;                   // 20261111 ZJH 插入 / 写参数失败的原因
+    // 20261111 ZJH 图像源 → 形状匹配（训过的样子，同 tplcols）
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261111 ZJH 插图像源
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);   // 20261111 ZJH 接形状匹配
+    pump(300);   // 20261111 ZJH 进方案
+    expect(!strSrc.isEmpty() && !strShape.isEmpty(), "two tools inserted", strWhy);   // 20261111 ZJH 都插进来了
+    if (strSrc.isEmpty() || strShape.isEmpty()) return g_nFails;   // 20261111 ZJH 没插进来：做不下去
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);   // 20261111 ZJH 参考图（相对 recipes）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;   // 20261111 ZJH 绝对路径
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());   // 20261111 ZJH 建资产目录
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());   // 20261111 ZJH 写参考图（有参考图 = 训练过）
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);   // 20261111 ZJH 写参考图参数
+    const QVariantMap roi{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};   // 20261111 ZJH 模型框
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "modelRoi set", strWhy);   // 20261111 ZJH 写模型框
+    TemplatePageHooks h;   // 20261111 ZJH 钩子同 tplcols（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261111 ZJH 没有生产图
+    // 20261111 ZJH 当前帧：灰度 80 的一张
+    h.fnCurrentFrame = [](const QString&) {   // 20261111 ZJH 当前帧钩子
+        auto p = std::make_shared<quartz::abi::Frame>();   // 20261111 ZJH 一帧
+        p->hoImage = tplGrayImage(80);                      // 20261111 ZJH 灰度 80
+        return p;                                           // 20261111 ZJH 交回
+    };
+    h.fnPermitEdit = [] { return true; };                  // 20261111 ZJH 有权限
+    h.fnUser = [] { return QStringLiteral("uichild"); };   // 20261111 ZJH 操作人
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };   // 20261111 ZJH 假评估器
+    h.strRecipesDir = quartz::foundation::Paths::recipes();   // 20261111 ZJH recipes 目录（临时根下）
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261111 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261111 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);                                      // 20261111 ZJH 挂进运行画面
+    auto* pSession = new UndoSession(pRig->sol);   // 20261111 ZJH 故意不释放（同 tplcols：活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);       // 20261111 ZJH 编辑器
+    pRig->pWin->setUndoSession(pSession);          // 20261111 ZJH 运行画面
+    pCtl->setUndoSession(pSession, [] { return true; });   // 20261111 ZJH 模板页的写入也进这一个栈
+    pump(150);   // 20261111 ZJH 摆好
+    SetupSideColumn* pCol = pRig->pWin->setupSideColumn();   // 20261111 ZJH 整页右栏
+    ToolFlowView* pFlow = pRig->pEditor->toolFlowView();     // 20261111 ZJH 工具流程（点它选工具，同用户）
+    expect(pCol && pFlow && pPage->sidePanel(), "side column, tool flow and the template side exist");   // 20261111 ZJH 三样都在
+    if (!pCol || !pFlow || !pPage->sidePanel()) return g_nFails;   // 20261111 ZJH 缺一样做不下去
+    pFlow->clickNode(strSrc);     // 20261111 ZJH 先点图像源（插入后选中的就是形状匹配，直接点它不算换选中）
+    pump(200);   // 20261111 ZJH 推事件循环、落定
+    pFlow->clickNode(strShape);   // 20261111 ZJH 选形状匹配：模板就地、模板区交到整页右栏
+    expect(pumpUntil([&] { return pCtl->lastEval().bRan && pPage->liveEditor(QStringLiteral("minScore")) != nullptr; }, 10000),   // 20261111 ZJH 等评估跑完、右栏建好
+           "shape match selected: evaluated, side built");   // 20261111 ZJH 断言名
+    pump(300);   // 20261111 ZJH 右栏下一拍重建、摆好
+    QWidget* pSide = pPage->sidePanel();   // 20261111 ZJH 模板区（交出去的容器）
+    expect(pPage->sideHandedOut() && pCol->templatePanel() == pSide && pSide->isVisible(), "the template side is handed to the side column");   // 20261111 ZJH 已交到整页右栏
+    QWidget* pWin = pRig->pWin.get();   // 20261111 ZJH 顶层窗口（整窗抓图）
+    // 20261111 ZJH 探一次：模板区容器 / 名字标签、参数面板整块 / 名字标签的底与字对当前主题；不过时打出祖先链诊断。
+    // 名字标签先滚进视口再抓（右栏上块高度有上限，下面几行可能滚在外面）
+    auto fnProbe = [&](const QString& strStage, bool bHandedOut) {   // 20261111 ZJH 探测一次（阶段名、此刻交没交出去）
+        pump(300);   // 20261111 ZJH 切完主题、换完行：落定
+        const quartz::ui::ThemeTokens& t = Theme::instance().tokens();   // 20261111 ZJH 当前令牌
+        const QByteArray baStage = strStage.toUtf8();                    // 20261111 ZJH 阶段名（拼断言名用）
+        QWidget* pTplName = pSide->findChild<QLabel*>(QStringLiteral("tplName:minScore"));   // 20261111 ZJH 模板区「最低分数」名字
+        quartz::test::scrollIntoView(pTplName);   // 20261111 ZJH 滚进视口
+        pump(50);   // 20261111 ZJH 推事件循环、落定
+        const QImage img = quartz::test::grabWindowImage(pWin);   // 20261111 ZJH 整窗抓一次
+        // 20261111 ZJH ① 模板区容器（露出来的那一块）：底是当前主题的面
+        const auto rHost = quartz::test::probeSurface(img, pWin, pSide, t);   // 20261111 ZJH 模板区容器
+        expect(rHost.bOk, (baStage + " template side surface follows the theme").constData(), rHost.strDetail);   // 20261111 ZJH 断言①
+        // 20261111 ZJH ② 模板区名字：底对、字看得清
+        const auto rTplName = quartz::test::probeText(img, pWin, pTplName, t);   // 20261111 ZJH 模板区名字
+        expect(pTplName && rTplName.bOk, (baStage + " template side name label is readable").constData(), rTplName.strDetail);   // 20261111 ZJH 断言②
+        if (!rHost.bOk || !rTplName.bOk) std::printf("info chain (template name -> window):\n%s", qPrintable(quartz::test::describeThemeChain(pTplName ? pTplName : pSide, pWin)));   // 20261111 ZJH 不过时打祖先链诊断
+        if (!bHandedOut) return;   // 20261111 ZJH 没交出去（整页做）：参数面板不露，只看模板区
+        SideParamPanel* pPanel = pCol->paramPanel();   // 20261111 ZJH 参数面板
+        QWidget* pPanelName = pPanel ? pPanel->findChild<QLabel*>(QStringLiteral("sideName:countMin")) : nullptr;   // 20261111 ZJH 「个数下限」名字
+        quartz::test::scrollIntoView(pPanelName);   // 20261111 ZJH 滚进视口
+        pump(50);   // 20261111 ZJH 推事件循环、落定
+        const QImage img2 = quartz::test::grabWindowImage(pWin);   // 20261111 ZJH 滚过之后再抓
+        // 20261111 ZJH ③ 参数面板（露出来的那一块）：底是当前主题的面
+        const auto rPanel = quartz::test::probeSurface(img2, pWin, pPanel, t);   // 20261111 ZJH 参数面板
+        expect(pPanel && rPanel.bOk, (baStage + " param panel surface follows the theme").constData(), rPanel.strDetail);   // 20261111 ZJH 断言③
+        // 20261111 ZJH ④ 参数面板名字：底对、字看得清
+        const auto rPanelName = quartz::test::probeText(img2, pWin, pPanelName, t);   // 20261111 ZJH 参数面板名字
+        expect(pPanelName && rPanelName.bOk, (baStage + " param panel name label is readable").constData(), rPanelName.strDetail);   // 20261111 ZJH 断言④
+        if (!rPanel.bOk || !rPanelName.bOk) std::printf("info chain (panel name -> window):\n%s", qPrintable(quartz::test::describeThemeChain(pPanelName ? pPanelName : pPanel, pWin)));   // 20261111 ZJH 不过时打祖先链诊断
+    };
+    const ThemeKind eOther = eStart == ThemeKind::Dark ? ThemeKind::Light : ThemeKind::Dark;   // 20261111 ZJH 另一套
+    fnProbe(QStringLiteral("start"), true);           // 20261111 ZJH 起始主题
+    Theme::instance().apply(eOther);                   // 20261111 ZJH 切到另一套
+    fnProbe(QStringLiteral("swap1"), true);   // 20261111 ZJH 探测
+    Theme::instance().apply(eStart);                   // 20261111 ZJH 切回来
+    fnProbe(QStringLiteral("swap2"), true);   // 20261111 ZJH 探测
+    Theme::instance().apply(eOther);                   // 20261111 ZJH 再切一次
+    fnProbe(QStringLiteral("swap3"), true);   // 20261111 ZJH 探测
+    // 20261111 ZJH 整页做：模板区收回本页自己的滚动区（独立排法），切一次主题照样要跟
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));    // 20261111 ZJH 子页那一段（藏着，程序化点）
+    QPushButton* pBtnWork = topButton(pRig->pWin.get(), QStringLiteral("工作台"));     // 20261111 ZJH 工作台那一段
+    expect(pBtnTpl && pBtnWork, "top bar segments found");   // 20261111 ZJH 两段按钮都在
+    if (!pBtnTpl || !pBtnWork) return g_nFails;   // 20261111 ZJH 没有就做不下去
+    pBtnTpl->click();   // 20261111 ZJH 整页
+    pump(300);   // 20261111 ZJH 推事件循环、落定
+    expect(!pPage->sideHandedOut() && pPage->isAncestorOf(pSide) && pSide->isVisible(), "full page: the template side is home");   // 20261111 ZJH 整页：模板区回本页
+    fnProbe(QStringLiteral("fullpage"), false);        // 20261111 ZJH 收回后、还没切
+    Theme::instance().apply(eStart);                   // 20261111 ZJH 在本页时切
+    fnProbe(QStringLiteral("fullpage-swap"), false);   // 20261111 ZJH 探测
+    pBtnWork->click();   // 20261111 ZJH 回工作台：又交出去
+    pump(300);   // 20261111 ZJH 推事件循环、落定
+    expect(pPage->sideHandedOut() && pCol->templatePanel() == pSide, "back on the workbench: handed out again");   // 20261111 ZJH 回工作台：又交出去
+    fnProbe(QStringLiteral("back"), true);             // 20261111 ZJH 交出去后、还没切
+    Theme::instance().apply(eOther);                   // 20261111 ZJH 交出去后再切
+    fnProbe(QStringLiteral("back-swap"), true);   // 20261111 ZJH 探测
+    Theme::instance().apply(ThemeKind::Dark);          // 20261111 ZJH 收尾还原成深色（设置在临时处，只为口径一致）
+    if (g_nFails == 0) std::printf("PASS %s\n", szPass);   // 20261111 ZJH 全过
+    return g_nFails;   // 20261111 ZJH 失败数（0 = 全过）
+}
+
+// 20261111 ZJH 场景 themepanels：运行画面主要面板切主题都跟——生产态的顶栏、工位格、装配看板；调机态检测工位的顶栏、整页右栏、工具流程、
+// 工具工作区（卡片）；调机态装配工位的阶段板。每一处都「深 → 浅 → 深」切两次，每次整窗抓图、逐控件扫残留（主色是另一套主题的面）
+// 与字看不看得清（quartz::test::scanStale）。图像视图 / 波形图这类画内容的区域不扫。模板页另见场景 tplthemeswap
+int scenarioThemePanels() {   // 20261111 ZJH 返回失败数
+    Theme::instance().apply(ThemeKind::Dark);   // 20261111 ZJH 同组合根：建窗口之前就套好主题
+    pump(50);                                   // 20261111 ZJH 落定
+    auto* pRig = new AsmUiRig();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261111 ZJH 台架搭成
+    if (!pRig->bOk) return g_nFails;  // 20261111 ZJH 没搭成：做不下去
+    QWidget* pWin = pRig->pWin.get();   // 20261111 ZJH 顶层窗口
+    // 20261111 ZJH 画内容的区域（图像视图、图像格视口、波形图、画布本体）连同子孙不扫：它们画的是图，不是主题的面
+    auto fnSkip = [](QWidget* w) {   // 20261111 ZJH 不扫的控件
+        const QByteArray baClass(w->metaObject()->className());   // 20261111 ZJH 类名
+        return baClass.contains("HalconView") || baClass.contains("ImageViewPort") || baClass.contains("CaliperWaveChart") || baClass.contains("QGraphicsView");   // 20261111 ZJH 图像视图 / 图像格 / 波形图 / 图形视图
+    };
+    // 20261111 ZJH 扫一组面板（每个都要露着）：每块一条断言
+    auto fnScan = [&](const QString& strStage, const QList<QPair<const char*, QWidget*>>& lstPanels) {   // 20261111 ZJH 扫一组面板
+        pump(300);   // 20261111 ZJH 切完主题、各处重画：落定
+        const quartz::ui::ThemeTokens& tCur = Theme::instance().tokens();   // 20261111 ZJH 当前令牌
+        const quartz::ui::ThemeTokens tOther = tCur.kind == ThemeKind::Dark ? lightTokens() : darkTokens();   // 20261111 ZJH 另一套
+        const QImage img = quartz::test::grabWindowImage(pWin);   // 20261111 ZJH 整窗抓一次
+        // 20261111 ZJH 逐块扫
+        for (const auto& pr : lstPanels) {   // 20261111 ZJH 每块面板
+            const QByteArray baWhat = (strStage + QLatin1Char(' ') + QString::fromLatin1(pr.first) + QStringLiteral(" follows the theme")).toUtf8();   // 20261111 ZJH 断言名
+            const auto r = pr.second ? quartz::test::scanStale(img, pWin, pr.second, tCur, tOther, fnSkip) : quartz::test::ThemeProbeResult{false, QStringLiteral("missing")};   // 20261111 ZJH 扫这一块（没有 = 不过）
+            expect(r.bOk, baWhat.constData(), r.strDetail);   // 20261111 ZJH 一块一条
+            if (r.bOk) std::printf("info %s: %s\n", baWhat.constData(), qPrintable(r.strDetail));   // 20261111 ZJH 过了也打扫了几个（防「什么都没扫」的假绿）
+        }
+    };
+    // 20261111 ZJH 深 → 浅 → 深各扫一次
+    auto fnSwapScan = [&](const QString& strStage, const std::function<QList<QPair<const char*, QWidget*>>()>& fnPanels) {   // 20261111 ZJH 深浅深各扫一次
+        fnScan(strStage + QStringLiteral("/dark"), fnPanels());   // 20261111 ZJH 扫
+        Theme::instance().apply(ThemeKind::Light);   // 20261111 ZJH 切浅
+        fnScan(strStage + QStringLiteral("/light"), fnPanels());   // 20261111 ZJH 扫
+        Theme::instance().apply(ThemeKind::Dark);    // 20261111 ZJH 切回深
+        fnScan(strStage + QStringLiteral("/dark2"), fnPanels());   // 20261111 ZJH 扫
+    };
+    // 20261111 ZJH ① 生产态：顶栏、露着的工位格
+    pRig->selectStation(kPlain);   // 20261111 ZJH 检测工位
+    fnSwapScan(QStringLiteral("run"), [&] {   // 20261111 ZJH 这一态来回切
+        QList<QPair<const char*, QWidget*>> lst;   // 20261111 ZJH 这一态要扫的面板
+        lst << qMakePair("top bar", static_cast<QWidget*>(pWin->findChild<TopBar*>()));   // 20261111 ZJH 顶栏
+        int nTiles = 0;   // 20261111 ZJH 露着的工位格数
+        // 20261111 ZJH 每个露着的工位格
+        for (StationTile* p : pWin->findChildren<StationTile*>()) {   // 20261111 ZJH 每个工位格
+            if (p->isVisible()) { lst << qMakePair("station tile", static_cast<QWidget*>(p)); ++nTiles; }   // 20261111 ZJH 露着才扫
+        }
+        expect(nTiles > 0, "run mode shows station tiles");   // 20261111 ZJH 至少一格（防假绿）
+        AsmDashboard* pDash = pRig->pWin->asmDashboard();     // 20261111 ZJH 装配看板（方案里有装配工位：生产态出厂布局摆着它）
+        expect(pDash && pDash->isVisible(), "run mode shows the assembly dashboard");   // 20261111 ZJH 看板露着（防假绿）
+        lst << qMakePair("assembly dashboard", static_cast<QWidget*>(pDash));   // 20261111 ZJH 看板
+        return lst;   // 20261111 ZJH 交回
+    });
+    // 20261111 ZJH ② 调机态检测工位：插图像源 → 形状匹配 → 卡尺，选卡尺（工具工作区露卡片、整页右栏露参数面板）
+    pRig->enterSetup();   // 20261111 ZJH 调机态
+    QString strWhy;       // 20261111 ZJH 插入失败的原因
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261111 ZJH 插图像源
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);   // 20261111 ZJH 接形状匹配
+    const QString strCal = pRig->pEditor->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strShape, &strWhy);   // 20261111 ZJH 接卡尺
+    pump(300);   // 20261111 ZJH 进方案
+    expect(!strSrc.isEmpty() && !strShape.isEmpty() && !strCal.isEmpty(), "three tools inserted", strWhy);   // 20261111 ZJH 都插进来了
+    if (ToolFlowView* pFlow = pRig->pEditor->toolFlowView()) {   // 20261111 ZJH 点形状匹配再点卡尺（同用户；选中真换过一次）
+        pFlow->clickNode(strShape);   // 20261111 ZJH 点形状匹配
+        pump(200);   // 20261111 ZJH 推事件循环、落定
+        pFlow->clickNode(strCal);   // 20261111 ZJH 点卡尺
+        pump(300);   // 20261111 ZJH 推事件循环、落定
+    }
+    fnSwapScan(QStringLiteral("setup"), [&] {   // 20261111 ZJH 这一态来回切
+        QList<QPair<const char*, QWidget*>> lst;   // 20261111 ZJH 这一态要扫的面板
+        lst << qMakePair("top bar", static_cast<QWidget*>(pWin->findChild<TopBar*>()));                          // 20261111 ZJH 顶栏
+        lst << qMakePair("side column", static_cast<QWidget*>(pRig->pWin->setupSideColumn()));                   // 20261111 ZJH 整页右栏
+        lst << qMakePair("tool flow", static_cast<QWidget*>(pRig->pEditor->toolFlowView()));                     // 20261111 ZJH 工具流程（卡片清单）
+        lst << qMakePair("tool workspace", pRig->pEditor->workspaceWidget());                                    // 20261111 ZJH 工具工作区（工具卡）
+        return lst;   // 20261111 ZJH 交回
+    });
+    // 20261111 ZJH ③ 调机态装配工位：阶段板
+    pRig->selectStation(kAsm);   // 20261111 ZJH 装配工位
+    pump(300);   // 20261111 ZJH 推事件循环、落定
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();   // 20261111 ZJH 阶段板
+    expect(pBoard && pBoard->isVisible(), "assembly station in setup shows the stage board");   // 20261111 ZJH 阶段板露着
+    fnSwapScan(QStringLiteral("asm"), [&] {   // 20261111 ZJH 这一态来回切
+        QList<QPair<const char*, QWidget*>> lst;   // 20261111 ZJH 这一态要扫的面板
+        lst << qMakePair("stage board", static_cast<QWidget*>(pBoard));   // 20261111 ZJH 阶段板
+        return lst;   // 20261111 ZJH 交回
+    });
+    if (g_nFails == 0) std::printf("PASS themepanels\n");   // 20261111 ZJH 全过
+    return g_nFails;   // 20261111 ZJH 失败数（0 = 全过）
 }
 
 // 20261104 ZJH P3c：一份阈值档的卡尺波形（键同 CaliperTool 的 waveThreshold：框长 80、两端各外延 10 个样本，第 40 px 处一条暗→亮的边）
@@ -16673,6 +16884,9 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
     else if (strScenario == QStringLiteral("tplcols")) nRc = scenarioTplCols();       // 20261104 ZJH P3b 模板就地中 6 / 右 3、模板区进整页右栏、画模板卡
+    else if (strScenario == QStringLiteral("tplthemeswap")) nRc = scenarioTplThemeSwap(ThemeKind::Dark, "tplthemeswap");     // 20261111 ZJH 深色起步来回切主题：模板区 / 参数面板跟
+    else if (strScenario == QStringLiteral("tplthemeswapl")) nRc = scenarioTplThemeSwap(ThemeKind::Light, "tplthemeswapl");  // 20261111 ZJH 浅色起步来回切主题：同上
+    else if (strScenario == QStringLiteral("themepanels")) nRc = scenarioThemePanels();   // 20261111 ZJH 运行画面主要面板切主题都跟
     else if (strScenario == QStringLiteral("wavesplit")) nRc = scenarioWaveSplit();   // 20261104 ZJH P3c 卡尺波形与大图 1:2 分高
     else if (strScenario == QStringLiteral("tpltouch")) nRc = scenarioTplTouch();     // 20261021 ZJH Q16b-P3 模板页匹配取样
     else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
@@ -17086,6 +17300,33 @@ TEST_CASE("P3b template in place: the middle cell narrows to 6 columns and the s
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplcols")));
+}
+
+// 20261111 ZJH 用户 11-11 实机报：模板区交到整页右栏时切主题有残留（深色底不跟、参数面板亮底）——深色起步来回切
+TEST_CASE("ThemeSwapTemplateSideDarkStart: template side handed to the side column and the param panel follow every theme swap, also when the side is home on the full page") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplthemeswap"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);   // 20261111 ZJH 失败数 0
+    CHECK(strOut.contains(QStringLiteral("PASS tplthemeswap")));   // 20261111 ZJH 跑到了最后
+}
+
+// 20261111 ZJH 同上，浅色起步（残留取决于控件建 / 挪的那一刻是哪套主题）
+TEST_CASE("ThemeSwapTemplateSideLightStart: same as the dark start, starting from the light theme") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplthemeswapl"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);   // 20261111 ZJH 失败数 0
+    CHECK(strOut.contains(QStringLiteral("PASS tplthemeswapl")));   // 20261111 ZJH 跑到了最后
+}
+
+// 20261111 ZJH 运行画面主要面板（顶栏、工位格、装配看板、整页右栏、工具流程、工具工作区、阶段板）深浅来回切都跟，没有上一套主题的残留底色 / 行内颜色
+TEST_CASE("ThemeSwapMainPanels: top bar, station tiles, assembly dashboard, side column, tool flow, tool workspace and the stage board follow dark-light-dark swaps") {
+    QString strOut;   // 20261111 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("themepanels"), &strOut);   // 20261111 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
+    CHECK(nRc == 0);   // 20261111 ZJH 失败数 0
+    CHECK(strOut.contains(QStringLiteral("PASS themepanels")));   // 20261111 ZJH 跑到了最后
 }
 
 // 20261104 ZJH P3c（设计 §4 P3「卡尺」）：真运行画面里的波形分高

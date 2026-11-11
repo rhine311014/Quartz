@@ -10,6 +10,7 @@
 #include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
 #include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-g：paintEmptyState（自绘控件里的空状态）
+#include "ThemedStyle.h"     // 20261111 ZJH bindThemedStyle：标签字色随主题重设
 
 #include <QGridLayout>       // 引导量与运动输出两张小表
 #include <QHBoxLayout>
@@ -37,8 +38,8 @@ constexpr int kRecentRows = 8;          // 20261011 ZJH 最近触发取几条（
 constexpr double kResidualLimitMm = 0.020;   // 20261011 ZJH 贴合残差门限框 ±20 µm（设计 §2.1）。20261012 ZJH Q7 做了 EWMA；门限可配还没做
 
 // 20261011 ZJH 语气 → 主题文字色（与阶段板同口径）
-QColor toneColor(ResultTone eTone) {
-    const ThemeTokens& t = Theme::instance().tokens();  // 20261031 ZJH 当前主题的色板
+// 20261111 ZJH 拆出按给定令牌取色的一版：行内样式表登记成「按令牌生成」时切主题要用新令牌重算
+QColor toneColorOf(const ThemeTokens& t, ResultTone eTone) {
     switch (eTone) {  // 20261031 ZJH 按语气取色
     case ResultTone::Ok: return t.colorOkText;       // 20261011 ZJH 绿
     case ResultTone::Ng: return t.colorNgText;       // 20261011 ZJH 红
@@ -46,6 +47,11 @@ QColor toneColor(ResultTone eTone) {
     case ResultTone::Dim: return t.colorTextDim;     // 20261011 ZJH 次要灰
     }
     return t.colorText;   // 20261011 ZJH 越界值：正文色
+}
+
+// 20261111 ZJH 按当前主题取语气色（列表行前景、圆点这类不走样式表的地方用）
+QColor toneColor(ResultTone eTone) {
+    return toneColorOf(Theme::instance().tokens(), eTone);   // 20261111 ZJH 当前令牌
 }
 
 // 20261011 ZJH 段标题（粗体）
@@ -66,8 +72,10 @@ QLabel* wrapLabel(QWidget* pParent) {
 }
 
 // 20261011 ZJH 标签文字色（主题色经样式表；换主题时下一次刷新跟上）
-void setLabelColor(QLabel* p, const QColor& col) {
-    p->setStyleSheet(QStringLiteral("color: %1;").arg(col.name()));   // i18n: skip（样式表）
+// 20261111 ZJH 改收语气、登记成「按令牌生成」（bindThemedStyle）：原来把那一刻的颜色烘进行内样式表，只在下一次刷新时重设——
+// 表头、脚注、金标结论只在建界面 / 换工位 / 巡检完时设一次，切主题后一直挂着上一套主题的字色
+void setLabelColor(QLabel* p, ResultTone eTone) {
+    bindThemedStyle(p, [eTone](const ThemeTokens& t) { return QStringLiteral("color: %1;").arg(toneColorOf(t, eTone).name()); });   // i18n: skip（样式表）
 }
 
 }  // namespace
@@ -191,6 +199,15 @@ AsmDashboard::AsmDashboard(QWidget* pParent) : QWidget(pParent) {
     m_pHintTimer->setSingleShot(true);                // 20261031 ZJH 只跑一次
     m_pHintTimer->setInterval(kHintMs);               // 20261031 ZJH 5 秒
     connect(m_pHintTimer, &QTimer::timeout, this, [this] { m_pHint->clear(); });  // 20261031 ZJH 到点清掉提示
+    // 20261111 ZJH 换主题：最近触发表的结果列前景 / 圆点是建行那一刻的颜色（追踪不变就不重建）——作废追踪计数，上着屏就当场重取重摆；
+    // 模板行同理重算一次（没上屏的到上屏时 showEvent 会取）
+    connect(&Theme::instance(), &Theme::changed, this, [this] {
+        m_nTraceRev = ~0ULL;   // 20261111 ZJH 下一次一定重取追踪（行按新令牌重建）
+        if (isVisible()) {     // 20261111 ZJH 上着屏：当场刷
+            refreshNow();        // 20261111 ZJH 状态与最近触发
+            refreshTemplates();  // 20261111 ZJH 模板行
+        }
+    });
     setStation(QString(), assembly::AssemblyDef());   // 20261011 ZJH 缺省：还没有装配工位
 }
 
@@ -267,7 +284,7 @@ void AsmDashboard::buildUi() {
         m_strPatrolStation = m_strStation;  // 20261031 ZJH 记下在巡检的工位
         m_pBtnGolden->setText(tr("中止巡检"));  // 20261031 ZJH 按钮变「中止巡检」
         m_pGoldenResult->setText(tr("金标巡检中…"));  // 20261031 ZJH 结论处先写巡检中
-        setLabelColor(m_pGoldenResult, toneColor(ResultTone::Dim));  // 20261031 ZJH 中性色
+        setLabelColor(m_pGoldenResult, ResultTone::Dim);  // 20261031 ZJH 中性色
         emit goldenPatrolRequested(m_strStation);                    // 20261031 ZJH 请宿主跑巡检，结论经 showGoldenResult 交回
     });
     connect(m_pBtnDiag, &QPushButton::clicked, this, [this]() {               // 20261031 ZJH 按精度体检
@@ -305,7 +322,7 @@ void AsmDashboard::buildUi() {
     const QStringList lstHead{tr("轴"), tr("绝对目标"), tr("本次增量")};  // 20261031 ZJH 表头三列
     for (int c = 0; c < 3; ++c) {       // 20261031 ZJH 逐列建表头
         auto* pH = new QLabel(lstHead.at(c), m_pBody);           // 20261031 ZJH 表头格
-        setLabelColor(pH, Theme::instance().tokens().colorTextDim);  // 20261031 ZJH 表头用次要灰
+        setLabelColor(pH, ResultTone::Dim);  // 20261031 ZJH 表头用次要灰（20261111 ZJH 次要灰 = 语气 Dim，随主题重设）
         pH->setAlignment(c == 0 ? (Qt::AlignLeft | Qt::AlignVCenter) : (Qt::AlignRight | Qt::AlignVCenter));  // 20261031 ZJH 轴名左对齐，数右对齐
         m_pMotionGrid->addWidget(pH, 0, c);                      // 20261031 ZJH 表头放第 0 行
     }
@@ -321,7 +338,7 @@ void AsmDashboard::buildUi() {
     }
     pBody->addLayout(m_pMotionGrid);                      // 20261031 ZJH 运动输出表放进整块
     m_pMotionNote = wrapLabel(m_pBody);                   // 20261031 ZJH 脚注（折行）
-    setLabelColor(m_pMotionNote, Theme::instance().tokens().colorTextDim);  // 20261031 ZJH 脚注用次要灰
+    setLabelColor(m_pMotionNote, ResultTone::Dim);  // 20261031 ZJH 脚注用次要灰（20261111 ZJH 随主题重设）
     pBody->addWidget(m_pMotionNote);                      // 20261031 ZJH 脚注放进整块
 
     // ---- 20261011 ZJH 当前品种的模板 ----
@@ -353,7 +370,7 @@ void AsmDashboard::buildUi() {
     m_pResidualText = wrapLabel(m_pBody);          // 20261031 ZJH 残差摘要（折行）
     pBody->addWidget(m_pResidualText);             // 20261031 ZJH 摘要放进整块
     m_pEwma = wrapLabel(m_pBody);   // 20261012 ZJH Q7-T5 EWMA 偏置一行（开没开、B 与件数）
-    setLabelColor(m_pEwma, Theme::instance().tokens().colorTextDim);  // 20261031 ZJH EWMA 偏置用次要灰
+    setLabelColor(m_pEwma, ResultTone::Dim);  // 20261031 ZJH EWMA 偏置用次要灰（20261111 ZJH 随主题重设）
     pBody->addWidget(m_pEwma);      // 20261031 ZJH EWMA 一行放进整块
 
     // ---- 20261011 ZJH 最近触发 ----
@@ -426,11 +443,11 @@ void AsmDashboard::setStation(const QString& strStation, const assembly::Assembl
         // 20261012 ZJH 评审 B-M9：巡检结论跟着工位走——显示这个工位上一次的（没巡检过空着；正在巡检的那个说「巡检中」）
         if (m_bPatrolling && m_strPatrolStation == strStation) {
             m_pGoldenResult->setText(tr("金标巡检中…"));  // 20261031 ZJH 正在巡检的就是它：说巡检中
-            setLabelColor(m_pGoldenResult, toneColor(ResultTone::Dim));  // 20261031 ZJH 中性色
+            setLabelColor(m_pGoldenResult, ResultTone::Dim);  // 20261031 ZJH 中性色
         } else if (m_hashGolden.contains(strStation)) {                  // 20261031 ZJH 这个工位巡检过
             const QPair<QString, bool> last = m_hashGolden.value(strStation);  // 20261031 ZJH 上一次的结论与通过与否
             m_pGoldenResult->setText(last.first);                        // 20261031 ZJH 摆上一次的结论
-            setLabelColor(m_pGoldenResult, toneColor(last.second ? ResultTone::Ok : ResultTone::Ng));  // 20261031 ZJH 通过绿、不通过红
+            setLabelColor(m_pGoldenResult, last.second ? ResultTone::Ok : ResultTone::Ng);  // 20261031 ZJH 通过绿、不通过红
         } else {                        // 20261031 ZJH 没巡检过
             m_pGoldenResult->clear();   // 20261031 ZJH 结论空着
         }
@@ -463,7 +480,7 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     const bool bHooked = static_cast<bool>(m_hooks.fnStatus) && static_cast<bool>(m_hooks.fnFire);   // 20261011 ZJH 接上了
     ResultTone eTone = ResultTone::Dim;                        // 20261031 ZJH 状态词的语气
     m_pState->setChipText(asmStateText(v, bHooked, &eTone));   // 20261011 ZJH 空闲 / 忙 / 产线停着 / 没装配 / 没接上
-    setLabelColor(m_pState, toneColor(eTone));                 // 20261031 ZJH 状态 chip 按语气着色
+    setLabelColor(m_pState, eTone);                            // 20261031 ZJH 状态 chip 按语气着色
     m_bBusy = v.bBusy;  // 20261031 ZJH 记下忙不忙
     // 20261011 ZJH 单次触发：能发（装配上、产线在跑、不忙）才亮；悬停说发什么，灰着时再说为什么
     QString strWhat;    // 20261031 ZJH 单次触发的悬停说明
@@ -482,12 +499,12 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     const AsmVerdictLines vl = asmVerdictLines(v);  // 20261031 ZJH 由最近一次完成算出判定几行字
     m_pVerdictHead->setText(vl.strHead);            // 20261031 ZJH 判定大字
     // 20261031 ZJH 跑过的按 OK 绿 / NG 红，没跑过灰
-    setLabelColor(m_pVerdictHead, vl.bHasRun ? (vl.bOk ? toneColor(ResultTone::Ok) : toneColor(ResultTone::Ng)) : toneColor(ResultTone::Dim));
+    setLabelColor(m_pVerdictHead, vl.bHasRun ? (vl.bOk ? ResultTone::Ok : ResultTone::Ng) : ResultTone::Dim);
     m_pVerdictDetail->setChipText(vl.strDetail);    // 20261031 ZJH 明细
     m_pVerdictDetail->setVisible(!vl.strDetail.isEmpty());  // 20261031 ZJH 没有明细就藏起
     m_pVerdictReason->setText(vl.strReason);                // 20261031 ZJH NG 原因
     m_pVerdictReason->setVisible(!vl.strReason.isEmpty());  // 20261031 ZJH 没有原因就藏起
-    setLabelColor(m_pVerdictReason, toneColor(ResultTone::Ng));        // 20261031 ZJH 原因用红字
+    setLabelColor(m_pVerdictReason, ResultTone::Ng);                   // 20261031 ZJH 原因用红字
     // 20261011 ZJH 世界引导量
     const QVector<AsmValueRow> vecGuide = asmGuidanceRows(m_def, v);   // 20261013 ZJH Q9c-T6 只拾取取拾取的料偏差
     for (int i = 0; i < m_vecGuideVal.size(); ++i) {                   // 20261031 ZJH 逐格
@@ -520,7 +537,7 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     // 20261031 ZJH 画十字时补一句十字的位置与含义
     m_pEwma->setText(el.bMarker ? el.strText + tr("（散点上「不扣 B」的十字在 %1：不扣 B 时复检会落的位置）").arg(asmEwmaUmText(el.poseMarker))
                                 : el.strText);
-    setLabelColor(m_pEwma, el.bWarn ? toneColor(ResultTone::Warn) : Theme::instance().tokens().colorTextDim);  // 20261031 ZJH 到了限幅用警示色，否则次要灰
+    setLabelColor(m_pEwma, el.bWarn ? ResultTone::Warn : ResultTone::Dim);  // 20261031 ZJH 到了限幅用警示色，否则次要灰
 }
 
 QString AsmDashboard::shotText() const { return m_pShot->text(); }   // 20261013 ZJH Q10a-T6
@@ -642,7 +659,7 @@ void AsmDashboard::onSingleTrigger() {
 // 20261031 ZJH 运行段下面一行提示：错误红、其余灰，5 秒后自清
 void AsmDashboard::setHint(const QString& strText, bool bError) {
     m_pHint->setText(strText);  // 20261031 ZJH 摆文字
-    setLabelColor(m_pHint, bError ? toneColor(ResultTone::Ng) : toneColor(ResultTone::Dim));  // 20261031 ZJH 错误红、其余次要灰
+    setLabelColor(m_pHint, bError ? ResultTone::Ng : ResultTone::Dim);  // 20261031 ZJH 错误红、其余次要灰
     m_pHintTimer->start();   // 20261011 ZJH 5 秒后清（每次重新计时）
 }
 
@@ -775,7 +792,7 @@ void AsmDashboard::showGoldenResult(const QString& strStation, const QString& st
     m_hashGolden.insert(strStation, qMakePair(strText, bPass));   // 20261012 ZJH 评审 B-M9：按工位记
     if (strStation != m_strStation) return;                        // 看的不是它：等换回来再显示
     m_pGoldenResult->setText(strText);  // 20261031 ZJH 摆结论
-    setLabelColor(m_pGoldenResult, toneColor(bPass ? ResultTone::Ok : ResultTone::Ng));  // 20261031 ZJH 通过绿、不通过红
+    setLabelColor(m_pGoldenResult, bPass ? ResultTone::Ok : ResultTone::Ng);  // 20261031 ZJH 通过绿、不通过红
 }
 
 // 20261019 ZJH Q14b 评审 A-M5：宿主没接这次巡检（见头文件）
@@ -788,7 +805,7 @@ void AsmDashboard::cancelGoldenRequest(const QString& strStation) {
     if (m_hashGolden.contains(strStation)) {   // 20261019 ZJH 有上一次的结论：放回去（颜色也照上一次）
         const QPair<QString, bool> last = m_hashGolden.value(strStation);   // 20261019 ZJH 上一次的结论与通过与否
         m_pGoldenResult->setText(last.first);   // 20261019 ZJH 字
-        setLabelColor(m_pGoldenResult, toneColor(last.second ? ResultTone::Ok : ResultTone::Ng));   // 20261019 ZJH 颜色
+        setLabelColor(m_pGoldenResult, last.second ? ResultTone::Ok : ResultTone::Ng);   // 20261019 ZJH 颜色
     } else {                        // 20261031 ZJH 没有上一次的结论
         m_pGoldenResult->clear();   // 20261019 ZJH 没巡检过：空着
     }

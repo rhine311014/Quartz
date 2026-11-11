@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 14:52 - 修切主题残留
+- **修改文件**: `src/09界面/主题/Theme.cpp`、`src/09界面/装配/AsmDashboard.cpp`、`src/09界面/装配/AsmStageBoard.cpp`、`src/tests/ThemeProbe.h`（新增）、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-11 报明暗切换后调机态右栏上半留着深色底、暗色下最下面一段是亮底。根因：`Theme::apply` 先设样式表后设调色板——套了应用样式表的子控件收不到调色板变更，只在样式表重新 polish 时按当时的应用调色板取一次，取到的是上一套主题；滚动区视口不吃样式表、按调色板 Window 填底，于是一直画上一套主题的页面色。改成先 `setPalette` 后 `setStyleSheet`。同类：装配看板表头 / 脚注 / 金标结论的字色、阶段板提示行字色原来只设一次，改用 `bindThemedStyle` 随主题重设。新增测试工具 `ThemeProbe.h`（切主题后抓像素对令牌、逐控件扫残留）与场景 `tplthemeswap` / `tplthemeswapl` / `themepanels`（顶栏、工位格、看板、整页右栏、工具流程、工作区、阶段板、模板页）。相关用例 TestAsmUi 120 例、界面设计器 / 工具流程 / 主题 140 例全绿；全量待合并后跑
+- **关联功能**: 主题切换、调机态右栏
+
 ### 00:46 - 评审修复与全量
 - **修改文件**: `src/09界面/工具流程/ToolConnect.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/编辑器/NodeImageViews.cpp/.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestGeoCalc.cpp`、`TestAsmUi.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 修改
