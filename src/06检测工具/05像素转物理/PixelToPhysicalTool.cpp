@@ -42,15 +42,7 @@ const double kNaN = std::numeric_limits<double>::quiet_NaN();  // 20261031 ZJH �
 // 20260928 ZJH ⑤a：读上游数值字段的 readNumber 挪进 ToolHelpers.h（与位置修正、几何运算三份合一），多了「多值」一档——
 // 原先三份都取 lst[0]，一图多件时静默只用第一个件的值。三档口径见那里的注释
 
-// 20260913 ZJH 两个像素点之间的**真实**距离（mm）。精确档的核心：两端各自映到世界再算
-bool exactDistanceMm(const abi::ICalibView& calib, double dR1, double dC1, double dR2, double dC2,
-                     double* pMm) {
-    double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;  // 20261031 ZJH 两端点的世界坐标（mm）
-    if (!calib.pixelToWorldMm(dR1, dC1, &dX1, &dY1)) return false;  // 20261031 ZJH 第一个点映不到世界平面：失败
-    if (!calib.pixelToWorldMm(dR2, dC2, &dX2, &dY2)) return false;  // 20261031 ZJH 第二个点同样
-    *pMm = std::hypot(dX2 - dX1, dY2 - dY1);                        // 20261031 ZJH 世界平面里的欧氏距离就是真长度
-    return true;  // 20261031 ZJH 换算成功
-}
+// 20261111 ZJH 两点真实距离（exactDistanceMm）与圆直径（exactCircleDiameterMm）挪进 ToolHelpers.h：几何运算选毫米时共用同一套，不抄两份
 
 
 // 20260929 ZJH ③ 修复（P4-1）：一对位置字段——两个都读到且都是有限数才算；任一个多值 → 接线错误（pMulti 置真、pErr 写原因）
@@ -261,17 +253,12 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
             // 20260913 ZJH 精确档：取圆周上互相垂直的两对对径点，各自映到世界求弦长再平均。
             // 不用「半径 × 标称比例」——那是近似档，在畸变下会明显偏；也不只取一个方向——
             // 各向异性（或斜视）下横直径与竖直径本来就不等，平均才是这个圆的代表直径
-            double dHoriz = 0.0, dVert = 0.0;
-            // 20261031 ZJH 水平方向的一对对径点：同一行、左右各一个半径
-            const bool bH = exactDistanceMm(*pCalib, dRow, dCol - dRadius, dRow, dCol + dRadius, &dHoriz);
-            // 20261031 ZJH 竖直方向的一对对径点：同一列、上下各一个半径
-            const bool bV = exactDistanceMm(*pCalib, dRow - dRadius, dCol, dRow + dRadius, dCol, &dVert);
-            if (!bH || !bV) {  // 20261031 ZJH 任一对映不到世界平面
+            // 20261111 ZJH 两对对径点、弦长平均：共用函数（与几何运算选毫米同一套）；任一对映不到世界平面即失败
+            if (!exactCircleDiameterMm(*pCalib, dRow, dCol, dRadius, &dValueMm)) {
                 // 20261031 ZJH 报错：圆周上的点映不到世界平面
                 ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "标定换算失败：圆周上的点映不到世界平面");
                 return abi::ToolStatus::Failed;  // 20261031 ZJH 失败
             }
-            dValueMm = 0.5 * (dHoriz + dVert);   // 20261031 ZJH 两条弦长取平均作直径
             pCalib->pixelToWorldMm(dRow, dCol, &dWorldXMm, &dWorldYMm);  // 20261031 ZJH 圆心的世界坐标一并给出
             abi::OverlayItem circ;               // 20261031 ZJH 画出上游的圆作叠加
             circ.kind = abi::OverlayKind::Circle; circ.color = abi::OverlayColor::Info;  // 20261031 ZJH 圆形叠加，先用信息色

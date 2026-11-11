@@ -90,6 +90,7 @@ struct SamplePanelState;   // 20261027 ZJH A4：「样本」页的状态（训�
 class EditorToolBar;       // 20261031 ZJH 前置声明：编辑器顶栏
 class FlowCanvas;          // 20261031 ZJH 前置声明：节点画布
 class LiveParamsCommand;   // 20261011 ZJH Q2b-T3：makeLiveParamCommand 的返回类型
+class HalconView;          // 20261111 ZJH 前置声明：大图视图（applyRouteBase 的形参）
 class UndoSession;         // 20261025 ZJH P2-b：方案会话的撤销栈
 // 20260909 ZJH U1-d Task 6：Task 4 里本窗口还持着 NodeSetupController / PreviewStripSetupView 两个指针（图上
 // 编辑那四条链搬进控制器之后，编辑器仍是它的宿主）。本任务把宿主整个换成独立的节点设置窗口：编辑器**一条
@@ -400,6 +401,12 @@ public:
     void setSampleSupport(SampleSourcesFn fn, SampleRunnerFn fnRunner);  // 20261031 ZJH 接上「从生产里挑」要的生产图来源与批跑器取法
     SamplePanel* samplePanelForTest() const;   // 20261027 ZJH 用例口子（20261104 ZJH P3 评审第 5 条：守卫指针，定义在 .cpp）
     bool samplePickingForTest() const { return m_pPick != nullptr; }     // 20261027 ZJH 用例口子：在挑
+    // 20261111 ZJH 仅测试用（多图像源调机图评审）：第 2 路起各自钉的图的缓存条数（每一路只该留当前那一张）、secondaryPin 列过几次文件夹目录（记下的图有效时不该列）、
+    // 这个节点（草稿名）在大图上的结果是不是此刻这份来历跑出来的
+    int secondaryPinCacheSizeForTest() const { return static_cast<int>(m_mapSecondaryPins.size()); }
+    int secondaryDirScansForTest() const { return m_nSecondaryDirScans; }
+    PreviewStripSetupView* setupViewForTest() const { return m_pSetupView; }   // 20261111 ZJH 仅测试用：训练 / 掩模取工作图的适配器（用例问宿主交的那张图）
+    bool nodeResultFreshForTest(const QString& strNode) { return nodeResultFresh(strNode, currentRunSigs()); }
     // 20261027 ZJH A4 训练（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：执行器（组合根给、不拥有）、产线在不在跑
     //（本机训练只在停线时）、本机工程与交付包放哪、选路径的口子（缺省系统对话框；用例换掉）、姊妹项目路径改了（组合根换命令行）
     struct TrainSupport {
@@ -645,7 +652,17 @@ private:
     };
     QHash<QString, PinnedImage> m_mapPinned;               // 20261102 ZJH 工位 → 本次调机里钉的图（换工位留着，换型清掉）
     QHash<QString, abi::FramePtr> m_mapLatestFrame;        // 20261102 ZJH 工位 → 编辑器收到的最新记录帧（「用最新一帧」与 ③ 用；只当候选，不上调机图）
-    QHash<QString, abi::FramePtr> m_mapSecondaryPins;      // 20261102 ZJH 第二个起的文件来源图像源各钉各的：文件「路径|修改时刻」→ 读好的帧（换工位清）
+    // 20261111 ZJH 第 2 路起各路的钉图缓存：每一路只留当前那一张（原来每翻一张就永久留一份原图帧，20 MP 彩图翻 100 张约 6 GB）
+    struct SecondaryPinEntry {
+        QString       strKey;          // 当前缓存的那张的键「路径|修改时刻|文件大小」
+        abi::FramePtr pFrame;          // 读好的帧（只此一张）
+        QString       strBadKey;       // 最近一张读不出的图的键：只记键不留帧，文件被替换后键变、能重试
+        QString       strBadErr;       // 那张读不出的原因
+        QString       strDirSig;       // 文件夹来源没记下调机图时：上次列目录那一刻的「目录路径|目录修改时刻」（目录没变就不再列）
+        QString       strDefaultFile;  // 那次列目录选中的（按名字序第一张读得出的）
+    };
+    QHash<QString, SecondaryPinEntry> m_mapSecondaryPins;   // 20261111 ZJH 第二个起的文件来源图像源各钉各的：节点名 → 缓存条目（换工位清）
+    int m_nSecondaryDirScans = 0;                          // 20261111 ZJH 仅测试用：secondaryPin 列过几次文件夹目录（G5）
     std::function<abi::FramePtr(const QString&)> m_fnRunFrame;       // 20261102 ZJH 运行格子帧（组合根注入）
     std::function<QString(const QString&)>       m_fnPickSetupFile;  // 20261102 ZJH 「从文件打开…」选文件（组合根注入）
     quint64 m_nPinGen = 0;               // 20261102 ZJH 盘上读的调机图帧号（每钉一张 +1：帧身份各不相同，换图后单跑不拿旧表）
@@ -658,9 +675,24 @@ private:
     QString setupSourceSig(const vision::StationDef& def, const QString* pSetupOverride = nullptr) const;   // 20261102 ZJH 见 PinnedImage::strSourceSig
     abi::FramePtr stampPinFrame(const abi::FramePtr& pFrame);    // 20261102 ZJH 盘上读的图：拷一份、盖上帧号与时刻（帧身份各不相同）
     abi::FramePtr latestFrameFor(const QString& strStation) const;   // 20261102 ZJH 这个工位此刻最新的一帧（运行格子帧与记录帧取新的；没有为空）
-    QHash<QString, abi::FramePtr> secondaryPinFrames(const vision::Flow& flow);   // 20261102 ZJH 第二个起的文件来源图像源各钉各的帧（草稿名 → 帧）
+    // 20261102 ZJH 第二个起的文件来源图像源各钉各的帧（草稿名 → 帧）；20261111 ZJH pIdentity 非空时写出各路钉住那张的「节点|路径|修改时刻」连成的身份（L4：钉着的图被替换后来历要变）
+    QHash<QString, abi::FramePtr> secondaryPinFrames(const vision::Flow& flow, QString* pIdentity = nullptr);
     abi::FramePtr routePinFrame(const vision::Flow& flow, const QString& strNode) const;   // 20261110 ZJH B2 / B3：节点所属那一路（第 2 路起、文件 / 文件夹来源）钉住的帧；否则空
-    QString setupChipText(const PinnedImage& pin, const vision::StationDef* pDef) const;   // 20261102 ZJH 芯片上那句
+    // 20261111 ZJH 多图像源调机图：第 2 路起的文件 / 文件夹来源图像源节点此刻钉住的那张（记下的 setupImage → 自己指的那张；文件夹按名字序找第一张**读得出来**的）。
+    // 读好的按「路径|修改时刻」缓存（读不出的也记，不每次重读）；一张都钉不到：pFrame 空、strProblem 说为什么（此时图像源节点自己读盘、报它自己的错）
+    PinnedImage secondaryPin(const vision::FlowNode& n);
+    // 20261111 ZJH 选中节点（草稿名）所属那一路若是第 2 路起的文件 / 文件夹来源图像源，交回它的草稿名；第一路 / 单图像源 / 相机来源 / 没选中为空
+    // （顶栏调机图小签与换图动作按它认「这一路是谁」，空 = 老的第一路行为）
+    QString routeSourceOf(const QString& strNode) const;
+    // 20261111 ZJH 第 2 路起：把盘上这张图换成选中那一路的调机图——写这一路图像源的 setupImage（走画布撤销栈，同第一路 changeSetupImage）、排一次整条跑
+    bool pinFileAsRouteSetup(const QString& strFile, QString* pWhy);
+    bool hasAnyPin(const QString& strStation);   // 20261111 ZJH 多图像源：第一路有调机图，或别的路有各自钉住的图（自动重算的门槛）
+    // 20261111 ZJH 几何运算（GeoCalc）的输出单位改了：该节点的度量值已在 CPK 统计里就提示去 CPK 页核对规格并清旧数据；切到毫米而这个节点不属于第一路（或工位多相机 / 多路认不准）
+    // 就提示毫米值按工位那一份标定换算、可能不可信。顶栏提示（几秒自清），不弹框、不拦写。每路各自的标定落地后第二条的条件要收窄
+    void noteUnitChanged(const QString& strStation, const QString& strNode);
+    void applyRouteBase(HalconView* pView);      // 20261111 ZJH 大图看「底图」时的摆法：选中节点在第 2 路起时换成这一路的图（applyImageView 与画框前共用）
+    void prepareRoiBase();                       // 20261111 ZJH 画 ROI / 搜索框之前：选中节点在第 2 路起时大图摆成这一路的图，并让视图开始画框时不撤它
+    QString setupChipText(const PinnedImage& pin, const vision::StationDef* pDef, const QString& strRoute = QString()) const;   // 20261102 ZJH 芯片上那句；20261111 ZJH strRoute 非空 = 第 2 路起那一路（点名它）
     QString pinName(const PinnedImage& pin) const;   // 20261102 ZJH 调机图的叫法：盘上的图 = 文件名；相机帧 = 「相机 时刻」
     void showPinOnPreview(const PinnedImage& pin);   // 20261102 ZJH 调机图摆上大图（没有图 / 图上正在编辑 / 宿主钉着图时不动）
     // 20261102 ZJH 钉图 P2：调机图按图像源「转灰度」换成图像源输出的那张（模板页「当前帧」与编辑器训练存参考图取的同一张）；*pbConverted = 真转过
@@ -951,7 +983,7 @@ public:
     // 一步撤销、改了就跑。边对模式、附近没有峰、自动档点了不可选的峰：不写、顶栏说为什么
     bool    lockCaliperEdge(const QString& strNode, double dT, QString* pWhy);
 private:
-    QString pinRunKey(const abi::FramePtr& pFrame) const;     // 20261102 ZJH 调机图的身份（相机名 | 帧号 | 时刻 | 件号 | 标定）
+    QString pinRunKey(const abi::FramePtr& pFrame, bool bRoutesOnly = false, const QString& strRoutesId = QString()) const;     // 20261102 ZJH 调机图的身份（相机名 | 帧号 | 时刻 | 件号 | 标定）；20261111 ZJH bRoutesOnly：第一路没有调机图、只有别的路各自钉了图时给一个固定身份
     QHash<QString, QString> runSigs(const vision::Flow& flow, const QString& strPinKey) const;   // 20261102 ZJH 流程里每个节点的来历
     QHash<QString, QString> currentRunSigs();                 // 20261102 ZJH 此刻（草稿 + 方案参数 + 钉着的调机图）各节点的来历；没有调机图为空
     bool    nodeResultFresh(const QString& strNode, const QHash<QString, QString>& mapNow) const;   // 20261102 ZJH 大图上这个节点的结果是不是此刻这份来历的

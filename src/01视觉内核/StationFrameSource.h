@@ -35,4 +35,17 @@ StationFrameSource frameSourceOf(const StationDef& def);
 // 原来各处各认「第一台」，多相机工位走那些路必超时（缺第二台）
 QStringList stationTriggerCameras(const StationDef& def);
 
+// 20261111 ZJH 多图像源（文件 / 文件夹）工位的「路」：非装配工位、来源是文件 / 文件夹（frameSourceOf）、流程里启用的文件 / 文件夹图像源节点 ≥ 2 个时，
+// 按流程顺序（flow.nodes 存放顺序，不是节点名排序）交回这些节点名；否则交空表（单图像源、相机来源、装配工位、停用后只剩一个都是空）。
+// 运行画面按它每一路摆一格、显示帧按它把各路的图挂进主帧的同组帧；单图像源与相机工位不走这条路
+QStringList imageSourceRoutesOf(const StationDef& def);
+// 20261111 ZJH 流程里启用着的图像源节点名（流程存放顺序，不分来源种类）。第一个就是「第一路」：运行画面的路（imageSourceRoutesOf）、编辑器调机图的第一路、
+// 本地试跑里吃主钉帧的那个图像源都按它认——停用的图像源不算，免得第一个图像源停用后各处对第一路的认法对不上
+QStringList enabledImageSourcesOf(const Flow& flow);
+// 20261111 ZJH 上面 frameSourceOf 的「第一个图像源」同样按它认：取第一个启用着的，一个都没启用才退回第一个图像源（老口径）
+// 20261111 ZJH 路的帧标签：显示帧上 Frame::strCamera 写成它，网格按它认「这一帧是哪一路」（节点名前面加 @route/，不会与相机名撞）
+QString routeFrameTag(const QString& strNode);
+// 20261111 ZJH 是不是路的帧标签
+bool isRouteFrameTag(const QString& strTag);
+
 }

@@ -1493,6 +1493,8 @@ bool ToolWorkspace::fillTargetMenu(QMenu& menu, const QString& strField, bool bW
             const CpkQuickState eCpk = m_fnCpkState(ownerOrSelf(m_model, pLimRes->strOwner), pLimRes->strField);   // 20261110 ZJH P3：此刻的状态（草稿名 → 宿主换方案名）
             if (eCpk == CpkQuickState::CanAdd) menu.addAction(tr("加入 CPK 统计"), this, [this, strField] { requestCpkAdd(strField); });   // 20261110 ZJH P3：与用例同一条路
             else if (eCpk == CpkQuickState::Added) menu.addAction(tr("已加入 CPK 统计"))->setEnabled(false);   // 20261110 ZJH P3：已加入：灰着只作提示
+            // 20261111 ZJH 工具刚插进来还没同步进方案：置灰并说明（同步完这一项自动恢复可点；点不了，requestCpkAdd 也只认 CanAdd）
+            else if (eCpk == CpkQuickState::NotSynced) menu.addAction(tr("加入 CPK 统计（稍等，工具还没同步）"))->setEnabled(false);
         }
     }
     addExposeActions(menu, strField, false);   // 20261015 ZJH Q13c-T3：「设为配方结果」/「取消开放」

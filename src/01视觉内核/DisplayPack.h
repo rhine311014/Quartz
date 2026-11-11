@@ -78,6 +78,10 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
 // 看到的图（结果表 <节点>.image，且 <节点>.sourceFile 非空才算文件来源），元数据与 pKeepAlive 从相机帧拷贝——池块账不变；
 // 相机来源原样返回 pCamera（不把转灰后的图当底图，运行画面的彩色实况不受影响）。lstImageSourceNodes 由调用方按 typeName()
 // =="ImageSource" 收集（同 lstJudgeNodes 的分工：本头不认识 FlowInstance）
-abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera);
+// 20261111 ZJH 多图像源（文件 / 文件夹）工位的显示帧：lstRoutes = imageSourceRoutesOf（流程顺序的各路图像源节点名）。空表 = 上面的老行为、一字不变。
+// 路数 ≥ 2 时：主帧取流程顺序里第一路有图的（第一路这一轮没图就由下一路顶上），strCamera 打成那一路的标签（routeFrameTag）；其余有图的路各拷一个帧外壳
+// （只拷图像句柄，带自己那一路的标签、不带同组帧）挂进主帧的 vecPeers；一路都没图交空。帧外壳只拷句柄不拷像素，工位线程上不新增像素拷贝
+abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera,
+                              const QStringList& lstRoutes = {});
 
 }

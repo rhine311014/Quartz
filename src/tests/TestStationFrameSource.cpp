@@ -93,3 +93,79 @@ TEST_CASE("StationFrameSource: 三种来源识别、fps 缺省与读取、无图
         CHECK(src.dFps == doctest::Approx(5.0));
     }
 }
+
+// 20261111 ZJH 多图像源工位的「路」：imageSourceRoutesOf 的取舍。两个文件夹源算多源且按流程顺序（不是节点名排序）；
+// 单源、相机来源在前、其中一个停用只剩一个、装配工位都交空表；路的帧标签与判别
+TEST_CASE("imageSourceRoutesOf: two or more enabled file/folder sources are routes in flow order; single source, camera first, one disabled leaving one, and assembly stations give none") {
+    // 20261111 ZJH 用方案 JSON 造工位：节点名故意让「名字排序」与「流程顺序」不一致（Z 源在前、A 源在后）
+    auto fnMake = [](const char* szJson) {
+        StationDef def;   // 20261111 ZJH 造出来的工位
+        QString strErr;   // 20261111 ZJH 解析失败的原因
+        REQUIRE_MESSAGE(def.fromJson(QJsonDocument::fromJson(szJson).object(), &strErr), strErr.toStdString());
+        return def;       // 20261111 ZJH 交回
+    };
+    SUBCASE("two folder sources: routes in flow order, not sorted by name") {
+        const StationDef def = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "Z源", "type": "ImageSource", "params": {"source": "folder"}},
+            {"name": "检测", "type": "Template", "params": {}},
+            {"name": "A源", "type": "ImageSource", "params": {"source": "file"}}
+        ], "edges": []}})");
+        CHECK(imageSourceRoutesOf(def) == QStringList{QStringLiteral("Z源"), QStringLiteral("A源")});   // 20261111 ZJH 文件与文件夹混着算，流程顺序
+    }
+    SUBCASE("a single file source: no routes") {
+        const StationDef def = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "源", "type": "ImageSource", "params": {"source": "file"}}], "edges": []}})");
+        CHECK(imageSourceRoutesOf(def).isEmpty());
+    }
+    SUBCASE("camera source first: no routes even when a later source is a folder") {
+        const StationDef def = fnMake(R"({"name": "工位1", "cameras": ["Sim1"], "flow": {"nodes": [
+            {"name": "源A", "type": "ImageSource", "params": {"source": "camera"}},
+            {"name": "源B", "type": "ImageSource", "params": {"source": "folder"}},
+            {"name": "源C", "type": "ImageSource", "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(imageSourceRoutesOf(def).isEmpty());   // 20261111 ZJH 混合来源不在本次范围：frameSourceOf 说是相机，就是相机工位
+    }
+    SUBCASE("one of two sources disabled: only one left, no routes") {
+        const StationDef def = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "源A", "type": "ImageSource", "params": {"source": "folder"}},
+            {"name": "源B", "type": "ImageSource", "enabled": false, "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(imageSourceRoutesOf(def).isEmpty());
+    }
+    SUBCASE("a disabled source in the middle is skipped, three sources leave two routes") {
+        const StationDef def = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "源A", "type": "ImageSource", "params": {"source": "folder"}},
+            {"name": "源B", "type": "ImageSource", "enabled": false, "params": {"source": "folder"}},
+            {"name": "源C", "type": "ImageSource", "params": {"source": "file"}}], "edges": []}})");
+        CHECK(imageSourceRoutesOf(def) == QStringList{QStringLiteral("源A"), QStringLiteral("源C")});
+    }
+    SUBCASE("assembly station: no routes") {
+        StationDef def = fnMake(R"({"name": "装配", "assembly": {}, "flow": {"nodes": [
+            {"name": "源A", "type": "ImageSource", "params": {"source": "folder"}},
+            {"name": "源B", "type": "ImageSource", "params": {"source": "folder"}}], "edges": []}})");
+        REQUIRE(isAssemblyStation(def));   // 20261111 ZJH 夹具自检：确实是装配工位
+        CHECK(imageSourceRoutesOf(def).isEmpty());
+    }
+    // 20261111 ZJH 多图像源评审 L5：第一个图像源停用——frameSourceOf、imageSourceRoutesOf、enabledImageSourcesOf 认的第一路是同一个（第一个启用的）
+    SUBCASE("first source disabled: the first route is the first enabled source everywhere") {
+        const StationDef def = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "源A", "type": "ImageSource", "enabled": false, "params": {"source": "folder"}},
+            {"name": "源B", "type": "ImageSource", "params": {"source": "folder"}},
+            {"name": "源C", "type": "ImageSource", "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(enabledImageSourcesOf(def.flow) == QStringList{QStringLiteral("源B"), QStringLiteral("源C")});
+        CHECK(imageSourceRoutesOf(def) == QStringList{QStringLiteral("源B"), QStringLiteral("源C")});
+        CHECK(frameSourceOf(def).strNode == QStringLiteral("源B"));   // 20261111 ZJH 认定来源的是第一个启用的，不是停用的源A
+    }
+    SUBCASE("no source enabled: frameSourceOf falls back to the first source as before") {
+        const StationDef def = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "源A", "type": "ImageSource", "enabled": false, "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(enabledImageSourcesOf(def.flow).isEmpty());
+        CHECK(frameSourceOf(def).strNode == QStringLiteral("源A"));
+        CHECK(frameSourceOf(def).kind == FrameSourceKind::Folder);
+    }
+    SUBCASE("route frame tag round trip") {
+        CHECK(routeFrameTag(QStringLiteral("源A")) == QStringLiteral("@route/源A"));
+        CHECK(isRouteFrameTag(QStringLiteral("@route/源A")));
+        CHECK_FALSE(isRouteFrameTag(QStringLiteral("源A")));
+        CHECK_FALSE(isRouteFrameTag(QStringLiteral("Cam1")));
+        CHECK_FALSE(isRouteFrameTag(QString()));
+    }
+}

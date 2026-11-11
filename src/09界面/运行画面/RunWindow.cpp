@@ -92,7 +92,7 @@
 #include "Icons.h"             // 20261028 ZJH P3-b：themedIcon
 #include "LineVerdictText.h"   // 20261026 ZJH P2-e1：整线条那一句
 #include "ElidedChip.h"        // 20261026 ZJH P2-e1：整线条用会让路的标签
-#include "StationFrameSource.h"   // 20261026 ZJH P2-e2：stationTriggerCameras（多相机工位拆记录用的相机表，与运行时凑组同一个口径）
+#include "StationFrameSource.h"   // 20261026 ZJH P2-e2：frameSourceOf（这一站的图从哪来）；20261111 ZJH 多相机 / 多图像源工位拆记录用的相机表与路表走 GridTiles 的 tileRoutesOf（内部用 stationTriggerCameras / imageSourceRoutesOf，与运行时同一个口径）
 #include "TriggerModeText.h"   // 20260907 ZJH U1-b Task 4：原文件内 triggerModeCn() 抽成两窗口共用头，本文件改调 triggerModeText()
 #include "Watchdog.h"   // 20260905 ZJH S2-b Task 4：onWatchdogAlarm 要把信号带来的 int 转回 Watchdog::State 比较，不裸写数字
 #include <QCloseEvent>
@@ -7504,7 +7504,7 @@ RecordView RunWindow::mainTileView(const QString& strStation, const RecordView& 
     if (!m_mapExtraTiles.contains(strStation)) return v;   // 20261026 ZJH 单相机工位：原样
     const vision::StationDef* pDef = m_solution.station(strStation);   // 20261026 ZJH 工位
     if (!pDef) return v;   // 20261026 ZJH 方案里没了（防御）
-    return recordViewForTile(v, GridTile{strStation, strStation, QString(), QString()}, vision::stationTriggerCameras(*pDef), overlayCameraOf(*pDef, m_registry));   // 20261026 ZJH 主格那一份
+    return recordViewForTile(v, GridTile{strStation, strStation, QString(), QString()}, tileRoutesOf(*pDef), overlayRouteOf(*pDef, m_registry));   // 20261026 ZJH 主格那一份；20261111 ZJH 相机 / 路（多图像源）两种分格共用
 }
 
 // 20261031 ZJH 把一条记录喂给独立弹窗：图、判定、件号
@@ -7580,8 +7580,8 @@ void RunWindow::feedTile(const QString& strStation, const RecordView& vRaw, bool
     QVector<RecordView> vecExtra;        // 20261026 ZJH 副格那几份（格子与弹窗共用，与 itExtra 同序）
     if (bMulti) {                        // 20261031 ZJH 多相机工位：按相机拆成主格与各副格几份
         if (const vision::StationDef* pDef = m_solution.station(strStation)) {   // 20261026 ZJH 按此刻的方案拆
-            lstCams = vision::stationTriggerCameras(*pDef);       // 20261026 ZJH 相机表
-            mapNodeCam = overlayCameraOf(*pDef, m_registry);     // 20261026 ZJH 节点 → 相机
+            lstCams = tileRoutesOf(*pDef);                        // 20261026 ZJH 相机表；20261111 ZJH 多图像源工位是各路的帧标签
+            mapNodeCam = overlayRouteOf(*pDef, m_registry);      // 20261026 ZJH 节点 → 相机；20261111 ZJH 多图像源工位是节点 → 路标签
         }
         vSplit = recordViewForTile(vIn, GridTile{strStation, strStation, QString(), QString()}, lstCams, mapNodeCam);   // 20261026 ZJH 主格
         for (const GridTile& tile : itExtra.value()) vecExtra << recordViewForTile(vIn, tile, lstCams, mapNodeCam);   // 20261026 ZJH 各副格
@@ -7618,6 +7618,9 @@ void RunWindow::feedTile(const QString& strStation, const RecordView& vRaw, bool
     // 解冻 → showRecord（真正画）→ 再冻回去；少了首尾两句，showRecord 会被视图内部的 `if (m_bFrozen) return`
     // 直接吞掉，画面一动不动。冻结态在本函数前后不变（进来什么样出去还什么样），调用方不需要自己配平
     if (bFrozen) m_pGrid->setFrozen(strStation, false);
+    // 20261111 ZJH 多图像源（文件 / 文件夹）工位：主帧被别的路顶替（第一路这一轮没图）时，主格这一份没有图、但整条记录本身带着像素——先清掉主格，
+    // 不然视图拿到空帧会留着上一轮的图配这一轮的图元（同下面副格与合格格的处理）；记录本身没带像素（桥在途上限）时不清，格子照旧只更新判定
+    if (bMulti && !v.pFrame && !v.pReduced && (vIn.pFrame || vIn.pReduced)) m_pGrid->clearStation(strStation);
     m_pGrid->showRecord(strStation, v);  // 20261031 ZJH 画图与图元
     if (bFrozen) m_pGrid->setFrozen(strStation, true);  // 20261031 ZJH 冻回去，前后冻结态不变
     m_pGrid->setVerdict(strStation, tileVerdict(v));    // 20261031 ZJH 格子顶部迷你判定块
@@ -7703,7 +7706,7 @@ void RunWindow::popOutStation(const QString& strKey) {
         for (const GridTile& tile : itExtra.value()) {   // 20261029 ZJH 逐个副格对键
             if (tile.strKey != strKey) continue;   // 20261029 ZJH 不是这一格
             if (const vision::StationDef* pDef = m_solution.station(strShown)) {   // 20261029 ZJH 按此刻的方案拆（同 feedTile）
-                vPop = recordViewForTile(it.value(), tile, vision::stationTriggerCameras(*pDef), overlayCameraOf(*pDef, m_registry));   // 20261029 ZJH 那台相机那一份
+                vPop = recordViewForTile(it.value(), tile, tileRoutesOf(*pDef), overlayRouteOf(*pDef, m_registry));   // 20261029 ZJH 那台相机那一份；20261111 ZJH 多图像源工位是那一路那一份
             }
             break;   // 20261029 ZJH 找到了
         }

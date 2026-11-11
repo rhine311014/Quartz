@@ -24,10 +24,13 @@ bool hasPixels(const abi::FramePtr& p) {
 // 20261101 ZJH 工位里第一个图像源节点（与 frameSourceOf 同一口径：按节点存储顺序取第一个）；没有给空
 const vision::FlowNode* firstImageSource(const vision::StationDef& def) {
     // 20261101 ZJH 逐个节点找类型是图像源的
+    const vision::FlowNode* pFirstAny = nullptr;   // 20261111 ZJH 第一个图像源（不论启用与否）
     for (const vision::FlowNode& node : def.flow.nodes) {
-        if (node.strType == QLatin1String("ImageSource")) return &node;   // 20261101 ZJH 找到第一个就交回
+        if (node.strType != QLatin1String("ImageSource")) continue;       // 20261111 ZJH 只看图像源
+        if (node.bEnabled) return &node;                                  // 20261111 ZJH 第一个「启用的」就是它（同 frameSourceOf：第一个图像源停用时认下一个启用的）
+        if (!pFirstAny) pFirstAny = &node;                                // 20261111 ZJH 记下第一个，一个都没启用时退回它
     }
-    return nullptr;   // 20261101 ZJH 一个都没有
+    return pFirstAny;   // 20261111 ZJH 没有启用的：第一个图像源；一个都没有为空
 }
 
 // 20261101 ZJH 图像源节点 imageFile 展开 ${VAR} 之后的路径（同图像源工具：读图时才展开、两头空白不算）
@@ -75,33 +78,39 @@ SetupImage setupImageOf(const vision::StationDef& def, const QString& strEditorS
         return out;   // 20261101 ZJH 没有图
     }
     const QFileInfo fiPath(strPath);   // 20261101 ZJH 路径指着什么
-    QString strFile;                   // 20261101 ZJH 最终要读的那张
+    QStringList lstFiles;              // 20261111 ZJH 候选：按顺序试读，第一张读得出来的就是它（原来只试第一张，读不出就当没有图）
     // 20261101 ZJH 单张图片，或文件夹来源但 imageFile 是其中一张图（同图像源工具：「浏览…」选到的是目录里的一张）：就读它
     if (fs.kind == vision::FrameSourceKind::File || fiPath.isFile()) {
-        strFile = fiPath.absoluteFilePath();   // 20261101 ZJH 绝对路径
-    } else {                                   // 20261101 ZJH 文件夹来源、imageFile 是目录：取按名字排第一张
-        const QStringList lst = sourceFolderImages(strPath);   // 20261101 ZJH 目录里的图（同图像源工具的排序）
-        if (lst.isEmpty()) {                                    // 20261101 ZJH 目录不在或一张图都没有
+        lstFiles << fiPath.absoluteFilePath();   // 20261101 ZJH 绝对路径
+    } else {                                   // 20261101 ZJH 文件夹来源、imageFile 是目录：按名字排下来逐张试
+        lstFiles = sourceFolderImages(strPath);   // 20261101 ZJH 目录里的图（同图像源工具的排序）
+        if (lstFiles.isEmpty()) {                 // 20261101 ZJH 目录不在或一张图都没有
             // 20261101 ZJH 目录不在与没图分开说
             out.strProblem = fiPath.isDir() ? QCoreApplication::translate("quartz::ui::SetupImage", "文件夹里没有图片（png/bmp/jpg/tif）：%1").arg(strPath)
                                             : QCoreApplication::translate("quartz::ui::SetupImage", "文件夹不存在：%1").arg(strPath);
             return out;   // 20261101 ZJH 没有图
         }
-        strFile = lst.first();   // 20261101 ZJH 第一张
     }
-    bool bConverted = false;   // 20261101 ZJH 转没转灰度
-    QString strErr;            // 20261101 ZJH 读不出的原因
-    // 20261101 ZJH 读成一帧，「转灰度」照图像源节点（与流程里图像源节点的输出一致）
-    // 20261102 ZJH 钉图 P1：调用方要原图（编辑器钉调机图）时不转——流程里图像源照参数自己转
-    out.pFrame = frameFromImageFile(strFile, !bKeepColor && sourceToGray(def), &bConverted, &strErr);
-    if (!out.pFrame) {           // 20261101 ZJH 读不出
-        out.strProblem = strErr;  // 20261101 ZJH 交回原因
-        return out;               // 20261101 ZJH 没有图
+    // 20261111 ZJH 多图像源调机图第 3 件：排第一的读不出别静默当没有图（图像源自己读盘时每跑一次翻一张）——往后找第一张读得出来的
+    QString strFirstErr;   // 20261111 ZJH 第一张读不出的原因（一张都读不出时交回它）
+    for (const QString& strFile : lstFiles) {
+        bool bConverted = false;   // 20261101 ZJH 转没转灰度
+        QString strErr;            // 20261101 ZJH 读不出的原因
+        // 20261101 ZJH 读成一帧，「转灰度」照图像源节点（与流程里图像源节点的输出一致）
+        // 20261102 ZJH 钉图 P1：调用方要原图（编辑器钉调机图）时不转——流程里图像源照参数自己转
+        const abi::FramePtr pRead = frameFromImageFile(strFile, !bKeepColor && sourceToGray(def), &bConverted, &strErr);
+        if (!pRead) {                                          // 20261111 ZJH 这张读不出：记下第一个原因，试下一张
+            if (strFirstErr.isEmpty()) strFirstErr = strErr;   // 20261111 ZJH 只留第一个
+            continue;                                          // 20261111 ZJH 下一张
+        }
+        out.pFrame = pRead;                           // 20261111 ZJH 读到了
+        out.eOrigin = SetupImageOrigin::SourceFile;   // 20261101 ZJH 来自图像源自己的图
+        out.strFile = strFile;                        // 20261101 ZJH 记下是哪张（来源说明、翻图用）
+        out.bConverted = bConverted;                  // 20261101 ZJH 记下转没转灰度
+        return out;                                   // 20261101 ZJH 交回
     }
-    out.eOrigin = SetupImageOrigin::SourceFile;   // 20261101 ZJH 来自图像源自己的图
-    out.strFile = strFile;                        // 20261101 ZJH 记下是哪张（来源说明、翻图用）
-    out.bConverted = bConverted;                  // 20261101 ZJH 记下转没转灰度
-    return out;                                   // 20261101 ZJH 交回
+    out.strProblem = strFirstErr;   // 20261111 ZJH 一张读得出的都没有：交回第一张的原因
+    return out;                     // 20261111 ZJH 没有图
 }
 
 // 20261101 ZJH 目录里的图：QDir::Name 自然序、扩展名按小写认（同图像源工具的文件夹回放）

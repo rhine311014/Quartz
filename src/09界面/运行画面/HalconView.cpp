@@ -446,7 +446,7 @@ void HalconView::beginPolygonDraw() {
     if (m_bRoiEditing) endRoiEdit(false);         // 20261104 ZJH 手柄挂着：先收掉
     cancelRoiDraw();                              // 20261104 ZJH 拖框中：退出
     cancelStamp();                                // 20261104 ZJH 等粘贴落点：退出
-    if (hasDisplayOverride()) {                   // 20261104 ZJH 画在底图上（同 beginRoiDraw）
+    if (hasDisplayOverride() && !m_bRoiKeepsOverride) {   // 20261104 ZJH 画在底图上（同 beginRoiDraw）；20261111 ZJH 宿主说画在这张替身上的不撤
         clearDisplayOverride();
         emit displayOverrideCleared();
     }
@@ -567,7 +567,7 @@ void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiIni
     if (m_pDrawing) endRoiEdit(false);
     // 20260925 ZJH B5：ROI 一律画在底图上（训练、算子读的都是它）。画面此刻若是替身（输入/输出图），先撤回底图
     // ——图幅可能不同，要按底图重新适配，所以走会重画的 clearDisplayOverride，而不是只清字段
-    if (hasDisplayOverride()) {
+    if (hasDisplayOverride() && !m_bRoiKeepsOverride) {   // 20261111 ZJH 宿主说画在这张替身上的（第 2 路起的图）不撤
         clearDisplayOverride();  // 20261031 ZJH 撤掉替身（会按底图重新适配）
         emit displayOverrideCleared();  // 20261031 ZJH 告诉宿主切换器回到「底图」
     }
@@ -825,7 +825,7 @@ void HalconView::beginRoiDraw(const QString& strShape) {
     cancelPolygonDraw();                    // 20261104 ZJH P5-6 逐点画多边形中：退出
     cancelStamp();                          // 20261104 ZJH P5-6 等粘贴落点：退出
     // ROI 一律画在底图上（训练、算子读的都是它）：画面此刻若是「输入 / 输出」替身，先撤回底图（理由同 beginRoiEdit）
-    if (hasDisplayOverride()) {
+    if (hasDisplayOverride() && !m_bRoiKeepsOverride) {   // 20261111 ZJH 宿主说画在这张替身上的（第 2 路起的图）不撤
         clearDisplayOverride();             // 20261031 ZJH 撤掉替身
         emit displayOverrideCleared();      // 20261031 ZJH 告诉宿主切换器回到「底图」
     }

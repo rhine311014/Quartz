@@ -24,6 +24,40 @@ QStringList stationTriggerCameras(const StationDef& def) {
     return lst;   // 20261026 ZJH 交回
 }
 
+// 20261111 ZJH 流程里启用着的图像源节点名（流程存放顺序，不分来源种类）
+QStringList enabledImageSourcesOf(const Flow& flow) {
+    QStringList lstNames;   // 20261111 ZJH 收到的节点名
+    for (const FlowNode& node : flow.nodes) {   // 20261111 ZJH 按流程节点存放顺序逐个看（不是节点名排序）
+        if (node.strType != QStringLiteral("ImageSource") || !node.bEnabled) continue;   // 20261111 ZJH 只要启用着的图像源
+        lstNames << node.strName;   // 20261111 ZJH 收下
+    }
+    return lstNames;   // 20261111 ZJH 交回
+}
+
+// 20261111 ZJH 多图像源工位的路：第一个图像源是文件 / 文件夹（frameSourceOf 的判定，装配工位在那里已是节拍来源）时，把流程里启用的文件 / 文件夹图像源按流程顺序收起来
+QStringList imageSourceRoutesOf(const StationDef& def) {
+    const FrameSourceKind kind = frameSourceOf(def).kind;   // 20261111 ZJH 这个工位的帧从哪来
+    if (kind != FrameSourceKind::File && kind != FrameSourceKind::Folder) return {};   // 20261111 ZJH 相机 / 装配节拍来源：不分路（混合来源不在本次范围）
+    QStringList lstRoutes;   // 20261111 ZJH 收到的路（图像源节点名，流程顺序）
+    for (const QString& strName : enabledImageSourcesOf(def.flow)) {   // 20261111 ZJH 启用着的图像源（与编辑器认「第一路」同一份判定）
+        const FlowNode* pNode = def.flow.node(strName);   // 20261111 ZJH 这个图像源节点
+        if (!pNode) continue;                             // 20261111 ZJH 理论上不会：找不到就跳过
+        const QString strSource = pNode->params.value(QStringLiteral("source")).toString();   // 20261111 ZJH 这个图像源的来源键
+        if (strSource == QStringLiteral("file") || strSource == QStringLiteral("folder")) lstRoutes << strName;   // 20261111 ZJH 文件 / 文件夹才算一路
+    }
+    return lstRoutes.size() >= 2 ? lstRoutes : QStringList();   // 20261111 ZJH 两路及以上才算多源；单路交空表（老行为）
+}
+
+// 20261111 ZJH 路的帧标签：「@route/」+ 节点名（相机名里不会有 @route/ 开头的）
+QString routeFrameTag(const QString& strNode) {
+    return QStringLiteral("@route/") + strNode;   // 20261111 ZJH 拼标签
+}
+
+// 20261111 ZJH 是不是路的帧标签
+bool isRouteFrameTag(const QString& strTag) {
+    return strTag.startsWith(QStringLiteral("@route/"));   // 20261111 ZJH 前缀对上就是
+}
+
 // 20261031 ZJH 看工位流程里的图像源节点，判定这个工位的帧从哪来
 StationFrameSource frameSourceOf(const StationDef& def) {
     StationFrameSource out;   // 缺省即 Camera + 空节点名 + 10 fps，下面只在真找到图像源节点时改写
@@ -33,8 +67,17 @@ StationFrameSource frameSourceOf(const StationDef& def) {
         out.kind = FrameSourceKind::Tick;   // 20261010 ZJH 节拍
         return out;                         // 20261010 ZJH 不再看节点
     }
-    for (const FlowNode& node : def.flow.nodes) {                      // 20261031 ZJH 按流程节点顺序找第一个图像源
+    // 20261111 ZJH 按流程节点顺序找第一个「启用的」图像源（enabledImageSourcesOf：编辑器与运行画面认第一路同一份判定）；一个都没启用才退回第一个图像源（老口径）
+    const FlowNode* pFirstOn = nullptr;   // 20261111 ZJH 第一个启用的图像源
+    const FlowNode* pFirstAny = nullptr;  // 20261111 ZJH 第一个图像源（不论启用与否）
+    for (const FlowNode& node : def.flow.nodes) {                      // 20261031 ZJH 按流程节点顺序找
         if (node.strType != QStringLiteral("ImageSource")) continue;   // 只认图像源节点，别的类型不参与判定
+        if (!pFirstAny) pFirstAny = &node;                             // 20261111 ZJH 记下第一个
+        if (node.bEnabled) { pFirstOn = &node; break; }                // 20261111 ZJH 启用的：就是它
+    }
+    const FlowNode* pPick = pFirstOn ? pFirstOn : pFirstAny;           // 20261111 ZJH 认定来源的那个图像源（没有 = 空）
+    if (pPick) {
+        const FlowNode& node = *pPick;                                 // 20261111 ZJH 沿用下面原来的写法
         out.strNode = node.strName;                                    // 点名是哪个节点决定的来源（日志/界面要说清楚）
         const QString strSource = node.params.value(QStringLiteral("source")).toString();  // 20261031 ZJH 图像源的来源键：file、folder 或 camera
         // 20260909 ZJH 只认 file/folder 两个键；缺键（U1-d 之前的老方案）、"camera"、以及任何拼错的值一律

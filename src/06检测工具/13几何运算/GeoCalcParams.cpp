@@ -9,7 +9,7 @@ abi::ParamSpec edgeSpec(const char* szKey, const char* szLabel) {
     e.lstEnumValue = {QStringLiteral("edge1"), QStringLiteral("edge2"), QStringLiteral("mid")};       // 20261110 ZJH 存进配方的取值
     // 20261110 ZJH 悬停提示：只对卡尺节点有用；点取边点，线取过边点且垂直于量测方向的直线
     e.strTip = QStringLiteral("上游节点是卡尺时才用：当「点」取这条边抓到的边点，当「线」取过这个点、垂直于量测方向的直线。"
-                              "第二边与两边中点只有卡尺在边对模式下才有（单边模式没有第二条边，会按没抓到边处理）");
+                              "第二边与两边中点只有卡尺在边对模式下才有（单边模式只有第一边，选了第二边或两边中点会报「是单边模式，没有第二边」）");
     return e;  // 20261110 ZJH 交出规格
 }
 }
@@ -61,6 +61,18 @@ const QVector<abi::ParamSpec>& GeoCalcParams::specs() {
                                    "量的是「这段长度上偏了多少」，与图纸的形位公差同一口径。"
                                    "后五项是**构造**——不出量测值，出一个新的几何元素供下游引用");
         v.push_back(ms);  // 20261031 ZJH 加进规格表
+        // 20261111 ZJH 输出单位：px（缺省，老配方没有这个键、行为不变）/ mm。选 mm 时先把参与运算的点（线取两端点、圆取圆心与半径）
+        // 经本工位标定换到物理坐标再运算，value 与上下限都按毫米；只管长度类度量，角度、交点与构造不受影响，所以只在长度类度量下露出
+        abi::ParamSpec un = spec("unit", "输出单位", T::Field, "计算", P::Enum, QStringLiteral("px"));
+        un.lstEnumText = {QStringLiteral("像素（px）"), QStringLiteral("毫米（mm）")};  // 20261111 ZJH 下拉框显示的文字
+        un.lstEnumValue = {QStringLiteral("px"), QStringLiteral("mm")};                 // 20261111 ZJH 存进配方的取值
+        // 20261111 ZJH 悬停提示：做法、适用度量、没标定时的行为
+        un.strTip = QStringLiteral("毫米：先把参与运算的点（线取两端点、圆取圆心与半径）经本工位的标定换算到物理坐标，再做几何运算——"
+                                   "不是「像素距离 × 一个比例」，各向比例不同或有畸变时才算得对；下限与上限也按毫米填。"
+                                   "只对距离 / 垂距 / 同心度 / 平行度 / 垂直度有效，夹角、交点与构造不受影响。工位没标定时本节点报错，不会静默退回像素");
+        un.strDependKey = QStringLiteral("measure");  // 20261111 ZJH 只在长度类度量下露出
+        un.lstShowWhen = {QStringLiteral("distance"), QStringLiteral("signed"), QStringLiteral("concentric"), QStringLiteral("parallel"), QStringLiteral("perpendicular")};
+        v.push_back(un);  // 20261111 ZJH 加进规格表（紧跟度量之后）
         // 20260905 ZJH 评审已定下的哨兵纪律：varDefault 是哨兵值 ∓1e9 时，varMin/varMax 必须原样等于哨兵值，
         // 不能写成看似"合理"的较小上下界——否则 FlowEngine 两级 validate() 级联会把哨兵静默钳掉（Task 3 的教训）
         abi::ParamSpec vmin = spec("valueMin", "下限", T::Judge, "判定", P::Double, -1e9); vmin.varMin = -1e9; vmin.varMax = 1e9; vmin.nDecimals = 3;
@@ -88,6 +100,7 @@ bool GeoCalcParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strEdgeA = c.value(QStringLiteral("edgeA")).toString();        // 20261110 ZJH 元素 A 取卡尺的哪条边
     m_strEdgeB = c.value(QStringLiteral("edgeB")).toString();        // 20261110 ZJH 元素 B 取卡尺的哪条边
     m_strMeasure = c.value(QStringLiteral("measure")).toString();    // 20261031 ZJH 度量种类
+    m_strUnit = c.value(QStringLiteral("unit")).toString();          // 20261111 ZJH 输出单位（缺键时 validate 已补成缺省 px）
     m_dValueMin = c.value(QStringLiteral("valueMin")).toDouble();    // 20261031 ZJH 下限
     m_dValueMax = c.value(QStringLiteral("valueMax")).toDouble();    // 20261031 ZJH 上限
     return true;  // 20261031 ZJH 校验通过、成员已更新
@@ -101,6 +114,7 @@ void GeoCalcParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("edgeA"), m_strEdgeA);  // 20261110 ZJH 元素 A 取卡尺的哪条边
     o.insert(QStringLiteral("edgeB"), m_strEdgeB);  // 20261110 ZJH 元素 B 取卡尺的哪条边
     o.insert(QStringLiteral("measure"), m_strMeasure);  // 20261031 ZJH 度量种类
+    o.insert(QStringLiteral("unit"), m_strUnit);        // 20261111 ZJH 输出单位
     o.insert(QStringLiteral("valueMin"), m_dValueMin);  // 20261031 ZJH 下限
     o.insert(QStringLiteral("valueMax"), m_dValueMax);  // 20261031 ZJH 上限
 }

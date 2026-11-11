@@ -210,3 +210,39 @@ TEST_CASE("CPK2 SignalBridge: the part's values and its wall clock travel with t
     CHECK(last.nRunSeq == 42U);
     CHECK(last.mapVals == rec.mapVals);
 }
+
+// 20261111 ZJH 多图像源工位：主帧是哪一路（pFrame->strCamera 的路标签）要在「在途上限丢像素」之前抄进记录——
+// 上限之上的记录不带 pFrame，界面之后就没处认主图是哪一路了；显示出口放掉源帧也一样
+TEST_CASE("SignalBridge: the main frame's route tag is copied into strFrameCamera even when the in-flight cap drops the pixels") {
+    quartz::ui::SignalBridge bridge;
+    std::vector<quartz::ui::RecordView> vecGot;
+    QObject::connect(&bridge, &quartz::ui::SignalBridge::recordReady, &bridge,
+                     [&](const quartz::ui::RecordView& v) { vecGot.push_back(v); });
+    RecordPublisher publish = bridge.publisher();
+    auto pFrame = std::make_shared<quartz::abi::Frame>();
+    pFrame->strCamera = QStringLiteral("@route/B源");
+    pFrame->hoImage.GenImageConst("byte", 8, 8);
+    const int nCap = quartz::ui::SignalBridge::kMaxInFlight;
+    for (int i = 1; i <= nCap + 2; ++i) {   // 20261111 ZJH 不泵事件：最后两条超过在途上限、不带帧
+        RunRecord rec;
+        rec.strStation = "工位R";
+        rec.nRunSeq = static_cast<quint64>(i);
+        rec.bHasFrame = true;
+        rec.pFrame = pFrame;
+        publish(rec);
+    }
+    RunRecord recNoFrame;   // 20261111 ZJH 超时记录：没有帧，标签为空
+    recNoFrame.strStation = "工位R";
+    recNoFrame.bHasFrame = false;
+    publish(recNoFrame);
+    QElapsedTimer timer;
+    timer.start();
+    while (vecGot.size() < static_cast<size_t>(nCap + 3) && timer.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    REQUIRE(vecGot.size() == static_cast<size_t>(nCap + 3));
+    CHECK(vecGot.front().pFrame);                                                   // 20261111 ZJH 上限之内：带帧
+    CHECK(vecGot.front().strFrameCamera == QStringLiteral("@route/B源"));
+    CHECK_FALSE(vecGot.at(static_cast<size_t>(nCap)).pFrame);                       // 20261111 ZJH 上限之上：丢了像素
+    CHECK(vecGot.at(static_cast<size_t>(nCap)).strFrameCamera == QStringLiteral("@route/B源"));   // 20261111 ZJH 但标签照带
+    CHECK(vecGot.at(static_cast<size_t>(nCap + 1)).strFrameCamera == QStringLiteral("@route/B源"));
+    CHECK(vecGot.back().strFrameCamera.isEmpty());                                  // 20261111 ZJH 没有帧的记录：空
+}

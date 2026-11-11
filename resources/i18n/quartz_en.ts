@@ -7110,8 +7110,8 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Channel %1: unknown kind "%2"; only master / slave are accepted</translation>
         </message>
         <message>
-            <source>通道 %1：transport.type 不认识「%2」，只接受 tcpClient / tcpServer / serial / udp</source>
-            <translation>Channel %1: unknown transport.type "%2"; only tcpClient / tcpServer / serial / udp are accepted</translation>
+            <source>通道 %1：transport.type 不认识「%2」，只接受 tcpClient / tcpServer / serial / udp / melsecBoard</source>
+            <translation>Channel %1: unknown transport.type "%2"; only tcpClient / tcpServer / serial / udp / melsecBoard are accepted</translation>
         </message>
         <message>
             <source>通道 %1：从站必须用 tcpServer 传输，收到「%2」</source>
@@ -7142,6 +7142,18 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Channel %1: unknown flow control "%2"; only none / hardware / software are accepted</translation>
         </message>
         <message>
+            <source>通道 %1：melsecBoard 的 transport.channel 为 %2，应在 1–32767（CC-Link IE 控制网板卡第 1 块是 151）</source>
+            <translation>Channel %1: melsecBoard transport.channel is %2; it must be 1–32767 (the first CC-Link IE Controller Network board is 151)</translation>
+        </message>
+        <message>
+            <source>通道 %1：melsecBoard 的 transport.network 为 %2，应在 0–239</source>
+            <translation>Channel %1: melsecBoard transport.network is %2; it must be 0–239</translation>
+        </message>
+        <message>
+            <source>通道 %1：melsecBoard 的 transport.station 为 %2，应在 0–255</source>
+            <translation>Channel %1: melsecBoard transport.station is %2; it must be 0–255</translation>
+        </message>
+        <message>
             <source>通道 %1：tcpClient 传输缺少 transport.host</source>
             <translation>Channel %1: the tcpClient transport is missing transport.host</translation>
         </message>
@@ -7160,6 +7172,10 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>通道 %1：从站本切片只支持 modbusTcp 协议，收到「%2」</source>
             <translation>Channel %1: slave channels currently support only the modbusTcp protocol, got "%2"</translation>
+        </message>
+        <message>
+            <source>通道 %1：melsecBoard 传输只配 mc3e 协议，收到「%2」</source>
+            <translation>Channel %1: the melsecBoard transport only works with the mc3e protocol, got "%2"</translation>
         </message>
         <message>
             <source>通道 %1：protocol.unitId 为 %2，应在 0–255</source>
@@ -8479,6 +8495,30 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Upstream caliper "%1" found no edge this round (or lacks the selected edge), so nothing can be measured</translation>
         </message>
         <message>
+            <source>上游节点「%1」这一轮没有可测对象（逐个检测的源「%2」这一件一个都没有），没有可用的值</source>
+            <translation>Upstream node "%1" has nothing to measure this round (the per-instance source "%2" has none for this part), so there is no value to use</translation>
+        </message>
+        <message>
+            <source>上游节点「%1」这一轮没有运行（被条件跳过），没有可用的值</source>
+            <translation>Upstream node "%1" did not run this round (skipped by a condition), so there is no value to use</translation>
+        </message>
+        <message>
+            <source>工位未标定，无法按毫米输出：请在工位定义的 calibration 字段指一份 .calib.json，或先在标定页做一次标定；不想换算就把输出单位改回像素</source>
+            <translation>The station is not calibrated, so the result cannot be output in mm: point the station definition's calibration field at a .calib.json, or calibrate once on the calibration page; to skip the conversion, set the output unit back to pixels</translation>
+        </message>
+        <message>
+            <source>卡尺「%1」是单边模式，没有第二边（取卡尺的边请改选「第一边」）</source>
+            <translation>Caliper "%1" is in single-edge mode and has no second edge (choose "First edge" for the caliper edge)</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>标定换算失败：像素点 (%1, %2) 映不到世界平面</source>
+            <translation>Calibration conversion failed: pixel (%1, %2) cannot be mapped to the world plane</translation>
+        </message>
+        <message>
             <source>元素 B 退化成一点，没有方向</source>
             <translation>Element B has degenerated into a point and has no direction</translation>
         </message>
@@ -9231,6 +9271,10 @@ This position is a calibration source: during the calibration walk the part move
             <translation>Cannot start the line control channel: %1</translation>
         </message>
         <message>
+            <source>板卡通道 %1 网络 %2 站 %3</source>
+            <translation>Board channel %1, network %2, station %3</translation>
+        </message>
+        <message>
             <source>PLC 字块：%1（%2 %3 · %4）· 基址 %5</source>
             <translation>PLC word block: %1 (%2 %3 · %4) · base %5</translation>
         </message>
@@ -9863,6 +9907,61 @@ This position is a calibration source: during the calibration walk the part move
         <message>
             <source>读取数量必须为正，收到 %1</source>
             <translation>The read count must be positive, got %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>MdFuncTransport</name>
+        <message>
+            <source>加载 MdFunc32.dll 失败（Windows 错误 %1）：这台电脑没装三菱 MELSEC 板卡驱动，或装的不是 64 位</source>
+            <translation>Failed to load MdFunc32.dll (Windows error %1): the Mitsubishi MELSEC board driver is not installed on this computer, or the installed one is not 64-bit</translation>
+        </message>
+        <message>
+            <source>MdFunc32.dll 缺少 mdReceiveEx / mdSendEx / mdDevSetEx 等入口：板卡驱动版本太老</source>
+            <translation>MdFunc32.dll lacks entry points such as mdReceiveEx / mdSendEx / mdDevSetEx: the board driver version is too old</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡只支持 Windows</source>
+            <translation>MELSEC boards are only supported on Windows</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1：上一笔调用还没有从驱动返回（网络 %2 站 %3 可能不在线）</source>
+            <translation>MELSEC board channel %1: the previous call has not returned from the driver yet (network %2 station %3 may be offline)</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1：网络 %2 站 %3 上一笔卡到超时，冷却中，%4 秒后再试</source>
+            <translation>MELSEC board channel %1: the previous call to network %2 station %3 timed out; cooling down, retry in %4 s</translation>
+        </message>
+        <message>
+            <source>MdFunc 函数表不完整</source>
+            <translation>The MdFunc function table is incomplete</translation>
+        </message>
+        <message>
+            <source>打开 MELSEC 板卡通道 %1 失败：mdOpen 返回 %2</source>
+            <translation>Failed to open MELSEC board channel %1: mdOpen returned %2</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1 未打开</source>
+            <translation>MELSEC board channel %1 is not open</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1：上一笔调用还没有从驱动返回</source>
+            <translation>MELSEC board channel %1: the previous call has not returned from the driver yet</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1 访问网络 %2 站 %3：驱动 %4 ms 内没有返回</source>
+            <translation>MELSEC board channel %1 accessing network %2 station %3: the driver did not return within %4 ms</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1 的句柄已关闭（同一块板卡上的另一条通道正在重开）</source>
+            <translation>The handle of MELSEC board channel %1 has been closed (another channel on the same board is reopening it)</translation>
+        </message>
+        <message>
+            <source>（网络号或站号不对）</source>
+            <translation> (wrong network No. or station No.)</translation>
+        </message>
+        <message>
+            <source>MELSEC 板卡通道 %1 访问网络 %2 站 %3 失败：MdFunc 返回 %4%5</source>
+            <translation>MELSEC board channel %1 accessing network %2 station %3 failed: MdFunc returned %4%5</translation>
         </message>
     </context>
     <context>
@@ -23860,6 +23959,18 @@ Rename anyway?</translation>
             <translation>The stored setup image is missing: %1</translation>
         </message>
         <message>
+            <source>记下的调机图不在当前图像源的文件夹里：%1</source>
+            <translation>The stored setup image is not in the image source's current folder: %1</translation>
+        </message>
+        <message>
+            <source>「%1」已在 CPK 统计里，单位变了：请到 CPK 页核对规格并清掉旧数据</source>
+            <translation>"%1" is already in the CPK statistics and its unit changed: check the specification on the CPK page and clear the old data</translation>
+        </message>
+        <message>
+            <source>毫米值按工位标定换算；这一路的相机与标定用的相机不同时不可信</source>
+            <translation>Millimetre values are converted with the station's calibration; they are not reliable when this route's camera differs from the one the calibration was made with</translation>
+        </message>
+        <message>
             <source>相机帧</source>
             <translation>Camera frame</translation>
         </message>
@@ -23874,6 +23985,26 @@ Rename anyway?</translation>
         <message>
             <source>没有调机图：%1；也可以「从文件打开…」</source>
             <translation>No setup image: %1; you can also use "Open from file..."</translation>
+        </message>
+        <message>
+            <source>调机图（%1）：%2</source>
+            <translation>Setup image (%1): %2</translation>
+        </message>
+        <message>
+            <source>没有调机图（%1）：%2；也可以「从文件打开…」</source>
+            <translation>No setup image (%1): %2; you can also use "Open from file..."</translation>
+        </message>
+        <message>
+            <source>第 2 路起的图像源读盘，没有最新一帧：用翻图或「从文件打开…」</source>
+            <translation>Route 2 and later read from disk and have no latest frame: step through pictures or use "Open from file..."</translation>
+        </message>
+        <message>
+            <source>这一路的图像源不在画布上：调机图换不了</source>
+            <translation>This route's image source is not on the canvas: the setup image cannot be changed</translation>
+        </message>
+        <message>
+            <source>换调机图（%1）：%2</source>
+            <translation>Change setup image (%1): %2</translation>
         </message>
         <message>
             <source>图像源的图读不出</source>
@@ -28605,6 +28736,30 @@ Reference warning: %1</translation>
             <translation>Baud rate</translation>
         </message>
         <message>
+            <source>CC-Link IE 控制网板卡第 1 块是 151，第 2 块 152，依此类推</source>
+            <translation>The first CC-Link IE Controller Network board is 151, the second is 152, and so on</translation>
+        </message>
+        <message>
+            <source>板卡通道号</source>
+            <translation>Board channel No.</translation>
+        </message>
+        <message>
+            <source>PLC 所在的网络号，以 PLC 网络参数为准</source>
+            <translation>The network No. the PLC is on, as set in the PLC network parameters</translation>
+        </message>
+        <message>
+            <source>网络号</source>
+            <translation>Network No.</translation>
+        </message>
+        <message>
+            <source>PLC 在这个网络里的站号，以 PLC 网络参数为准</source>
+            <translation>The PLC's station No. in this network, as set in the PLC network parameters</translation>
+        </message>
+        <message>
+            <source>PLC 站号</source>
+            <translation>PLC station No.</translation>
+        </message>
+        <message>
             <source>新建</source>
             <translation>New</translation>
         </message>
@@ -28696,8 +28851,16 @@ Reference warning: %1</translation>
             <translation>Modbus RTU (serial)</translation>
         </message>
         <message>
+            <source>三菱 CC-Link IE 板卡</source>
+            <translation>Mitsubishi CC-Link IE board</translation>
+        </message>
+        <message>
             <source>%1 %2，%3 波特</source>
             <translation>%1 %2, %3 baud</translation>
+        </message>
+        <message>
+            <source>%1 通道 %2，网络 %3 站 %4</source>
+            <translation>%1 channel %2, network %3 station %4</translation>
         </message>
         <message>
             <source>%1 %2:%3</source>
@@ -28722,6 +28885,18 @@ Reference warning: %1</translation>
         <message>
             <source>「波特率」要大于 0</source>
             <translation>“Baud rate” must be greater than 0</translation>
+        </message>
+        <message>
+            <source>「板卡通道号」要在 1–32767 之间（CC-Link IE 控制网第 1 块板卡是 151）</source>
+            <translation>"Board channel No." must be between 1 and 32767 (the first CC-Link IE Controller Network board is 151)</translation>
+        </message>
+        <message>
+            <source>「网络号」要在 0–239 之间</source>
+            <translation>"Network No." must be between 0 and 239</translation>
+        </message>
+        <message>
+            <source>「PLC 站号」要在 0–255 之间</source>
+            <translation>"PLC station No." must be between 0 and 255</translation>
         </message>
         <message>
             <source>「IP 地址」不能空</source>
@@ -36949,6 +37124,10 @@ Recipe result "%2"</translation>
         <message>
             <source>已加入 CPK 统计</source>
             <translation>Added to CPK statistics</translation>
+        </message>
+        <message>
+            <source>加入 CPK 统计（稍等，工具还没同步）</source>
+            <translation>Add to CPK statistics (wait a moment, the tool is not synced yet)</translation>
         </message>
         <message>
             <source>群组「%1」：%2 个工具（%3）</source>

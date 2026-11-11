@@ -2,6 +2,7 @@
 // 点到线距离 50；两线夹角 45°；交点；平行线无交点判 NG；上游 NaN 顺传 NG；缺键 BadInput；
 // 类型不匹配 BadInput；load(save()) 恒等
 #include <doctest/doctest.h>
+#include "CalibTable.h"
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PluginHost.h"
@@ -550,13 +551,14 @@ HalconCpp::HImage hBarImg(double dR0, double dR1) {
     return img.PaintRegion(bar, 220.0, "fill");                                                    // 20261110 ZJH 画上亮条
 }
 // 20261110 ZJH 跑一个卡尺节点：szImage 是输入图所在节点名，量测框中心 (dRow,dCol)、角度 dPhi
-void runCaliper(ToolRegistry& registry, ResultTable& table, const char* szNode, const char* szImage, double dRow, double dCol, double dPhi) {
+void runCaliper(ToolRegistry& registry, ResultTable& table, const char* szNode, const char* szImage, double dRow, double dCol, double dPhi, const char* szMode = nullptr) {
     std::unique_ptr<ITool> pCal = registry.create(QStringLiteral("Caliper"));  // 20261110 ZJH 新建卡尺
     REQUIRE(pCal);
     ParamSet ps;  // 20261110 ZJH 卡尺参数
     ps.set("imageFrom", QStringLiteral("%1.image").arg(QString::fromUtf8(szImage)));  // 20261110 ZJH 读哪张图
     ps.set("measureRoi", QVariantMap{{"row", dRow}, {"col", dCol}, {"phi", dPhi}, {"len1", 60.0}, {"len2", 10.0}});  // 20261110 ZJH 量测框
     QString strErr;
+    if (szMode) ps.set("mode", QString::fromUtf8(szMode));  // 20261111 ZJH 量测模式（pos = 单边）；不给就是缺省边对
     REQUIRE_MESSAGE(pCal->applyParams(ps, &strErr), strErr.toStdString());
     RunContext rc; rc.pTable = &table;
     ToolContext ctx(rc); ctx.strNode = QString::fromUtf8(szNode);
@@ -702,4 +704,317 @@ TEST_CASE("GeoCalc caliper input: caliper at phi=30deg gives the correct edge li
     INFO("phi=30° 点到线 " << dDist);
     // 20261110 ZJH 两条边线平行、相距 dShift；与卡尺沿边线方向错开多少无关。方向分量的符号 / 对调写错会得到约 38 而不是 7
     CHECK(std::abs(dDist - dShift) < 0.5);
+}
+
+// 20261111 ZJH 几何运算直接出毫米（参数 unit：px 缺省 / mm）。判据：先把参与运算的点（线取两端点、圆取圆心与半径）经工位标定换到世界坐标再做几何运算，
+// 不是「像素距离 × 一个比例」——各向比例不同（或有畸变）时后者必错。距离比较一律用显式绝对容差
+namespace {
+// 20261111 ZJH 带真实畸变的标定（与 TestPixelToPhysical 同一套参数）：8 mm 镜头、7.4 µm 像元、652×494、κ=−1000
+CalibTable distortedCalibForGeo() {
+    CalibPlateData plate;
+    plate.strCameraType = QStringLiteral("area_scan_division");
+    plate.vecCamPar = {0.008, -1000.0, 7.4e-6, 7.4e-6, 326.0, 247.0, 652.0, 494.0};
+    plate.vecPose   = {0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0};
+    plate.nImageWidth = 652;
+    plate.nImageHeight = 494;
+    CalibTable calib;
+    QString strErr;
+    REQUIRE_MESSAGE(calib.setPlate(plate, &strErr), strErr.toStdString());
+    return calib;
+}
+// 20261111 ZJH 各向异性九点标定：X（沿列）0.05 mm/px、Y（沿行）0.02 mm/px
+CalibTable anisotropicCalibForGeo() {
+    QVector<CalibPointPair> vec;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            CalibPointPair p;
+            p.dRow = 30.0 + i * 150.0;
+            p.dCol = 40.0 + j * 150.0;
+            p.dXMm = p.dCol * 0.05;
+            p.dYMm = p.dRow * 0.02;
+            vec.push_back(p);
+        }
+    }
+    CalibTable calib;
+    QString strErr;
+    REQUIRE_MESSAGE(calib.setNPoint(vec, false, &strErr), strErr.toStdString());
+    return calib;
+}
+// 20261111 ZJH 配一个几何运算、挂上标定（pCalib 可空 = 工位没标定）跑一次，交回状态；错误文本写进 pErr
+ToolStatus runGeoCalib(ToolRegistry& registry, ResultTable& table, const ParamSet& ps, const ICalibView* pCalib, QString* pErr, const char* szNode = "间距") {
+    std::unique_ptr<ITool> pGeo = registry.create(QStringLiteral("GeoCalc"));  // 20261111 ZJH 新建几何运算
+    REQUIRE(pGeo);
+    QString strApply;
+    REQUIRE_MESSAGE(pGeo->applyParams(ps, &strApply), strApply.toStdString());
+    RunContext rc; rc.pTable = &table; rc.pCalib = pCalib;
+    ToolContext ctx(rc); ctx.strNode = QString::fromUtf8(szNode);
+    const ToolStatus st = pGeo->run(ctx);
+    *pErr = ctx.strError;
+    return st;
+}
+// 20261111 ZJH 点到点距离的参数集（nodeA / nodeB 各一个点，unit 可选）
+ParamSet pointPointParams(const char* szUnit) {
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("点A")); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QStringLiteral("点B")); ps.set("kindB", QStringLiteral("point"));
+    ps.set("measure", QStringLiteral("distance"));
+    if (szUnit) ps.set("unit", QString::fromUtf8(szUnit));   // 20261111 ZJH 不给 = 老配方没有这个键
+    return ps;
+}
+}
+TEST_CASE("GeoCalc unit mm: point distance maps both points through the station calibration first (distorted plate), not pixel length times a scale") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    const CalibTable calib = distortedCalibForGeo();
+    ResultTable table;
+    putCircle(table, "点A", 50.0, 60.0, 0.0);      // 20261111 ZJH 画面左上
+    putCircle(table, "点B", 430.0, 600.0, 0.0);    // 20261111 ZJH 画面右下，畸变最大的一侧
+    double dX1 = 0, dY1 = 0, dX2 = 0, dY2 = 0;
+    REQUIRE(calib.pixelToWorldMm(50.0, 60.0, &dX1, &dY1));
+    REQUIRE(calib.pixelToWorldMm(430.0, 600.0, &dX2, &dY2));
+    const double dWant = std::hypot(dX2 - dX1, dY2 - dY1);                         // 20261111 ZJH 世界里的真距离
+    const double dNaive = std::hypot(430.0 - 50.0, 600.0 - 60.0) * calib.mmPerPixel();   // 20261111 ZJH 错误做法：像素距离 × 标称比例
+    INFO("exact " << dWant << " naive " << dNaive);
+    REQUIRE(std::abs(dWant - dNaive) > 1e-3);   // 20261111 ZJH 夹具必须真的把两种做法分开，否则这条用例没有鉴别力
+    QString strErr;
+    ParamSet ps = pointPointParams("mm");
+    ps.set("valueMin", dWant - 0.001); ps.set("valueMax", dWant + 0.001);   // 20261111 ZJH 上下限按毫米填
+    REQUIRE(runGeoCalib(registry, table, ps, &calib, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - dWant) < 1e-9);
+    CHECK(table.scalar("间距.ok")[0].toBool());   // 20261111 ZJH 毫米上下限内判 OK
+    const QVector<CheckItem> items = checkItemsFromList(table.scalar("间距.items"));
+    REQUIRE(items.size() == 1);
+    CHECK(items[0].strUnit == "mm");              // 20261111 ZJH 检查项带单位，界面显示「mm」
+    CHECK(std::abs(items[0].dValue - dWant) < 1e-9);
+    ps.set("valueMax", dWant - 0.01);             // 20261111 ZJH 上限收到真值以下：毫米口径判 NG
+    REQUIRE(runGeoCalib(registry, table, ps, &calib, &strErr) == ToolStatus::Ok);
+    CHECK_FALSE(table.scalar("间距.ok")[0].toBool());
+    // 20261111 ZJH 缺省（没有 unit 键 = 老配方）与 unit=px：仍是像素，完全不看标定
+    ParamSet psOld = pointPointParams(nullptr);
+    REQUIRE(runGeoCalib(registry, table, psOld, &calib, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - std::hypot(380.0, 540.0)) < 1e-9);
+    CHECK(checkItemsFromList(table.scalar("间距.items"))[0].strUnit.isEmpty());   // 20261111 ZJH 像素档检查项单位照旧为空（零行为变化）
+    REQUIRE(runGeoCalib(registry, table, pointPointParams("px"), nullptr, &strErr) == ToolStatus::Ok);   // 20261111 ZJH 没标定也照跑
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - std::hypot(380.0, 540.0)) < 1e-9);
+}
+TEST_CASE("GeoCalc unit mm: anisotropic calibration, point-to-line and point-to-circle are measured in world coordinates") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    const CalibTable calib = anisotropicCalibForGeo();   // 20261111 ZJH 沿列 0.05 mm/px、沿行 0.02 mm/px
+    ResultTable table;
+    putCircle(table, "点A", 100.0, 100.0, 20.0);
+    putLine(table, "横线", 150.0, 0.0, 150.0, 200.0);    // 20261111 ZJH 行 150 的水平线：垂距只沿行
+    putLine(table, "竖线", 0.0, 150.0, 200.0, 150.0);    // 20261111 ZJH 列 150 的竖线：垂距只沿列
+    QString strErr;
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("点A")); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QStringLiteral("横线")); ps.set("kindB", QStringLiteral("line"));
+    ps.set("measure", QStringLiteral("distance")); ps.set("unit", QStringLiteral("mm"));
+    REQUIRE(runGeoCalib(registry, table, ps, &calib, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 1.0) < 1e-6);    // 20261111 ZJH 50 px × 0.02 = 1.0 mm
+    ps.set("nodeB", QStringLiteral("竖线"));
+    REQUIRE(runGeoCalib(registry, table, ps, &calib, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 2.5) < 1e-6);    // 20261111 ZJH 50 px × 0.05 = 2.5 mm
+    // 20261111 ZJH 圆：半径取横竖两条对径弦的平均（同「像素转物理」圆直径档）：直径 (40×0.05 + 40×0.02)/2 = 1.4 mm，半径 0.7 mm
+    putCircle(table, "孔", 100.0, 100.0, 20.0);
+    putCircle(table, "远点", 100.0, 300.0, 0.0);   // 20261111 ZJH 圆心右侧 200 px = 10 mm
+    ParamSet psC;
+    psC.set("nodeA", QStringLiteral("孔")); psC.set("kindA", QStringLiteral("circle"));
+    psC.set("nodeB", QStringLiteral("远点")); psC.set("kindB", QStringLiteral("point"));
+    psC.set("measure", QStringLiteral("distance")); psC.set("unit", QStringLiteral("mm"));
+    REQUIRE(runGeoCalib(registry, table, psC, &calib, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 9.3) < 1e-6);    // 20261111 ZJH 10 − 0.7
+    // 20261111 ZJH 平行度（长度类）也按毫米：A 线两端到 B 线的垂距差——A 斜线 (0,0)→(100,100)，B 横线 (150,0)→(150,200)：世界里 Y 差 0.02×100=2 mm
+    putLine(table, "斜线", 0.0, 0.0, 100.0, 100.0);
+    ParamSet psP;
+    psP.set("nodeA", QStringLiteral("斜线")); psP.set("kindA", QStringLiteral("line"));
+    psP.set("nodeB", QStringLiteral("横线")); psP.set("kindB", QStringLiteral("line"));
+    psP.set("measure", QStringLiteral("parallel")); psP.set("unit", QStringLiteral("mm"));
+    REQUIRE(runGeoCalib(registry, table, psP, &calib, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 2.0) < 1e-6);
+}
+namespace {
+// 20261111 ZJH 镜像（手性相反）九点标定：世界 X 与列方向相反（-0.05 mm/px）、世界 Y 沿行 0.02 mm/px
+CalibTable mirroredCalibForGeo() {
+    QVector<CalibPointPair> vec;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            CalibPointPair p;
+            p.dRow = 30.0 + i * 150.0;
+            p.dCol = 40.0 + j * 150.0;
+            p.dXMm = -p.dCol * 0.05;   // 20261111 ZJH 世界 X 随列增大而减小：镜像
+            p.dYMm = p.dRow * 0.02;
+            vec.push_back(p);
+        }
+    }
+    CalibTable calib;
+    QString strErr;
+    REQUIRE_MESSAGE(calib.setNPoint(vec, false, &strErr), strErr.toStdString());
+    return calib;
+}
+}
+TEST_CASE("GeoCalc unit mm: signed distance and line-to-line distance keep the pixel sign under a mirrored calibration; the magnitude is the millimetre one") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    const CalibTable calib = mirroredCalibForGeo();
+    ResultTable table;
+    putCircle(table, "点A", 100.0, 100.0, 0.0);          // 20261111 ZJH 点在行 100
+    putLine(table, "横线", 150.0, 0.0, 150.0, 200.0);    // 20261111 ZJH 行 150 的水平线：点到它沿行 50 px = 1.0 mm
+    putLine(table, "上线", 100.0, 0.0, 100.0, 200.0);    // 20261111 ZJH 行 100 的水平线（线线距离：起点到横线）
+    QString strErr;
+    // 20261111 ZJH 点到线的带符号垂距：像素档与毫米档同号，幅值 1.0 mm
+    ParamSet psS;
+    psS.set("nodeA", QStringLiteral("点A")); psS.set("kindA", QStringLiteral("point"));
+    psS.set("nodeB", QStringLiteral("横线")); psS.set("kindB", QStringLiteral("line"));
+    psS.set("measure", QStringLiteral("signed"));
+    psS.set("unit", QStringLiteral("px"));
+    REQUIRE(runGeoCalib(registry, table, psS, &calib, &strErr) == ToolStatus::Ok);
+    const double dSignedPx = table.scalar("间距.value")[0].toDouble();   // 20261111 ZJH 像素档的带符号垂距
+    REQUIRE(std::abs(std::abs(dSignedPx) - 50.0) < 1e-9);
+    psS.set("unit", QStringLiteral("mm"));
+    REQUIRE(runGeoCalib(registry, table, psS, &calib, &strErr) == ToolStatus::Ok);
+    const double dSignedMm = table.scalar("间距.value")[0].toDouble();   // 20261111 ZJH 毫米档的带符号垂距
+    CHECK((dSignedPx < 0.0) == (dSignedMm < 0.0));                       // 20261111 ZJH 符号一致
+    CHECK(std::abs(std::abs(dSignedMm) - 1.0) < 1e-6);                   // 20261111 ZJH 幅值取毫米：50 px × 0.02
+    // 20261111 ZJH 线 × 线的距离（A 起点到 B 的垂距，不取绝对值）：同理
+    ParamSet psL;
+    psL.set("nodeA", QStringLiteral("上线")); psL.set("kindA", QStringLiteral("line"));
+    psL.set("nodeB", QStringLiteral("横线")); psL.set("kindB", QStringLiteral("line"));
+    psL.set("measure", QStringLiteral("distance"));
+    psL.set("unit", QStringLiteral("px"));
+    REQUIRE(runGeoCalib(registry, table, psL, &calib, &strErr) == ToolStatus::Ok);
+    const double dLinePx = table.scalar("间距.value")[0].toDouble();     // 20261111 ZJH 像素档
+    REQUIRE(std::abs(std::abs(dLinePx) - 50.0) < 1e-9);
+    psL.set("unit", QStringLiteral("mm"));
+    REQUIRE(runGeoCalib(registry, table, psL, &calib, &strErr) == ToolStatus::Ok);
+    const double dLineMm = table.scalar("间距.value")[0].toDouble();     // 20261111 ZJH 毫米档
+    CHECK((dLinePx < 0.0) == (dLineMm < 0.0));
+    CHECK(std::abs(std::abs(dLineMm) - 1.0) < 1e-6);
+}
+TEST_CASE("GeoCalc unit mm: no calibration is a named config error, never a silent pixel fallback; angle and constructions do not need it") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    ResultTable table;
+    putCircle(table, "点A", 100.0, 100.0, 0.0);
+    putCircle(table, "点B", 100.0, 200.0, 0.0);
+    QString strErr;
+    // 20261111 ZJH 没有标定指针
+    CHECK(runGeoCalib(registry, table, pointPointParams("mm"), nullptr, &strErr) == ToolStatus::ConfigError);
+    CHECK(strErr.contains(QStringLiteral("工位未标定，无法按毫米输出")));
+    CHECK(std::isnan(table.scalar("间距.value")[0].toDouble()));   // 20261111 ZJH 值是 NaN，不是 100 px
+    CHECK_FALSE(table.scalar("间距.ok")[0].toBool());
+    // 20261111 ZJH 有标定对象但没标出来（hasScale 为假）：同样报错
+    const CalibTable calibEmpty;
+    CHECK(runGeoCalib(registry, table, pointPointParams("mm"), &calibEmpty, &strErr) == ToolStatus::ConfigError);
+    CHECK(strErr.contains(QStringLiteral("工位未标定，无法按毫米输出")));
+    // 20261111 ZJH 角度不受 unit 影响：选 mm 但没标定，夹角照常出 45°
+    putLine(table, "横线", 150.0, 0.0, 150.0, 200.0);
+    putLine(table, "斜线", 0.0, 0.0, 200.0, 200.0);
+    ParamSet psA;
+    psA.set("nodeA", QStringLiteral("横线")); psA.set("kindA", QStringLiteral("line"));
+    psA.set("nodeB", QStringLiteral("斜线")); psA.set("kindB", QStringLiteral("line"));
+    psA.set("measure", QStringLiteral("angle")); psA.set("unit", QStringLiteral("mm"));
+    REQUIRE(runGeoCalib(registry, table, psA, nullptr, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.value")[0].toDouble() - 45.0) < 1e-6);
+    // 20261111 ZJH 构造（两点构线）输出的永远是像素点：选 mm 也不换算，行列原样
+    ParamSet psL = pointPointParams("mm");
+    psL.set("measure", QStringLiteral("lineThrough"));
+    REQUIRE(runGeoCalib(registry, table, psL, nullptr, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("间距.col2")[0].toDouble() - 200.0) < 1e-9);
+}
+TEST_CASE("GeoCalc unit mm: agrees with 'GeoCalc px points -> PixelToPhysical' on the same points (same calibration fixture)") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    const CalibTable calib = distortedCalibForGeo();
+    ResultTable table;
+    putCircle(table, "点A", 50.0, 60.0, 0.0);
+    putCircle(table, "点B", 430.0, 600.0, 0.0);
+    QString strErr;
+    // 20261111 ZJH 路径一：几何运算直接出毫米
+    REQUIRE(runGeoCalib(registry, table, pointPointParams("mm"), &calib, &strErr, "毫米") == ToolStatus::Ok);
+    const double dDirect = table.scalar("毫米.value")[0].toDouble();
+    // 20261111 ZJH 路径二：几何运算出像素线（两点构线，row1..col2），再接「像素转物理」两点档（单位 mm）
+    ParamSet psL = pointPointParams(nullptr);
+    psL.set("measure", QStringLiteral("lineThrough"));
+    REQUIRE(runGeoCalib(registry, table, psL, &calib, &strErr, "构线") == ToolStatus::Ok);
+    std::unique_ptr<ITool> pPhys = registry.create(QStringLiteral("PixelToPhysical"));
+    REQUIRE(pPhys);
+    ParamSet psP;
+    psP.set("kind", QStringLiteral("twoPoints")); psP.set("nodeA", QStringLiteral("构线")); psP.set("unit", QStringLiteral("mm"));
+    REQUIRE_MESSAGE(pPhys->applyParams(psP, &strErr), strErr.toStdString());
+    RunContext rc; rc.pTable = &table; rc.pCalib = &calib;
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("换算");
+    REQUIRE(pPhys->run(ctx) == ToolStatus::Ok);
+    const double dViaPhys = table.scalar("换算.value")[0].toDouble();
+    INFO("direct " << dDirect << " via PixelToPhysical " << dViaPhys);
+    CHECK(std::abs(dDirect - dViaPhys) < 1e-9);   // 20261111 ZJH 两条路径同一组点数值一致
+    CHECK(dDirect > 1.0);                          // 20261111 ZJH 防止两边同时是 0 / NaN 的空对空
+}
+TEST_CASE("GeoCalc upstream caliper skipped by a condition: the error names the node and says it did not run, not 'missing field'") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    ResultTable table;
+    putCircle(table, "点A", 100.0, 100.0, 0.0);
+    // 20261111 ZJH 被条件跳过的卡尺：引擎只写了跳过标记，没有任何测量字段
+    table.setScalar(QStringLiteral("点B"), QStringLiteral("skipped"), {QStringLiteral("branch")});
+    QString strErr;
+    CHECK(runGeoCalib(registry, table, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::BadInput);
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("点B")));
+    CHECK(strErr.contains(QStringLiteral("这一轮没有运行")));
+    CHECK(strErr.contains(QStringLiteral("条件跳过")));
+    CHECK_FALSE(strErr.contains(QStringLiteral("上游缺字段")));
+    // 20261111 ZJH A 侧被跳过同样点名 A
+    table.setScalar(QStringLiteral("点A"), QStringLiteral("skipped"), {QStringLiteral("branch")});
+    putCircle(table, "点B", 100.0, 200.0, 0.0);   // 20261111 ZJH B 恢复正常
+    CHECK(runGeoCalib(registry, table, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::BadInput);
+    CHECK(strErr.contains(QStringLiteral("点A")));
+    CHECK(strErr.contains(QStringLiteral("这一轮没有运行")));
+    // 20261111 ZJH 真缺字段（节点名写错、上游没跑）仍是老文案
+    ResultTable tbl2;
+    putCircle(tbl2, "点A", 100.0, 100.0, 0.0);
+    CHECK(runGeoCalib(registry, tbl2, pointPointParams(nullptr), nullptr, &strErr) == ToolStatus::BadInput);
+    CHECK(strErr.contains(QStringLiteral("上游缺字段")));
+}
+TEST_CASE("GeoCalc single-edge caliper: asking for the second edge or the midpoint says the caliper is in single-edge mode") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pKeep = loadGeoCalc(registry);
+    REQUIRE(pKeep);
+    ResultTable table;
+    table.setImage("图1", "image", vBarImg(80.0, 119.0));
+    table.setImage("图2", "image", vBarImg(85.0, 124.0));
+    runCaliper(registry, table, "卡尺1", "图1", 100.0, 100.0, 0.0, "pos");   // 20261111 ZJH 单边模式：只有第一边
+    runCaliper(registry, table, "卡尺2", "图2", 150.0, 100.0, 0.0);         // 20261111 ZJH 边对模式（对照）
+    ParamSet ps;
+    ps.set("nodeA", QStringLiteral("卡尺1")); ps.set("kindA", QStringLiteral("point"));
+    ps.set("nodeB", QStringLiteral("卡尺2")); ps.set("kindB", QStringLiteral("point"));
+    ps.set("measure", QStringLiteral("distance"));
+    QString strErr;
+    // 20261111 ZJH 第一边：单边模式的唯一一条边，照常量
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    CHECK(std::isfinite(table.scalar("间距.value")[0].toDouble()));
+    // 20261111 ZJH 第二边：明确说是单边模式、点名卡尺，不再说成没抓到边
+    ps.set("edgeA", QStringLiteral("edge2"));
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("间距.value")[0].toDouble()));
+    CHECK_FALSE(table.scalar("间距.ok")[0].toBool());
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("卡尺1")));
+    CHECK(strErr.contains(QStringLiteral("单边模式")));
+    CHECK(strErr.contains(QStringLiteral("没有第二边")));
+    CHECK_FALSE(strErr.contains(QStringLiteral("没抓到边")));
+    // 20261111 ZJH 两边中点同样
+    ps.set("edgeA", QStringLiteral("mid"));
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    CHECK(strErr.contains(QStringLiteral("单边模式")));
+    // 20261111 ZJH 边对模式的卡尺取第二边不受影响
+    ps.set("edgeA", QStringLiteral("edge1")); ps.set("edgeB", QStringLiteral("edge2"));
+    REQUIRE(runGeo(registry, table, ps, &strErr) == ToolStatus::Ok);
+    CHECK(std::isfinite(table.scalar("间距.value")[0].toDouble()));
 }

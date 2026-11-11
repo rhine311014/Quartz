@@ -2,6 +2,36 @@
 
 ## [2026-11-11]
 
+### 14:10 - 写入方跟上启用口径
+- **修改文件**: `src/01视觉内核/Solution.cpp`、`src/09界面/设备页/StationBindingModel.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/节点设置/PreviewStripSetupView.h`、`src/tests/TestDeviceModels.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: useCameraSource / setFrameSourceKey / bindCameraToStation 改按 frameSourceOf 认定的那个图像源去写（第一个图像源停用时不再写到停用节点上）；第 2 路没有钉住的图时模板训练的工作图不再退回用第一路的调机图
+- **关联功能**: 设备页绑相机、多路工位模板训练
+
+### 12:50 - 多路工位评审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/01视觉内核/StationFrameSource.h/.cpp`、`src/07适配层/LocalFlowRunner.cpp`、`src/09界面/模板制作/SetupImage.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/06检测工具/README.md`、`src/09界面/运行画面/RunWindow.cpp`、`GridTiles.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`、`TestGeoCalc.cpp`、`TestStationFrameSource.cpp`
+- **修改类型**: 修改
+- **修改内容**: 第 2 路钉图缓存改成每路只留当前一张（原来每翻一张留一张，会吃光内存）；记下的调机图不在当前来源文件夹时不再用它（storedPinBelongs 两路共用）；记下的图有效时不列目录；第 2 路工具训练 / 画掩模的工作图取本路钉住的图；毫米档 signed 与线-线距离的符号取像素档；工位认「第一个启用的图像源」为主（enabledImageSourcesOf）；第一路是相机的混合工位不因别的路有图而自动重算；切到毫米且节点不在第一路时顶栏提示（每路标定落地后改成按本路换算）；值已进 CPK 后切单位提示核对规格
+- **关联功能**: 多路工位调机、几何运算、CPK
+
+### 11:33 - 运行画面每路图像源一格
+- **修改文件**: `src/01视觉内核/StationFrameSource.h/.cpp`、`DisplayPack.h/.cpp`、`StationRunner.h/.cpp`、`src/07适配层/RecordView.h`、`SignalBridge.cpp`、`src/09界面/运行画面/GridTiles.h/.cpp`、`RunWindow.cpp`、`src/tests/TestStationFrameSource.cpp`、`TestDisplayPack.cpp`、`TestSolutionAssembler.cpp`、`TestSignalBridge.cpp`、`TestGridTiles.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多个文件 / 文件夹图像源的工位在运行网格里每一路一格（沿用多相机「格子 + 同组帧」，imageSourceRoutesOf / routeFrameTag / tileRoutesOf / overlayRouteOf），各格只画本路图元；第一路按流程顺序认，不再按节点名排序；第一路这一拍没图时主格清空；记录带上主帧是哪一路（RecordView::strFrameCamera）
+- **关联功能**: 运行画面、多路工位
+
+### 11:05 - 几何运算出毫米与 CPK 小修
+- **修改文件**: `src/06检测工具/13几何运算/GeoCalcTool.cpp`、`GeoCalcParams.h/.cpp`、`src/06检测工具/00公共/ToolHelpers.h`、`05像素转物理/PixelToPhysicalTool.cpp`、`src/09界面/统计/CpkQuickAdd.h/.cpp`、`src/09界面/编辑器/FlowCanvas.h/.cpp`、`FlowEditController.cpp`、`src/09界面/工具流程/ToolWorkspace.cpp`、`resources/i18n/quartz_en.ts`、`tools_en.ts`、`src/tests/TestGeoCalc.cpp`、`TestCpk.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 几何运算新增参数 unit（px / mm），毫米档先把点经标定换到世界坐标再运算，没标定报错；「计算」规则的上下限带成 CPK 规格；插入汇总类工具不再接管锚点已有的汇总类下游；上游被条件跳过、单边卡尺选第二边各报准确文字；工具未同步时右键出置灰的「加入 CPK 统计」；补三菱板卡通信界面 31 条英文
+- **关联功能**: 几何运算、CPK、工具流程插入、翻译
+
+### 10:30 - 第二路起可换调机图
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/07适配层/LocalFlowRunner.cpp`、`src/09界面/模板制作/SetupImage.cpp`、`src/09界面/运行画面/HalconView.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`、`TestLocalFlowRunner.cpp`、`TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 调机图小签与上一张 / 下一张 / 从文件打开跟着选中节点所属那一路走，第 2 路起换图写本路图像源的 setupImage 并进撤销栈；第一路钉不到图不再连累其余几路；文件夹里排第一的图读不出时钉后面第一张读得出的；第 2 路节点画 ROI 前把大图摆成本路的图（原来按第一路的图算坐标）
+- **关联功能**: 多路工位调机
+
 ### 00:46 - 评审修复与全量
 - **修改文件**: `src/09界面/工具流程/ToolConnect.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/编辑器/NodeImageViews.cpp/.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestGeoCalc.cpp`、`TestAsmUi.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 修改

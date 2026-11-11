@@ -3,6 +3,8 @@
 #include "CheckItem.h"
 #include "DisplayPack.h"
 #include "FlowEngine.h"
+#include "HalconEngine.h"          // 20261111 ZJH 多路显示帧用例要造真图
+#include "StationFrameSource.h"   // 20261111 ZJH routeFrameTag
 #include "ResultTable.h"
 using namespace quartz::vision;
 using namespace quartz::abi;
@@ -89,4 +91,95 @@ TEST_CASE("④ buildDisplayPack: 跳过原因原样送进简报；普通停用�
     REQUIRE(p2.nodes.size() == 2);
     CHECK_FALSE(p2.nodes[1].bOk);
     CHECK(p2.nodes[1].strError.contains(QStringLiteral("判定已停用")));
+}
+
+// 20261111 ZJH 多图像源（文件 / 文件夹）工位的显示帧：路按流程顺序给（lstRoutes），不是按节点名排序
+namespace {
+// 20261111 ZJH 造一张 nW × nH 的灰度图（图幅各路不同，用例靠图幅认「这是哪一路的图」）
+HalconCpp::HImage makeRouteImage(int nW, int nH) {
+    HalconCpp::HImage img;                                   // 20261111 ZJH 新图
+    img.GenImageConst("byte", nW, nH);                       // 20261111 ZJH 常量灰度图
+    return img;                                              // 20261111 ZJH 交回
+}
+// 20261111 ZJH 往结果表里写一路图像源的输出：来源文件名 + 图（模拟 ImageSource 读盘成功）
+void putRoute(ResultTable& table, const QString& strNode, int nW, int nH) {
+    table.setScalar(strNode, QStringLiteral("sourceFile"), {QStringLiteral("x.png")});   // 20261111 ZJH 来源文件非空 = 文件来源
+    table.setImage(strNode, QStringLiteral("image"), makeRouteImage(nW, nH));            // 20261111 ZJH 这一路读到的图
+}
+// 20261111 ZJH 一帧图的宽（读不出为 -1）
+int widthOf(const FramePtr& p) { return p ? static_cast<int>(p->hoImage.Width().L()) : -1; }
+}
+
+TEST_CASE("displayFrameFor routes: main frame follows flow order not name order; the others hang on vecPeers with their own tags; a missing first route is replaced by the next; all missing gives null; empty route list keeps the old behaviour") {
+    REQUIRE(HalconEngine::init(nullptr));
+    // 20261111 ZJH 节拍帧：只带元数据、没有像素（文件来源的真实情况）
+    auto pTick = std::make_shared<Frame>();
+    pTick->nFrameId = 7;
+    pTick->nPartNo = 9;
+    pTick->strCamera = QStringLiteral("节拍");
+    const QStringList lstRoutes{QStringLiteral("Z源"), QStringLiteral("A源")};   // 20261111 ZJH 流程顺序：Z 在前，名字排序是 A 在前
+    SUBCASE("both routes have images: main = first route in flow order") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z源"), 64, 48);
+        putRoute(table, QStringLiteral("A源"), 96, 72);
+        const FramePtr p = displayFrameFor(table, {QStringLiteral("A源"), QStringLiteral("Z源")}, pTick, lstRoutes);   // 20261111 ZJH 老参数故意按名字排序给
+        REQUIRE(p);
+        CHECK(widthOf(p) == 64);                                         // 20261111 ZJH 主帧 = Z 源（流程第一路）的图
+        CHECK(p->strCamera == routeFrameTag(QStringLiteral("Z源")));      // 20261111 ZJH 帧标签是那一路的
+        CHECK(p->nFrameId == 7);                                         // 20261111 ZJH 元数据从节拍帧继承
+        CHECK(p->nPartNo == 9);
+        REQUIRE(p->vecPeers.size() == 1);
+        CHECK(widthOf(p->vecPeers.at(0)) == 96);                         // 20261111 ZJH 第二路挂在同组帧里
+        CHECK(p->vecPeers.at(0)->strCamera == routeFrameTag(QStringLiteral("A源")));
+        CHECK(p->vecPeers.at(0)->vecPeers.empty());                      // 20261111 ZJH 外壳不带同组帧（不套娃）
+        CHECK(p->vecPeers.at(0)->nFrameId == 7);                         // 20261111 ZJH 外壳同样继承元数据
+    }
+    SUBCASE("first route missing: the second route takes the main frame and its tag") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("A源"), 96, 72);   // 20261111 ZJH Z 源读图失败（表里没有它的输出）
+        const FramePtr p = displayFrameFor(table, {QStringLiteral("A源")}, pTick, lstRoutes);
+        REQUIRE(p);
+        CHECK(widthOf(p) == 96);
+        CHECK(p->strCamera == routeFrameTag(QStringLiteral("A源")));
+        CHECK(p->vecPeers.empty());
+    }
+    SUBCASE("second route missing: main is the first, no peers") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z源"), 64, 48);
+        const FramePtr p = displayFrameFor(table, {QStringLiteral("Z源")}, pTick, lstRoutes);
+        REQUIRE(p);
+        CHECK(widthOf(p) == 64);
+        CHECK(p->strCamera == routeFrameTag(QStringLiteral("Z源")));
+        CHECK(p->vecPeers.empty());
+    }
+    SUBCASE("a route whose sourceFile is empty counts as missing (camera-style output)") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z源"), 64, 48);
+        table.setScalar(QStringLiteral("Z源"), QStringLiteral("sourceFile"), {QString()});   // 20261111 ZJH 来源文件空串
+        putRoute(table, QStringLiteral("A源"), 96, 72);
+        const FramePtr p = displayFrameFor(table, {}, pTick, lstRoutes);
+        REQUIRE(p);
+        CHECK(widthOf(p) == 96);
+    }
+    SUBCASE("no route has an image: null") {
+        ResultTable table;
+        CHECK_FALSE(displayFrameFor(table, {}, pTick, lstRoutes));
+    }
+    SUBCASE("empty route list: old behaviour, first image source in the given order, no tag change, no peers") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z源"), 64, 48);
+        putRoute(table, QStringLiteral("A源"), 96, 72);
+        const FramePtr p = displayFrameFor(table, {QStringLiteral("A源"), QStringLiteral("Z源")}, pTick);
+        REQUIRE(p);
+        CHECK(widthOf(p) == 96);                          // 20261111 ZJH 老行为：按调用方给的顺序第一个交图的
+        CHECK(p->strCamera == QStringLiteral("节拍"));    // 20261111 ZJH 标签不动
+        CHECK(p->vecPeers.empty());
+    }
+    SUBCASE("a single-entry route list behaves as the old path") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z源"), 64, 48);
+        const FramePtr p = displayFrameFor(table, {QStringLiteral("Z源")}, pTick, QStringList{QStringLiteral("Z源")});
+        REQUIRE(p);
+        CHECK(p->strCamera == QStringLiteral("节拍"));    // 20261111 ZJH 路数不足 2：不打标签
+    }
 }

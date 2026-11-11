@@ -15,6 +15,7 @@
 //   · 几何约定在这里**定死一次**：rect2 的 Length1 沿 phi、Length2 垂直；rect1 折成 rect2 时
 //     「列差配 Len1、行差配 Len2」。这条以前在七个文件里各写一遍注释，现在只写这一遍。
 #include "BaseTransform.h"
+#include "ICalibView.h"   // 20261111 ZJH 像素转物理与几何运算共用的标定换算（exactDistanceMm / exactCircleDiameterMm）
 #include "FieldDesc.h"
 #include "Logger.h"     // 20260914 ZJH validateParams 落 WARN 用；Logger 编在 quartz_abi.dll 里，算子本就链得到
 #include "Overlay.h"
@@ -121,6 +122,28 @@ inline UpstreamRead readUpstreamNumber(const abi::ResultTable& table, const QStr
 // 只关心「读到了没有」的调用方（读不到一律 BadInput）
 inline bool readNumber(const abi::ResultTable& table, const QString& strNode, const QString& strField, double* pOut, QString* pErr) {
     return readUpstreamNumber(table, strNode, strField, pOut, pErr) == UpstreamRead::Ok;  // 20261031 ZJH 只有读到了才为真
+}
+
+// 20261111 ZJH 像素转物理与几何运算（unit=mm）共用的精确档换算：把量测的端点各自映到世界坐标再在世界里算，不用「像素读数 × 比例」
+//（各向比例不同或有畸变时后者必错）。原先只在像素转物理里，几何运算选毫米时要同一套，故挪到这里作唯一出处。
+// 两个像素点之间的真实距离（mm）：两端各自经标定映到世界再求欧氏距离；任一端映不到世界平面返回假（*pMm 不动）
+inline bool exactDistanceMm(const abi::ICalibView& calib, double dR1, double dC1, double dR2, double dC2, double* pMm) {
+    double dX1 = 0.0, dY1 = 0.0, dX2 = 0.0, dY2 = 0.0;  // 20261111 ZJH 两端点的世界坐标（mm）
+    if (!calib.pixelToWorldMm(dR1, dC1, &dX1, &dY1)) return false;  // 20261111 ZJH 第一个点映不到世界平面：失败
+    if (!calib.pixelToWorldMm(dR2, dC2, &dX2, &dY2)) return false;  // 20261111 ZJH 第二个点同样
+    *pMm = std::hypot(dX2 - dX1, dY2 - dY1);                        // 20261111 ZJH 世界平面里的欧氏距离就是真长度
+    return true;  // 20261111 ZJH 换算成功
+}
+// 20261111 ZJH 一个圆的真实直径（mm）：取圆周上互相垂直的两对对径点（横、竖各一对），各自映到世界求弦长再平均——
+// 各向异性（或斜视）下横直径与竖直径本来就不等，平均才是这个圆的代表直径。任一弦映不到世界平面返回假（*pMm 不动）
+inline bool exactCircleDiameterMm(const abi::ICalibView& calib, double dRow, double dCol, double dRadius, double* pMm) {
+    double dHoriz = 0.0, dVert = 0.0;  // 20261111 ZJH 横弦与竖弦的世界长度
+    // 20261111 ZJH 水平方向的一对对径点：同一行、左右各一个半径
+    if (!exactDistanceMm(calib, dRow, dCol - dRadius, dRow, dCol + dRadius, &dHoriz)) return false;
+    // 20261111 ZJH 竖直方向的一对对径点：同一列、上下各一个半径
+    if (!exactDistanceMm(calib, dRow - dRadius, dCol, dRow + dRadius, dCol, &dVert)) return false;
+    *pMm = 0.5 * (dHoriz + dVert);  // 20261111 ZJH 两条弦长取平均作直径
+    return true;  // 20261111 ZJH 换算成功
 }
 
 // 20261029 ZJH 审核 P3b1（README 新增算子清单第 12 条「每轮开头先把自己声明的输出清成缺省」）：出图节点的输出图也是声明的输出，

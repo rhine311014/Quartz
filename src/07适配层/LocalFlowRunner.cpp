@@ -9,6 +9,7 @@
 #include "HalconEngine.h"  // 20260928 ZJH HALCON 优化段 3：工作线程起跑时设 HALCON 线程预算
 #include "Logger.h"       // 20260927 ZJH ③ P4：标定装不上时留一条警告
 #include "PathExpand.h"   // 20260927 ZJH ③ P4：缓存键按解析后的路径算（与 CalibTable::load 同一规则）
+#include "StationFrameSource.h"   // 20261111 ZJH enabledImageSourcesOf：吃主钉帧的「第一个图像源」与编辑器、运行画面同一份判定
 #include <QDateTime>      // 20260927 ZJH ③ P4：缓存键带文件修改时间
 #include <QFileInfo>
 #include "ResultTable.h"
@@ -42,22 +43,30 @@ QString pinCameraTag(const QString& strNode) {
 // （相机名空 = 主帧；表里另有自己那张的挂成打了标签的同组帧、相机名指过去；帧序号归 0），不碰方案，交回真。
 // 不钉图时交回假、*pFlow / *pFrame 不动（调用方照旧用请求里的那两样，不白拷一份流程）
 bool pinFlowAndFrame(const LocalRunRequest& req, vision::Flow* pFlow, abi::FramePtr* pFrame) {
-    // 20261102 ZJH 没要钉、或钉的帧没像素（试跑的占位帧）：照旧，文件来源自己读盘
-    if (!req.bPinFrame || !req.pFrame || !req.pFrame->hoImage.IsInitialized()) return false;
+    // 20261111 ZJH 多图像源调机图第 2 件：主钉帧（第一路的调机图）有没有像素——没有也不影响别的路：各路各自钉、互不依赖
+    const bool bMainOk = req.pFrame && req.pFrame->hoImage.IsInitialized();
+    // 20261111 ZJH 各路自己钉的那几张里有没有带像素的
+    bool bAnyOwn = false;
+    for (auto it = req.mapPinFrames.cbegin(); it != req.mapPinFrames.cend(); ++it) {
+        if (it.value() && it.value()->hoImage.IsInitialized()) { bAnyOwn = true; break; }   // 20261111 ZJH 找到一张就够了
+    }
+    // 20261102 ZJH 没要钉、或主钉帧没像素（试跑的占位帧）且也没有哪一路自己钉了图：照旧，文件来源自己读盘
+    if (!req.bPinFrame || (!bMainOk && !bAnyOwn)) return false;
     *pFlow = req.flow;     // 20261102 ZJH 在拷贝上改
-    *pFrame = req.pFrame;  // 20261102 ZJH 缺省：主帧原样
+    *pFrame = req.pFrame;  // 20261102 ZJH 缺省：主帧原样（20261111 ZJH 没有主钉帧时下面换成只挂各路自己那几张的空壳帧）
     std::vector<std::shared_ptr<const abi::Frame>> vecTagged;   // 20261102 ZJH 各钉各的那几张（打好标签）
-    bool bFirstSource = true;   // 20261110 ZJH 多相机：流程里第一个图像源吃主钉帧；第二个起没钉到自己的图就不许再吃它（见下）
+    // 20261111 ZJH 多相机：流程里第一个「启用的」图像源吃主钉帧（与编辑器、运行画面认第一路同一份判定）；之后的没钉到自己的图就不许再吃它（见下）
+    const QString strFirstSource = vision::enabledImageSourcesOf(*pFlow).value(0);
     // 20261102 ZJH 逐个图像源节点改来源
     for (vision::FlowNode& n : pFlow->nodes) {
         if (n.strType != QLatin1String("ImageSource")) continue;                       // 20261102 ZJH 只改图像源
-        const bool bIsFirst = bFirstSource;                                            // 20261110 ZJH 这个是不是第一个图像源
-        bFirstSource = false;                                                          // 20261110 ZJH 之后的都不是第一个
+        const bool bIsFirst = n.strName == strFirstSource;                             // 20261111 ZJH 这个是不是第一个（启用的）图像源
         const QString strSrc = n.params.value(QStringLiteral("source")).toString();    // 20261102 ZJH 它的来源键
         if (strSrc != QLatin1String("file") && strSrc != QLatin1String("folder")) continue;   // 20261102 ZJH 相机来源：照旧吃主帧，不改
         // 20261110 ZJH 多相机：第二个起的文件 / 文件夹来源、表里没有它自己那张（路径无效或文件夹里没图，编辑器钉不到）：
         // 保持文件来源、自己读盘——读不到就由图像源报「路径不存在 / 没有图片」，不再静默吃第一路的主钉帧冒充自己的图
-        if (!bIsFirst && !req.mapPinFrames.value(n.strName)) continue;
+        // 20261111 ZJH 没有主钉帧时第一个也不例外：没钉到自己的图就保持文件来源、自己读盘报错（不吃一个不存在的主帧）
+        if ((!bIsFirst || !bMainOk) && !req.mapPinFrames.value(n.strName)) continue;
         n.params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 20261102 ZJH 改成吃帧（不读盘、文件夹不前进）
         n.params.set(QStringLiteral("frameIndex"), 0);                      // 20261102 ZJH 单帧：帧序号归 0（文件来源下这个键藏着，值可能是别的）
         const abi::FramePtr pOwn = req.mapPinFrames.value(n.strName);      // 20261102 ZJH 这个节点自己钉的那张（没有 = 空）
@@ -73,8 +82,9 @@ bool pinFlowAndFrame(const LocalRunRequest& req, vision::Flow* pFlow, abi::Frame
             n.params.set(QStringLiteral("camera"), QString());     // 20261102 ZJH 空 = 主帧（abi::frameOfCamera 的约定）
         }
     }
-    if (vecTagged.empty()) return true;                            // 20261102 ZJH 都吃主帧：帧原样（多数情形，帧身份也原样）
-    auto pMain = std::make_shared<abi::Frame>(*req.pFrame);        // 20261102 ZJH 主帧拷一份（元数据与保活原样）
+    if (vecTagged.empty()) return bMainOk;                         // 20261102 ZJH 都吃主帧：帧原样（多数情形，帧身份也原样）；20261111 ZJH 没有主钉帧又没有挂上的：等于没钉
+    // 20261111 ZJH 主帧拷一份（元数据与保活原样）；没有主钉帧时是一个空壳帧（没像素），只用来挂各路自己那几张
+    auto pMain = req.pFrame ? std::make_shared<abi::Frame>(*req.pFrame) : std::make_shared<abi::Frame>();
     for (const auto& pTagged : vecTagged) pMain->vecPeers.push_back(pTagged);   // 20261102 ZJH 挂上各钉各的那几张
     *pFrame = pMain;                                               // 20261102 ZJH 引擎吃这一份
     return true;                                                   // 20261102 ZJH 钉了
@@ -321,7 +331,11 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     const vision::Flow& flowRun = bPinned ? flowPinned : req.flow;           // 20261102 ZJH 真要跑的流程
     const abi::FramePtr& pRunFrame = bPinned ? pFramePinned : req.pFrame;    // 20261102 ZJH 真要喂的帧
     // 20260908 ZJH 帧规则最先查：相机来源没帧是「参数/环境没配对」，不该走到 instantiate/run 才暴露
-    const QString strNeedFrame = LocalFlowRunner::cameraSourceNodeWithoutFrame(flowRun, pRunFrame != nullptr);
+    // 20261111 ZJH 多图像源调机图第 2 件：钉了图但没有主钉帧（第一路钉不到图，只有别的路各自钉了）时，引擎吃的是只挂着各路自己那几张的空壳帧——
+    // 「相机来源要不要有帧」仍按请求里的主帧判（还是原来那份流程：钉住的那几路已改成相机来源，它们的帧在同组帧里，不算缺帧）
+    const bool bShellOnly = bPinned && !(req.pFrame && req.pFrame->hoImage.IsInitialized());
+    const QString strNeedFrame = bShellOnly ? LocalFlowRunner::cameraSourceNodeWithoutFrame(req.flow, req.pFrame != nullptr)
+                                            : LocalFlowRunner::cameraSourceNodeWithoutFrame(flowRun, pRunFrame != nullptr);
     if (!strNeedFrame.isEmpty()) {  // 20261031 ZJH 有相机来源节点却没帧
         // 20261031 ZJH 报哪个节点需要一帧、该怎么办
         res.strError = tr("节点「%1」是相机来源，需要一帧：先让产线跑起来，或把图像来源改成单张图片/图片文件夹").arg(strNeedFrame);

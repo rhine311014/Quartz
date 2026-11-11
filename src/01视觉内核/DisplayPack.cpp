@@ -4,6 +4,7 @@
 // 20260908 ZJH U1-d Task2 Ruling1：DisplayPack.h 已把这里的直接 include 换成前置声明 struct RunReport，
 // 本 .cpp 要访问 rep.nodes/rep.bAborted 等字段（NodeReport 同理），必须自己补全 FlowEngine.h 的完整定义
 #include "FlowEngine.h"
+#include "StationFrameSource.h"   // 20261111 ZJH routeFrameTag（多路显示帧的标签）
 
 namespace quartz::vision {
 
@@ -77,7 +78,28 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
 
 
 // 20261031 ZJH 挑出给界面显示的帧：图像源是文件来源时换成算子实际读到的图，否则用相机帧（帧里没像素时交空）
-abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera) {
+abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera, const QStringList& lstRoutes) {
+    // 20261111 ZJH 多图像源（文件 / 文件夹）工位：每一路的图各出一个帧外壳，主帧是流程顺序里第一路有图的，其余挂进它的 vecPeers。
+    // lstRoutes 空或只有一路 = 老行为（下面原代码一字不变）
+    if (lstRoutes.size() >= 2) {
+        std::shared_ptr<abi::Frame> pMain;   // 20261111 ZJH 主帧外壳（第一路有图的那个）
+        for (const QString& strNode : lstRoutes) {   // 20261111 ZJH 按流程顺序逐路看
+            const QString strFileKey = abi::ResultTable::keyOf(strNode, QStringLiteral("sourceFile"));   // 20261111 ZJH 这一路记录来源文件的键
+            if (!table.hasScalar(strFileKey)) continue;   // 20261111 ZJH 这一轮没有这一路的输出（读图失败 / 没跑）：跳过
+            const QVariantList lstFile = table.scalar(strFileKey);   // 20261111 ZJH 来源文件路径
+            if (lstFile.isEmpty() || lstFile.first().toString().isEmpty()) continue;   // 20261111 ZJH 来源文件为空：不是文件来源的输出，跳过
+            const QString strImgKey = abi::ResultTable::keyOf(strNode, QStringLiteral("image"));   // 20261111 ZJH 这一路交出的图的键
+            if (!table.hasImage(strImgKey)) continue;   // 20261111 ZJH 表里没有这张图：跳过
+            // 20261111 ZJH 帧外壳：拷贝构造继承元数据与 pKeepAlive（只拷句柄、不拷像素），像素换成这一路读到的图；标签打成这一路的，不带同组帧
+            auto pShown = pCamera ? std::make_shared<abi::Frame>(*pCamera) : std::make_shared<abi::Frame>();
+            pShown->hoImage = table.image(strImgKey);   // 20261111 ZJH 只换像素（HALCON 句柄引用计数，不拷像素）
+            pShown->strCamera = routeFrameTag(strNode);   // 20261111 ZJH 这一帧是哪一路的
+            pShown->vecPeers.clear();                     // 20261111 ZJH 外壳之间不套娃
+            if (!pMain) pMain = pShown;                        // 20261111 ZJH 第一路有图的当主帧
+            else pMain->vecPeers.push_back(std::move(pShown));   // 20261111 ZJH 其余有图的挂进主帧的同组帧
+        }
+        return pMain;   // 20261111 ZJH 一路都没图时为空指针（同老路径「这一轮没有图可显示」的约定）
+    }
     for (const QString& strNode : lstImageSourceNodes) {  // 20261031 ZJH 逐个看图像源节点，用第一个交出文件图的
         const QString strFileKey = abi::ResultTable::keyOf(strNode, QStringLiteral("sourceFile"));  // 20261031 ZJH 该节点记录来源文件路径的键
         if (!table.hasScalar(strFileKey)) continue;                        // 20261031 ZJH 没有这个键：不是图像源输出，看下一个

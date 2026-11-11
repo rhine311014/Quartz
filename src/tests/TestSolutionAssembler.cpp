@@ -8,6 +8,7 @@
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：开放标记
+#include "StationFrameSource.h"   // 20261111 ZJH imageSourceRoutesOf（多路文件夹用例）
 #include <HalconCpp.h>      // 20260929 ZJH M9 C5：给通用 GenICam 相机（文件接口）写一张图
 #include <QCoreApplication>
 #include <QElapsedTimer>   // 20260929 ZJH M9 C4：等预览帧
@@ -1031,4 +1032,99 @@ TEST_CASE("20261101 SolutionAssembler: 停线时改编辑器后加节点的参�
                     strErr.toStdString());
     CHECK(logs.count(quartz::foundation::LogLevel::Warn, kHot) == 1);   // 20261101 ZJH 照旧报
     assembler.stopAll();                                           // 20261101 ZJH 停线
+}
+
+// 20261111 ZJH 多图像源（文件夹）工位：每一路各占显示帧的一份——主帧 = 流程顺序第一路的图，其余路挂在 vecPeers，图幅各自对应那一路。
+// 节点名故意取成「名字排序」与「流程顺序」相反（Zsrc 在前、Asrc 在后），钉住「第一路按流程顺序认」而不是按运行器 std::map 的名字序
+namespace {
+// 20261111 ZJH 一条记录里显示帧的概况：主帧标签 / 宽、同组帧各自的标签 / 宽
+struct RouteShot {
+    QString                   strMainTag;     // 20261111 ZJH 主帧标签
+    int                       nMainW = 0;     // 20261111 ZJH 主帧图宽（0 = 没有帧）
+    QVector<QPair<QString, int>> vecPeers;    // 20261111 ZJH 同组帧：标签 + 图宽
+};
+// 20261111 ZJH 就地把显示帧概况记下（不囤帧，不占池块）
+struct RouteCollector {
+    QMutex            mutex;
+    QVector<RouteShot> vecShots;
+    RecordPublisher publisher() {
+        return [this](const RunRecord& r) {
+            RouteShot shot;   // 20261111 ZJH 这一条的概况
+            if (r.pFrame) {   // 20261111 ZJH 有显示帧：读主帧与各路同组帧
+                shot.strMainTag = r.pFrame->strCamera;   // 20261111 ZJH 主帧标签
+                try { shot.nMainW = static_cast<int>(r.pFrame->hoImage.Width().L()); } catch (HalconCpp::HException&) { shot.nMainW = -1; }
+                for (const FramePtr& pPeer : r.pFrame->vecPeers) {   // 20261111 ZJH 逐路同组帧
+                    int nW = 0;   // 20261111 ZJH 这一路的图宽
+                    try { if (pPeer) nW = static_cast<int>(pPeer->hoImage.Width().L()); } catch (HalconCpp::HException&) { nW = -1; }
+                    shot.vecPeers.push_back({pPeer ? pPeer->strCamera : QString(), nW});
+                }
+            }
+            QMutexLocker l(&mutex);
+            vecShots.push_back(shot);
+        };
+    }
+    int count() { QMutexLocker l(&mutex); return static_cast<int>(vecShots.size()); }
+    RouteShot at(int i) { QMutexLocker l(&mutex); return vecShots.at(i); }
+};
+
+// 20261111 ZJH 在临时目录里现造一个只有一张 nW × nH 灰度 png 的文件夹，交回文件夹路径
+QString makeRouteFolder(QTemporaryDir& tmp, const QString& strSub, int nW, int nH) {
+    const QString strDir = tmp.path() + QLatin1Char('/') + strSub;   // 20261111 ZJH 子目录
+    QDir().mkpath(strDir);                                           // 20261111 ZJH 建出来
+    HalconCpp::HImage img;                                           // 20261111 ZJH 要写的图
+    img.GenImageConst("byte", nW, nH);                               // 20261111 ZJH 常量灰度
+    img.WriteImage("png", 0, (strDir + QStringLiteral("/a.png")).toStdString().c_str());   // 20261111 ZJH 落盘
+    return strDir;
+}
+}
+
+TEST_CASE("SolutionAssembler: two folder sources give one display frame per route (main = first route in flow order, others in vecPeers, each with its own width and tag)") {
+    REQUIRE(HalconEngine::init(nullptr));
+    QTemporaryDir tmp;                  // 20261111 ZJH 临时 root：两个文件夹都建在里面，用完自动删
+    REQUIRE(tmp.isValid());
+    const QString strDirZ = makeRouteFolder(tmp, QStringLiteral("z"), 64, 48);   // 20261111 ZJH Zsrc 的文件夹：64 × 48
+    const QString strDirA = makeRouteFolder(tmp, QStringLiteral("a"), 96, 72);   // 20261111 ZJH Asrc 的文件夹：96 × 72
+    auto fnNode = [](const char* szName, const QString& strDir) {   // 20261111 ZJH 一个文件夹图像源节点
+        QJsonObject params;
+        params.insert(QStringLiteral("source"), QStringLiteral("folder"));
+        params.insert(QStringLiteral("imageFile"), strDir);
+        params.insert(QStringLiteral("fps"), 20.0);
+        QJsonObject node;
+        node.insert(QStringLiteral("name"), QString::fromUtf8(szName));
+        node.insert(QStringLiteral("type"), QStringLiteral("ImageSource"));
+        node.insert(QStringLiteral("params"), params);
+        return node;
+    };
+    QJsonObject flow;
+    flow.insert(QStringLiteral("nodes"), QJsonArray{fnNode("Zsrc", strDirZ), fnNode("Asrc", strDirA)});   // 20261111 ZJH 流程顺序：Z 在前
+    flow.insert(QStringLiteral("edges"), QJsonArray{});
+    QJsonObject o;
+    o.insert(QStringLiteral("name"), QStringLiteral("双路"));
+    o.insert(QStringLiteral("flow"), flow);
+    StationDef def;
+    QString strErr;
+    REQUIRE_MESSAGE(def.fromJson(o, &strErr), strErr.toStdString());
+    REQUIRE(imageSourceRoutesOf(def) == QStringList{QStringLiteral("Zsrc"), QStringLiteral("Asrc")});   // 20261111 ZJH 夹具自检
+
+    SimCameraConfig camTemplate;
+    camTemplate.nWidth = 32;
+    camTemplate.nHeight = 24;
+    RouteCollector col;
+    SolutionAssembler assembler(templateRegistry());
+    Solution solution = Solution::makeEmpty(QStringLiteral("双路方案"));
+    solution.stations.push_back(def);
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    assembler.setPublisher(col.publisher());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    for (int i = 0; i < 150 && col.count() < 3; ++i) QThread::msleep(10);   // 20261111 ZJH 最多等 1.5 秒凑 3 条
+    assembler.stopAll();
+    REQUIRE(col.count() >= 3);
+    for (int i = 0; i < 3; ++i) {   // 20261111 ZJH 前 3 条都一样
+        const RouteShot shot = col.at(i);   // 20261111 ZJH 这一条的概况
+        CHECK(shot.strMainTag == QStringLiteral("@route/Zsrc"));   // 20261111 ZJH 主帧是流程第一路（不是名字排序的 Asrc）
+        CHECK(shot.nMainW == 64);                                   // 20261111 ZJH 主帧图幅 = Zsrc 那个文件夹的图
+        REQUIRE(shot.vecPeers.size() == 1);
+        CHECK(shot.vecPeers.at(0).first == QStringLiteral("@route/Asrc"));
+        CHECK(shot.vecPeers.at(0).second == 96);                    // 20261111 ZJH 同组帧图幅 = Asrc 的图
+    }
 }

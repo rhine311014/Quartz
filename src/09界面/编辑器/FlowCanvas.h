@@ -98,7 +98,8 @@ public:
     // （B 的前驱下标不动：首前驱定基准与连图继承）；后继的输入图按换位同一规则跟上（新工具出图就改读它的、不出图读的图不变）。
     // 不接管：strFrom 是条件（条件后面的支由工作区挑）、条件的支、连进锁着的节点、strNew 自己。不开宏：调用方（插入工具）在自己的宏里调。
     // 返回接管了几条（0 = 没有可接管的）；pRebound 非空时写回改了输入图的后继个数
-    int     takeOverSuccessors(const QString& strFrom, const QString& strNew, int* pRebound = nullptr);
+    // 20261111 ZJH bKeepSummaryTargets：插入的是汇总类工具（判定 / 几何运算 / 计算）时传真——锚点已有的汇总类下游留在锚点上（与新工具并列），不改挂到新工具下面；非汇总类下游照旧接管
+    int     takeOverSuccessors(const QString& strFrom, const QString& strNew, int* pRebound = nullptr, bool bKeepSummaryTargets = false);
     // 20261011 ZJH Q2b-T3 工具流程 / 工具工作区的写入口（编辑器拼撤销宏时用）：
     QString nodeLockReasonOf(const QString& strNode) const { return nodeLockReason(strNode); }   // 节点锁的原因（空 = 没锁）
     bool    connectPlain(const QString& strFrom, const QString& strTo, std::function<bool()> fnKeepOnUndo = {});   // 只连线、不改绑输入图（触发连接、工作区的引用连接）；锁 / 成环拒绝并发 rejected；fnKeepOnUndo 见 ConnectCommand::setKeepOnUndo

@@ -11,6 +11,7 @@
 //          改接输入图进方案（I2）、条件门不当触发删 / 根上跟随基准的不加触发（I4）、断开必填被拒（I5）、撤销不拆仍在读的边（I6）、同步不进方案时一律拒写（I7）
 #include <doctest/doctest.h>
 
+#include "PreviewStripSetupView.h"   // 20261111 ZJH 多图像源复核用例：问适配器宿主交的工作图
 #include "BuiltinTools.h"        // Q2d-T8：内置的触发工位
 #include "FlowCanvas.h"          // 修正轮：在草稿里放一个注册表没有的类型（同步失败）
 #include "FlowGroups.h"          // Q2d-T10：群组
@@ -127,6 +128,9 @@
 #include <QJsonObject>         // 20261108 ZJH 场景 calibrecog：同上
 #include <QPlainTextEdit>      // 20261107 ZJH 场景 calibboards：求解结果
 #include "CalibBoardSynth.h"   // 20261107 ZJH 场景 calibboards：合成的对称圆点板图（AlignSim 画法）
+#include "StationFrameSource.h"   // 20261111 ZJH 场景 routefirstoff：运行画面认的路（imageSourceRoutesOf）
+#include "CpkQuickAdd.h"          // 20261111 ZJH 场景 routeunit：把一个值加进 CPK 统计（addToolFieldToCpk）
+#include <QDateTime>              // 20261111 ZJH 场景 routeident：把图的修改时刻拨后
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -5100,6 +5104,763 @@ int scenarioMultiView(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261111 ZJH 多图像源调机图四件事的共用小帮手
+// ============================================================================
+
+// 20261111 ZJH 写一张全是 dGray 的灰度 png（宽 × 高）
+void writeGrayPng(const QString& strFile, int nW, int nH, double dGray) {
+    HalconCpp::HImage img;                                    // 20261111 ZJH 造图
+    img.GenImageConst("byte", nW, nH);                        // 20261111 ZJH 全 0
+    img = img.ScaleImage(0.0, dGray);                         // 20261111 ZJH 全换成 dGray
+    img.WriteImage("png", 0, strFile.toStdString().c_str());  // 20261111 ZJH 落盘
+}
+
+// 20261111 ZJH 写一个读不出的「图」（扩展名是 png、内容是文字）
+void writeBadPng(const QString& strFile) {
+    QFile f(strFile);                                          // 20261111 ZJH 目标文件
+    if (f.open(QIODevice::WriteOnly)) f.write("this is not an image");   // 20261111 ZJH 写一句文字：HALCON 读它必抛
+}
+
+// 20261111 ZJH 两路流程：图像源 → 卡尺甲、图像源 2 → 卡尺乙（两路来源都是图片文件夹，路径由调用方给）
+void buildTwoRouteFlow(qv::Solution& sol, const QString& strDir1, const QString& strDir2) {
+    qv::Flow& flow = sol.stations[0].flow;   // 20261111 ZJH 换掉夹具缺省的流程
+    flow = qv::Flow();                       // 20261111 ZJH 清空
+    flow.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺甲"), QStringLiteral("Caliper"))
+               << mk(QStringLiteral("图像源 2"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺乙"), QStringLiteral("Caliper"));   // 20261111 ZJH 两路
+    flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("folder"));        // 20261111 ZJH 第 1 路：图片文件夹
+    flow.nodes[0].params.set(QStringLiteral("imageFile"), strDir1);                      // 20261111 ZJH 指着第 1 个目录
+    flow.nodes[2].params.set(QStringLiteral("source"), QStringLiteral("folder"));        // 20261111 ZJH 第 2 路：图片文件夹
+    flow.nodes[2].params.set(QStringLiteral("imageFile"), strDir2);                      // 20261111 ZJH 指着第 2 个目录
+    flow.nodes[1].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));     // 20261111 ZJH 卡尺甲读第 1 路
+    flow.nodes[3].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源 2.image"));   // 20261111 ZJH 卡尺乙读第 2 路
+    flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺甲")} << qv::FlowEdge{QStringLiteral("图像源 2"), QStringLiteral("卡尺乙")};   // 20261111 ZJH 两条互不相干的链
+}
+
+// 20261111 ZJH 每次试跑回来记下的东西：两路图像源输出图左上角灰度（没出图 = −1）、两个图像源节点的状态与原因
+struct RouteRunLog {
+    QList<int> lstPix1;       // 20261111 ZJH 第 1 路图像源每次输出的左上角灰度
+    QList<int> lstPix2;       // 20261111 ZJH 第 2 路图像源每次输出的左上角灰度
+    QStringList lstErr1;      // 20261111 ZJH 第 1 路图像源每次的原因（空 = 没留原因）
+    QStringList lstErr2;      // 20261111 ZJH 第 2 路图像源每次的原因
+    QList<int> lstOk1;        // 20261111 ZJH 第 1 路图像源每次是否 Ok（1 / 0；报告里没有 = −1）
+    QList<int> lstOk2;        // 20261111 ZJH 第 2 路图像源每次是否 Ok
+    QStringList lstHint;      // 20261111 ZJH 每次回来时顶栏的提示
+};
+
+// 20261111 ZJH 接上执行器的 finished：把每次试跑的结果记进 log（编辑器先连的，先收到；顶栏提示此刻已是这一轮的）
+void connectRouteRunLog(LocalFlowRunner* pRunner, QObject* pCtx, EditorToolBar* pBar, RouteRunLog* pLog) {
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pCtx, [pLog, pBar](const quartz::ui::LocalRunResult& r) {
+        // 20261111 ZJH 某个图像源输出图的左上角灰度（没图记 −1）
+        const auto fnPix = [&r](const QString& strKey) {
+            const HalconCpp::HImage img = r.images.value(strKey);   // 20261111 ZJH 这一轮那张图
+            return img.IsInitialized() ? static_cast<int>(img.GetGrayval(0, 0)[0].D()) : -1;   // 20261111 ZJH 左上角灰度
+        };
+        // 20261111 ZJH 报告里某节点的状态（Ok = 1、别的 = 0、没有 = −1）与原因
+        const auto fnNode = [&r](const QString& strName, QString* pErr) {
+            for (const qv::NodeReport& nr : r.report.nodes) {
+                if (nr.strName != strName) continue;                  // 20261111 ZJH 不是它
+                *pErr = nr.strErr;                                    // 20261111 ZJH 原因
+                return nr.status == quartz::abi::ToolStatus::Ok ? 1 : 0;   // 20261111 ZJH 状态
+            }
+            return -1;   // 20261111 ZJH 报告里没有它
+        };
+        QString strE1, strE2;   // 20261111 ZJH 两个图像源的原因
+        pLog->lstPix1 << fnPix(QStringLiteral("图像源.image"));      // 20261111 ZJH 第 1 路的图
+        pLog->lstPix2 << fnPix(QStringLiteral("图像源 2.image"));    // 20261111 ZJH 第 2 路的图
+        pLog->lstOk1 << fnNode(QStringLiteral("图像源"), &strE1);    // 20261111 ZJH 第 1 路的状态
+        pLog->lstOk2 << fnNode(QStringLiteral("图像源 2"), &strE2);  // 20261111 ZJH 第 2 路的状态
+        pLog->lstErr1 << strE1;                                      // 20261111 ZJH 第 1 路的原因
+        pLog->lstErr2 << strE2;                                      // 20261111 ZJH 第 2 路的原因
+        pLog->lstHint << pBar->hintText();                           // 20261111 ZJH 此刻的顶栏提示（编辑器的槽先跑过）
+    });
+}
+
+// 20261111 ZJH 一直推事件循环直到 fnDone 为真（最多 20 s），再多推 150 ms 让回来之后的界面跟上
+bool waitUntil(const std::function<bool()>& fnDone) {
+    for (int i = 0; i < 400 && !fnDone(); ++i) pump(50);   // 20261111 ZJH 推事件循环
+    pump(150);                                              // 20261111 ZJH 让回来之后的界面跟上
+    return fnDone();                                        // 20261111 ZJH 到了没有
+}
+
+// 20261111 ZJH 画面上那张图的「宽x高」（没有图 = 0x0）
+QString shownSizeOf(HalconView* pView) {
+    const HalconCpp::HImage img = pView->shownImage();   // 20261111 ZJH 画面上那张
+    Hlong nW = 0, nH = 0;                                 // 20261111 ZJH 宽、高
+    if (img.IsInitialized()) img.GetImageSize(&nW, &nH);  // 20261111 ZJH 取尺寸
+    return QStringLiteral("%1x%2").arg(static_cast<qlonglong>(nW)).arg(static_cast<qlonglong>(nH));   // 20261111 ZJH 「宽x高」
+}
+
+// ============================================================================
+// 20261111 ZJH 场景 routepin（多图像源调机图第 1 件）：第 2 路起能在界面上换调机图。两个图片文件夹来源（尺寸与灰度各不相同）各带一把卡尺。
+//   ① 选第 1 路：小签是第 1 路那张（不带路名）；选第 2 路的卡尺：小签是第 2 路那张、点名「图像源 2」，「用最新一帧」灰着
+//   ② 第 2 路点「下一张」：第 2 路 setupImage 写成第二张、自动整条跑过（第 2 路图是新的、第 1 路没动）、大图是第 2 路那张；第 1 路参数不动
+//   ③ 「上一张」两次（到头循环）、撤销三步一路退回、重做；选第 1 路的卡尺点「下一张」只动第 1 路
+//   ④ 选第 2 路的图像源节点自己同样认；「从文件打开…」换第 2 路的
+// ============================================================================
+int scenarioRoutePin(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/rp1"), strDir2 = strRoot + QStringLiteral("/rp2");   // 20261111 ZJH 两路的图片文件夹
+    QDir().mkpath(strDir1);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261111 ZJH 建目录
+    writeGrayPng(strDir1 + QStringLiteral("/p1_a.png"), 64, 48, 50.0);    // 20261111 ZJH 第 1 路：64×48，灰 50 / 60
+    writeGrayPng(strDir1 + QStringLiteral("/p1_b.png"), 64, 48, 60.0);    // 20261111 ZJH 第 1 路第二张
+    writeGrayPng(strDir2 + QStringLiteral("/p2_a.png"), 96, 72, 200.0);   // 20261111 ZJH 第 2 路：96×72，灰 200 / 210 / 220
+    writeGrayPng(strDir2 + QStringLiteral("/p2_b.png"), 96, 72, 210.0);   // 20261111 ZJH 第 2 路第二张
+    writeGrayPng(strDir2 + QStringLiteral("/p2_c.png"), 96, 72, 220.0);   // 20261111 ZJH 第 2 路第三张
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) { buildTwoRouteFlow(sol, strDir1, strDir2); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条（调机图那一排）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑：试跑只由场景与被测代码发起
+    pStrip->setParent(nullptr);               // 20261111 ZJH 预览条做成可见顶层窗口（大图要露面）
+    pStrip->resize(900, 640);                 // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(200);                                // 20261111 ZJH 界面跟上
+    HalconView* pView = pStrip->view();       // 20261111 ZJH 大图
+    expect(pView != nullptr, "strip has a view");
+    if (!pView) return 1;                     // 20261111 ZJH 没有大图测不下去
+    RouteRunLog log;                                       // 20261111 ZJH 每次试跑的记录
+    connectRouteRunLog(pRunner, pEd, pBar, &log);         // 20261111 ZJH 接上
+    const auto fnBtn = [pStrip](const char* szName) { return pStrip->findChild<QToolButton*>(QString::fromLatin1(szName)); };   // 20261111 ZJH 按名字找按钮
+    QToolButton* pPrev = fnBtn("setupPrev");       // 20261111 ZJH 「‹ 上一张」
+    QToolButton* pNext = fnBtn("setupNext");       // 20261111 ZJH 「下一张 ›」
+    QToolButton* pLatest = fnBtn("setupLatest");   // 20261111 ZJH 「用最新一帧」
+    expect(pPrev && pNext && pLatest, "setup bar buttons found");
+    if (!pPrev || !pNext || !pLatest) return 1;    // 20261111 ZJH 没有就测不下去
+    const QString strSt = QString::fromLatin1(kSt);   // 20261111 ZJH 工位名
+    const auto fnChip = [pStrip]() { return pStrip->setupChipText(); };   // 20261111 ZJH 小签全文
+    const auto fnLast2 = [&log]() { return log.lstPix2.isEmpty() ? -2 : log.lstPix2.last(); };   // 20261111 ZJH 第 2 路最近一次出图的灰度
+    const auto fnLast1 = [&log]() { return log.lstPix1.isEmpty() ? -2 : log.lstPix1.last(); };   // 20261111 ZJH 第 1 路最近一次出图的灰度
+    // 20261111 ZJH ① 选第 1 路：小签是第 1 路那张、不带路名；选第 2 路的卡尺：小签换成第 2 路那张、点名图像源 2
+    pEd->focusNode(strSt, QStringLiteral("卡尺甲"));   // 20261111 ZJH 选第 1 路的卡尺
+    pump(150);                                         // 20261111 ZJH 界面跟上
+    expect(fnChip().contains(QStringLiteral("p1_a.png")) && !fnChip().contains(QStringLiteral("图像源 2")), "route 1 chip is route 1's first picture", fnChip());
+    pEd->focusNode(strSt, QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路的卡尺
+    pump(150);                                         // 20261111 ZJH 界面跟上
+    expect(fnChip().contains(QStringLiteral("p2_a.png")) && fnChip().contains(QStringLiteral("图像源 2")), "route 2 chip shows route 2's picture and names the source", fnChip());
+    expect(pNext->isEnabled() && pPrev->isEnabled(), "step buttons are enabled for a folder picture on route 2");
+    expect(!pLatest->isEnabled(), "use latest frame is off on route 2");
+    // 20261111 ZJH ② 第 2 路「下一张」：第 2 路 setupImage 写成第二张、自动整条跑过
+    pNext->click();                                                                  // 20261111 ZJH 与用户点同一条路
+    expect(waitUntil([&] { return fnLast2() == 210; }), "next on route 2 runs the flow over route 2's second picture", QString::number(fnLast2()));
+    expect(fnLast1() == 50, "route 1 stays on its own first picture", QString::number(fnLast1()));
+    expect(fnChip().contains(QStringLiteral("p2_b.png")), "the chip says route 2's second picture", fnChip());
+    expect(QFileInfo(pRig->liveParam(QStringLiteral("图像源 2"), QStringLiteral("setupImage"))) == QFileInfo(strDir2 + QStringLiteral("/p2_b.png")),
+           "route 2's setupImage holds the second picture", pRig->liveParam(QStringLiteral("图像源 2"), QStringLiteral("setupImage")));
+    expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("setupImage")).isEmpty(), "route 1's setupImage is untouched", pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("setupImage")));
+    expect(shownSizeOf(pView) == QStringLiteral("96x72"), "the big image shows route 2's picture", shownSizeOf(pView));
+    const HalconCpp::HImage imgShown = pView->shownImage();   // 20261111 ZJH 大图上那张
+    expect(imgShown.IsInitialized() && static_cast<int>(imgShown.GetGrayval(0, 0)[0].D()) == 210, "the big image is the second picture (gray 210)");
+    // 20261111 ZJH ③ 「上一张」两次：先回第一张，再到头循环到第三张
+    pPrev->click();                                                                  // 20261111 ZJH 上一张
+    expect(waitUntil([&] { return fnLast2() == 200; }), "previous goes back to route 2's first picture", QString::number(fnLast2()));
+    expect(fnChip().contains(QStringLiteral("p2_a.png")), "chip is the first picture again", fnChip());
+    pPrev->click();                                                                  // 20261111 ZJH 再上一张：到头循环
+    expect(waitUntil([&] { return fnLast2() == 220; }), "previous wraps around to route 2's last picture", QString::number(fnLast2()));
+    expect(fnChip().contains(QStringLiteral("p2_c.png")), "chip is the last picture", fnChip());
+    // 20261111 ZJH 撤销三步一路退回：c → a → b → 空（缺省第一张）
+    pEd->undoRedo(true);                                                             // 20261111 ZJH 撤销一步
+    expect(waitUntil([&] { return fnLast2() == 200; }), "undo goes back to the first picture", QString::number(fnLast2()));
+    pEd->undoRedo(true);                                                             // 20261111 ZJH 再撤销
+    expect(waitUntil([&] { return fnLast2() == 210; }), "second undo goes back to the second picture", QString::number(fnLast2()));
+    expect(fnChip().contains(QStringLiteral("p2_b.png")), "chip follows the undo", fnChip());
+    pEd->undoRedo(true);                                                             // 20261111 ZJH 第三次撤销：回到没记过
+    expect(waitUntil([&] { return fnLast2() == 200; }), "third undo goes back to the default first picture", QString::number(fnLast2()));
+    expect(pRig->liveParam(QStringLiteral("图像源 2"), QStringLiteral("setupImage")).isEmpty(), "the parameter is empty again", pRig->liveParam(QStringLiteral("图像源 2"), QStringLiteral("setupImage")));
+    pEd->undoRedo(false);                                                            // 20261111 ZJH 重做一步
+    expect(waitUntil([&] { return fnLast2() == 210; }), "redo goes forward to the second picture", QString::number(fnLast2()));
+    expect(fnChip().contains(QStringLiteral("p2_b.png")), "chip follows the redo", fnChip());
+    // 20261111 ZJH ③ 选第 1 路的卡尺点「下一张」：只动第 1 路，第 2 路不动
+    pEd->focusNode(strSt, QStringLiteral("卡尺甲"));   // 20261111 ZJH 选第 1 路的卡尺
+    pump(150);                                         // 20261111 ZJH 界面跟上
+    expect(fnChip().contains(QStringLiteral("p1_a.png")) && !fnChip().contains(QStringLiteral("图像源 2")), "back on route 1 the chip is route 1's again", fnChip());
+    pNext->click();                                                                  // 20261111 ZJH 下一张（第 1 路）
+    expect(waitUntil([&] { return fnLast1() == 60; }), "next on route 1 changes route 1's picture", QString::number(fnLast1()));
+    expect(fnLast2() == 210, "route 2 stays on its second picture", QString::number(fnLast2()));
+    expect(QFileInfo(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("setupImage"))) == QFileInfo(strDir1 + QStringLiteral("/p1_b.png")),
+           "route 1's setupImage holds its second picture", pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("setupImage")));
+    // 20261111 ZJH ④ 选第 2 路的图像源节点自己：同样认；「从文件打开…」换第 2 路的
+    pEd->focusNode(strSt, QStringLiteral("图像源 2"));   // 20261111 ZJH 选第 2 路的图像源
+    pump(150);                                           // 20261111 ZJH 界面跟上
+    expect(fnChip().contains(QStringLiteral("p2_b.png")) && fnChip().contains(QStringLiteral("图像源 2")), "selecting route 2's source itself shows route 2's picture", fnChip());
+    pEd->setPickSetupImageFn([strDir2](const QString&) { return strDir2 + QStringLiteral("/p2_c.png"); });   // 20261111 ZJH 「从文件打开…」选第 2 路的第三张
+    QString strWhy;                                      // 20261111 ZJH 换不了的原因
+    expect(pEd->openSetupImageFile(&strWhy), "open file on route 2", strWhy);   // 20261111 ZJH 与点「从文件打开…」同一条路
+    expect(waitUntil([&] { return fnLast2() == 220; }), "open file switches route 2 to the picked picture", QString::number(fnLast2()));
+    expect(fnChip().contains(QStringLiteral("p2_c.png")), "chip says the picked picture", fnChip());
+    expect(QFileInfo(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("setupImage"))) == QFileInfo(strDir1 + QStringLiteral("/p1_b.png")), "route 1 still untouched by route 2's open file");
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 场景 routefirstbad（多图像源调机图第 2 件）：第 1 路的文件夹不存在（钉不到图）——第 2 路照样钉住自己的第一张，每次试跑都在它上面，
+//   不再退回各自读盘（文件夹来源每跑一次翻一张）；第 1 路自己报它的错（节点错误、顶栏点名这一路）
+// ============================================================================
+int scenarioRouteFirstBad(const QString& strRoot) {
+    const QString strDir2 = strRoot + QStringLiteral("/rf2");   // 20261111 ZJH 第 2 路的图片文件夹
+    QDir().mkpath(strDir2);                                     // 20261111 ZJH 建目录
+    writeGrayPng(strDir2 + QStringLiteral("/p2_a.png"), 96, 72, 200.0);   // 20261111 ZJH 第 2 路两张：灰 200 / 210
+    writeGrayPng(strDir2 + QStringLiteral("/p2_b.png"), 96, 72, 210.0);   // 20261111 ZJH 第二张
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) { buildTwoRouteFlow(sol, strRoot + QStringLiteral("/no_such_dir"), strDir2); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑：试跑只由场景发起
+    pStrip->setParent(nullptr);               // 20261111 ZJH 大图露面
+    pStrip->resize(900, 640);                 // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(200);                                // 20261111 ZJH 界面跟上
+    RouteRunLog log;                                       // 20261111 ZJH 每次试跑的记录
+    connectRouteRunLog(pRunner, pEd, pBar, &log);         // 20261111 ZJH 接上
+    // 20261111 ZJH 点三次「试跑一帧」：第 2 路三次都是它自己的第一张（原来第 1 路钉不到图，第 2 路退回读盘：200 / 210 / 200 …）
+    for (int i = 1; i <= 3; ++i) {
+        emit pBar->trialRunClicked();                                                     // 20261111 ZJH 与用户点顶栏同一条路
+        expect(waitUntil([&] { return log.lstPix2.size() >= i; }), "a trial run comes back", pBar->hintText());   // 20261111 ZJH 等它回来
+    }
+    expect(log.lstPix2 == QList<int>({200, 200, 200}), "route 2 stays on its pinned first picture while route 1 has no picture",
+           QString::number(log.lstPix2.value(0)) + QLatin1Char(',') + QString::number(log.lstPix2.value(1)) + QLatin1Char(',') + QString::number(log.lstPix2.value(2)));
+    expect(log.lstOk2.value(0) == 1, "route 2's image source runs fine", QString::number(log.lstOk2.value(0)));
+    // 20261111 ZJH 第 1 路自己报错：节点没出图、不是 Ok、有原因；顶栏提示点名它
+    expect(log.lstPix1.value(0) == -1 && log.lstOk1.value(0) == 0 && !log.lstErr1.value(0).isEmpty(), "route 1's image source reports its own error",
+           QString::number(log.lstPix1.value(0)) + QLatin1Char(' ') + QString::number(log.lstOk1.value(0)) + QLatin1Char(' ') + log.lstErr1.value(0));
+    std::printf("info hint=%s\n", qPrintable(log.lstHint.value(0)));   // 20261111 ZJH 看一眼顶栏说了什么
+    expect(log.lstHint.value(0).contains(QStringLiteral("图像源：")) && log.lstHint.value(0).contains(QStringLiteral("no_such_dir")), "the top bar names the failing route and its path", log.lstHint.value(0));
+    // 20261111 ZJH 选第 2 路的卡尺：小签是第 2 路第一张；选第 1 路：说没有调机图
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路
+    pump(150);                                                           // 20261111 ZJH 界面跟上
+    expect(pStrip->setupChipText().contains(QStringLiteral("p2_a.png")), "route 2's chip shows its pinned picture", pStrip->setupChipText());
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺甲"));   // 20261111 ZJH 选第 1 路
+    pump(150);                                                           // 20261111 ZJH 界面跟上
+    expect(pStrip->setupChipText().contains(QStringLiteral("没有调机图")), "route 1's chip says it has no setup image", pStrip->setupChipText());
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 场景 routefolderbad（多图像源调机图第 3 件）：文件夹里按名字排第一的那张读不出——第 1 / 2 路都钉按名字排下来第一张读得出的，
+//   每次试跑都在它上面（不再静默翻图）；两路一张读得出的都没有时，图像源节点自己读盘、报它自己的错，别的路不受影响
+// ============================================================================
+int scenarioRouteFolderBad(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/rb1"), strDir2 = strRoot + QStringLiteral("/rb2"), strDirBad = strRoot + QStringLiteral("/rb_bad");   // 20261111 ZJH 两路与全坏的文件夹
+    QDir().mkpath(strDir1);     // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);     // 20261111 ZJH 建目录
+    QDir().mkpath(strDirBad);   // 20261111 ZJH 建目录
+    writeBadPng(strDir1 + QStringLiteral("/q1_a.png"));                    // 20261111 ZJH 第 1 路排第一的读不出
+    writeGrayPng(strDir1 + QStringLiteral("/q1_b.png"), 64, 48, 50.0);    // 20261111 ZJH 第 1 路排第二的是好的
+    writeGrayPng(strDir1 + QStringLiteral("/q1_c.png"), 64, 48, 60.0);    // 20261111 ZJH 第三张
+    writeBadPng(strDir2 + QStringLiteral("/q2_a.png"));                    // 20261111 ZJH 第 2 路排第一的读不出
+    writeGrayPng(strDir2 + QStringLiteral("/q2_b.png"), 96, 72, 210.0);   // 20261111 ZJH 第 2 路排第二的是好的
+    writeGrayPng(strDir2 + QStringLiteral("/q2_c.png"), 96, 72, 220.0);   // 20261111 ZJH 第三张
+    writeBadPng(strDirBad + QStringLiteral("/z_a.png"));                   // 20261111 ZJH 全坏的文件夹：只有一张还读不出
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) { buildTwoRouteFlow(sol, strDir1, strDir2); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑：试跑只由场景发起
+    pStrip->setParent(nullptr);               // 20261111 ZJH 大图露面
+    pStrip->resize(900, 640);                 // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(200);                                // 20261111 ZJH 界面跟上
+    RouteRunLog log;                                       // 20261111 ZJH 每次试跑的记录
+    connectRouteRunLog(pRunner, pEd, pBar, &log);         // 20261111 ZJH 接上
+    // 20261111 ZJH 小签：第 1 路钉第二张、第 2 路也钉第二张
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺甲"));   // 20261111 ZJH 选第 1 路
+    pump(150);                                                           // 20261111 ZJH 界面跟上
+    expect(pStrip->setupChipText().contains(QStringLiteral("q1_b.png")), "route 1 skips its unreadable first picture", pStrip->setupChipText());
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路
+    pump(150);                                                           // 20261111 ZJH 界面跟上
+    expect(pStrip->setupChipText().contains(QStringLiteral("q2_b.png")), "route 2 skips its unreadable first picture", pStrip->setupChipText());
+    // 20261111 ZJH 点三次「试跑一帧」：两路都稳在自己读得出的第一张上
+    for (int i = 1; i <= 3; ++i) {
+        emit pBar->trialRunClicked();                                                     // 20261111 ZJH 与用户点顶栏同一条路
+        expect(waitUntil([&] { return log.lstPix2.size() >= i; }), "a trial run comes back", pBar->hintText());   // 20261111 ZJH 等它回来
+    }
+    expect(log.lstPix2 == QList<int>({210, 210, 210}), "route 2 runs three times on its first readable picture",
+           QString::number(log.lstPix2.value(0)) + QLatin1Char(',') + QString::number(log.lstPix2.value(1)) + QLatin1Char(',') + QString::number(log.lstPix2.value(2)));
+    expect(log.lstPix1 == QList<int>({50, 50, 50}), "route 1 runs three times on its first readable picture",
+           QString::number(log.lstPix1.value(0)) + QLatin1Char(',') + QString::number(log.lstPix1.value(1)) + QLatin1Char(',') + QString::number(log.lstPix1.value(2)));
+    // 20261111 ZJH 第 2 路的文件夹换成全坏的：一张都读不出——不进表，图像源节点自己读盘、报它自己的错；第 1 路不受影响
+    QString strWhy;   // 20261111 ZJH 写参数失败的原因
+    expect(pEd->setParamValue(QStringLiteral("图像源 2"), QStringLiteral("imageFile"), strDirBad, &strWhy), "point route 2 at the all-bad folder", strWhy);
+    pump(150);        // 20261111 ZJH 写进方案
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路（面板与小签跟上）
+    pump(150);                                                           // 20261111 ZJH 界面跟上
+    expect(pStrip->setupChipText().contains(QStringLiteral("没有调机图")), "route 2's chip says no setup image when nothing is readable", pStrip->setupChipText());
+    const int nBefore = static_cast<int>(log.lstPix2.size());   // 20261111 ZJH 之前回来几次
+    emit pBar->trialRunClicked();             // 20261111 ZJH 再试跑
+    expect(waitUntil([&] { return log.lstPix2.size() > nBefore; }), "the run after pointing at the bad folder comes back", pBar->hintText());
+    expect(log.lstPix2.last() == -1 && log.lstOk2.last() == 0 && !log.lstErr2.last().isEmpty(), "route 2's image source reports its own read error",
+           QString::number(log.lstPix2.last()) + QLatin1Char(' ') + QString::number(log.lstOk2.last()) + QLatin1Char(' ') + log.lstErr2.last());
+    expect(log.lstPix1.last() == 50, "route 1 is not affected", QString::number(log.lstPix1.last()));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 场景 routeroi（多图像源调机图第 4 件）：没试跑、也没有这一路的结果图时，在第 2 路的卡尺上点「在图上画」——大图是第 2 路那张
+//   （96×72，不是第 1 路的 64×48：框的坐标是按画面上那张图算的），画框期间、松手挂手柄 / 取消之后都是；试跑之后再画同样
+// ============================================================================
+int scenarioRouteRoi(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/ro1"), strDir2 = strRoot + QStringLiteral("/ro2");   // 20261111 ZJH 两路的图片文件夹
+    QDir().mkpath(strDir1);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261111 ZJH 建目录
+    writeGrayPng(strDir1 + QStringLiteral("/a.png"), 64, 48, 50.0);    // 20261111 ZJH 第 1 路 64×48
+    writeGrayPng(strDir2 + QStringLiteral("/a.png"), 96, 72, 200.0);   // 20261111 ZJH 第 2 路 96×72
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) { buildTwoRouteFlow(sol, strDir1, strDir2); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261111 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261111 ZJH 工具面板（「在图上画」从它发）
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());      // 20261111 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261111 ZJH 本地试跑的执行器
+    expect(pWs && pBar && pStrip && pRunner, "workspace, tool bar, preview strip and runner found");
+    if (!pWs || !pBar || !pStrip || !pRunner) return 1;                    // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑：试跑只由场景发起
+    pStrip->setParent(nullptr);               // 20261111 ZJH 大图露面
+    pStrip->resize(1000, 700);                // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(200);                                // 20261111 ZJH 界面跟上
+    HalconView* pView = pStrip->view();       // 20261111 ZJH 大图
+    expect(pView != nullptr, "strip has a view");
+    if (!pView) return 1;                     // 20261111 ZJH 没有大图测不下去
+    const QString strSt = QString::fromLatin1(kSt);   // 20261111 ZJH 工位名
+    // 20261111 ZJH 一次「在图上画」：点第 2 路卡尺乙的测量框，记下画框期间画面上的尺寸，手发一个超出第 1 路图幅的框，再取消
+    const auto fnDrawOnRoute2 = [&](const char* szRound) {
+        pEd->focusNode(strSt, QStringLiteral("卡尺乙"));                                       // 20261111 ZJH 选第 2 路的卡尺
+        pump(150);                                                                            // 20261111 ZJH 界面跟上
+        emit pWs->roiRequested(QStringLiteral("卡尺乙"), QStringLiteral("measureRoi"));        // 20261111 ZJH 与点「在图上画」同一条路
+        pump(150);                                                                            // 20261111 ZJH 进画框态
+        expect(pView->roiDrawing(), (std::string("box draw starts on route 2 ") + szRound).c_str(), pBar->hintText());
+        expect(shownSizeOf(pView) == QStringLiteral("96x72"), (std::string("while drawing, the big image is route 2's picture ") + szRound).c_str(), shownSizeOf(pView));
+        // 20261111 ZJH 手发一个超出第 1 路图幅（64 列）的框：松手就写进参数，不被第 1 路图幅裁掉
+        emit pView->roiDrawn(QVariantMap{{QStringLiteral("row"), 36.0}, {QStringLiteral("col"), 85.0}, {QStringLiteral("phi"), 0.0}, {QStringLiteral("len1"), 8.0}, {QStringLiteral("len2"), 4.0}});
+        pump(200);                                                                            // 20261111 ZJH 写进参数
+        expect(std::fabs(effParam(pRig, QStringLiteral("卡尺乙"), "measureRoi").toMap().value(QStringLiteral("col")).toDouble() - 85.0) < 0.5,
+               (std::string("the box beyond route 1's width is written as drawn ") + szRound).c_str(),
+               QString::number(effParam(pRig, QStringLiteral("卡尺乙"), "measureRoi").toMap().value(QStringLiteral("col")).toDouble()));
+        expect(shownSizeOf(pView) == QStringLiteral("96x72"), (std::string("after the box lands the big image is still route 2's picture ") + szRound).c_str(), shownSizeOf(pView));
+        emit pStrip->roiCancel();                                                              // 20261111 ZJH 收掉这次框选（离屏挂不上手柄：控制器那头已经收了，这句是保险）
+        pView->cancelRoiDraw();                                                                // 20261111 ZJH 离屏手发 roiDrawn 会把视图留在画框态（同 drawtrial 场景的注）：自己退出
+        pump(200);                                                                            // 20261111 ZJH 收尾
+        expect(!pView->roiDrawing(), (std::string("the box draw is closed ") + szRound).c_str());
+        expect(shownSizeOf(pView) == QStringLiteral("96x72"), (std::string("after closing the big image is still route 2's picture ") + szRound).c_str(), shownSizeOf(pView));
+    };
+    // 20261111 ZJH ① 没试跑
+    fnDrawOnRoute2("before a trial run");
+    // 20261111 ZJH ② 试跑一帧之后再画
+    QSignalSpy spyRun(pRunner, &LocalFlowRunner::finished);   // 20261111 ZJH 盯试跑回来
+    emit pBar->trialRunClicked();                             // 20261111 ZJH 试跑
+    for (int i = 0; i < 400 && spyRun.isEmpty(); ++i) pump(50);   // 20261111 ZJH 最多等 20 s
+    pump(200);                                                // 20261111 ZJH 回来之后界面跟上
+    expect(!spyRun.isEmpty(), "the trial run comes back", pBar->hintText());
+    fnDrawOnRoute2("after a trial run");
+    // 20261111 ZJH ③ 第 1 路的卡尺画框：画面是第 1 路那张（零变化）
+    pEd->focusNode(strSt, QStringLiteral("卡尺甲"));   // 20261111 ZJH 选第 1 路
+    pump(150);                                         // 20261111 ZJH 界面跟上
+    emit pWs->roiRequested(QStringLiteral("卡尺甲"), QStringLiteral("measureRoi"));   // 20261111 ZJH 点「在图上画」
+    pump(150);                                                                       // 20261111 ZJH 进画框态
+    expect(pView->roiDrawing() && shownSizeOf(pView) == QStringLiteral("64x48"), "route 1 draws on route 1's own picture", shownSizeOf(pView));
+    emit pStrip->roiCancel();                                                        // 20261111 ZJH 收掉
+    pump(150);                                                                       // 20261111 ZJH 收尾
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 多图像源调机图评审修正（S1 / G1 / G5）场景 routecache：两个图片文件夹来源（第 2 路六张图）
+//   ① 第 2 路连翻五张：缓存里这一路只留当前那一张（条数不随翻图涨）；
+//   ② 记下的图有效时：切选第 1 / 2 路的节点、试跑都不再列文件夹目录；
+//   ③ 第 2 路把 imageFile 改指到另一个文件夹：不再钉旧文件夹那张，钉新文件夹里的第一张，小签说记下的图不在当前文件夹里
+// ============================================================================
+int scenarioRouteCache(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/rc1"), strDir2 = strRoot + QStringLiteral("/rc2"), strDir3 = strRoot + QStringLiteral("/rc3");   // 20261111 ZJH 两路与「改指过去」的文件夹
+    QDir().mkpath(strDir1);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir3);   // 20261111 ZJH 建目录
+    writeGrayPng(strDir1 + QStringLiteral("/c1_a.png"), 64, 48, 50.0);   // 20261111 ZJH 第 1 路一张
+    for (int i = 0; i < 6; ++i) writeGrayPng(strDir2 + QStringLiteral("/c2_%1.png").arg(i), 96, 72, 100.0 + 10.0 * i);   // 20261111 ZJH 第 2 路六张：灰 100、110……150
+    writeGrayPng(strDir3 + QStringLiteral("/c3_a.png"), 80, 60, 180.0);   // 20261111 ZJH 另一个文件夹：80×60，灰 180
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) { buildTwoRouteFlow(sol, strDir1, strDir2); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑：试跑只由场景与被测代码发起
+    pStrip->setParent(nullptr);               // 20261111 ZJH 大图露面
+    pStrip->resize(900, 640);                 // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(200);                                // 20261111 ZJH 界面跟上
+    HalconView* pView = pStrip->view();       // 20261111 ZJH 大图
+    expect(pView != nullptr, "strip has a view");
+    if (!pView) return 1;                     // 20261111 ZJH 没有大图测不下去
+    RouteRunLog log;                                       // 20261111 ZJH 每次试跑的记录
+    connectRouteRunLog(pRunner, pEd, pBar, &log);         // 20261111 ZJH 接上
+    QToolButton* pNext = pStrip->findChild<QToolButton*>(QStringLiteral("setupNext"));   // 20261111 ZJH 「下一张 ›」
+    expect(pNext != nullptr, "next button found");
+    if (!pNext) return 1;                                  // 20261111 ZJH 没有就测不下去
+    const QString strSt = QString::fromLatin1(kSt);        // 20261111 ZJH 工位名
+    const auto fnChip = [pStrip]() { return pStrip->setupChipText(); };   // 20261111 ZJH 小签全文
+    const auto fnLast2 = [&log]() { return log.lstPix2.isEmpty() ? -2 : log.lstPix2.last(); };   // 20261111 ZJH 第 2 路最近一次出图的灰度
+    pEd->focusNode(strSt, QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路的卡尺
+    pump(150);                                         // 20261111 ZJH 界面跟上
+    // 20261111 ZJH ① S1：连翻五张，每翻一张等它在新图上跑回来
+    for (int i = 1; i <= 5; ++i) {
+        pNext->click();                                                                                  // 20261111 ZJH 与用户点同一条路
+        expect(waitUntil([&] { return fnLast2() == 100 + 10 * i; }), "next flips route 2 to the next picture", QString::number(fnLast2()));
+    }
+    expect(fnChip().contains(QStringLiteral("c2_5.png")), "the chip says route 2's sixth picture", fnChip());
+    // 20261111 ZJH 缓存：每一路只留当前那一张（第 1 路不走这里）。原来每翻一张就永久留一份原图帧：20 MP 彩图翻 100 张约 6 GB
+    expect(pEd->secondaryPinCacheSizeForTest() <= 1, "the route pin cache keeps only the current picture per route", QString::number(pEd->secondaryPinCacheSizeForTest()));
+    // 20261111 ZJH ② G5：记下的图有效——切选、试跑、再读小签都不碰文件夹目录
+    const int nScans0 = pEd->secondaryDirScansForTest();   // 20261111 ZJH 此刻列过几次
+    pEd->focusNode(strSt, QStringLiteral("卡尺甲"));       // 20261111 ZJH 选第 1 路
+    pump(150);                                             // 20261111 ZJH 界面跟上
+    pEd->focusNode(strSt, QStringLiteral("卡尺乙"));       // 20261111 ZJH 选回第 2 路
+    pump(150);                                             // 20261111 ZJH 界面跟上
+    const int nRuns0 = static_cast<int>(log.lstPix2.size());   // 20261111 ZJH 试跑前回来几次
+    emit pBar->trialRunClicked();                          // 20261111 ZJH 试跑（要问各路钉的图）
+    expect(waitUntil([&] { return log.lstPix2.size() > nRuns0; }), "the trial run comes back", pBar->hintText());
+    expect(pEd->secondaryDirScansForTest() == nScans0, "a valid stored picture does not list the folder again", QString::number(pEd->secondaryDirScansForTest() - nScans0));
+    // 20261111 ZJH ③ G1：第 2 路改指到另一个文件夹——旧文件夹那张不再算调机图
+    QString strWhy;   // 20261111 ZJH 写参数失败的原因
+    expect(pEd->setParamValue(QStringLiteral("图像源 2"), QStringLiteral("imageFile"), strDir3, &strWhy), "point route 2 at the other folder", strWhy);
+    pump(200);        // 20261111 ZJH 写进方案
+    pEd->focusNode(strSt, QStringLiteral("卡尺甲"));   // 20261111 ZJH 换一下选中再选回，小签重摆
+    pump(100);                                         // 20261111 ZJH 界面跟上
+    pEd->focusNode(strSt, QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路
+    pump(200);                                         // 20261111 ZJH 界面跟上
+    expect(fnChip().contains(QStringLiteral("图像源 2）：c3_a.png")), "route 2 pins the new folder's first picture, not the old folder's stored one", fnChip());
+    expect(fnChip().contains(QStringLiteral("不在当前图像源的文件夹")), "the chip says the stored picture is not in the current folder", fnChip());
+    // 20261111 ZJH 再试跑一次：第 2 路这一轮吃的是新文件夹那张（灰 180）
+    const int nRuns1 = static_cast<int>(log.lstPix2.size());   // 20261111 ZJH 试跑前回来几次
+    emit pBar->trialRunClicked();                              // 20261111 ZJH 试跑
+    expect(waitUntil([&] { return log.lstPix2.size() > nRuns1; }), "the run after switching folders comes back", pBar->hintText());
+    expect(fnLast2() == 180, "route 2 now runs on the new folder's first picture", QString::number(fnLast2()));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 多图像源调机图评审修正（L4）场景 routeident：第 1 路的文件夹不存在（只有别的路各自钉了图，来历按「只有各路自己钉的」记）。
+//   试跑之后第 2 路图像源的结果是新的；第 2 路文件夹里钉着的那张被替换（修改时刻变）后，结果不再算新的
+// ============================================================================
+int scenarioRouteIdent(const QString& strRoot) {
+    const QString strDir2 = strRoot + QStringLiteral("/ri2");   // 20261111 ZJH 第 2 路的图片文件夹
+    QDir().mkpath(strDir2);                                     // 20261111 ZJH 建目录
+    writeGrayPng(strDir2 + QStringLiteral("/p2_a.png"), 96, 72, 200.0);   // 20261111 ZJH 第 2 路一张：灰 200
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) { buildTwoRouteFlow(sol, strRoot + QStringLiteral("/no_such_dir"), strDir2); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑：试跑只由场景发起
+    pStrip->setParent(nullptr);               // 20261111 ZJH 大图露面
+    pStrip->resize(900, 640);                 // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(200);                                // 20261111 ZJH 界面跟上
+    RouteRunLog log;                                       // 20261111 ZJH 每次试跑的记录
+    connectRouteRunLog(pRunner, pEd, pBar, &log);         // 20261111 ZJH 接上
+    emit pBar->trialRunClicked();                          // 20261111 ZJH 试跑一帧
+    expect(waitUntil([&] { return log.lstPix2.size() >= 1; }), "a trial run comes back", pBar->hintText());
+    expect(log.lstPix2.value(0) == 200, "route 2 ran on its pinned picture", QString::number(log.lstPix2.value(0)));
+    expect(pEd->nodeResultFreshForTest(QStringLiteral("图像源 2")), "route 2's result is fresh right after the run");
+    // 20261111 ZJH 第 2 路文件夹里钉着的那张被替换（同名、内容与修改时刻都变）
+    writeGrayPng(strDir2 + QStringLiteral("/p2_a.png"), 96, 72, 150.0);   // 20261111 ZJH 换成灰 150
+    {
+        QFile f(strDir2 + QStringLiteral("/p2_a.png"));   // 20261111 ZJH 修改时刻拨到两分钟之后（不靠文件系统时间精度）
+        if (f.open(QIODevice::ReadWrite)) {
+            f.setFileTime(QDateTime::currentDateTime().addSecs(120), QFileDevice::FileModificationTime);
+            f.close();
+        }
+    }
+    expect(!pEd->nodeResultFreshForTest(QStringLiteral("图像源 2")), "after the pinned picture is replaced the old result is not fresh any more");
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 多图像源调机图评审修正（G2 / L2）场景 routemask：第 2 路带一个形状匹配（两路图幅不同：64×48 与 96×72）
+//   ① L2：预览条没露面（视图没开窗，挂手柄挂不上）时点「在图上编辑」：「画框不撤替身」标志不残留
+//   ② G2：选第 2 路的形状匹配点「训练」：参考图存的是第 2 路那张（96×72），不是第 1 路的；
+//      点「编辑掩模」：大图是这张参考图（96×72，「全图」区域按它的图幅算）；取消之后大图放回第 2 路的图
+// ============================================================================
+int scenarioRouteMask(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/rm1"), strDir2 = strRoot + QStringLiteral("/rm2");   // 20261111 ZJH 两路的图片文件夹
+    QDir().mkpath(strDir1);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261111 ZJH 建目录
+    writeGrayPng(strDir1 + QStringLiteral("/a.png"), 64, 48, 50.0);    // 20261111 ZJH 第 1 路 64×48
+    writeGrayPng(strDir2 + QStringLiteral("/a.png"), 96, 72, 200.0);   // 20261111 ZJH 第 2 路 96×72
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        buildTwoRouteFlow(sol, strDir1, strDir2);                               // 20261111 ZJH 两路
+        qv::Flow& flow = sol.stations[0].flow;                                  // 20261111 ZJH 再往第 2 路挂一个形状匹配
+        flow.nodes << mk(QStringLiteral("形状匹配乙"), QStringLiteral("ShapeMatch"));
+        flow.nodes.last().params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源 2.image"));   // 20261111 ZJH 读第 2 路
+        flow.edges << qv::FlowEdge{QStringLiteral("图像源 2"), QStringLiteral("形状匹配乙")};            // 20261111 ZJH 接在第 2 路图像源下
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    PropertyPanel* pPanel = qobject_cast<PropertyPanel*>(pEd->propsWidget());   // 20261111 ZJH 右栏参数面板
+    if (!pPanel && pEd->propsWidget()) pPanel = pEd->propsWidget()->findChild<PropertyPanel*>();
+    expect(pBar && pStrip && pPanel, "tool bar, preview strip and property panel found");
+    if (!pBar || !pStrip || !pPanel) return 1;                          // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑：试跑只由场景发起
+    HalconView* pView = pStrip->view();       // 20261111 ZJH 大图
+    expect(pView != nullptr, "strip has a view");
+    if (!pView) return 1;                     // 20261111 ZJH 没有大图测不下去
+    const QString strSt = QString::fromLatin1(kSt);   // 20261111 ZJH 工位名
+    // 20261111 ZJH ① L2：还没露面（视图没开窗）：选第 2 路的卡尺，面板请求「在图上编辑」——挂不上手柄；标志不能残留
+    pEd->focusNode(strSt, QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路的卡尺
+    pump(150);                                         // 20261111 ZJH 面板跟上
+    emit pPanel->roiEditRequested(QStringLiteral("measureRoi"), QStringLiteral("rect2"),
+                                  QVariantMap{{QStringLiteral("row"), 36.0}, {QStringLiteral("col"), 48.0}, {QStringLiteral("phi"), 0.0}, {QStringLiteral("len1"), 8.0}, {QStringLiteral("len2"), 4.0}});
+    pump(100);                                         // 20261111 ZJH 收尾
+    expect(!pView->roiEditing(), "the handle could not be attached without a window");
+    expect(!pView->roiKeepsOverride(), "a failed inline edit does not leave the keep-the-stand-in flag set");
+    // 20261111 ZJH ② G2：露面；选第 2 路的形状匹配，点「训练」
+    pStrip->setParent(nullptr);               // 20261111 ZJH 大图露面
+    pStrip->resize(1000, 700);                // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(250);                                // 20261111 ZJH 界面跟上
+    pEd->focusNode(strSt, QStringLiteral("形状匹配乙"));   // 20261111 ZJH 选第 2 路的形状匹配
+    pump(200);                                             // 20261111 ZJH 面板与大图跟上
+    expect(shownSizeOf(pView) == QStringLiteral("96x72"), "before training the big image is route 2's picture", shownSizeOf(pView));
+    emit pPanel->buttonPressed(QStringLiteral("train"));   // 20261111 ZJH 与点「训练」同一条路
+    pump(600);                                             // 20261111 ZJH 存参考图
+    const QString strRef = quartz::foundation::Paths::recipes() + QLatin1Char('/') + quartz::vision::assetPrefixOf(pRig->sol) + QLatin1Char('/') + strSt
+                           + QStringLiteral("/形状匹配乙.ref.png");   // 20261111 ZJH 参考图的位置
+    expect(QFile::exists(strRef), "training wrote the reference image", strRef);
+    QString strRefSize = QStringLiteral("none");   // 20261111 ZJH 参考图的「宽x高」
+    if (QFile::exists(strRef)) {
+        try {
+            HalconCpp::HImage imgRef;                                       // 20261111 ZJH 读参考图
+            imgRef.ReadImage(strRef.toStdString().c_str());
+            Hlong nW = 0, nH = 0;                                           // 20261111 ZJH 宽、高
+            imgRef.GetImageSize(&nW, &nH);
+            strRefSize = QStringLiteral("%1x%2").arg(static_cast<qlonglong>(nW)).arg(static_cast<qlonglong>(nH));
+        } catch (...) {
+        }
+    }
+    expect(strRefSize == QStringLiteral("96x72"), "the reference image saved for a route 2 tool is route 2's picture, not route 1's", strRefSize);
+    // 20261111 ZJH 点「编辑掩模」：大图是参考图；「全图」区域按它的图幅算
+    emit pPanel->buttonPressed(QStringLiteral("editMask"));   // 20261111 ZJH 进掩模会话
+    pump(300);                                                // 20261111 ZJH 会话摆好
+    expect(shownSizeOf(pView) == QStringLiteral("96x72"), "in the mask session the big image is route 2's reference picture", shownSizeOf(pView));
+    emit pStrip->regionCancel();   // 20261111 ZJH 取消会话
+    pump(300);                     // 20261111 ZJH 收尾
+    expect(shownSizeOf(pView) == QStringLiteral("96x72"), "after the session the big image is route 2's picture again", shownSizeOf(pView));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 多图像源调机图复核：场景 routeempty——第 2 路图片文件夹是空的（钉不到图）：第 2 路形状匹配点「训练」，
+//   存下的参考图不能是第 1 路的图（64×48）：这一路取不到钉住的图时退回预览条当前帧的老路，不是拿第 1 路的调机图顶替
+// ============================================================================
+int scenarioRouteEmpty(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/re1"), strDir2 = strRoot + QStringLiteral("/re2");   // 20261111 ZJH 两路的图片文件夹
+    QDir().mkpath(strDir1);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261111 ZJH 第 2 路建了目录但不放图
+    writeGrayPng(strDir1 + QStringLiteral("/a.png"), 64, 48, 50.0);    // 20261111 ZJH 第 1 路 64×48
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        buildTwoRouteFlow(sol, strDir1, strDir2);                               // 20261111 ZJH 两路
+        qv::Flow& flow = sol.stations[0].flow;                                  // 20261111 ZJH 往第 2 路挂一个形状匹配
+        flow.nodes << mk(QStringLiteral("形状匹配乙"), QStringLiteral("ShapeMatch"));
+        flow.nodes.last().params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源 2.image"));   // 20261111 ZJH 读第 2 路
+        flow.edges << qv::FlowEdge{QStringLiteral("图像源 2"), QStringLiteral("形状匹配乙")};            // 20261111 ZJH 接在第 2 路图像源下
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    PropertyPanel* pPanel = qobject_cast<PropertyPanel*>(pEd->propsWidget());   // 20261111 ZJH 右栏参数面板
+    if (!pPanel && pEd->propsWidget()) pPanel = pEd->propsWidget()->findChild<PropertyPanel*>();
+    expect(pStrip && pPanel, "preview strip and property panel found");
+    if (!pStrip || !pPanel) return 1;                                   // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑
+    pStrip->setParent(nullptr);               // 20261111 ZJH 大图露面
+    pStrip->resize(1000, 700);                // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(250);                                // 20261111 ZJH 界面跟上
+    const QString strSt = QString::fromLatin1(kSt);   // 20261111 ZJH 工位名
+    pEd->focusNode(strSt, QStringLiteral("形状匹配乙"));   // 20261111 ZJH 选第 2 路的形状匹配
+    pump(200);                                             // 20261111 ZJH 面板跟上
+    // 20261111 ZJH 宿主交给训练 / 掩模的工作图：这一路钉不到图时必须是空（调用方退回老路），不能是第 1 路的 64×48
+    const HalconCpp::HImage imgHost = pEd->setupViewForTest()->hostWorkingImageForTest();   // 20261111 ZJH 宿主交来的那张
+    Hlong nHostW = 0, nHostH = 0;   // 20261111 ZJH 它的宽、高（空图 0×0）
+    if (imgHost.IsInitialized()) imgHost.GetImageSize(&nHostW, &nHostH);
+    expect(nHostW != 64 || nHostH != 48, "a route 2 tool whose route has no pinned picture is not handed route 1's picture as the working image",
+           QStringLiteral("%1x%2").arg(static_cast<qlonglong>(nHostW)).arg(static_cast<qlonglong>(nHostH)));
+    expect(!imgHost.IsInitialized(), "the host hands back an empty image so the caller falls back to the preview strip's current frame");
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 多图像源调机图评审修正（G3 / G4）场景 routeunit：两路图片文件夹各带一个几何运算（甲在第 1 路、乙在第 2 路）
+//   ① G3：几何运算乙把输出单位切到毫米：顶栏有非阻断的提示（毫米值按工位标定换算……）；甲（第 1 路）没有
+//   ② G4：甲的度量值已加进 CPK 统计后再改单位：提示去 CPK 页核对规格并清旧数据；乙没加进去：不提 CPK
+// ============================================================================
+int scenarioRouteUnit(const QString& strRoot) {
+    const QString strDir1 = strRoot + QStringLiteral("/ru1"), strDir2 = strRoot + QStringLiteral("/ru2");   // 20261111 ZJH 两路的图片文件夹
+    QDir().mkpath(strDir1);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDir2);   // 20261111 ZJH 建目录
+    writeGrayPng(strDir1 + QStringLiteral("/a.png"), 64, 48, 50.0);    // 20261111 ZJH 第 1 路
+    writeGrayPng(strDir2 + QStringLiteral("/a.png"), 96, 72, 200.0);   // 20261111 ZJH 第 2 路
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        buildTwoRouteFlow(sol, strDir1, strDir2);                               // 20261111 ZJH 两路
+        qv::Flow& flow = sol.stations[0].flow;                                  // 20261111 ZJH 每路卡尺后面挂一个几何运算
+        flow.nodes << mk(QStringLiteral("几何运算甲"), QStringLiteral("GeoCalc")) << mk(QStringLiteral("几何运算乙"), QStringLiteral("GeoCalc"));
+        flow.nodes[flow.nodes.size() - 2].params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺甲"));
+        flow.nodes[flow.nodes.size() - 2].params.set(QStringLiteral("nodeB"), QStringLiteral("卡尺甲"));
+        flow.nodes[flow.nodes.size() - 1].params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺乙"));
+        flow.nodes[flow.nodes.size() - 1].params.set(QStringLiteral("nodeB"), QStringLiteral("卡尺乙"));
+        flow.edges << qv::FlowEdge{QStringLiteral("卡尺甲"), QStringLiteral("几何运算甲")} << qv::FlowEdge{QStringLiteral("卡尺乙"), QStringLiteral("几何运算乙")};
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    expect(pBar != nullptr, "tool bar found");
+    if (!pBar) return 1;                                                // 20261111 ZJH 没有就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑
+    QString strWhy;   // 20261111 ZJH 写参数失败的原因
+    const QString strWarn = QStringLiteral("毫米值按工位标定换算");   // 20261111 ZJH G3 提示里的关键句
+    const QString strCpk = QStringLiteral("已在 CPK 统计里");         // 20261111 ZJH G4 提示里的关键句
+    // 20261111 ZJH ① G3：乙在第 2 路：切毫米有提示；甲在第 1 路：没有
+    expect(pEd->setParamValue(QStringLiteral("几何运算乙"), QStringLiteral("unit"), QStringLiteral("mm"), &strWhy), "route 2's geo calc to mm", strWhy);
+    pump(50);   // 20261111 ZJH 顶栏跟上
+    expect(pBar->hintText().contains(strWarn), "mm on a route 2 tool warns that the station calibration may not fit", pBar->hintText());
+    expect(!pBar->hintText().contains(strCpk), "a value that is not in the CPK items does not mention CPK", pBar->hintText());
+    pBar->setHint(QString(), false);   // 20261111 ZJH 先清掉上一句提示（几秒才自清），免得读到乙留下的
+    expect(pEd->setParamValue(QStringLiteral("几何运算甲"), QStringLiteral("unit"), QStringLiteral("mm"), &strWhy), "route 1's geo calc to mm", strWhy);
+    pump(50);   // 20261111 ZJH 顶栏跟上
+    expect(!pBar->hintText().contains(strWarn), "mm on a route 1 tool does not warn", pBar->hintText());
+    // 20261111 ZJH ② G4：甲的度量值先加进 CPK 统计（回到像素档），再切毫米
+    expect(pEd->setParamValue(QStringLiteral("几何运算甲"), QStringLiteral("unit"), QStringLiteral("px"), &strWhy), "route 1's geo calc back to px", strWhy);
+    pump(50);   // 20261111 ZJH 顶栏跟上
+    bool bAdded = false;   // 20261111 ZJH 这一次真加了
+    expect(quartz::ui::addToolFieldToCpk(pRig->sol, pRig->registry, QString::fromLatin1(kSt), QStringLiteral("几何运算甲"),
+                                         QStringLiteral("value"), QString(), &bAdded, &strWhy) && bAdded, "the value joins the CPK items", strWhy);
+    expect(pEd->setParamValue(QStringLiteral("几何运算甲"), QStringLiteral("unit"), QStringLiteral("mm"), &strWhy), "route 1's geo calc to mm again", strWhy);
+    pump(50);   // 20261111 ZJH 顶栏跟上
+    expect(pBar->hintText().contains(strCpk), "changing the unit of a value already in the CPK items says so", pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 多图像源调机图评审修正（G3 反向）场景 routeunit1：单路工位（夹具缺省流程：图像源 → … → 几何运算）里把几何运算切到毫米：没有这条提示
+// ============================================================================
+int scenarioRouteUnit1(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    expect(pBar != nullptr, "tool bar found");
+    if (!pBar) return 1;                                                // 20261111 ZJH 没有就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑
+    QString strWhy;   // 20261111 ZJH 写参数失败的原因
+    expect(pEd->setParamValue(QStringLiteral("几何运算"), QStringLiteral("unit"), QStringLiteral("mm"), &strWhy), "the geo calc to mm", strWhy);
+    pump(50);   // 20261111 ZJH 顶栏跟上
+    expect(!pBar->hintText().contains(QStringLiteral("毫米值按工位标定换算")), "a single-route single-camera station gets no calibration warning", pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 多图像源调机图评审修正（L1）场景 routemixed：第 1 路是相机来源（没有出图）、第 2 路是图片文件夹——
+//   改参数不自动重算、顶栏也不红字报「需要一帧」（只有第 1 路是读盘来源时才把别的路算进自动重算的门槛）
+// ============================================================================
+int scenarioRouteMixed(const QString& strRoot) {
+    const QString strDir2 = strRoot + QStringLiteral("/rx2");   // 20261111 ZJH 第 2 路的图片文件夹
+    QDir().mkpath(strDir2);                                     // 20261111 ZJH 建目录
+    writeGrayPng(strDir2 + QStringLiteral("/a.png"), 96, 72, 200.0);   // 20261111 ZJH 第 2 路一张
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        buildTwoRouteFlow(sol, strRoot + QStringLiteral("/unused"), strDir2);                     // 20261111 ZJH 两路
+        sol.stations[0].flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 20261111 ZJH 第 1 路改成相机来源
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());    // 20261111 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                 // 20261111 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                         // 20261111 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(true);    // 20261111 ZJH 改参自动重算开着（门槛才起作用）
+    pStrip->setParent(nullptr);               // 20261111 ZJH 调机画面露着（自动重算的另一道门槛）
+    pStrip->resize(900, 640);                 // 20261111 ZJH 尺寸
+    pStrip->show();                           // 20261111 ZJH 露面
+    pump(400);                                // 20261111 ZJH 界面跟上（露面那一下排的补算也跑完）
+    int nRuns = 0;                            // 20261111 ZJH 试跑回来了几次
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pEd, [&nRuns](const quartz::ui::LocalRunResult&) { ++nRuns; });   // 20261111 ZJH 只计数
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第 2 路的卡尺
+    pump(400);                                                           // 20261111 ZJH 选中触发的补算也让它跑完
+    const int nBefore = nRuns;                                           // 20261111 ZJH 改参之前回来几次
+    QString strWhy;   // 20261111 ZJH 写参数失败的原因
+    expect(pEd->setParamValue(QStringLiteral("卡尺乙"), QStringLiteral("threshold"), 33, &strWhy), "edit route 2's caliper", strWhy);
+    pump(900);        // 20261111 ZJH 去抖 300 ms + 余量
+    expect(nRuns == nBefore, "no automatic run when route 1 is a camera without a frame", QString::number(nRuns - nBefore));
+    expect(!pBar->hintText().contains(QStringLiteral("需要一帧")), "and no red note that a frame is needed", pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
+// 20261111 ZJH 多图像源调机图评审修正（L5）场景 routefirstoff：第一个图像源被停用——编辑器认的第一路与运行画面（imageSourceRoutesOf）认的一致：
+//   启用的第 2 个图像源（图像源 2）是第一路（小签不点名路名），第 3 个（图像源 3）才是第 2 路（小签点名）
+// ============================================================================
+int scenarioRouteFirstOff(const QString& strRoot) {
+    const QString strDirB = strRoot + QStringLiteral("/rf_b"), strDirC = strRoot + QStringLiteral("/rf_c");   // 20261111 ZJH 启用的两路的图片文件夹
+    QDir().mkpath(strDirB);   // 20261111 ZJH 建目录
+    QDir().mkpath(strDirC);   // 20261111 ZJH 建目录
+    writeGrayPng(strDirB + QStringLiteral("/b_a.png"), 64, 48, 60.0);    // 20261111 ZJH 第一路（图像源 2）一张
+    writeGrayPng(strDirC + QStringLiteral("/c_a.png"), 96, 72, 210.0);   // 20261111 ZJH 第二路（图像源 3）一张
+    auto* pRig = new ToolUiRig();   // 20261111 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261111 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261111 ZJH 清空
+        flow.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("图像源 2"), QStringLiteral("ImageSource"))
+                   << mk(QStringLiteral("卡尺乙"), QStringLiteral("Caliper")) << mk(QStringLiteral("图像源 3"), QStringLiteral("ImageSource"))
+                   << mk(QStringLiteral("卡尺丙"), QStringLiteral("Caliper"));   // 20261111 ZJH 第一个图像源停用、后两个各带一把卡尺
+        flow.nodes[0].bEnabled = false;                                                      // 20261111 ZJH 第一个图像源停用
+        flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("folder"));        // 20261111 ZJH 停用的那个也是文件夹来源
+        flow.nodes[0].params.set(QStringLiteral("imageFile"), strRoot + QStringLiteral("/rf_unused"));
+        flow.nodes[1].params.set(QStringLiteral("source"), QStringLiteral("folder"));        // 20261111 ZJH 图像源 2：文件夹
+        flow.nodes[1].params.set(QStringLiteral("imageFile"), strDirB);
+        flow.nodes[3].params.set(QStringLiteral("source"), QStringLiteral("folder"));        // 20261111 ZJH 图像源 3：文件夹
+        flow.nodes[3].params.set(QStringLiteral("imageFile"), strDirC);
+        flow.nodes[2].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源 2.image"));   // 20261111 ZJH 卡尺乙读图像源 2
+        flow.nodes[4].params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源 3.image"));   // 20261111 ZJH 卡尺丙读图像源 3
+        flow.edges << qv::FlowEdge{QStringLiteral("图像源 2"), QStringLiteral("卡尺乙")} << qv::FlowEdge{QStringLiteral("图像源 3"), QStringLiteral("卡尺丙")};
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                      // 20261111 ZJH 被测编辑器
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261111 ZJH 预览条
+    expect(pStrip != nullptr, "preview strip found");
+    if (!pStrip) return 1;                                              // 20261111 ZJH 没有就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261111 ZJH 改参不自动重跑
+    // 20261111 ZJH 运行画面认的路：启用的文件夹来源按流程顺序，第一路 = 图像源 2
+    const qv::StationDef* pDef = pRig->sol.station(QString::fromLatin1(kSt));   // 20261111 ZJH 方案里的工位
+    expect(pDef && qv::imageSourceRoutesOf(*pDef) == QStringList({QStringLiteral("图像源 2"), QStringLiteral("图像源 3")}), "the run screen's routes skip the disabled source",
+           pDef ? qv::imageSourceRoutesOf(*pDef).join(QLatin1Char(',')) : QString());
+    const QString strSt = QString::fromLatin1(kSt);   // 20261111 ZJH 工位名
+    const auto fnChip = [pStrip]() { return pStrip->setupChipText(); };   // 20261111 ZJH 小签全文
+    pEd->focusNode(strSt, QStringLiteral("卡尺乙"));   // 20261111 ZJH 选第一路（图像源 2）的卡尺
+    pump(200);                                         // 20261111 ZJH 界面跟上
+    expect(fnChip().contains(QStringLiteral("b_a.png")) && !fnChip().contains(QStringLiteral("图像源 2")), "the first enabled source is the editor's first route (its chip names no route)", fnChip());
+    pEd->focusNode(strSt, QStringLiteral("卡尺丙"));   // 20261111 ZJH 选第二路（图像源 3）的卡尺
+    pump(200);                                         // 20261111 ZJH 界面跟上
+    expect(fnChip().contains(QStringLiteral("c_a.png")) && fnChip().contains(QStringLiteral("图像源 3")), "the next enabled source is route 2 (its chip names it)", fnChip());
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 全过为 0
+}
+
+// ============================================================================
 // 20261102 ZJH 钉图 P1 场景 pinsetup（用户 11-02「还是不对每次都要运行，但是一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）：
 //   图像源（图片文件夹，3 张灰度各不相同的图）→ 判定
 //   ① 进工位芯片就是第一张；点三次「试跑一帧」→ 三次都在第一张上跑；点「下一张 ›」→ 调机图换成第二张、自动整条跑过；Ctrl+Z → 回第一张（又跑一遍）
@@ -7638,6 +8399,18 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("sidepick")) nRc = scenarioSidePick(strRoot);          // 20261104 ZJH P2 评审第 3、4 条 右栏「选引用…」与摘要行只读
     else if (strScenario == QStringLiteral("fieldws")) nRc = scenarioFieldWs(strRoot);            // 20261104 ZJH P2b 工作区的检测排法开关（缺省旧样子）
     else if (strScenario == QStringLiteral("multiview")) nRc = scenarioMultiView(strRoot);   // 20261110 ZJH 多图像源：没试跑 / 试跑后画面替身与取样图都是自己那一路的
+    else if (strScenario == QStringLiteral("routepin")) nRc = scenarioRoutePin(strRoot);   // 20261111 ZJH 多图像源：第 2 路起能在界面上换调机图
+    else if (strScenario == QStringLiteral("routefirstbad")) nRc = scenarioRouteFirstBad(strRoot);   // 20261111 ZJH 多图像源：第 1 路钉不到图不连累其余几路
+    else if (strScenario == QStringLiteral("routefolderbad")) nRc = scenarioRouteFolderBad(strRoot);   // 20261111 ZJH 多图像源：文件夹里排第一的读不出时钉第一张读得出的
+    else if (strScenario == QStringLiteral("routeroi")) nRc = scenarioRouteRoi(strRoot);   // 20261111 ZJH 多图像源：画 ROI 时大图是这一路的图
+    else if (strScenario == QStringLiteral("routecache")) nRc = scenarioRouteCache(strRoot);   // 20261111 ZJH 多图像源评审 S1 / G1 / G5：缓存每路一张、不重复列目录、改文件夹不钉旧图
+    else if (strScenario == QStringLiteral("routeident")) nRc = scenarioRouteIdent(strRoot);   // 20261111 ZJH 多图像源评审 L4：钉着的图被替换后结果不再算新的
+    else if (strScenario == QStringLiteral("routemask")) nRc = scenarioRouteMask(strRoot);   // 20261111 ZJH 多图像源评审 G2 / L2：第 2 路训练 / 掩模用这一路的图
+    else if (strScenario == QStringLiteral("routeempty")) nRc = scenarioRouteEmpty(strRoot);   // 20261111 ZJH 多图像源复核：第 2 路钉不到图时不拿第 1 路的图训练
+    else if (strScenario == QStringLiteral("routeunit")) nRc = scenarioRouteUnit(strRoot);   // 20261111 ZJH 多图像源评审 G3 / G4：改单位的两条提示
+    else if (strScenario == QStringLiteral("routeunit1")) nRc = scenarioRouteUnit1(strRoot);   // 20261111 ZJH 多图像源评审 G3：单路工位没有那条提示
+    else if (strScenario == QStringLiteral("routemixed")) nRc = scenarioRouteMixed(strRoot);   // 20261111 ZJH 多图像源评审 L1：第 1 路相机没出图不自动重算
+    else if (strScenario == QStringLiteral("routefirstoff")) nRc = scenarioRouteFirstOff(strRoot);   // 20261111 ZJH 多图像源评审 L5：第一个图像源停用时第一路的认法
     else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);           // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
     else if (strScenario == QStringLiteral("pinlive")) nRc = scenarioPinLive(strRoot);             // 20261102 ZJH 钉图 P2 改了当场重算、调手柄时结果上屏
     else if (strScenario == QStringLiteral("pinbusy")) nRc = scenarioPinBusy(strRoot);             // 20261102 ZJH 钉图 P2 忙时合并不丢最后一次
@@ -7990,6 +8763,104 @@ TEST_CASE("multi-source view: with two folder-source image sources, a node on ro
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS multiview")));
+}
+
+// 20261111 ZJH 多图像源调机图四件事
+TEST_CASE("multi-source setup image: on route 2 the chip names route 2's picture, next / previous / open file change route 2's setupImage with a run and an undo step, route 1 and a single-source flow are untouched") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routepin"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routepin")));
+}
+
+TEST_CASE("multi-source setup image: when route 1 has no picture the other routes still pin their own and stay put across runs, route 1 reports its own error") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routefirstbad"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routefirstbad")));
+}
+
+TEST_CASE("multi-source setup image: an unreadable first picture in a folder is skipped for the first readable one on every route; nothing readable leaves the source to read and report by itself") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routefolderbad"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routefolderbad")));
+}
+
+TEST_CASE("multi-source setup image: drawing a box on a route 2 tool shows route 2's picture before and after a trial run, route 1 keeps its own") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routeroi"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routeroi")));
+}
+
+// 20261111 ZJH 多图像源调机图评审修正
+TEST_CASE("multi-source review S1/G5/G1: flipping route 2 keeps one cached frame per route, a valid stored picture never re-lists the folder, pointing route 2 at another folder drops the old folder's picture and says why") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routecache"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routecache")));
+}
+
+TEST_CASE("multi-source review L4: when route 1 has no picture and only other routes are pinned, replacing a pinned picture makes the old result stale") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routeident"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routeident")));
+}
+
+TEST_CASE("multi-source review G2/L2: training and the mask session on a route 2 tool use route 2's picture, and a failed inline edit leaves no keep-the-stand-in flag") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routemask"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routemask")));
+}
+
+TEST_CASE("multi-source recheck: a route 2 tool whose route has no pinned picture does not train on route 1's picture") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routeempty"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routeempty")));
+}
+
+TEST_CASE("multi-source review G3/G4: switching a geo calc to mm on route 2 warns about the station calibration, and changing the unit of a value already in the CPK items says so") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routeunit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routeunit")));
+}
+
+TEST_CASE("multi-source review G3: a single-route single-camera station gets no calibration warning when a geo calc goes to mm") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routeunit1"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routeunit1")));
+}
+
+TEST_CASE("multi-source review L1: with route 1 a camera without a frame and route 2 a folder, editing a parameter neither auto-runs nor reports that a frame is needed") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routemixed"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routemixed")));
+}
+
+TEST_CASE("multi-source review L5: with the first image source disabled the editor's first route is the run screen's first route") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("routefirstoff"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS routefirstoff")));
 }
 
 TEST_CASE("pin P1 setup image: a folder source's trial runs stay on the pinned picture, next changes it and runs, undo goes back, a production record does not change it, it is stored in the recipe, use latest frame pins a camera frame as a recipe asset") {

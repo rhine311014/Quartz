@@ -1,6 +1,7 @@
 // 20261110 ZJH P3 一键进 CPK 的纯逻辑（见头文件）
 #include "CpkQuickAdd.h"
 
+#include "CalcRules.h"    // 20261111 ZJH calc::parseRules：计算节点的限在 rules 原文里，按槽号取对应那一条
 #include "CheckItem.h"    // abi::kFieldOk
 #include "JudgeMath.h"    // limitKeysOf：判定上下限存在哪两个键
 #include "Solution.h"
@@ -11,6 +12,34 @@
 #include <cmath>
 
 namespace quartz::ui {
+
+namespace {
+
+// 20261111 ZJH 计算节点的 valueK 槽 ↔ rules 里第 K 条规则（引擎按规则序写 value1..8）：取那一条的 min / max。
+// 口径同别的节点（cpkNodeLimits）：哨兵（|v| ≥ 1e9）或非有限数 = 这一边不限；两边都不限交回假。字段不是 valueK、没有第 K 条规则也交回假。
+// 写反（下限大于上限）的限照实交出，由 addToolFieldToCpk 的 spec.valid() 挡掉
+bool calcSlotLimits(const vision::FlowNode& node, const QString& strField, double* pLsl, double* pUsl) {
+    if (!strField.startsWith(QLatin1String("value"))) return false;   // 20261111 ZJH 只有 value1..8 槽对应规则（values 是多值、不在候选里）
+    bool bNum = false;                                                 // 20261111 ZJH 槽号转没转成数
+    const int nSlot = strField.mid(5).toInt(&bNum);                    // 20261111 ZJH 槽号（1 起）
+    if (!bNum || nSlot < 1) return false;                              // 20261111 ZJH 不是槽
+    QVector<calc::CalcRule> vecRules;                                  // 20261111 ZJH 解析出的规则（写错的那条也在表里，限仍可读）
+    QString strErr;                                                    // 20261111 ZJH 整段写坏的原因（这里不用：写坏 = 没有规则）
+    if (!calc::parseRules(node.params.value(QStringLiteral("rules")).toString(), &vecRules, &strErr)) return false;   // 20261111 ZJH 整段不是 JSON 数组：没有限
+    if (nSlot > vecRules.size()) return false;                         // 20261111 ZJH 没有第 K 条规则：没有限
+    const calc::CalcRule& rule = vecRules.at(nSlot - 1);               // 20261111 ZJH 对应的那一条
+    bool bLsl = false, bUsl = false;                                   // 20261111 ZJH 两边各有没有
+    // 20261111 ZJH 一边有限：有限数且不到哨兵
+    auto fnLimited = [](double d) { return std::isfinite(d) && std::fabs(d) < vision::kCpkUnlimited; };
+    double dLsl = -vision::kCpkUnlimited, dUsl = vision::kCpkUnlimited;   // 20261111 ZJH 先当不限
+    if (fnLimited(rule.dMin)) { dLsl = rule.dMin; bLsl = true; }       // 20261111 ZJH 下限
+    if (fnLimited(rule.dMax)) { dUsl = rule.dMax; bUsl = true; }       // 20261111 ZJH 上限
+    if (pLsl) *pLsl = dLsl;   // 20261111 ZJH 交出下限
+    if (pUsl) *pUsl = dUsl;   // 20261111 ZJH 交出上限
+    return bLsl || bUsl;      // 20261111 ZJH 至少一边有限
+}
+
+}   // namespace
 
 // 20261110 ZJH 单值的数、不是 ok / err
 bool cpkFieldEligible(const abi::FieldDesc& fd) {
@@ -44,7 +73,8 @@ bool cpkNodeLimits(const vision::FlowNode& node, const vision::ToolRegistry& reg
     if (pUsl) *pUsl = vision::kCpkUnlimited;    // 20261110 ZJH 先当不限
     const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(node.strType);   // 20261110 ZJH 这个算子的参数规格
     const LimitKeys keys = limitKeysOf(node.strType, vecSpecs, node.strName + QLatin1Char('.') + strField, strField);   // 20261110 ZJH 上下限的键
-    if (!keys.found() || keys.isRule()) return false;   // 20261110 ZJH 没有限值参数 / 计算节点（限在规则原文里）：不取
+    if (keys.isRule()) return calcSlotLimits(node, strField, pLsl, pUsl);   // 20261111 ZJH 计算节点：限在 rules 原文里，按 valueK 槽取第 K 条规则的 min / max
+    if (!keys.found()) return false;   // 20261110 ZJH 没有限值参数：不取
     // 20261110 ZJH 读一个键的有效值（写了取写的，没写取规格缺省）；哨兵（|v| ≥ 1e9）或不是数 = 不限
     auto fnRead = [&](const QString& strKey, double* pOut, bool* pHas) {
         if (strKey.isEmpty()) return;   // 20261110 ZJH 这一边没有键
