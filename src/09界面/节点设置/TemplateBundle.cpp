@@ -68,6 +68,7 @@ bool carriedParamSpec(const abi::ParamSpec& sp) {
     if (!templateParamGroups().contains(sp.strGroup)) return false;   // 20261111 ZJH 不在模板参数组里
     if (sp.strKey == QLatin1String("refImage") || sp.strKey == QLatin1String("maskFile") || sp.strKey == QLatin1String("clutterFile")
         || sp.strKey == QLatin1String("modelFile")) return false;     // 20261111 ZJH 四个路径键不进 JSON（资产另外拷）
+    if (sp.strKey == QLatin1String("trainRequest")) return false;     // 20261111 ZJH S3c：训练计数（隐藏的计数器）不是模板内容，不进包
     return sp.type != abi::ParamType::Button;                         // 20261111 ZJH 按钮键不是值
 }
 
@@ -77,31 +78,32 @@ bool writeBundleDir(const QString& strDir, const QString& strToolType, const QSt
                     const QString& strRefAbs, const QString& strMaskAbs, const QString& strClutterAbs, QString* pErr) {
     if (!QDir().mkpath(strDir)) {   // 20261111 ZJH 目标目录建不出来（不可写 / 被文件占着）
         if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "建不了目录：%1").arg(strDir);
-        return false;
+        return false;   // 20261111 ZJH 失败：原因已写进 *pErr
     }
     QJsonObject oRoot;   // 20261111 ZJH template.json 的根对象
-    oRoot.insert(QStringLiteral("version"), kBundleVersion);
-    oRoot.insert(QStringLiteral("toolType"), strToolType);
-    oRoot.insert(QStringLiteral("fromStation"), strFromStation);
-    oRoot.insert(QStringLiteral("fromNode"), strFromNode);
-    oRoot.insert(QStringLiteral("params"), oParams);
+    oRoot.insert(QStringLiteral("version"), kBundleVersion);   // 20261111 ZJH 包的版本
+    oRoot.insert(QStringLiteral("toolType"), strToolType);   // 20261111 ZJH 算子类型
+    oRoot.insert(QStringLiteral("fromStation"), strFromStation);   // 20261111 ZJH 来源工位（只作记录）
+    oRoot.insert(QStringLiteral("fromNode"), strFromNode);   // 20261111 ZJH 来源节点（只作记录）
+    oRoot.insert(QStringLiteral("params"), oParams);   // 20261111 ZJH 模板参数
     if (!copyOver(strRefAbs, strDir + QLatin1Char('/') + kRefName, pErr)) return false;   // 20261111 ZJH 参考图必须有
-    if (!strMaskAbs.isEmpty() && QFile::exists(strMaskAbs)) {   // 20261111 ZJH 有掩模
-        if (!copyOver(strMaskAbs, strDir + QLatin1Char('/') + kMaskName, pErr)) return false;
-        oRoot.insert(QStringLiteral("hasMask"), true);
-    }
-    if (!strClutterAbs.isEmpty() && QFile::exists(strClutterAbs)) {   // 20261111 ZJH 有负区域
-        if (!copyOver(strClutterAbs, strDir + QLatin1Char('/') + kClutterName, pErr)) return false;
-        oRoot.insert(QStringLiteral("hasClutter"), true);
-    }
+    // 20261111 ZJH S3c（评审 N5）：有没有掩模 / 负区域明明白白写进 JSON（读包以它为准）；没有时把文件夹里同名的旧文件删掉——重复存进同一个文件夹不留上一次的残留
+    const bool bMask = !strMaskAbs.isEmpty() && QFile::exists(strMaskAbs);   // 20261111 ZJH 有掩模
+    if (bMask) { if (!copyOver(strMaskAbs, strDir + QLatin1Char('/') + kMaskName, pErr)) return false; }
+    else QFile::remove(strDir + QLatin1Char('/') + kMaskName);               // 20261111 ZJH 没有：删旧的
+    oRoot.insert(QStringLiteral("hasMask"), bMask);   // 20261111 ZJH 包里有没有掩模
+    const bool bClutter = !strClutterAbs.isEmpty() && QFile::exists(strClutterAbs);   // 20261111 ZJH 有负区域
+    if (bClutter) { if (!copyOver(strClutterAbs, strDir + QLatin1Char('/') + kClutterName, pErr)) return false; }
+    else QFile::remove(strDir + QLatin1Char('/') + kClutterName);            // 20261111 ZJH 没有：删旧的
+    oRoot.insert(QStringLiteral("hasClutter"), bClutter);   // 20261111 ZJH 包里有没有负区域
     QFile fJson(strDir + QLatin1Char('/') + kJsonName);   // 20261111 ZJH template.json
     if (!fJson.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "写不了 %1").arg(fJson.fileName());
-        return false;
+        return false;   // 20261111 ZJH 失败：原因已写进 *pErr
     }
-    fJson.write(QJsonDocument(oRoot).toJson(QJsonDocument::Indented));
-    fJson.close();
-    return true;
+    fJson.write(QJsonDocument(oRoot).toJson(QJsonDocument::Indented));   // 20261111 ZJH 按缩进格式写出（方便人看）
+    fJson.close();   // 20261111 ZJH 写完关掉
+    return true;   // 20261111 ZJH 包写好了
 }
 }   // namespace
 
@@ -176,6 +178,7 @@ bool exportTemplate(const vision::Solution& solution, const vision::ToolRegistry
         // 20261031 ZJH 四个路径参数不进 JSON，资产另外拷
         if (sp.strKey == QLatin1String("refImage") || sp.strKey == QLatin1String("maskFile")
             || sp.strKey == QLatin1String("clutterFile") || sp.strKey == QLatin1String("modelFile")) continue;
+        if (sp.strKey == QLatin1String("trainRequest")) continue;   // 20261111 ZJH S3c：训练计数不进包（同 carriedParamSpec）
         // 20260919 ZJH 按钮型参数（训练/检视）不是值，存了也没意义
         if (sp.type == abi::ParamType::Button) continue;  // 20261031 ZJH 按钮型参数跳过
         const QVariant var = pNode->params.contains(sp.strKey) ? pNode->params.value(sp.strKey) : sp.varDefault;  // 20261031 ZJH 节点上有值取节点的，没有取规格缺省
@@ -195,16 +198,17 @@ bool exportTemplate(const vision::Solution& solution, const vision::ToolRegistry
     if (!copyOver(strRef, strDir + QLatin1Char('/') + kRefName, pErr)) return false;  // 20261031 ZJH 参考图必须有，拷成 ref.png
     // 20261031 ZJH 掩模的绝对路径
     const QString strMask = resolveUnder(strRecipesDir, nodeParamOf(solution, strStation, strNode, QStringLiteral("maskFile")));
-    if (!strMask.isEmpty() && QFile::exists(strMask)) {  // 20261031 ZJH 设了掩模且文件在
-        if (!copyOver(strMask, strDir + QLatin1Char('/') + kMaskName, pErr)) return false;  // 20261031 ZJH 拷成 mask.hobj
-        oRoot.insert(QStringLiteral("hasMask"), true);   // 20261031 ZJH 记下包里有掩模
-    }
+    // 20261111 ZJH S3c（评审 N5）：有没有都写进 JSON；没有时删掉文件夹里同名的旧文件（重复存进同一个文件夹不留上一次的残留）
+    const bool bMaskOut = !strMask.isEmpty() && QFile::exists(strMask);   // 20261111 ZJH 设了掩模且文件在
+    if (bMaskOut) { if (!copyOver(strMask, strDir + QLatin1Char('/') + kMaskName, pErr)) return false; }   // 20261031 ZJH 拷成 mask.hobj
+    else QFile::remove(strDir + QLatin1Char('/') + kMaskName);
+    oRoot.insert(QStringLiteral("hasMask"), bMaskOut);   // 20261031 ZJH 记下包里有没有掩模
     // 20261031 ZJH 负区域的绝对路径
     const QString strClutter = resolveUnder(strRecipesDir, nodeParamOf(solution, strStation, strNode, QStringLiteral("clutterFile")));
-    if (!strClutter.isEmpty() && QFile::exists(strClutter)) {  // 20261031 ZJH 设了负区域且文件在
-        if (!copyOver(strClutter, strDir + QLatin1Char('/') + kClutterName, pErr)) return false;  // 20261031 ZJH 拷成 clutter.hobj
-        oRoot.insert(QStringLiteral("hasClutter"), true);      // 20261031 ZJH 记下包里有负区域
-    }
+    const bool bClutterOut = !strClutter.isEmpty() && QFile::exists(strClutter);   // 20261111 ZJH 设了负区域且文件在
+    if (bClutterOut) { if (!copyOver(strClutter, strDir + QLatin1Char('/') + kClutterName, pErr)) return false; }   // 20261031 ZJH 拷成 clutter.hobj
+    else QFile::remove(strDir + QLatin1Char('/') + kClutterName);
+    oRoot.insert(QStringLiteral("hasClutter"), bClutterOut);      // 20261031 ZJH 记下包里有没有负区域
 
     // 20260919 ZJH **不拷 .gshm 训练产物**：模型是参考图 + 参数训出来的，装载之后立刻会重训一次。
     // 拷过去反而危险——HALCON 的模型文件与版本相关，跨版本装上一份旧模型是"读得进但行为不同"的坑
@@ -249,11 +253,22 @@ bool readTemplateBundle(const vision::ToolRegistry& registry, const QString& str
     content.strToolType = strType;
     try {   // 20261111 ZJH 读图 / 读区域的 HALCON 调用都可能抛异常
         content.hoRef.ReadImage(strRefPath.toStdString().c_str());   // 20261111 ZJH 参考图读成内存图
-        if (QFile::exists(strDir + QLatin1Char('/') + kMaskName)) {   // 20261111 ZJH 有掩模
+        // 20261111 ZJH S3c（评审 N5）：有没有掩模 / 负区域以 JSON 的 hasMask / hasClutter 为准（文件夹里可能留着上一次的旧文件）；老包没有这两个键才退回看文件在不在
+        const bool bWantMask = oRoot.contains(QStringLiteral("hasMask")) ? oRoot.value(QStringLiteral("hasMask")).toBool() : QFile::exists(strDir + QLatin1Char('/') + kMaskName);
+        const bool bWantClutter = oRoot.contains(QStringLiteral("hasClutter")) ? oRoot.value(QStringLiteral("hasClutter")).toBool() : QFile::exists(strDir + QLatin1Char('/') + kClutterName);
+        if (bWantMask) {   // 20261111 ZJH 要掩模
+            if (!QFile::exists(strDir + QLatin1Char('/') + kMaskName)) {   // 20261111 ZJH 说有、文件不在：包不完整
+                if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "模板包说有掩模，但里面没有 %1").arg(QString(kMaskName));
+                return false;
+            }
             content.hoMask.ReadRegion((strDir + QLatin1Char('/') + kMaskName).toStdString().c_str());
             content.bHasMask = true;
         }
-        if (QFile::exists(strDir + QLatin1Char('/') + kClutterName)) {   // 20261111 ZJH 有负区域
+        if (bWantClutter) {   // 20261111 ZJH 要负区域
+            if (!QFile::exists(strDir + QLatin1Char('/') + kClutterName)) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateBundle", "模板包说有负区域，但里面没有 %1").arg(QString(kClutterName));
+                return false;
+            }
             content.hoClutter.ReadRegion((strDir + QLatin1Char('/') + kClutterName).toStdString().c_str());
             content.bHasClutter = true;
         }
@@ -268,6 +283,7 @@ bool readTemplateBundle(const vision::ToolRegistry& registry, const QString& str
         if (carriedParamSpec(sp)) setCarried.insert(sp.strKey);
     }
     for (auto it = oParams.constBegin(); it != oParams.constEnd(); ++it) {   // 20261111 ZJH 逐个包里的键
+        if (it.key() == QLatin1String("trainRequest")) continue;   // 20261111 ZJH S3c：老包里的训练计数不是模板内容：悄悄丢掉，不当「不认的参数」警告
         if (!setCarried.contains(it.key())) { content.lstSkipped << it.key(); continue; }   // 20261111 ZJH 不认：跳过并记下
         if (it.key() == QLatin1String("modelRoi")) content.roiModel = it.value().toVariant().toMap();   // 20261111 ZJH 模型框单放
         else content.mapParams.insert(it.key(), it.value().toVariant());                                   // 20261111 ZJH 其余建模参数
@@ -287,12 +303,12 @@ bool canExportTemplateItem(const vision::Solution& solution, const vision::ToolR
         return false;
     }
     QString strParse;   // 20261111 ZJH 清单解析错误
-    const QVector<TemplateItem> vec = parseTemplates(pNode->params.value(keyTemplates()).toString(), &strParse);
-    if (!strParse.isEmpty() || nTemplate < 0 || nTemplate >= vec.size()) {   // 20261111 ZJH 清单坏了 / 份号越界
+    const QVector<TemplateItem> vecItems = parseTemplates(pNode->params.value(keyTemplates()).toString(), &strParse);
+    if (!strParse.isEmpty() || nTemplate < 0 || nTemplate >= vecItems.size()) {   // 20261111 ZJH 清单坏了 / 份号越界
         if (pWhyNot) *pWhyNot = strParse.isEmpty() ? QCoreApplication::translate("quartz::ui::TemplateBundle", "节点没有这一份模板") : strParse;
         return false;
     }
-    const QString strRef = resolveUnder(strRecipesDir, vec.at(nTemplate).strRefImage);   // 20261111 ZJH 这一份的参考图
+    const QString strRef = resolveUnder(strRecipesDir, vecItems.at(nTemplate).strRefImage);   // 20261111 ZJH 这一份的参考图
     if (strRef.isEmpty()) {   // 20261111 ZJH 这一份还没建过模（新增的空模板）
         if (pWhyNot) *pWhyNot = QCoreApplication::translate("quartz::ui::TemplateBundle", "还没建过模，没有可存的模板");
         return false;
@@ -313,30 +329,30 @@ bool exportTemplateItem(const vision::Solution& solution, const vision::ToolRegi
         return false;
     }
     const vision::FlowNode* pNode = nodeOf(solution, strStation, strNode);   // 20261111 ZJH 节点（上面查过一定在）
-    const QVector<TemplateItem> vec = parseTemplates(pNode->params.value(keyTemplates()).toString());
-    const TemplateItem& item = vec.at(nTemplate);   // 20261111 ZJH 这一份
+    const QVector<TemplateItem> vecItems = parseTemplates(pNode->params.value(keyTemplates()).toString());
+    const TemplateItem& itemTpl = vecItems.at(nTemplate);   // 20261111 ZJH 这一份
     // 20261111 ZJH 参数：节点级的模板参数组（建模 / 负区域 / 原点偏移……取节点有效值），模型框换成这一份的；原点偏移按这一份的原点现算
     QJsonObject oParams;
     for (const abi::ParamSpec& sp : registry.paramSpecs(pNode->strType)) {
         if (!carriedParamSpec(sp)) continue;
-        const QVariant var = pNode->params.contains(sp.strKey) ? pNode->params.value(sp.strKey) : sp.varDefault;
-        oParams.insert(sp.strKey, QJsonValue::fromVariant(var));
+        const QVariant varValue = pNode->params.contains(sp.strKey) ? pNode->params.value(sp.strKey) : sp.varDefault;   // 20261111 ZJH 节点上有值取节点的，没有取规格缺省
+        oParams.insert(sp.strKey, QJsonValue::fromVariant(varValue));   // 20261111 ZJH 写进参数对象
     }
-    oParams.insert(QStringLiteral("modelRoi"), QJsonValue::fromVariant(item.roiModel));   // 20261111 ZJH 这一份的模型框
-    const QString strMaskAbs = resolveUnder(strRecipesDir, item.strMaskFile);   // 20261111 ZJH 这一份的掩模
+    oParams.insert(QStringLiteral("modelRoi"), QJsonValue::fromVariant(itemTpl.roiModel));   // 20261111 ZJH 这一份的模型框
+    const QString strMaskAbs = resolveUnder(strRecipesDir, itemTpl.strMaskFile);   // 20261111 ZJH 这一份的掩模
     double dOffRow = 0.0, dOffCol = 0.0;   // 20261111 ZJH 原点偏移（没设原点 = 0 = 训练域重心）
-    if (item.bHasOrigin) {   // 20261111 ZJH 这一份设过原点：参考图坐标 → 相对训练域重心的偏移（单份包里 originRow / originCol 的口径）
+    if (itemTpl.bHasOrigin) {   // 20261111 ZJH 这一份设过原点：参考图坐标 → 相对训练域重心的偏移（单份包里 originRow / originCol 的口径）
         HalconCpp::HRegion hoMask;   // 20261111 ZJH 掩模（有才读）
         bool bMask = false;
         try {
             if (!strMaskAbs.isEmpty() && QFile::exists(strMaskAbs)) { hoMask.ReadRegion(strMaskAbs.toStdString().c_str()); bMask = true; }
         } catch (HalconCpp::HException&) { bMask = false; }
-        if (!originOffset(item.roiModel, bMask ? &hoMask : nullptr, item.dOriginRow, item.dOriginCol, &dOffRow, &dOffCol)) { dOffRow = dOffCol = 0.0; }
+        if (!originOffset(itemTpl.roiModel, bMask ? &hoMask : nullptr, itemTpl.dOriginRow, itemTpl.dOriginCol, &dOffRow, &dOffCol)) { dOffRow = dOffCol = 0.0; }
     }
     oParams.insert(QStringLiteral("originRow"), dOffRow);
     oParams.insert(QStringLiteral("originCol"), dOffCol);
-    const QString strClutterAbs = resolveUnder(strRecipesDir, item.strClutterFile);   // 20261111 ZJH 这一份的负区域
-    return writeBundleDir(strDir, pNode->strType, strStation, strNode, oParams, resolveUnder(strRecipesDir, item.strRefImage), strMaskAbs, strClutterAbs, pErr);
+    const QString strClutterAbs = resolveUnder(strRecipesDir, itemTpl.strClutterFile);   // 20261111 ZJH 这一份的负区域
+    return writeBundleDir(strDir, pNode->strType, strStation, strNode, oParams, resolveUnder(strRecipesDir, itemTpl.strRefImage), strMaskAbs, strClutterAbs, pErr);
 }
 
 }   // namespace quartz::ui

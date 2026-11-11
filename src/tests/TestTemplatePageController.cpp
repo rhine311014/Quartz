@@ -15,6 +15,7 @@
 #include "MaskPaint.h"   // 20261104 ZJH P5-6：maskRegionArea
 #include "ToolRegistry.h"
 #include "UndoSession.h"   // 20261025 ZJH P2-b4b：方案会话的撤销栈
+#include "TemplateBundle.h"   // 20261111 ZJH S3c：BundleContent（装包用例直接喂控制器）
 #include "TemplateAccess.h"   // 20261031 ZJH 审核 P3e：templateEvalTempDir（离线评估临时目录，控制器析构时删）
 #include "AsmTrunk.h"         // 20261105 ZJH P6-2 assembly::applyPositionTable：几何定位用例建位置工位
 #include "AssemblyDef.h"      // 20261105 ZJH P6-2 assembly::AssemblyDef / storeAssemblyDef
@@ -3554,4 +3555,42 @@ TEST_CASE("model box follows the match 11-10: on an image where the part moved, 
     REQUIRE(rig.pCtl->train());
     REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
     CHECK(fnRoi() == ctlRoi(17, 19, 47, 49));
+}
+
+// 20261111 ZJH S3c（评审 N4）：对位 / 拾取位置工位的 Mark 装入带非零定位点的单份包——包的定位点要原样搬过来，不被「第一次训练 / 换了框自动放图形中心」盖掉。
+// 包的框与线上不同（线上还没训练）；训练后 originRow / originCol 等于包里的偏移
+TEST_CASE("S3c N4 controller: installing a single-template bundle with a non-zero locating point on a position station keeps the bundle's point (no auto-centring)") {
+    CtlRig rig;
+    ctlMakePositionStation(rig);
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    pNode->params.set(QStringLiteral("refImage"), QString());   // 20261111 ZJH 线上还没训练
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    BundleContent content;   // 20261111 ZJH 手拼一个包的内容：方块图、框 (10,10)-(40,40)、定位点偏移 (行 +3、列 -4)
+    content.strToolType = QStringLiteral("ShapeMatch");
+    content.hoRef = squareImage();
+    content.roiModel = ctlRoi(10, 10, 40, 40);
+    content.mapParams.insert(QStringLiteral("originRow"), 3.0);
+    content.mapParams.insert(QStringLiteral("originCol"), -4.0);
+    QStringList lstNotApplied;
+    REQUIRE(rig.pCtl->installBundle(content, QStringLiteral("包"), QStringLiteral("包"), &lstNotApplied));
+    CHECK(rig.pCtl->draft().bOrigin);   // 20261111 ZJH 定位点进了草稿（换算成图像坐标），不是只躺在建模键里
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    const QPointF off = ctlOriginOffset(rig);   // 20261111 ZJH (列, 行)
+    CHECK(off.y() == doctest::Approx(3.0).epsilon(0.001));
+    CHECK(off.x() == doctest::Approx(-4.0).epsilon(0.001));
+}
+
+// 20261111 ZJH S3c（评审建议 7）：包里没有可用的参考图时装不进去，要说原因（原来悄悄交回假、调用方却当控制器说过了）
+TEST_CASE("S3c installBundle without a usable reference image says why") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    BundleContent content;   // 20261111 ZJH 空内容：没有参考图
+    CHECK_FALSE(rig.pCtl->installBundle(content, QStringLiteral("包"), QStringLiteral("包"), nullptr));
+    CHECK_FALSE(lstMsg.isEmpty());
+    CHECK(lstMsg.join(QLatin1Char(10)).contains(QStringLiteral("参考图")));
 }

@@ -2,6 +2,12 @@
 
 ## [2026-11-11]
 
+### 23:58 - 模板页补齐复审修复
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/09界面/模板制作/TemplateAccess.h/.cpp`、`TemplateCandidate.h/.cpp`、`TemplateExtras.h/.cpp`、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/节点设置/TemplateBundle.cpp`、`TemplateList.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`、`TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 节点设置窗口退役 S3 复审修复。改名查重改按版本文件键（净化后不分大小写）：与别的在用模板落同一个文件时拒绝并说是哪一份；只差大小写的改名原地改写清单、不再把自己的版本历史收走。改名 / 新增 / 删除的清单处理全部进撤销：撤销 / 重做里迁移失败整步作罢并说原因，被挤走的遗留清单撤销时放回；新增取名跳过盘上已有清单的名字；删除把清单收成 .orphan、撤销搬回。装包：多模板那一份装入没设原点的包时撤掉旧原点；单份包的非零定位点反推成图像坐标、不被首训自动居中盖掉；读包以 hasMask / hasClutter 为准（老包退回看文件）、存包时没有的掩模 / 负区域删掉目录里的旧文件；装包 / 标准形状的草稿带来源标记，眼前的图不是那张时训练前拒绝并说原因；训练生效后来源切回训练图（之后改参数能马上重训）；装包入口先退出看层；右栏警告在换条目 / 撤销重做 / 换方案 / 下一次装包时清掉，多模板丢掉的节点级参数只报与现值不同的；存包文件框关掉后核对选中条目没变；名字被拒时不白收涂抹会话。用例新增 16 例（改名碰撞、撤销链、删除后历史、装包原点 / 掩模 / 来源、文件框期间清单变化），变异 27 个：25 个打红，2 个存活（名字框槽的 isVisible 守卫在隐藏路径上被另外三道守卫先挡住；clearManifestSlot 的活条目检查在线性撤销历史里构造不出走到它的用例）
+- **关联功能**: 节点设置窗口退役、模板页、模板包、模板版本
+
 ### 22:32 - 节点设置窗口整窗撤除
 - **修改文件**: 删除 `src/09界面/节点设置/` 下 NodeSetupWindow、NodeSetupBar、NodeRail、ParamSnapshots、TemplatePane、OutputPage、JudgePage、ModelPage、RegionPage、RegionRows（.h/.cpp 共 20 个）与 `src/tests/TestParamSnapshots.cpp`、`TestRegionRows.cpp`；修改 `src/10应用/main.cpp`、`SolutionAssembler.h/.cpp`、`src/01视觉内核/FramePoolPlan.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`编辑器/FlowEditController.h/.cpp`、`EditorKeys.h`、`运行画面/RunWindow.h/.cpp`、`StepPages.cpp`、`节点设置/TemplateBundle.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、README 与若干文件的注释；用例 `TestAsmUi`、`TestUiDesignerUi`、`TestSourceRules`、`TestEditorKeys`、`TestCalcRulesPanelUi`、`TestTemplateBundle`、`TestFramePoolPlan`、`TestPoolBudget`、`TestCapture`、`TestSolutionAssembler`、`TestPermissions`
 - **修改类型**: 删除 / 修改

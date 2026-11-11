@@ -32,7 +32,20 @@ QString absUnderRecipes(const QString& strRecipesDir, const QString& strRel) {
 }   // namespace
 
 // 20261111 ZJH 构造：只记持有者
-TemplateExtras::TemplateExtras(TemplatePageController* pCtl) : QObject(nullptr), m_pCtl(pCtl) {}
+TemplateExtras::TemplateExtras(TemplatePageController* pCtl) : QObject(nullptr), m_pCtl(pCtl) {
+    if (!pCtl) return;   // 20261111 ZJH 没有持有者：不接线
+    // 20261111 ZJH S3c（评审建议 3）：装包留在右栏的警告——换条目、撤销 / 重做、换方案时作废（下一次装包 / 标准形状在各自入口清）
+    connect(pCtl, &TemplatePageController::entrySwitched, this, [this] { clearWarning(); });
+    connect(pCtl, &TemplatePageController::restoredByUndo, this, [this] { clearWarning(); });
+    connect(pCtl, &TemplatePageController::draftRestoredByUndo, this, [this] { clearWarning(); });
+    connect(pCtl, &TemplatePageController::solutionReset, this, [this] { clearWarning(); });
+}
+
+// 20261111 ZJH S3c：清掉装包留下的右栏警告
+void TemplateExtras::clearWarning() {
+    m_strWarn.clear();      // 20261111 ZJH 警告文字
+    m_strWarnKey.clear();   // 20261111 ZJH 它属于哪一条
+}
 
 // 20261111 ZJH 析构：成员（HALCON 对象、容器）自己收
 TemplateExtras::~TemplateExtras() = default;
@@ -95,6 +108,13 @@ bool TemplateExtras::exportBundle() {
     const QString strDefaultName = templateFileSafe(e.nTemplate >= 0 ? e.strNode + QLatin1Char('.') + e.strTemplate : e.strNode);
     const QString strDir = m_pCtl->hooks().fnPickBundleDir(true, bundleStartDir() + QLatin1Char('/') + strDefaultName);
     if (strDir.isEmpty()) return false;           // 20261111 ZJH 用户取消
+    // 20261111 ZJH S3c（评审建议 5）：文件框开着时清单可能变了（删掉前面的一份、改名、换方案）——多模板按序号取份，序号移位会存成另一份；
+    // 框关了核一遍选中的还是原来那一条（键与序号都对得上），否则作罢并提示，什么都不写
+    const TemplateEntry* pNowE = m_pCtl->current();
+    if (!pNowE || pNowE->key() != e.key() || pNowE->nTemplate != e.nTemplate) {
+        say(tr("存模板包作罢：文件框开着期间选中的模板变了，请重新选一条再存"), 2);
+        return false;
+    }
     QString strErr;   // 20261111 ZJH 存失败的原因
     const QString strRecipes = m_pCtl->hooks().strRecipesDir;   // 20261111 ZJH recipes 目录
     const bool bOk = e.nTemplate >= 0 ? exportTemplateItem(m_pCtl->solution(), m_pCtl->registry(), e.strStation, e.strNode, e.nTemplate, strDir, &strErr, strRecipes)
@@ -138,6 +158,7 @@ bool TemplateExtras::importBundle() {
         m_pCtl->resumeRetrain(bRetrainWas);
         return false;
     }
+    clearWarning();          // 20261111 ZJH S3c：下一次装包：上一次留下的警告作废
     BundleContent content;   // 20261111 ZJH 包的内容
     QString strErr;          // 20261111 ZJH 读不进的原因（不像模板包 / 版本 / 类型对不上 / 缺参考图）
     if (!readTemplateBundle(m_pCtl->registry(), e.strToolType, strDir, &content, &strErr)) {
@@ -214,6 +235,8 @@ bool TemplateExtras::applyStandardShape(const StandardShapeSpec& spec) {
     }
     const QString strLabel = tr("标准形状：%1 %2 px").arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize));   // 20261111 ZJH 图的说法
     if (!m_pCtl->useGeneratedImage(hoShape, strLabel)) return false;   // 20261111 ZJH 合成图换成眼前的图（失败控制器已说原因）
+    clearWarning();                      // 20261111 ZJH S3c：做标准形状：上一次装包的警告作废
+    m_pCtl->markDraftFromGenerated();    // 20261111 ZJH S3c（评审 N6）：这份草稿是按合成图做的（眼前的图不是它时训练被拒）
     m_pCtl->onRoiDrawn(roiShape);   // 20261111 ZJH 合成图上的模型框进草稿（与手拖一个框同一条路：已改未训练、一步撤销）
     if (!m_pCtl->train()) return false;   // 20261111 ZJH 开训练（候选 → 回测 → 版本；拒绝时控制器说原因）
     say(tr("标准形状（%1 %2 px）已放到图上，正在训练…").arg(standardShapeLabel(spec.strKind)).arg(qRound(spec.dSize)), 0);   // 20261111 ZJH 训练结果由控制器随后说
@@ -315,10 +338,10 @@ int TemplateExtras::levelCount(QString* pWhy) const {
 QVector<abi::OverlayItem> TemplateExtras::levelContours(int nLevel) const {
     ensureLevels();
     if (nLevel < 1 || nLevel > m_vecLevels.size()) return {};   // 20261111 ZJH 越界给空
-    QVector<abi::OverlayItem> vec = m_vecLevels.at(nLevel - 1);   // 20261111 ZJH 这一层
+    QVector<abi::OverlayItem> vecOverlay = m_vecLevels.at(nLevel - 1);   // 20261111 ZJH 这一层
     const QString strNode = m_pCtl->current() ? m_pCtl->current()->strNode : QString();   // 20261111 ZJH 节点名
-    for (abi::OverlayItem& it : vec) it.strNode = strNode;        // 20261111 ZJH 逐个填上
-    return vec;
+    for (abi::OverlayItem& itOverlay : vecOverlay) itOverlay.strNode = strNode;        // 20261111 ZJH 逐个填上
+    return vecOverlay;
 }
 
 // 20261111 ZJH 第 nLevel 层轮廓的点数合计

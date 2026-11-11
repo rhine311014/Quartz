@@ -307,12 +307,12 @@ private:
     QPointer<TemplateExtrasPanel> m_pExtrasPanel;   // 20261111 ZJH S3：「更多」区部件（存 / 装模板包、标准形状、金字塔层滑块；住在右栏容器里、排在重建的那份内容后面）
     int                   m_nLevelView = 0;         // 20261111 ZJH S3：此刻看的金字塔层（0 = 平常的画面）
     // 20261111 ZJH S3 修（评审 I5）：多模板那一份的「名字框 + 产线启用」常驻控件（住在右栏容器最上面；不随右栏签名重建，只在内容变时 setText / setChecked）
-    QPointer<QWidget>     m_pTplRow;                // 整行（只多模板的某一份露）
-    QPointer<QLineEdit>   m_pTplName;               // 名字框
-    QPointer<QCheckBox>   m_pTplOn;                 // 产线启用勾
-    QString               m_strTplRowKey;           // 这一行此刻对着哪条条目（槽里核对：不是这一条就不提交）
-    bool                  m_bTplNameDirty = false;  // 名字框里有用户敲了还没提交的字（同步时不冲掉）
-    bool                  m_bTplRowSyncing = false; // 程序化改这一行期间不回发
+    QPointer<QWidget>     m_pTplRow;                // 20261111 ZJH 整行（只多模板的某一份露）
+    QPointer<QLineEdit>   m_pTplName;               // 20261111 ZJH 名字框
+    QPointer<QCheckBox>   m_pTplOn;                 // 20261111 ZJH 产线启用勾
+    QString               m_strTplRowKey;           // 20261111 ZJH 这一行此刻对着哪条条目（槽里核对：不是这一条就不提交）
+    bool                  m_bTplNameDirty = false;  // 20261111 ZJH 名字框里有用户敲了还没提交的字（同步时不冲掉）
+    bool                  m_bTplRowSyncing = false; // 20261111 ZJH 程序化改这一行期间不回发
     QString               m_strLevelOwner;          // 20261111 ZJH S3：层次的主人（条目键 | 模型主干名 | 层数）——变了说明换了条目 / 重训过，层复位
     // 20261111 ZJH S2 修（评审建议 4）：用户点开关定下的展开 / 收起（按「工位/节点」记）；没点过的按有没有穴位——没有穴位默认收起、有穴位默认展开
     QHash<QString, bool>  m_mapCavityOpen;

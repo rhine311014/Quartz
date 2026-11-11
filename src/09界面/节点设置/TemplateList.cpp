@@ -2,6 +2,7 @@
 // 这里只补「为什么这么写」而不重复「是什么」。
 #include "TemplateList.h"
 #include "ModelBox.h"   // 20261109 ZJH R1：每份模板的模型框两种存法（老四键 / rect2 五键）
+#include "TemplateEntries.h"   // 20261111 ZJH S3c：templateFileSafe（取名避开落在同一个版本文件上的名字）
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -130,17 +131,24 @@ QString serializeTemplates(const QVector<TemplateItem>& vecItems) {
 }
 
 // 20261031 ZJH 在清单里挑一个没被占用的名字：strBase、strBase2、strBase3……
-QString uniqueName(const QVector<TemplateItem>& vecItems, const QString& strBase) {
+QString uniqueName(const QVector<TemplateItem>& vecItems, const QString& strBase, const std::function<bool(const QString&)>& fnTaken) {
     QSet<QString> setUsed;  // 20261031 ZJH 已用的名字
     for (const TemplateItem& it : vecItems) setUsed.insert(it.strName);  // 20261031 ZJH 收集已用的名字
-    if (!setUsed.contains(strBase)) return strBase;                      // 20261031 ZJH 原名没被占就直接用
+    QSet<QString> setFileKeys;   // 20261111 ZJH S3c：已用名字的版本文件键（净化后、小写：落在同一个版本文件的名字也不能用）
+    for (const TemplateItem& it : vecItems) setFileKeys.insert(templateFileSafe(it.strName).toLower());
+    // 20261111 ZJH S3c：一个名字能不能用——名字没被占、版本文件键没被占、调用方也没说它被占（盘上遗留了它的版本清单）
+    const auto fnUsable = [&](const QString& strName) {
+        return !setUsed.contains(strName) && !setFileKeys.contains(templateFileSafe(strName).toLower()) && !(fnTaken && fnTaken(strName));
+    };
+    if (fnUsable(strBase)) return strBase;                               // 20261031 ZJH 原名能用就直接用
     // 20260920 ZJH 从 2 起试。上界取 size()+2：清单里有 N 份时，N+1 个候选名里必有一个空着，
     // 死循环在界面线程上是挂死，宁可多留一个名额也不写 while(true)
-    for (int i = 2; i <= vecItems.size() + 2; ++i) {                     // 20261031 ZJH 从 2 起依次试，上界保证必有一个空着
+    // 20261111 ZJH S3c：fnTaken 可能再占掉一批名字（盘上遗留的清单），上界放宽到 size()+2+1000
+    for (int i = 2; i <= vecItems.size() + 2 + 1000; ++i) {              // 20261031 ZJH 从 2 起依次试，上界保证必有一个空着
         const QString strTry = strBase + QString::number(i);             // 20261031 ZJH 候选名：基名加序号
-        if (!setUsed.contains(strTry)) return strTry;                    // 20261031 ZJH 没被占就用它
+        if (fnUsable(strTry)) return strTry;                             // 20261031 ZJH 能用就用它
     }
-    return strBase + QString::number(vecItems.size() + 3);   // 理论上到不了，兜底给一个必定没用过的
+    return strBase + QString::number(vecItems.size() + 1003);   // 理论上到不了，兜底给一个必定没用过的
 }
 
 // 20261031 ZJH 校验清单：名字非空、不是保留词、两两不同，参考图主干名两两不同（空表合法）
@@ -237,7 +245,7 @@ QVector<TemplateItem> mirrorFlatInto(const QVector<TemplateItem>& vecItems, int 
 
 // 20261031 ZJH 新增一份模板：清单原为空时先把平键收成第一份，新的一份取不重名的名字、不带参考图
 QVector<TemplateItem> addTemplate(const QVector<TemplateItem>& vecItems, const TemplateItem& flat,
-                                  const QVariantMap& roiDefault) {
+                                  const QVariantMap& roiDefault, const std::function<bool(const QString&)>& fnTaken) {
     QVector<TemplateItem> vec = vecItems;  // 20261031 ZJH 拷一份再改
     if (vec.isEmpty()) {                   // 20261031 ZJH 原本是单模板（清单为空）
         // 原本是单模板：先把现有这一份收进来（理由见头文件）
@@ -247,7 +255,7 @@ QVector<TemplateItem> addTemplate(const QVector<TemplateItem>& vecItems, const T
         vec.push_back(cur);                // 20261031 ZJH 作为第一份
     }
     TemplateItem add;                      // 20261031 ZJH 新增的那一份
-    add.strName = uniqueName(vec, QCoreApplication::translate("quartz::ui::TemplateList", "模板"));  // 20261031 ZJH 取不重名的名字
+    add.strName = uniqueName(vec, QCoreApplication::translate("quartz::ui::TemplateList", "模板"), fnTaken);  // 20261031 ZJH 取不重名的名字（盘上有遗留清单的名字也跳过）
     add.bOn = true;              // 20261031 ZJH 新的一份默认启用
     add.roiModel = roiDefault;   // strRefImage 刻意留空
     vec.push_back(add);          // 20261031 ZJH 追加到末尾

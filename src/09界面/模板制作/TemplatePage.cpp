@@ -633,53 +633,55 @@ void TemplatePage::buildUi() {
     // 20261111 ZJH S3：「更多」区——存 / 装模板包、标准形状、金字塔层滑块（原来只有节点设置窗口里的建模页与模板浏览窗才有）。排在重建的那份内容与穴位区之间；缺省收起
     // 20261111 ZJH S3 修（评审 I5）：多模板那一份的「名字框 + 产线启用」做成常驻控件，不随右栏签名重建。原来随右栏重建时，有焦点打过字的名字框被 hide 同步发
     // editingFinished，把半截名字当成改名提交（还发生在 fnInstall 中途）；现在只在内容变时 setText / setChecked，槽里再防「不可见 / 不是这一行对着的那一条 / 正在程序化同步」的误提交
-    m_pTplRow = new QWidget(m_pSideHost);
+    m_pTplRow = new QWidget(m_pSideHost);   // 20261111 ZJH 整行（名字框 + 产线启用勾）：右栏容器里常驻，不随右栏重建
     m_pTplRow->setObjectName(QStringLiteral("tplTplRow"));   // 20261111 ZJH 用例按名字找
     auto* pTplRowL = new QHBoxLayout(m_pTplRow);             // 20261111 ZJH 横排：标签、名字框、启用勾
     pTplRowL->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261111 ZJH 左右各 4（同右栏内容）
-    pTplRowL->setSpacing(uiTokens().nSpace1);
-    pTplRowL->addWidget(new QLabel(tr("本份模板"), m_pTplRow));
+    pTplRowL->setSpacing(uiTokens().nSpace1);   // 20261111 ZJH 控件间隔
+    pTplRowL->addWidget(new QLabel(tr("本份模板"), m_pTplRow));   // 20261111 ZJH 行首说明字
     m_pTplName = new QLineEdit(m_pTplRow);                   // 20261111 ZJH 名字框
-    m_pTplName->setObjectName(QStringLiteral("tplTplName"));
-    m_pTplName->setToolTip(tr("这一份模板的名字（查找结果里就报这个名字）：改完回车生效，可撤销；重名、空名、all / best 会被拒"));
+    m_pTplName->setObjectName(QStringLiteral("tplTplName"));   // 20261111 ZJH 用例按名字找
+    m_pTplName->setToolTip(tr("这一份模板的名字（查找结果里就报这个名字）：改完回车生效，可撤销；重名、空名、all / best 会被拒"));   // 20261111 ZJH 悬停说明：改名规则
     m_pTplOn = new QCheckBox(tr("产线启用"), m_pTplRow);     // 20261111 ZJH 启用勾
-    m_pTplOn->setObjectName(QStringLiteral("tplTplOn"));
-    m_pTplOn->setToolTip(tr("勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）"));
-    pTplRowL->addWidget(m_pTplName, 1);
-    pTplRowL->addWidget(m_pTplOn, 0);
+    m_pTplOn->setObjectName(QStringLiteral("tplTplOn"));   // 20261111 ZJH 用例按名字找
+    m_pTplOn->setToolTip(tr("勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）"));   // 20261111 ZJH 悬停说明：启用 / 停用的意思
+    pTplRowL->addWidget(m_pTplName, 1);   // 20261111 ZJH 名字框吃剩余宽度
+    pTplRowL->addWidget(m_pTplOn, 0);   // 20261111 ZJH 启用勾取自己的宽度
     pHostL->insertWidget(0, m_pTplRow);   // 20261111 ZJH 摆在右栏容器最上面（之后右栏内容、「更多」区、穴位区依次往下接）
     m_pTplRow->hide();                    // 20261111 ZJH 先藏着：选中多模板的某一份才露（syncTemplateRow）
     // 20261111 ZJH 敲了字：记下「有没提交的字」（同步时不冲掉）
-    connect(m_pTplName, &QLineEdit::textEdited, this, [this] { m_bTplNameDirty = true; });
+    connect(m_pTplName, &QLineEdit::textEdited, this, [this] { m_bTplNameDirty = true; });   // 20261111 ZJH 用户敲了字才发（程序化 setText 不发）：记下有没提交的字
     // 20261111 ZJH 回车 / 失焦：改名。只在这一行可见、没在程序化同步、且对着的就是选中那一条时才提交；被拒（重名 / 没权限）名字框回到真名字
-    connect(m_pTplName, &QLineEdit::editingFinished, this, [this] {
+    connect(m_pTplName, &QLineEdit::editingFinished, this, [this] {   // 20261111 ZJH 回车 / 失焦（被 hide 时也会发）
         if (m_bTplRowSyncing || !m_pCtl || !m_pTplName || !m_pTplName->isVisible()) return;   // 20261111 ZJH 同步中 / 不可见（被 hide 时也会发）：不提交
         const TemplateEntry* pCur = m_pCtl->current();   // 20261111 ZJH 选中的条目
         if (!pCur || pCur->nTemplate < 0 || pCur->key() != m_strTplRowKey) return;   // 20261111 ZJH 这一行对着的不是选中的那一条：不提交
         if (m_pTplName->text().trimmed() == pCur->strTemplate) { m_bTplNameDirty = false; return; }   // 20261111 ZJH 没改（失焦也会发）
-        endTouch();
-        endRegionSession();
         const bool bOk = m_pCtl->renameTemplate(m_pTplName->text());   // 20261111 ZJH 改名（被拒时控制器已说原因）
-        m_bTplNameDirty = false;
+        if (bOk) {   // 20261111 ZJH S3c（评审建议 8）：改成了才收取样与涂抹会话——被拒的改名不白收掉人正在涂的
+            endTouch();   // 20261111 ZJH 改成了：收掉取样
+            endRegionSession();   // 20261111 ZJH 改成了：收掉涂抹会话
+        }
+        m_bTplNameDirty = false;   // 20261111 ZJH 这次提交处理完：没有未提交的字了
         const TemplateEntry* pAfter = m_pCtl->current();   // 20261111 ZJH 改名后（成了是新键）选中的条目
-        m_bTplRowSyncing = true;
-        if (pAfter && pAfter->nTemplate >= 0) {
-            m_strTplRowKey = pAfter->key();
+        m_bTplRowSyncing = true;   // 20261111 ZJH 程序化改这一行：期间不回发
+        if (pAfter && pAfter->nTemplate >= 0) {   // 20261111 ZJH 改名后（成了是新键）选中的还是多模板的一份
+            m_strTplRowKey = pAfter->key();   // 20261111 ZJH 这一行现在对着改名后的键
             m_pTplName->setText(pAfter->strTemplate);   // 20261111 ZJH 回到真名字（成了是新名、被拒是原名）
         }
-        m_bTplRowSyncing = false;
+        m_bTplRowSyncing = false;   // 20261111 ZJH 程序化改完：回发恢复
         if (bOk) { m_strRoiKey.clear(); applyTool(); }   // 20261111 ZJH 键变了：手柄按新键重挂
     });
     // 20261111 ZJH 点勾：启用 / 停用；被拒（没权限）勾回弹
-    connect(m_pTplOn, &QCheckBox::clicked, this, [this](bool bOn) {
-        if (m_bTplRowSyncing || !m_pCtl || !m_pTplOn || !m_pTplOn->isVisible()) return;
-        const TemplateEntry* pCur = m_pCtl->current();
-        if (!pCur || pCur->nTemplate < 0 || pCur->key() != m_strTplRowKey) return;
+    connect(m_pTplOn, &QCheckBox::clicked, this, [this](bool bOn) {   // 20261111 ZJH 点勾：启用 / 停用这一份
+        if (m_bTplRowSyncing || !m_pCtl || !m_pTplOn || !m_pTplOn->isVisible()) return;   // 20261111 ZJH 同步中 / 控件没了 / 不可见：不提交
+        const TemplateEntry* pCur = m_pCtl->current();   // 20261111 ZJH 选中的条目
+        if (!pCur || pCur->nTemplate < 0 || pCur->key() != m_strTplRowKey) return;   // 20261111 ZJH 这一行对着的不是选中的那一条：不提交
         if (!m_pCtl->setTemplateOn(bOn)) {   // 20261111 ZJH 被拒：勾回弹到真实状态
-            const TemplateEntry* pAfter = m_pCtl->current();
-            m_bTplRowSyncing = true;
-            m_pTplOn->setChecked(pAfter ? pAfter->bTemplateOn : !bOn);
-            m_bTplRowSyncing = false;
+            const TemplateEntry* pAfter = m_pCtl->current();   // 20261111 ZJH 操作后选中的条目
+            m_bTplRowSyncing = true;   // 20261111 ZJH 程序化改这一行：期间不回发
+            m_pTplOn->setChecked(pAfter ? pAfter->bTemplateOn : !bOn);   // 20261111 ZJH 勾回弹到线上的真实状态
+            m_bTplRowSyncing = false;   // 20261111 ZJH 程序化改完：回发恢复
         }
     });
     m_pExtrasPanel = new TemplateExtrasPanel(m_pSideHost);
@@ -690,6 +692,7 @@ void TemplatePage::buildUi() {
     });
     connect(m_pExtrasPanel, &TemplateExtrasPanel::importRequested, this, [this] {
         if (!m_pCtl || !m_pCtl->extras()) return;
+        leaveLevelView();                  // 20261111 ZJH S3c（评审建议 2）：看层中先回平常的画面（装进来的图要画、手柄要挂；标准形状 / 自动建议入口早就这么做）
         endTouch();                        // 20261111 ZJH 装进来要换模型框 / 参考图：先收取样、手柄与掩模会话
         endRoiUi();
         endRegionSession();

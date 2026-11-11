@@ -359,7 +359,8 @@ bool removeTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& regi
 }
 
 // 20261031 ZJH 形状匹配新增一份停用的空模板，交回新那一份的下标（失败交回 -1）
-int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr) {
+int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr,
+                    const std::function<bool(const QString&)>& fnNameTaken) {
     vision::StationDef* pSt = pSol ? pSol->station(strStation) : nullptr;  // 20261031 ZJH 工位
     vision::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;     // 20261031 ZJH 节点
     if (!pNode) {  // 20261031 ZJH 节点没了
@@ -393,7 +394,7 @@ int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry
     // 20261011 ZJH 用 TemplateList::addTemplate：单份时先把平键收成第一份；新的一份不带参考图。再把新的那份停用——产线不训它、不受影响
     const TemplateItem flat = flatItemOf(*pNode, specs);
     // 20261031 ZJH 新增一份（单份时先把平键收成第一份），模型框取规格缺省
-    QVector<TemplateItem> vec = addTemplate(vecOld, flat, specDefaultOf(specs, QStringLiteral("modelRoi")).toMap());
+    QVector<TemplateItem> vec = addTemplate(vecOld, flat, specDefaultOf(specs, QStringLiteral("modelRoi")).toMap(), fnNameTaken);
     vec.last().bOn = false;  // 20261031 ZJH 新的那份停用
     // 20261011 ZJH 单份节点本来就没训练（没有参考图）：收进来的第一份也停用——启用一份没有参考图的模板会让产线整个节点训练失败，
     // 停用则与「未训练」同一个结局（run 报未训练），不比原来更坏
@@ -447,6 +448,15 @@ bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& regi
     QString strInvalid;   // 20261111 ZJH 校验没过的原因
     // 20261111 ZJH 同 validateList 的既有规则：名字两两不同、不是 HALCON 保留词（all / best）、参考图主干名两两不同——坏名字不写进方案
     if (!validateList(vec, &strInvalid)) return failAccess(pErr, strInvalid);
+    // 20261111 ZJH S3c（评审 N1）：版本文件按「净化后的文件键」命名、Windows 上不分大小写——「A B」与「A_B」、「Mark」与「mark」落在同一个版本文件，
+    // 与别的份碰撞就拒绝（改自己的大小写不算碰撞：那是同一份）
+    const QString strFileKeyNew = templateFileSafe(strName).toLower();   // 20261111 ZJH 新名字的文件键
+    for (int i = 0; i < vec.size(); ++i) {   // 20261111 ZJH 逐份看别的份
+        if (i == e.nTemplate) continue;      // 20261111 ZJH 自己不算
+        if (templateFileSafe(vec.at(i).strName).toLower() == strFileKeyNew) {
+            return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "名字与「%1」落在同一个版本文件（名字里的空格 / 符号按下划线算、大小写不分），换一个名字").arg(vec.at(i).strName));
+        }
+    }
     // 20261111 ZJH 整串写回，审计记「模板改名」。改名不触发重训（标识串不进建模摘要）
     return pSol->setParams(e.strStation, e.strNode, QVariantMap{{keyTemplates(), serializeTemplates(vec)}}, registry, pErr, QString(),
                            QStringLiteral("模板改名「%1」→「%2」").arg(strOld, strName));   // i18n: skip（审计照旧中文）

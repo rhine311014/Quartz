@@ -176,6 +176,8 @@ bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVarian
         model.insert(strClutterKey, strClutterRel);  // 20261031 ZJH 负区域键指向它
     }
     if (draft.bRoi && !strRoiKey.isEmpty()) model.insert(strRoiKey, draft.roi);  // 20261031 ZJH 草稿改了模型框才写进去
+    // 20261111 ZJH S3c（评审 N3）：多模板那一份撤掉原点——写空表（写入侧把空表当「撤掉原点」；版本快照里没有 origin 键 = 那一版没设原点）
+    if (draft.bOriginCleared && !draft.bOrigin && bMulti) model.insert(QStringLiteral("origin"), QVariantMap());
     // 20261011 ZJH 原点：多模板写那一份的 origin；单模板形状匹配换算成相对训练域重心的偏移（进建模）
     if (draft.bOrigin) {
         if (bMulti) {  // 20261031 ZJH 多模板：原点写进那一份的 origin

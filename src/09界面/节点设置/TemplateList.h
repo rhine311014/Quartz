@@ -13,6 +13,7 @@
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
+#include <functional>   // 20261111 ZJH S3c：取名回调
 
 namespace quartz::ui {
 
@@ -55,7 +56,9 @@ QString serializeTemplates(const QVector<TemplateItem>& vecItems);
 // 20260920 ZJH 在现有清单里挑一个没被占用的名字：strBase、strBase2、strBase3……
 // 从 2 开始而不是 1：第一份就叫「模板」而不是「模板1」，两份时是「模板」「模板2」。
 // 名字唯一是 HALCON 的硬要求（标识重复会在查找时抛异常），所以这件事不能交给用户自觉
-QString uniqueName(const QVector<TemplateItem>& vecItems, const QString& strBase);
+// 20261111 ZJH S3c（评审 N2）：fnTaken 非空时，它说「已被占」的名字也跳过（盘上还留着该名字的版本清单——新模板不能接手别人的历史）；
+// 与清单里某一份落在同一个版本文件（名字净化后、不分大小写相同）的名字同样跳过
+QString uniqueName(const QVector<TemplateItem>& vecItems, const QString& strBase, const std::function<bool(const QString&)>& fnTaken = nullptr);
 
 // ---- 校验 ----
 // 20260920 ZJH 与算子侧 ShapeMatchParams::fromSet 的跨键校验**同一套规则**，提前到界面这一层：
@@ -99,7 +102,7 @@ int flatOwnerIndex(const QVector<TemplateItem>& vecItems, const TemplateItem& fl
 //     三份资产互相覆盖，而且正好被 validateList 拦下。留空，等用户画区域时再存一张新的。
 // roiDefault 是算子规格里的模型区缺省（调用方从 ParamSpec 取），给新的那份当初值
 QVector<TemplateItem> addTemplate(const QVector<TemplateItem>& vecItems, const TemplateItem& flat,
-                                  const QVariantMap& roiDefault);
+                                  const QVariantMap& roiDefault, const std::function<bool(const QString&)>& fnTaken = nullptr);
 
 // ---- 20260930 ZJH 主界面就地改模板（用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」）----
 // 调机态主界面不开「模板设置」窗口就训练 / 改掩模 / 框模型区。多模板时算子只读清单、平键只是编辑缓冲，

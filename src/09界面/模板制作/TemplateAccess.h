@@ -18,6 +18,7 @@
 #include <QString>
 #include <QVariant>
 #include <QVariantMap>
+#include <functional>   // 20261111 ZJH S3c：addTemplateItem 的取名回调
 
 namespace quartz::vision {
 class Solution;  // 20261031 ZJH 方案（工位、流程、节点参数），这里只用前置声明
@@ -70,7 +71,8 @@ QVariantMap evalOverrides(const vision::Solution& sol, const vision::ToolRegistr
 // 20261011 ZJH Q2c-T8：多模板删掉第 i 份（至少留一份；平键属于它时改认第一份）
 bool removeTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, QString* pErr);
 // 20261011 ZJH Q2c-T8：形状匹配新增一份停用的空模板（单份节点先把现有那份收成第一份），交回新那一份的下标；停用 = 产线不训它、不受影响
-int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr);
+int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr,
+                    const std::function<bool(const QString&)>& fnNameTaken = nullptr);
 // 20261111 ZJH S3（节点设置窗口退役：多模板的改名 / 启停搬进模板页）：多模板里的这一份改名。名字非空、不与别的份重名、不是 HALCON 保留词（同 validateList 的既有规则，
 // 提前到这里拦、不让坏名字写进方案）；只改名字：参考图 / 模型框 / 掩模 / 负区域 / 启用状态一概不碰；审计记一条。不是多模板的一份 / 节点没了 / 名字不合规交回假、*pErr 说原因
 bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QString& strNewName, QString* pErr);

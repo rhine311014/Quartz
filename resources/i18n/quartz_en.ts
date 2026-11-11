@@ -13454,6 +13454,14 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <source>版本清单收不走（被占用？）：%1</source>
             <translation>The version manifest could not be set aside (in use?): %1</translation>
         </message>
+        <message>
+            <source>收走的版本清单不在了：%1</source>
+            <translation>The set-aside version manifest is gone: %1</translation>
+        </message>
+        <message>
+            <source>版本清单搬不回去（被占用？）：%1</source>
+            <translation>The version manifest could not be moved back (in use?): %1</translation>
+        </message>
     </context>
     <context>
         <name>TextChannel</name>
@@ -32673,6 +32681,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>模板名不能为空</source>
             <translation>The template name must not be empty</translation>
         </message>
+        <message>
+            <source>名字与「%1」落在同一个版本文件（名字里的空格 / 符号按下划线算、大小写不分），换一个名字</source>
+            <translation>The name lands in the same version file as "%1" (spaces / symbols count as underscores, case is ignored); pick another name</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateArtifacts</name>
@@ -32853,6 +32865,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>节点没有这一份模板</source>
             <translation>The node has no such template</translation>
+        </message>
+        <message>
+            <source>模板包说有掩模，但里面没有 %1</source>
+            <translation>The template bundle says it has a mask, but %1 is not in it</translation>
+        </message>
+        <message>
+            <source>模板包说有负区域，但里面没有 %1</source>
+            <translation>The template bundle says it has a clutter region, but %1 is not in it</translation>
         </message>
     </context>
     <context>
@@ -33092,6 +33112,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>装模板包作罢：文件框开着期间选中的模板变了或训练已经开始，请重新选一条再装</source>
             <translation>Loading the template bundle was dropped: the selected template changed or a training started while the file dialog was open; select one again and retry</translation>
+        </message>
+        <message>
+            <source>存模板包作罢：文件框开着期间选中的模板变了，请重新选一条再存</source>
+            <translation>Saving the template bundle was dropped: the selected template changed while the file dialog was open; select one again and retry</translation>
         </message>
     </context>
     <context>
@@ -34542,10 +34566,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Cavity teaching / relocating is running: wait for it to finish before undo / redo</translation>
         </message>
         <message>
-            <source>还没有标准形状图：点「更多」里的「标准形状…」</source>
-            <translation>No standard shape image yet: click "Standard shape…" under "More"</translation>
-        </message>
-        <message>
             <source>这一条不是模板类，不能放标准形状图</source>
             <translation>This entry is not a template tool: no standard shape image can be put on it</translation>
         </message>
@@ -34600,6 +34620,26 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>这一条不是模板类，不能装模板包</source>
             <translation>This entry is not a template tool: a template bundle cannot be loaded</translation>
+        </message>
+        <message>
+            <source>名字与「%1」落在同一个版本文件（版本清单属于它），换一个名字</source>
+            <translation>The name lands in the same version file as "%1" (its version manifest lives there); pick another name</translation>
+        </message>
+        <message>
+            <source>模板包里没有可用的参考图，装不进来</source>
+            <translation>The template bundle has no usable reference image: it cannot be loaded</translation>
+        </message>
+        <message>
+            <source>还没有合成 / 装入的图：点「更多」里的「标准形状…」或「装模板包…」</source>
+            <translation>No synthesised / loaded image yet: click "Standard shape…" or "Load template bundle…" under "More"</translation>
+        </message>
+        <message>
+            <source>这个名字的版本清单属于现有的模板「%1」，不能动它的版本历史</source>
+            <translation>The version manifest of this name belongs to the existing template "%1": its version history must not be touched</translation>
+        </message>
+        <message>
+            <source>这份草稿是按模板包 / 标准形状的那张图做的，眼前这张图不是它：重新装一次模板包（或重做标准形状），或放弃草稿后再训</source>
+            <translation>This draft was made on the template bundle / standard-shape image, and the picture in front of you is not it: load the bundle again (or redo the standard shape), or discard the draft before training</translation>
         </message>
     </context>
     <context>

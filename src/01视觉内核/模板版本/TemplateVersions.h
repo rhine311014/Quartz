@@ -65,6 +65,11 @@ public:
     // 20261111 ZJH S3 修：把 strFileKey 的清单收成同目录下 <文件键>.orphan-<yyyyMMddTHHmmsszzz>.json（不删：用户数据）。目的：删掉模板遗留的版本文件不被同名的新模板「继承」。
     // 清单不存在交回真；*pArchivedTo 非空时写收到哪了
     bool archiveEntry(const QString& strStation, const QString& strFileKey, QString* pErr, QString* pArchivedTo = nullptr);
+    // 20261111 ZJH S3c（评审 N1 / N2）：清单里记的条目键（清单不在 / 读不出交回假）；两个文件键是不是同一个清单文件（Windows 上只差大小写 = 同一个）；
+    // 把 archiveEntry 收走的文件搬回 strFileKey 的清单位置（那里已有清单 / 收走的文件不在拒绝、交回假，收走的那份不动）
+    bool entryKeyOf(const QString& strStation, const QString& strFileKey, QString* pEntryKey) const;
+    bool sameManifest(const QString& strStation, const QString& strFileKeyA, const QString& strFileKeyB) const;
+    bool restoreArchived(const QString& strArchivedPath, const QString& strStation, const QString& strFileKey, QString* pErr);
     QString recipesDir() const { return m_strRecipesDir; }   // 20261011 ZJH recipes 目录（文件相对它）
 
 private:

@@ -127,9 +127,12 @@ public:
     // 资产按带版本号的新名落盘，不覆盖任何现有文件）。草稿整个换成包的内容（旧草稿作废，这一步记成一步可撤销的草稿步）：模型框；掩模 / 负区域（包里有就进草稿，没有而线上有就记成清空）；
     // 单份：包里其余建模参数（原点偏移、层数、对比度……）进草稿的建模键，这个工具不认的进 *plstNotApplied；多模板的某一份：只收模型框 / 掩模 / 负区域 / 原点
     //（原点由偏移换回参考图坐标），节点级建模参数不动。包里的参考图成为眼前的图（来源「合成 / 装入的图」，strLabel 是图的来历、strNote 是版本说明里的中文说法）。
-    // 不是模板类 / 在途 / 现场改模板（只用当前帧）/ 没权限交回假并说原因；不起训练
+    // 不是模板类 / 在途 / 现场改模板（只用当前帧）/ 包里没有可用的参考图交回假并说原因；权限由调用方先查（TemplateExtras::importBundle 的 permitEntry），这里不查；不起训练。
+    // 20261111 ZJH S3c：草稿记下「来自模板包」（bFromGenerated，眼前的图不是包图时训练被拒）；定位点偏移非零时（单份 / 多模板）换算成图像坐标进草稿的原点——不被首训自动居中盖掉；
+    // 多模板那一份偏移为零（包里没设原点）时记成「撤掉原点」；多模板那一份用不上的节点级建模参数（与节点现值不同的）进 *plstNotApplied
     bool installBundle(const BundleContent& content, const QString& strLabel, const QString& strNote, QStringList* plstNotApplied);
     // 20261111 ZJH S3 修（评审 I3）：文件框开着之前先停掉改了马上重训的防抖（到点开训练会被后来装入的草稿 / 图盖掉）；返回停掉时它是不是排着；框关了再 resumeRetrain 补上
+    void markDraftFromGenerated();   // 20261111 ZJH S3c（评审 N6）：选中条目的草稿记成「按合成图做的」（标准形状：合成图换成眼前的图之后调）
     bool suspendRetrain();
     void resumeRetrain(bool bWasScheduled);   // 20261111 ZJH S3 修：框关了（取消 / 失败）：停掉时排着、条目没换、草稿还有改动、眼前还是能重训的图——重新排上
     // 20261111 ZJH S3 修（评审 I9）：「工作台此刻选的是哪个工位」的查询（就地做时是编辑区的工位，其余交空）。点训练 / 标准形状 / 装包自动训练时选中条目不在这个工位上就不训并说原因——
@@ -358,6 +361,7 @@ signals:
     void paramsWritten(const QString& strStation, const QString& strNode);   // 20261011 ZJH Q2c 评审 F17：写了这个节点的参数（别的参数视图跟上）
     void restoredByUndo();                           // 20261025 ZJH P2-b4b：撤 / 重做换回了方案（模板状态重算、页面手柄重挂）
     void draftRestoredByUndo();                      // 20261025 ZJH P2-b4b2：撤 / 重做换回了某条草稿（方案没动：只模板页跟上——手柄重挂、掩模 / 原点重画）
+    void entrySwitched();                            // 20261111 ZJH S3c：选中的条目换了（「更多」区装包留下的警告据此清掉）
 
 private:
     // 20261015 ZJH Q12c-T5 一次写候选（界面线程与 IO 线程共用，定义在 .cpp）：谁后到谁删候选文件
@@ -384,6 +388,12 @@ private:
         bool           bLive = false;    // 20261026 ZJH P2-t4 评审 I6：改了马上重训触发的（撤销时不把草稿放回）
         bool           bGateWorse = true;   // 20261026 ZJH P2-t3 评审：点训练那一刻门开没开（中途换生产 / 调机不改判法）
         bool           bDraftMoved = false;  // 20261104 ZJH P5-6 训练开始后这一条的草稿又改过（边训边涂）：回来的结果作废、按最新的再训
+        bool           bFromGenerated = false;   // 20261111 ZJH S3c（评审建议 1）：点训练那一刻用的是「合成 / 装入的图」——训练生效后来源切回训练图，之后改框能马上重训
+    };
+    // 20261111 ZJH S3c（评审 N2）：改名 / 删除的撤销与重做里，被挤走的版本清单（收成 .orphan 的路径）要跟着搬回——两头各记一份
+    struct ManifestTrace {
+        QString strArchivedNew;   // 20261111 ZJH 新位置上被挤走的清单（撤销时放回新位置）
+        QString strArchivedOld;   // 20261111 ZJH 旧位置上被挤走的清单（重做时放回旧位置）
     };
     // 20261011 ZJH 一次在途的撤回
     struct PendingRevert {
@@ -410,6 +420,12 @@ private:
     bool permitFor(const TemplateEntry& e);
     bool isTrained(const QVariantMap& model) const;   // 线上有没有模型（参考图非空，或指定的模型文件读得到）
     QVariantMap withOriginCleared(const TemplateEntry& e, QVariantMap model) const;   // 20261011 ZJH Q2c 评审 F4：多模板快照缺原点补空
+    // 20261111 ZJH S3c（评审 N1 / N2）：版本清单位置的腾空与对调
+    bool isLiveEntryKey(const QString& strKey) const;   // 这个条目键是不是清单里现在的某个活条目
+    // 把 eAt 版本清单位置腾空：那里有清单且不属于任何活条目就收成 .orphan（路径写进 *pArchivedTo，没收 = 空）；属于活条目拒绝、*pWhy 说原因
+    bool clearManifestSlot(const TemplateEntry& eAt, QString* pArchivedTo, QString* pWhy);
+    // 版本清单从 eFrom 搬到 eTo（先腾空 eTo；搬完把 *pRestoreAtFrom 那份之前被挤走的清单放回 eFrom 的位置并清空它）；失败交回假、*pWhy 说原因、已做的收走原样放回
+    bool swapManifest(const TemplateEntry& eFrom, const TemplateEntry& eTo, QString* pArchivedAtTo, QString* pRestoreAtFrom, QString* pWhy);
     QString entryTitle(const TemplateEntry& e) const;  // 审计里的「工位/节点[·模板]」
     QString assetPrefix() const;                      // 资产前缀
     // 20261026 ZJH P2-f2a 评审次要 5：版本库跟条目的资产前缀走（方案级工位用共享 assets：版本历史、撤回、回测参照不按配方分开）

@@ -2991,7 +2991,9 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
         showTemplatePage(strStation, strNode, static_cast<int>(TplTool::Box));
     });
     // 20261106 ZJH 现场简化 P1a：就地做时「训练」前问一句工作台上此刻选的是哪个工位（编辑区自己的），对不上就拒训；不就地 = 不限
-    pPage->setContextStationFn([this] { return (m_bTplEmbedded && m_pFlowEditor) ? m_pFlowEditor->currentStation() : QString(); });
+    // 20261111 ZJH S3c（评审建议 6）：这个回调存在模板页控制器里，控制器的寿命可能比 RunWindow 长——捕获 QPointer，窗口先没了就当「不限」
+    const QPointer<RunWindow> pSelfWin(this);
+    pPage->setContextStationFn([pSelfWin] { return (pSelfWin && pSelfWin->m_bTplEmbedded && pSelfWin->m_pFlowEditor) ? pSelfWin->m_pFlowEditor->currentStation() : QString(); });
     // 20261103 ZJH U4：就地做时点「工具面板」——那一格换回这个工具的工作区（输入图、连线、结果），左上「‹ 模板」回来
     connect(pPage, &TemplatePage::workspaceRequested, this, [this] {
         if (!m_bTplEmbedded) return;   // 20261103 ZJH 不在就地做：不理
