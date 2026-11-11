@@ -56,20 +56,9 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
     // 其余工位（很多是不需要物理单位的，比如只读码、只判有无）照样该能跑。真正受影响的是
     // 像素转物理这类节点——它们拿不到标定会各自报 ConfigError，那句话直接指向病因，
     // 比在装配期给一句笼统的「方案加载失败」有用得多
-    if (!def.strCalibration.isEmpty()) {
-        auto pCalib = std::make_unique<CalibTable>();  // 20261031 ZJH 标定表，加载成功才收下
-        QString strErr;  // 20261031 ZJH 加载失败的原因
-        if (pCalib->load(def.strCalibration, &strErr)) {  // 20261031 ZJH 按工位引用的标定名加载
-            m_pCalib = std::move(pCalib);                 // 20261031 ZJH 加载成功：收下
-            QZ_LOGI("Station", QStringLiteral("工位 %1 标定已加载：%2（%3 mm/px%4）")  // 20261031 ZJH 记一条信息：标定名、比例、是否含畸变校正
-                                   .arg(def.strName, def.strCalibration)
-                                   .arg(m_pCalib->mmPerPixel())
-                                   .arg(m_pCalib->nonlinear() ? QStringLiteral("，含畸变校正") : QString()));
-        } else {  // 20261031 ZJH 加载失败：只警告，不让装配失败
-            QZ_LOGW("Station", QStringLiteral("工位 %1 标定加载失败，本站的物理单位换算将报配置错：%2")  // 20261031 ZJH 说明物理单位换算会报配置错
-                                   .arg(def.strName, strErr));
-        }
-    }
+    // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：按相机装全部标定文件（主相机 = strCalibration，其余 = mapCameraCalibrations），
+    // 并沿流程算出每个节点的来源相机；加载失败 / 不可用只记日志，不让装配失败（日志在 CalibSet::assemble 里）
+    m_calibs.assemble(def, paramSpecsOf(registry));   // 20261111 ZJH P4：规格来源 = 注册表（引用解析按引擎同一口径）
     // 20261015 ZJH Q13c-T2（设计 R7）：开放结果清单从本工位流程读出——放构造函数：凡是从工位定义建的运行器都有，不靠装配器每处记得注入；
     // 之后改开放标记由装配器经方案回调热换（setExposedResults）
     QStringList lstExposeWarn;   // 20261015 ZJH Q13c 评审 B-I3：读不了的开放项（以后版本写的、手改坏的）——记日志，不再静默
@@ -90,7 +79,11 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
     m_lstRoutes = imageSourceRoutesOf(def);   // 20261111 ZJH 多图像源（文件 / 文件夹）工位的各路：显示帧每一路出一份（单图像源 / 相机工位为空表，老行为）
 }
 
-const abi::ICalibView* StationRunner::calibration() const { return m_pCalib.get(); }  // 20261031 ZJH 本工位标定，没有为空
+const abi::ICalibView* StationRunner::calibration() const { return m_calibs.primary(); }  // 20261031 ZJH 本工位标定（20261111 ZJH P4：主相机那一份），没有为空
+// 20261111 ZJH P4：某台相机的标定（空 / 主相机 = 主相机那一份），没有为空
+const abi::ICalibView* StationRunner::calibrationOf(const QString& strCamera) const { return m_calibs.tableOf(m_def.calibKeyOf(strCamera)); }
+// 20261111 ZJH P4：某个节点此刻该用的标定绑定（来源相机、标定、不能给的原因）
+abi::CalibBinding StationRunner::calibBindingOf(const QString& strNode) const { return m_calibs.bindingOf(strNode); }
 
 StationRunner::~StationRunner() { stop(); }      // 20261031 ZJH 析构先停工作线程
 
@@ -142,6 +135,7 @@ bool StationRunner::start(QString* pErr) {
         m_lstSessionApplied = lstSessionNodes;   // 20261015 ZJH 线程还没起：调用线程写
     }
     m_pFlow = std::move(pFlow);                  // 20261031 ZJH 新实例交给工位
+    m_calibs.refreshOrigins(m_pFlow->flow);      // 20261111 ZJH P4 评审 S2：回放过热更新 / 会话覆盖的实例流程里引用可能已变，按它重算「节点 → 来源相机」
     m_bStop.store(false);                        // 20261031 ZJH 放回停止标志
     m_bWaitingFrame.store(false);         // 20261031 ZJH 没有在等帧
     std::optional<PendingRun> optStale;   // 20261006 ZJH 评审 F3：上一次运行期残留的上膛请求（理论上没有；有就回 Aborted，不静默丢）
@@ -476,6 +470,7 @@ int StationRunner::paramsAppliedState(quint64 nSince, quint64 nUpTo, QString* pE
 void StationRunner::applyPendingParams() {
     QVector<PendingParams> vecPending;   // 20261007 ZJH 这一拍要应用的（带入队序号）
     { QMutexLocker locker(&m_mutex); vecPending.swap(m_vecPending); }   // 20261007 ZJH 锁里整队换出来（锁外应用）
+    quint64 nLastSeq = 0;   // 20261111 ZJH 这一批处理到的最后一份的入队序号
     // 20261007 ZJH 按入队顺序逐份应用
     for (const PendingParams& pend : vecPending) {
         QString strErr;   // 20261007 ZJH 应用失败的原因
@@ -494,7 +489,11 @@ void StationRunner::applyPendingParams() {
             m_nParamFailedSeq = pend.nSeq;   // 20261007 ZJH 失败的那一份
             m_strParamFailed = QStringLiteral("%1/%2：%3").arg(m_def.strName, pend.strNode, strErr);   // i18n: skip（工位名 / 节点名 / 原文拼接）
         }
-        m_nParamAppliedSeq.store(pend.nSeq);   // 20261007 ZJH 应用到这一份了（成败都算处理过）
+        nLastSeq = pend.nSeq;   // 20261007 ZJH 处理到这一份了（成败都算处理过）；水位在下面绑定重算之后才抬——等回执的人读到的绑定一定是新的（20261111 ZJH P4 评审 S2）
+    }
+    if (!vecPending.isEmpty()) {
+        m_calibs.refreshOrigins(m_pFlow->flow);   // 20261111 ZJH P4 评审 S2：引擎随改参重算了引用，标定绑定同一时机、同一线程重算
+        m_nParamAppliedSeq.store(nLastSeq);       // 20261007 ZJH 应用到这一批最后一份了
     }
 }
 
@@ -865,7 +864,8 @@ void StationRunner::runOne(const abi::FramePtr& pFrame, quint64 nTriggerPartNo) 
     // 20260913 ZJH M5：把本工位的标定交给算子（像素转物理等按它换算物理单位）。
     // 没有标定时是 nullptr，算子那边报 ConfigError——**不给一个「1 mm/px 的假标定」**：
     // 那会让读数量纲看着对、数值全错，且没有任何信息指向病因
-    rc.pCalib = m_pCalib.get();
+    rc.pCalib = m_calibs.primary();   // 20261111 ZJH P4：主相机那一份（老算子照旧用它）
+    rc.pCalibs = &m_calibs;           // 20261111 ZJH P4：按节点问「本节点那台相机的标定」
     rc.strStation = m_def.strName;  // 20261031 ZJH 工位名，日志与记录用
     rc.nRunSeq = m_nRunSeq.fetch_add(1) + 1;  // 20261031 ZJH 轮次号先加一再取，从 1 起
     // 20260913 ZJH M4-P4：把通道池交给算子（PLC 读/写、发送结果按通道名寻址）。
@@ -1306,9 +1306,10 @@ bool StationRunner::applyOverrides(const QVector<RunOverride>& vecOverrides, QSt
         // 20261005 ZJH 应用不上：整轮作废（调用方按镜像恢复已记下的节点）
         if (!FlowEngine::applyParams(*m_pFlow, strNode, mapSets.value(strNode), &strErr)) {
             if (pErr) *pErr = QCoreApplication::translate("StationRunner", "节点 %1 的临时参数应用失败：%2").arg(strNode, strErr);   // 20261005 ZJH 原因
-            return false;   // 20261005 ZJH 失败
+            return false;   // 20261005 ZJH 失败（调用方按镜像恢复，恢复处会重算绑定）
         }
     }
+    m_calibs.refreshOrigins(m_pFlow->flow);   // 20261111 ZJH P4 评审 S2：这一次请求的临时改参（PLC 迭代参数）可能改到引用，本轮的绑定要跟上
     return true;   // 20261005 ZJH 全部应用上了
 }
 
@@ -1390,6 +1391,7 @@ void StationRunner::applySessionIfDirty() {
             QZ_LOGE("StationRunner", QStringLiteral("%1 节点 %2 会话覆盖应用失败：%3").arg(m_def.strName, strNode, strErr));   // 20261015 ZJH 记错误日志（工位、节点、原因）
         m_nSessionApplies.fetch_add(1);   // 20261015 ZJH 计一次（用例看）
     }
+    m_calibs.refreshOrigins(m_pFlow->flow);   // 20261111 ZJH P4 评审 S2：会话覆盖可能改到 imageFrom / nodeA 等引用，绑定同步重算
     m_lstSessionApplied = lstNew;   // 20261015 ZJH 此刻带着覆盖的节点
 }
 
@@ -1407,6 +1409,7 @@ void StationRunner::restoreOverrides(const QStringList& lstNodes) {
         if (!FlowEngine::applyParams(*m_pFlow, strNode, params, &strErr))
             QZ_LOGE("StationRunner", QStringLiteral("%1 节点 %2 临时参数恢复失败：%3").arg(m_def.strName, strNode, strErr));
     }
+    m_calibs.refreshOrigins(m_pFlow->flow);   // 20261111 ZJH P4 评审 S2：恢复回镜像值之后引用也回去了，绑定同步重算
 }
 
 // 20261031 ZJH 回复一个请求（只回一次）：带结局、原因、记录，按需回传节点的标量与基准

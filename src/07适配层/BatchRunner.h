@@ -48,6 +48,8 @@ public:
     // 20260927 ZJH ③ P4：工位 → 标定文件（组合根注入，按当前方案查 StationDef::strCalibration）。批跑只拿到工位名，
     // 不认识方案；不注入时不带标定（像素转物理照旧报「没有标定」）
     void setCalibrationProvider(std::function<QString(const QString& strStation)> fn) { m_fnCalibrationOf = std::move(fn); }
+    // 20261111 ZJH P4：工位 → 各相机的标定（组合根注入，抄进请求：主相机 + 其余相机 + 相机名 / 数）。给了就在 provider 之后调、盖掉它写的标定字段；不给 = 只有 provider 那一份
+    void setCalibrationFiller(std::function<void(const QString& strStation, LocalRunRequest* pReq)> fn) { m_fnCalibrationFill = std::move(fn); }
     // 20261027 ZJH A3（评审 I3 / I6）：每张跑完、结果包还在时回调一次（主线程；runSync 在调用线程），给要用这一轮像素的调用方——
     // 样本库「从生产里挑」在这里当场裁图落盘，本类不留帧（m_vecResults 只有判定与数值，几十张 20 MP 不常驻）。读图失败的那张不回调。
     // 空 = 不回调。下一次 start 前可以换
@@ -75,6 +77,7 @@ private:
     LocalFlowRunner          m_runner;          // 20261031 ZJH 自持的本地执行器（一次只在途一张）
     TrialDryRunFn            m_fnTrialDryRun;   // 20260927 ZJH ③ P3：见 setTrialDryRunProvider
     std::function<QString(const QString&)> m_fnCalibrationOf;   // 20260927 ZJH ③ P4：见 setCalibrationProvider
+    std::function<void(const QString& strStation, LocalRunRequest* pReq)> m_fnCalibrationFill;   // 20261111 ZJH P4：各相机标定的填充器
     ItemHook                 m_fnItemHook;      // 20261027 ZJH A3：见 setItemHook
     QString                  m_strStopAfter;    // 20261027 ZJH A3：见 setStopAfter
     QString                  m_strFrameCamera;  // 20261027 ZJH A3 评审二：见 setFrameCamera

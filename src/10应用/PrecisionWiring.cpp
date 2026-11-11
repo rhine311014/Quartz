@@ -255,11 +255,13 @@ vision::precision::PrecisionContext PrecisionWiring::contextOf(const ui::Precisi
     if (c.bHasCalib) {            // 20261031 ZJH 有标定才读文件
         vision::CalibTable tab;   // 20261012 ZJH 读标定看是不是板标定（小 JSON，界面线程读无妨）
         const bool bLoaded = tab.load(pSt->strCalibration, nullptr);  // 20261031 ZJH 读标定文件（读不出来不报错）
-        c.bPlateCalib = bLoaded && tab.mode() == vision::CalibMode::Plate;  // 20261031 ZJH 读到了且是标定板方式
+        // 20261111 ZJH 两层共存：「是标定板方式」改成「有没有内参层」——有内参层（不论还有没有映射层）精度体检就能用它
+        c.bPlateCalib = bLoaded && tab.hasIntrinsics();  // 20261031 ZJH 读到了且有内参层
         // 20261012 ZJH 评审 A-M7：编码棋盘格标的板，单图重投影找不到 HALCON 板（标定里记的是一句描述，不是板描述文件）
         if (c.bPlateCalib) c.bPlateHalcon = !ui::guessPlateDescr(tab.plate()).isEmpty();
         // 20261012 ZJH 评审 A-M7：比例标定没有残差；读不出来的留给第 6 步自己报读失败（不冒充「没存残差」）
-        c.bCalibResidual = !bLoaded || tab.residual().valid();
+        // 20261111 ZJH 两层共存：体检第 5 步看的是内参层的重投影残差——有内参层取它的（旧口径 residual() 在两层都有时是映射层的，比例没有残差会被误判成「没存残差」）
+        c.bCalibResidual = !bLoaded || precisionResidualOf(tab, nullptr).valid();   // 20261111 ZJH 评审 I2：与作业线程取数同一个口径
     }
     // 20261012 ZJH 收不收单次请求：同 StationRunner::requestRun 的门（软触发 / IO 触发、不配多帧采集、在跑）
     if (!vision::waitsForTrigger(pSt->trigger)) {
@@ -786,7 +788,8 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         }
         vision::CalibTable tab;   // 20261031 ZJH 标定表
         if (!tab.load(strFile, pErr)) return false;  // 20261031 ZJH 读不了：原因已写进 *pErr
-        const vision::CalibResidual& r = tab.residual();  // 20261031 ZJH 文件里存的残差
+        QString strResSource;   // 20261111 ZJH 评审 I2：残差来自哪一层
+        const vision::CalibResidual& r = precisionResidualOf(tab, &strResSource);  // 20261031 ZJH 文件里存的残差（20261111 ZJH 有内参层取内参层的）
         if (!r.valid()) {         // 20261031 ZJH 没存残差
             *pErr = QCoreApplication::translate("PrecisionWiring", "这份标定没存残差");  // 20261031 ZJH 说明原因
             return false;         // 20261031 ZJH 交回失败
@@ -794,7 +797,7 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         pOut->dMaxUm = r.dMaxMm * 1000.0;  // 20261031 ZJH mm 换成 um
         pOut->dRmsUm = r.dRmsMm * 1000.0;  // 20261031 ZJH mm 换成 um
         pOut->nPoints = r.nCount;          // 20261031 ZJH 参与的点数
-        pOut->strSource = QStringLiteral("%1 · %2").arg(vision::calibModeToString(tab.mode()), QFileInfo(strFile).fileName());   // i18n: skip（拼接）
+        pOut->strSource = QStringLiteral("%1 · %2").arg(strResSource, QFileInfo(strFile).fileName());   // i18n: skip（拼接）
         return true;                       // 20261031 ZJH 读到了
     };
     // 20261012 ZJH Q9b-T5 第 6 步自动步长：这个位置的视野 = 标定附带的图幅 × 分辨率（标定 H 左上 2×2 行列式绝对值开方，mm / px）
@@ -857,7 +860,7 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         }
         vision::CalibTable tab;   // 20261031 ZJH 标定表
         if (!tab.load(strFile, pErr)) return false;  // 20261031 ZJH 读不了：原因已写进 *pErr
-        if (tab.mode() != vision::CalibMode::Plate) {  // 20261031 ZJH 不是标定板方式
+        if (!tab.hasIntrinsics()) {  // 20261111 ZJH 没有内参层（两层共存后：只要有内参层，不论还有没有映射层都用它）
             // 20261031 ZJH 点名工位与实际的标定方式
             *pErr = QCoreApplication::translate("PrecisionWiring", "工位「%1」不是标定板标定（%2）").arg(strStation, vision::calibModeToString(tab.mode()));
             return false;  // 20261031 ZJH 交回失败
@@ -866,6 +869,16 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         return true;            // 20261031 ZJH 取到了
     };
     return h;   // 20261012 ZJH 返回作业钩子
+}
+
+// 20261111 ZJH 评审 I2：体检第 6 步要的残差取哪一层
+const vision::CalibResidual& precisionResidualOf(const vision::CalibTable& tab, QString* pSource) {
+    if (tab.hasIntrinsics()) {   // 20261111 ZJH 有内参层：取内参层的重投影残差（映射层比例没有残差、九点的残差说的是另一回事）
+        if (pSource) *pSource = vision::calibModeToString(vision::CalibMode::Plate);
+        return tab.intrinsicsResidual();
+    }
+    if (pSource) *pSource = vision::calibModeToString(tab.mode());   // 20261111 ZJH 只有映射层：主层的
+    return tab.residual();
 }
 
 // 20261031 ZJH 页面钩子：读方案的钩子在界面线程，作业钩子一起交给页面控制器

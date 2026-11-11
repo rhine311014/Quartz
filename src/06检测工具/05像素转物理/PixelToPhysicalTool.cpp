@@ -10,6 +10,7 @@
 #include <algorithm>     // 20260929 ZJH ③ 修复（P4-1）：std::sort（键排序后取第一个，结果稳定）
 #include <cmath>
 #include <limits>
+#include <memory>   // 20261111 ZJH P4：校正图换算的 unique_ptr
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::tools {
@@ -115,6 +116,37 @@ bool anchorOf(const abi::ResultTable& table, const QString& strNode, const abi::
     return false;  // 20261031 ZJH 取不到锚点
 }
 
+// 20261111 ZJH P4（防重复校正）：上游量测是在几何校正后的图上做的时，像素坐标是校正图坐标——**不能**再按原图去畸变、套映射，
+// 直接按校正节点输出的 pixelSize / originRow / originCol 换算（世界 X = (列 − originCol) × pixelSize、Y = (行 − originRow) × pixelSize，
+// 校正图的像素是正方形，长度 = 像素长度 × pixelSize，面积 = 像素面积 × pixelSize²）。用 ICalibView 的形状包起来，下面的换算代码一行不用分叉
+class RectifiedCalib final : public abi::ICalibView {
+public:
+    RectifiedCalib(double dPixelMm, double dOriginRow, double dOriginCol) : m_dPx(dPixelMm), m_dOr(dOriginRow), m_dOc(dOriginCol) {}   // 20261111 ZJH 校正图的像素尺寸与世界原点位置
+    bool   hasScale() const override { return true; }                  // 20261111 ZJH 有换算
+    double mmPerPixel() const override { return m_dPx; }               // 20261111 ZJH 校正图每像素多少毫米（行列相同）
+    HalconCpp::HHomMat2D worldFromPixel() const override {            // 20261111 ZJH 像素 (row, col) → 世界 (X, Y)：X = ps·col − ps·oc，Y = ps·row − ps·or
+        const double arr[6] = {0.0, m_dPx, -m_dPx * m_dOc, m_dPx, 0.0, -m_dPx * m_dOr};
+        return HalconCpp::HHomMat2D(HalconCpp::HTuple(arr, 6));
+    }
+    bool   nonlinear() const override { return false; }                // 20261111 ZJH 正方形像素的仿射，没有非线性
+    bool   pixelToWorldMm(double dRow, double dCol, double* pX, double* pY) const override {
+        if (pX) *pX = m_dPx * (dCol - m_dOc);   // 20261111 ZJH X 跟列
+        if (pY) *pY = m_dPx * (dRow - m_dOr);   // 20261111 ZJH Y 跟行
+        return std::isfinite(m_dPx * (dCol - m_dOc)) && std::isfinite(m_dPx * (dRow - m_dOr));
+    }
+    bool   worldMmToPixel(double dX, double dY, double* pRow, double* pCol) const override {
+        if (pRow) *pRow = dY / m_dPx + m_dOr;   // 20261111 ZJH 行 = Y / ps + or
+        if (pCol) *pCol = dX / m_dPx + m_dOc;   // 20261111 ZJH 列 = X / ps + oc
+        return true;
+    }
+    double lengthMmAt(double, double, double dLenPx, double) const override { return std::fabs(dLenPx) * m_dPx; }   // 20261111 ZJH 正方形像素：与方向无关
+    double areaMm2At(double, double, double dAreaPx2) const override { return dAreaPx2 * m_dPx * m_dPx; }            // 20261111 ZJH 像素面积 × ps²
+private:
+    double m_dPx = 0.0;   // 20261111 ZJH 校正图每像素多少毫米
+    double m_dOr = 0.0;   // 20261111 ZJH 世界原点在校正图里的行
+    double m_dOc = 0.0;   // 20261111 ZJH 世界原点在校正图里的列
+};
+
 }   // namespace
 
 // 20261031 ZJH 声明本节点写进结果表的全部输出字段：名字、显示名、类型与单位
@@ -149,11 +181,41 @@ abi::ToolStatus PixelToPhysicalTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("nonlinear"), {false});   // 20261031 ZJH 先记不是非线性标定
 
     // ---- 标定 ----
+    // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：宿主给了按节点问标定的口子就用它——本节点输入来自哪台相机就用那台的标定；
+    // 输入跨相机 / 这一路没标定（多相机工位）/ 一路校正一路没有：ConfigError 并说人话原因，**不回退借用别的路**。没给口子（老宿主 / 用例）退回 pCalib
+    abi::CalibBinding binding;   // 20261111 ZJH 本节点的绑定
     const abi::ICalibView* pCalib = ctx.pRun ? ctx.pRun->pCalib : nullptr;
+    if (ctx.pRun && ctx.pRun->pCalibs) {
+        binding = ctx.pRun->pCalibs->bindingOf(ctx.strNode);   // 20261111 ZJH 问宿主
+        if (!binding.strWhy.isEmpty()) { ctx.strError = binding.strWhy; return abi::ToolStatus::ConfigError; }   // 20261111 ZJH 跨相机 / 这一路没标定 / 校正混接：原因原样交出
+        pCalib = binding.pCalib;   // 20261111 ZJH 本节点那台相机的标定（单相机工位没标定为空，下面走老句子）
+    }
+    // 20261111 ZJH P4（防重复校正）：输入链上经过了几何校正，量到的是校正图上的坐标——按校正节点的 pixelSize / 原点直接换算，不再去畸变
+    std::unique_ptr<RectifiedCalib> pRectCalib;   // 20261111 ZJH 校正图的换算（只在经过校正时建）
+    if (!binding.strRectifyNode.isEmpty()) {
+        const auto fnScalar = [&table, &binding](const char* szField) {   // 20261111 ZJH 读校正节点的一个标量
+            const QVariantList lst = table.scalar(abi::ResultTable::keyOf(binding.strRectifyNode, QString::fromLatin1(szField)));
+            return lst.isEmpty() ? kNaN : lst.first().toDouble();
+        };
+        const double dPx = fnScalar("pixelSize"), dOr = fnScalar("originRow"), dOc = fnScalar("originCol");   // 20261111 ZJH 校正图的像素尺寸与原点
+        if (!(dPx > 0.0) || !std::isfinite(dPx) || !std::isfinite(dOr) || !std::isfinite(dOc)) {   // 20261111 ZJH 校正节点这一轮没出校正图
+            ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "上游量测在几何校正「%1」的校正图上做，但它这一轮没有给出像素尺寸 / 原点（校正失败或没跑）").arg(binding.strRectifyNode);
+            return abi::ToolStatus::ConfigError;   // 20261111 ZJH 配置 / 上游错
+        }
+        pRectCalib = std::make_unique<RectifiedCalib>(dPx, dOr, dOc);   // 20261111 ZJH 建校正图的换算
+        pCalib = pRectCalib.get();                                       // 20261111 ZJH 下面的换算全按它走
+    }
     // 20260913 ZJH 没有标定 → ConfigError，**绝不**退化成 1 mm/px。退化会给出一个量纲看着对、
     // 数值完全错的读数，而现场的判定上下限是按真实物理量填的，于是每一件都判 NG 或每一件都判 OK，
     // 却没有任何一条错误信息指向「这个工位没标定」
     if (!pCalib || !pCalib->hasScale()) {
+        // 20261111 ZJH 两层共存：有标定却不可用（映射是按旧内参去畸变后做的、内参变了 / 没了）要说人话原因，不能笼统说「没有标定」——
+        // 那样现场会去重做内参，而该重做的是映射
+        const QString strWhy = pCalib ? pCalib->unusableReason() : QString();
+        if (!strWhy.isEmpty()) {
+            ctx.strError = strWhy;                // 20261111 ZJH 原因原样交出：「内参变了，映射要重做……」
+            return abi::ToolStatus::ConfigError;  // 20261111 ZJH 配置错：标定要重做
+        }
         // 20261031 ZJH 报错写明去哪里指标定，或先去标定页标一次
         ctx.strError = QCoreApplication::translate("PixelToPhysicalTool", "本工位没有标定：请在工位定义的 calibration 字段指一份 .calib.json，"
                                       "或先在标定页做一次标定");

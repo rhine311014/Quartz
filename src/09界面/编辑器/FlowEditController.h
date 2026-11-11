@@ -861,7 +861,8 @@ private:
     QPointer<SideParamPanel> m_pSideParams;
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
     int m_nWsRefreshDepth = 0;                // 20261104 ZJH P3a：正在 refreshWorkspace 里几层（图像源页从别处刷新时才另排一次工作区刷新：右栏「图像源读」的选项跟上）
-    void refreshWorkspaceCalib();             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
+    void refreshWorkspaceCalib();
+    QString selectedToolCamera() const;   // 20261111 ZJH P4：选中工具量的是哪台相机（多相机工位才有；空 = 主相机 / 单相机）             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
     // 20261104 ZJH P3a（P2a 报的相邻问题）：图像源页的三个指针改成守卫指针——页换父进了参数面板、面板又被宿主（运行画面）摆走，宿主先于编辑器销毁时它们自动清空；用到处一律判空
     QPointer<QLabel> m_pSourcePage;           // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）（20261103 ZJH S1a：只剩一行摘要）
     QPointer<InfoTip> m_pSourceTip;           // 20261103 ZJH S1a：说明全文的 ⓘ（相机、触发、超时、同步线、去哪改）

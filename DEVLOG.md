@@ -8,6 +8,12 @@
 - **修改内容**: 文件夹图像源、图集、调机列目录、最近图像、仿真相机统一跳过带 `_C<n>` 的同组帧文件（abi::isPeerImageFileName，一份判据）；几何运算「上游没有输出」的文字改准；历史分格清格时复位行列伸缩、回看大图预算按张数计、历史分路不再依赖网格副格；相机表有空名时后缀不跳号；主帧写图任务不再顺带钉住同组帧
 - **关联功能**: 存图、图集、历史面板、几何运算
 
+### 15:45 - 每相机标定评审修复
+- **修改文件**: `src/01视觉内核/CalibSet.h/.cpp`、`Station.h/.cpp`、`Solution.cpp`、`StationRunner.cpp`、`src/06检测工具/01图像源/ImageSourceParams.cpp`、`src/07适配层/LocalFlowRunner.h/.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.cpp`、`运行画面/RunWindow.cpp`、`src/10应用/CalibHost.h/.cpp`（新增）、`CMakeLists.txt`、`StationEdit.cpp`、`StationRename.*`、`main.cpp`、`src/tests/TestCalibP4Fix.cpp`（新增）、`TestCalibPerCamera.cpp`、`TestCalibWizardLogic.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`、`src/06检测工具/README.md`
+- **修改类型**: 修改
+- **修改内容**: 评审查出严重 2、重要 4，全部修掉。① 标定归属按相机名不按位置：移除 / 替换 / 重排第一台相机后各台标定跟着名字走，不再白拿别人的。② 产线的「节点 → 相机」绑定跟着引擎重算引用的时机同步重算（热改输入图、图像源相机、换型、PLC 会话覆盖）。③ 来源解析改用内核现成的引用解析，隐藏槽与缺省输入图不再误判。④ 多相机工位的读盘图像源要指明相机，没指明就报不能换算，不借主相机。⑤ 试跑的标定缓存每个文件只留最新一份。⑥ 向导底图来源不明时明说。相机改名按换了一台新相机处理；单相机工位接在几何校正后的毫米读数由原来的重复去畸变变为正确值，按旧值定的上下限要复核。宿主的向导接线抽成 CalibHost 并补了界面用例
+- **关联功能**: 标定向导、多相机工位、像素转物理
+
 ### 15:30 - 存图与历史每路都存
 - **修改文件**: `src/01视觉内核/PersistPolicy.h/.cpp`、`StationFrameSource.h/.cpp`、`src/10应用/IRunPersist.h`、`SolutionAssembler.cpp`、`src/10应用/存储/PersistService.h/.cpp`、`src/07适配层/HistoryStore.h/.cpp`、`src/09界面/运行画面/HistoryPanel.h/.cpp`、`RunWindow.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestPersistPolicy.cpp`、`TestPersistService.cpp`、`TestDiskJanitor.cpp`、`TestHistoryStore.cpp`、`TestAsmUi.cpp`
 - **修改类型**: 修改
@@ -25,6 +31,12 @@
 - **修改类型**: 修改
 - **修改内容**: useCameraSource / setFrameSourceKey / bindCameraToStation 改按 frameSourceOf 认定的那个图像源去写（第一个图像源停用时不再写到停用节点上）；第 2 路没有钉住的图时模板训练的工作图不再退回用第一路的调机图
 - **关联功能**: 设备页绑相机、多路工位模板训练
+
+### 14:00 - 检测工位标定：分层、分相机、手填当量
+- **修改文件**: `src/01视觉内核/CalibTable.h/.cpp`、`CalibSolver.h/.cpp`、`CalibSet.h/.cpp`（新增）、`Station.h/.cpp`、`Solution.h/.cpp`、`StationRunner.h/.cpp`、`abi/ICalibView.h`、`abi/RunContext.h`、`abi/ToolPluginAbi.h`、`src/06检测工具/05像素转物理/PixelToPhysicalTool.cpp`、`22几何校正/RectifyTool.cpp`、`13几何运算/GeoCalcTool.cpp`、`README.md`、`src/07适配层/LocalFlowRunner.*`、`BatchRunner.*`、`TemplateEval.*`、`AsmTuneJob.cpp`、`src/09界面/标定页/CalibWizard.*`、`CalibWizardLogic.*`、`编辑器/FlowEditController.*`、`SourceCameraPanel.*`、`SourceCameraEdit.h`、`模板制作/TemplatePageController.cpp`、`节点设置/NodeSetupWindow.cpp`、`运行画面/RunWindow.*`、`src/10应用/main.cpp`、`PrecisionWiring.*`、`StationEdit.cpp`、`StationRename.*`、`src/tests/TestCalibLayers.cpp`（新增）、`TestCalibPerCamera.cpp`（新增）、`TestCalibTable.cpp`、`TestCalibWizardLogic.cpp`、`TestPixelToPhysical.cpp`、`TestLocalFlowRunner.cpp`、`TestPrecisionWiring.cpp`、`TestStationRename.cpp`、`TestToolFlowUi.cpp`、`TestAbi.cpp`、`TestSourceRules.cpp`、`CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`docs/superpowers/specs/2026-11-11-quartz-calib-layers-design.md`（新增）
+- **修改类型**: 新增
+- **修改内容**: 用户 11-11 四件事一起做。① 比例标定能直接填像素当量，X、Y 分开。② 标定拆成内参层（标定板）与映射层（比例或九点），各存各的、做一种不覆盖另一种，每层可单独清除并可撤销；老文件照读，能用旧格式表达的仍写旧格式。③ 运行时按层取用：映射基于去畸变像素且内参指纹一致就先去畸变再套映射；内参变了映射没重做明确报错；几何校正只看内参层；校正后的图再接像素转物理不再重复去畸变。④ 多相机工位每台相机各一份标定：按相机归属、老的单份归主相机、这一路没标定明确报错不借用别的路、输入跨相机报配置错误；向导带相机打开，可「从其它相机复制标定」并标明来源。接口版本 5 → 6。评审重要 6 条已修
+- **关联功能**: 标定向导、像素转物理、几何校正、图像源页
 
 ### 12:50 - 多路工位评审修复
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/01视觉内核/StationFrameSource.h/.cpp`、`src/07适配层/LocalFlowRunner.cpp`、`src/09界面/模板制作/SetupImage.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/06检测工具/README.md`、`src/09界面/运行画面/RunWindow.cpp`、`GridTiles.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`、`TestGeoCalc.cpp`、`TestStationFrameSource.cpp`
@@ -49,6 +61,7 @@
 - **修改类型**: 修改
 - **修改内容**: 调机图小签与上一张 / 下一张 / 从文件打开跟着选中节点所属那一路走，第 2 路起换图写本路图像源的 setupImage 并进撤销栈；第一路钉不到图不再连累其余几路；文件夹里排第一的图读不出时钉后面第一张读得出的；第 2 路节点画 ROI 前把大图摆成本路的图（原来按第一路的图算坐标）
 - **关联功能**: 多路工位调机
+
 
 ### 00:46 - 评审修复与全量
 - **修改文件**: `src/09界面/工具流程/ToolConnect.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/编辑器/NodeImageViews.cpp/.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestGeoCalc.cpp`、`TestAsmUi.cpp`、`TestToolFlowUi.cpp`
@@ -75,6 +88,12 @@
 - **修改类型**: 修改
 - **修改内容**: 多相机工位里底图按选中节点所属那一路的图像源取（原来只认第一个图像源，四个图像源看到同一张图）；第二个起的读盘图像源路径无效 / 没图时自己报错，不再静默吃第一路的图
 - **关联功能**: 多相机工位调机
+### 21:20 - 软件版本号改为 1.0
+- **修改文件**: `CMakeLists.txt`、`src/00工程底座/Foundation.h`、`src/tests/TestAbi.cpp`、`TestSmoke.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-10 定发布包版本 1.0.0。project VERSION 0.1.0 → 1.0.0，关于框 / 插件指纹 / 主从握手用的「主.次」0.1 → 1.0，两条锁版本号的用例跟着改。插件自己的版本号不动
+- **关联功能**: 版本上屏、发布包
+
 ### 21:06 - Release 不带控制台窗口
 - **修改文件**: `src/10应用/CMakeLists.txt`、`src/10应用/main.cpp`
 - **修改类型**: 修改

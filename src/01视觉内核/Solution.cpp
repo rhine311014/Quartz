@@ -325,6 +325,15 @@ bool Solution::setStationCalibration(const QString& strStation, const QString& s
     return true;       // 20261031 ZJH 写成
 }
 
+// 20261111 ZJH P4：写某台相机的标定文件路径并置脏
+bool Solution::setStationCameraCalibration(const QString& strStation, const QString& strCamera, const QString& strCalibPath, QString* pErr) {
+    StationDef* pDef = station(strStation);  // 20261111 ZJH 工位
+    if (!pDef) { if (pErr) *pErr = QStringLiteral("工位不存在：%1").arg(strStation); return false; }   // 20261111 ZJH 只进日志，句子留中文（i18n: skip）
+    pDef->setCalibrationOf(strCamera, strCalibPath);   // 20261111 ZJH 主相机写老键，其余写表
+    m_bDirty = true;   // 20261111 ZJH 关窗自动存要带上它
+    return true;       // 20261111 ZJH 写成
+}
+
 // 20261031 ZJH 往节点附加键里写一个键，工位或节点不存在就拒
 bool Solution::setNodeExtra(const QString& strStation, const QString& strNode, const QString& strKey, const QJsonValue& value, QString* pErr) {
     StationDef* pDef = station(strStation);  // 20261031 ZJH 工位
@@ -603,7 +612,7 @@ bool Solution::setStationCameras(const QString& strStation, const QStringList& l
     if (pDef->lstCameras == lstCameras) return true;
     // 20261031 ZJH 旧绑定的摘要（审计的「从」）
     const QString strOld = pDef->lstCameras.isEmpty() ? QStringLiteral("（无）") : pDef->lstCameras.join(QStringLiteral("、"));
-    pDef->lstCameras = lstCameras;  // 20261031 ZJH 换上新绑定
+    pDef->setCameras(lstCameras);   // 20261031 ZJH 换上新绑定（20261111 ZJH P4 评审 S1：标定按相机名跟着重新对齐）
     m_bDirty = true;                // 20261031 ZJH 置脏
     // 20261031 ZJH 审计：旧到新
     foundation::Audit::record(QStringLiteral("工位相机 %1").arg(strStation), strOld,

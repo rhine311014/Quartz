@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Quartz VERSION 0.1.0 LANGUAGES CXX)
+project(Quartz VERSION 1.0.0 LANGUAGES CXX)
 
 # 20260902 ZJH C++20：设计文档 §17 定稿；关掉扩展让 /permissive- 有意义
 set(CMAKE_CXX_STANDARD 20)

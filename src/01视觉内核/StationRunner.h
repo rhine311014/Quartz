@@ -8,6 +8,7 @@
 #include "RunRecord.h"
 #include "CpkConfig.h"     // 20261109 ZJH CPK 统计 P2：随件落盘的数（RecordValueSpec）
 #include "ExposeTypes.h"   // 20261015 ZJH Q13c-T2：开放结果清单的元素类型
+#include "CalibSet.h"   // 20261111 ZJH P4：m_calibs 的完整类型（本工位全部相机的标定）
 #include "Station.h"
 #include "ToolRegistry.h"
 #include "WorkerHost.h"
@@ -25,7 +26,7 @@
 
 namespace quartz::vision {
 
-class CalibTable;   // 20260913 ZJH M5：只做成员指针，完整类型在 StationRunner.cpp 里要
+
 
 // ======================= 用户决策（设计文档 §16 第 1 条，已回填） =======================
 // 20260905 ZJH 决策正文（S2 设计 §1 D-S2-2，用户 2026-09-04 当面确认）：软触发后相机在 timeoutMs 内没给帧，
@@ -210,6 +211,10 @@ public:
     // 构造时按 StationDef::calibration 一次性加载，之后只读——标定不是热更新对象：换标定等于换测量口径，
     // 必须整方案重载，不能在产线跑着的时候悄悄换掉（否则前后两批件的读数不可比，追溯时无从分辨）
     const abi::ICalibView* calibration() const;
+    // 20261111 ZJH P4：某台相机的标定（空 / 主相机 = 主相机那一份），没有返回 nullptr
+    const abi::ICalibView* calibrationOf(const QString& strCamera) const;
+    // 20261111 ZJH P4：某个节点此刻该用的标定绑定（来源相机、标定、不能给的原因）；界面据此知道这个工具量的是哪台相机、有没有标定
+    abi::CalibBinding calibBindingOf(const QString& strNode) const;
 
     // ---------------- 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（尾部追加，类型说明见上方 RunRequest 一组） ----------------
     // 上膛一次请求。闸门同 softTrigger（中毒、没在跑、不是 Software / Io 工位一律拒），另外拒：多帧采集工位、请求号为 0、
@@ -304,7 +309,7 @@ private:
     std::unique_ptr<FrameQueue>                m_pQueue;          // 20261031 ZJH 本工位的帧队列
     // 20260913 ZJH M5：本工位的标定。用 unique_ptr 而不是按值——CalibTable 的完整类型只在 .cpp 里要，
     // 头文件保持不引 CalibTable.h（它带 HalconCpp 与 QJson，没必要让所有包含本头的翻译单元都背上）
-    std::unique_ptr<CalibTable>                m_pCalib;
+    CalibSet                                   m_calibs;   // 20261111 ZJH P4：本工位全部相机的标定 + 节点 → 来源相机
     std::unique_ptr<FlowInstance>              m_pFlow;             // 20260903 ZJH start 时在调用线程建，之后只有工作线程碰
     std::unique_ptr<foundation::WorkerHost>    m_pHost;             // 20261031 ZJH 承载工位线程的宿主，负责看门狗与强杀
     mutable QMutex                             m_mutex;             // 20260903 ZJH 护 m_publisher、m_triggerFn、m_stats、m_vecPending、m_mapParamMirror、m_pHost

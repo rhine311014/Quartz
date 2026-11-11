@@ -21,7 +21,8 @@ const QVector<abi::ParamSpec>& RectifyParams::specs() {
                                    "裁剪缩放=从大画幅切出一块，下游耗时按面积比例下降；"
                                    "按标定校正=用工位的标定板标定（内参 + 位姿）去畸变、去倾斜，出正视的校正图与像素尺寸 pixelSize（mm/px）——"
                                    "校正图上量出的像素长度在「18计算」里乘 pixelSize 换成 mm（例：{卡尺1.distance} * {几何校正.pixelSize}），"
-                                   "世界坐标 X = (列 − originCol) × pixelSize、Y = (行 − originRow) × pixelSize；别接「像素转物理」（它按工位标定再换一遍，会二次校正）"
+                                   "世界坐标 X = (列 − originCol) × pixelSize、Y = (行 − originRow) × pixelSize；也可以直接接「像素转物理」（它发现输入经过本节点会按 pixelSize / 原点换算，不会二次校正）；"
+                                   "其余三种方式输出的图坐标不是原图坐标，其后量的像素不要接「像素转物理」"
                                    "（MERLIC Rectify Image）");   // 20261021 ZJH Q16c；评审 B-1：mm 换算改指 18计算
         v.push_back(md);  // 20261031 ZJH 校正方式入表
         // 20261031 ZJH 插值（专家档），缺省双线性

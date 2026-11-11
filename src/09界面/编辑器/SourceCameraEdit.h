@@ -25,9 +25,13 @@ struct SourceCameraHooks {
     // 20261026 ZJH 在线下发一个即时参数（写相机并进重连回放副本、对位基线跟着换）
     std::function<bool(const QString& strCamera, const QString& strKey, const QString& strValue, QString* pErr)> fnApplyLive;
     // 20261026 ZJH 「去标定…」：打开这个工位的标定（像素当量是工位一份）；组合根走运行画面标定入口那两道闸
-    std::function<void(const QString& strStation)> fnOpenCalib;
+    // 20261111 ZJH P4：带上要标的相机（每台相机各自一份标定；空 = 单相机工位 / 主相机）
+    std::function<void(const QString& strStation, const QString& strCamera)> fnOpenCalib;
     // 20261026 ZJH 这个工位标定的像素当量（mm/px；0 = 没标定 / 工位没装起来）
-    std::function<double(const QString& strStation)> fnMmPerPixel;
+    // 20261111 ZJH P4：按相机取（每台相机各自一份标定）
+    std::function<double(const QString& strStation, const QString& strCamera)> fnMmPerPixel;
+    // 20261111 ZJH 两层共存：工位标定的一句状态说明（比例 X ≠ Y 的两个值 / 内参与映射叠用中 / 映射没和内参叠用 / 映射要重做；没有要说的返回空）。没给 = 不显示
+    std::function<QString(const QString& strStation, const QString& strCamera)> fnCalibNote;   // 20261111 ZJH P4：按相机取
     // 20261026 ZJH 撤 / 重做换回了相机参数之后叫（编辑器借它刷新页面、喊设备窗口跟上；组合根不用给）
     std::function<void(const QString& strCamera)> fnAfterPut;
     // 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：改工位相机表（加 / 移除相机），顺带把一个图像源改读某台（strNode 空 = 不改；strNodeCamera 空 = 第一台）。

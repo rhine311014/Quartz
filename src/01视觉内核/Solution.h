@@ -115,6 +115,8 @@ public:
     // 20260915 ZJH M5-T2（标定向导）：写工位的标定文件路径（相对 recipes/ 的 <工位>.calib.json）并置脏。
     // 标定不是热更新对象（StationRunner 构造时一次性加载），调用方保存后要重装工位才生效。工位不存在返回 false
     bool setStationCalibration(const QString& strStation, const QString& strCalibPath, QString* pErr);
+    // 20261111 ZJH P4：写工位里**某台相机**的标定文件路径（空相机 / 主相机 = 老的 strCalibration；空路径 = 删这一台的）并置脏。工位不存在返回 false
+    bool setStationCameraCalibration(const QString& strStation, const QString& strCamera, const QString& strCalibPath, QString* pErr);
     // 20260929 ZJH M9 C4（设备窗口）：相机参数、相机触发线、工位触发、工位绑定的相机写回方案。都置脏、都记审计（旧 → 新）；值没变什么都不做。
     // 这些都属于流程层：存盘写进 flows/<流程>.flow.json，对用同一流程的全部配方生效。**不发回调**——即时参数由调用方另走
     // SolutionAssembler::setCameraFeature 在线生效；结构参数、触发与绑定要调用方存盘后重装配

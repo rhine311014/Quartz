@@ -907,8 +907,10 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("工具流程/ExposePage.cpp"), {1, "说明行：数量、问题数与拒绝原因（setHint 随操作换）"}},
         {QStringLiteral("工具流程/ToolFlowView.cpp"), {1, "「被哪个工位触发」来源行（工位名长度不可控）"}},
         {QStringLiteral("工具流程/ToolWorkspace.cpp"), {1, "快速信息页（选中工具的说明与结果，随选中换）；20261103 ZJH 位置修正黄条随位置修正删掉，2 → 1"}},
-        {QStringLiteral("标定页/CalibWizard.cpp"), {4, "每步提示行（随步骤与进度换）、「已有标定会被覆盖」的警示、保存页摘要（模式说明已收进 ⓘ）；"
-                                                     "20261108 ZJH 板型方向行（随板型换：原点在哪、转 180° 认不认得出——紧挨下面「世界原点相对板原点」两行，填偏移时要看着它）"}},
+        {QStringLiteral("标定页/CalibWizard.cpp"), {6, "每步提示行（随步骤与进度换）、「已有标定会被覆盖」的警示、保存页摘要（模式说明已收进 ⓘ）；"
+                                                     "20261108 ZJH 板型方向行（随板型换：原点在哪、转 180° 认不认得出——紧挨下面「世界原点相对板原点」两行，填偏移时要看着它）；"
+                                                     "20261111 ZJH 4 → 6：① 已有层说明（随已有标定 / 所选模式 / 标哪台相机 / 读不出换）；② 比例页「按去畸变像素理解」两句（用户 11-11 裁定：手填像素当量 / 手敲像素长度旁要有这句，"
+                                                     "按有没有内参层显隐，必须紧挨着输入框——收进 ⓘ 就是没人看的那种说明）"}},
         {QStringLiteral("模板制作/TemplatePage.cpp"), {4, "右栏键值（路径）、训练状态行、提示行、右栏标题（模板名），都随选中项 / 训练进度变"}},
         {QStringLiteral("登录/ChangePasswordDialog.cpp"), {1, "口令不合格的原因行"}},
         {QStringLiteral("登录/LoginDialog.cpp"), {2, "调用方给的登录原因（每次不同）、登录失败原因行"}},
@@ -927,7 +929,7 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("编辑器/FlowListView.cpp"), {1, "清单页脚（行数 / 问题）"}},
         {QStringLiteral("编辑器/NodeResultView.cpp"), {1, "结果视图的提示行（随试跑结果换）"}},
         {QStringLiteral("编辑器/SamplePanel.cpp"), {5, "样本面板的模型 / 张数 / 门槛 / 消息 / 训练状态（全由状态刷新）"}},
-        {QStringLiteral("编辑器/SourceCameraPanel.cpp"), {1, "相机区页脚（写入结果 / 原因）"}},
+        {QStringLiteral("编辑器/SourceCameraPanel.cpp"), {2, "相机区页脚（写入结果 / 原因）、像素当量那一行（20261111 ZJH 两层共存：随标定变的状态说明——叠用 / 没叠用 / 映射要重做 / 比例 X ≠ Y，较长要折行）"}},
         {QStringLiteral("节点设置/CavityPage.cpp"), {1, "wrapLabel 帮手：模型改过的提醒、容差 / 核对结论、消息行（页顶说明已收进 ⓘ）"}},
         {QStringLiteral("节点设置/JudgePage.cpp"), {1, "提示 / 结果行（按「±」之后换成结论）"}},
         {QStringLiteral("节点设置/ModelPage.cpp"), {3, "五步各自的原因、建议消息、模型区体检结论"}},

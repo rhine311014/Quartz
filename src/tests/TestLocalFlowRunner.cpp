@@ -1063,3 +1063,95 @@ TEST_CASE("本地执行器: 工作线程带 HALCON 线程预算（tsp_thread_num
     thOther.join();
     CHECK(nOther == -1);     // HALCON 文档：从没为某线程设过线程数时，get_system 对 'tsp_thread_num' 返回 -1
 }
+
+// 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：试跑按「节点 → 来源相机」取标定，口径与产线 StationRunner 同一份（CalibSet）
+TEST_CASE("P4 LocalFlowRunner: 多相机试跑——每一路用自己相机的标定、没标定的那一路报「这一路（相机 X）没有标定」且不借用别的路、重标某一台的文件下一轮就跟上；单相机请求（旧调用方）行为不变") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strCalA = QDir(tmp.path()).filePath("a.calib.json");   // CamA（主相机）0.05 mm/px
+    const QString strCalB = QDir(tmp.path()).filePath("b.calib.json");   // CamB 0.1 mm/px
+    vision::CalibTable tabA, tabB;
+    QString strErr;
+    REQUIRE(tabA.setScale(0.05, &strErr));
+    REQUIRE(tabB.setScale(0.1, &strErr));
+    REQUIRE_MESSAGE(tabA.save(strCalA, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(tabB.save(strCalB, &strErr), strErr.toStdString());
+    // 20261111 ZJH 两台相机各一个图像源、各接一个像素转物理
+    Flow f;
+    for (const char* szCam : {"CamA", "CamB"}) {
+        FlowNode src; src.strName = QStringLiteral("图像") + QString::fromLatin1(szCam); src.strType = "ImageSource";
+        src.params.set("source", "camera"); src.params.set("camera", QString::fromLatin1(szCam));
+        FlowNode conv; conv.strName = QStringLiteral("换算") + QString::fromLatin1(szCam); conv.strType = "PixelToPhysical";
+        conv.params.set("nodeA", src.strName);
+        f.nodes << src << conv;
+        FlowEdge e; e.strFrom = src.strName; e.strTo = conv.strName; f.edges << e;
+    }
+    // 20261111 ZJH 一组两帧：主帧 CamA + 同组 CamB
+    auto pMainFrame = std::make_shared<abi::Frame>();
+    pMainFrame->strCamera = QStringLiteral("CamA");
+    pMainFrame->hoImage.ReadImage(abi::expandEnv(kImg).toStdString().c_str());
+    auto pPeerFrame = std::make_shared<abi::Frame>();
+    pPeerFrame->strCamera = QStringLiteral("CamB");
+    pPeerFrame->hoImage.ReadImage(abi::expandEnv(kImg).toStdString().c_str());
+    pMainFrame->vecPeers.push_back(pPeerFrame);
+    const auto fnStatus = [](const LocalRunResult& res, const char* szNode) {
+        for (const vision::NodeReport& nr : res.report.nodes) if (nr.strName == QString::fromUtf8(szNode)) return nr;
+        return vision::NodeReport();
+    };
+    const auto fnMm = [](const LocalRunResult& res, const char* szKey) {
+        const QVariantList lst = res.scalars.value(QString::fromUtf8(szKey));
+        return lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble();
+    };
+    LocalFlowRunner r(reg());
+    LocalRunRequest q; q.flow = f; q.strStation = QStringLiteral("工位1"); q.pFrame = pMainFrame;
+    q.strCalibration = strCalA;                                 // 主相机
+    q.mapCameraCalibrations.insert(QStringLiteral("CamB"), strCalB);   // 其余相机
+    q.strPrimaryCamera = QStringLiteral("CamA");
+    q.nCameras = 2;
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(fnMm(res, "换算CamA.mmPerPixel") == doctest::Approx(0.05));   // 各用各的
+    CHECK(fnMm(res, "换算CamB.mmPerPixel") == doctest::Approx(0.1));
+    // 20261111 ZJH CamB 没有标定：这一路报错点名相机、不借用 CamA 的 0.05；CamA 不受影响
+    q.mapCameraCalibrations.clear();
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(fnMm(res, "换算CamA.mmPerPixel") == doctest::Approx(0.05));
+    CHECK(fnStatus(res, "换算CamB").status == abi::ToolStatus::ConfigError);
+    CHECK(fnStatus(res, "换算CamB").strErr.contains(QStringLiteral("这一路（相机 CamB）没有标定")));
+    CHECK(std::isnan(fnMm(res, "换算CamB.mmPerPixel")));
+    // 20261111 ZJH 重标 CamB（同一路径改写、修改时间推后）：下一轮用新值——缓存按文件而不是按「有没有」
+    q.mapCameraCalibrations.insert(QStringLiteral("CamB"), strCalB);
+    REQUIRE(tabB.setScale(0.2, &strErr));
+    REQUIRE_MESSAGE(tabB.save(strCalB, &strErr), strErr.toStdString());
+    {
+        QFile file(strCalB);
+        REQUIRE(file.open(QIODevice::ReadWrite));
+        REQUIRE(file.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+    }
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(fnMm(res, "换算CamB.mmPerPixel") == doctest::Approx(0.2));
+    CHECK(fnMm(res, "换算CamA.mmPerPixel") == doctest::Approx(0.05));
+    // 20261111 ZJH 旧调用方（没给相机表 / 相机数）：只有主相机那一份，两台相机的节点都用它——与 P4 之前逐位相同
+    LocalRunRequest old; old.flow = f; old.strStation = QStringLiteral("工位1"); old.pFrame = pMainFrame; old.strCalibration = strCalA;
+    res = r.runSync(old);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(fnMm(res, "换算CamA.mmPerPixel") == doctest::Approx(0.05));
+    CHECK(fnMm(res, "换算CamB.mmPerPixel") == doctest::Approx(0.05));
+}
+
+// 20261111 ZJH P4：applyStationCalibration 把工位的全部相机标定抄进请求（所有开试跑的地方走它）
+TEST_CASE("P4 applyStationCalibration: 主相机 / 其余相机的标定文件、主相机名与相机数都抄进试跑请求") {
+    vision::StationDef def;
+    def.strName = QStringLiteral("工位1");
+    def.lstCameras = {QStringLiteral("CamA"), QStringLiteral("CamB"), QStringLiteral("CamC")};
+    def.strCalibration = QStringLiteral("a.calib.json");
+    def.mapCameraCalibrations.insert(QStringLiteral("CamC"), QStringLiteral("c.calib.json"));
+    LocalRunRequest q;
+    applyStationCalibration(&q, def);
+    CHECK(q.strCalibration == QStringLiteral("a.calib.json"));
+    CHECK(q.mapCameraCalibrations == def.mapCameraCalibrations);
+    CHECK(q.strPrimaryCamera == QStringLiteral("CamA"));
+    CHECK(q.nCameras == 3);
+}

@@ -215,6 +215,10 @@ add_executable(quartz_tests
     # 各向异性下长度依方向而变、标定板模式的非线性**存在证明**（精确映射与一阶近似必须拉开距离）、
     # load(save()) 恒等与「装载失败不留半套模型」
     TestCalibTable.cpp
+    # 20261111 ZJH 标定两层共存（内参层 / 映射层各存各的、叠用、指纹不一致拒绝；用户 11-11）
+    TestCalibLayers.cpp
+    TestCalibPerCamera.cpp     # 20261111 ZJH P4：每台相机各自一份标定（节点→相机解析 / 绑定 / 工位定义 / 防重复校正 / 改名）
+    TestCalibP4Fix.cpp         # 20261111 ZJH P4 评审修复：标定归属按相机名 / 热改参重算绑定 / 引用解析 / 读盘图像源 / 缓存有界 / 底图来源
     # 20260913 ZJH M5 P2：标定求解器，**真图**用例（HALCON 自带的 calib_distorted 畸变图 + caltab_100mm 板）。
     # 核心是第三组「同一批观测上畸变模型显著优于仿射」的对照——绝对残差看不出模型有没有生效，
     # 只有与弱模型摆在一起比才看得出；另有一组把起始内参排布与 MVTec 例程的实参逐位钉死
@@ -627,6 +631,7 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/StationEdit.cpp   # 20261024 ZJH P2-a3：左栏增删工位那一跳（TestStationEdit）
     ${CMAKE_SOURCE_DIR}/src/10应用/StationRename.cpp   # 20261024 ZJH P2-a5：工位改名的盘上那一层（TestStationRename）
+    ${CMAKE_SOURCE_DIR}/src/10应用/CalibHost.cpp   # 20261111 ZJH P4 评审：标定接线里可独立测的几块（TestCalibP4Fix）
     # 20261029 ZJH 审核 A6-2：不跟随联接点的删 / 核（StationRename 用；20261102 ZJH 原来共用的 AlignImport 随删 BV 删除）原在这里编 10应用/TreeNoFollow.cpp；
     # 20261031 ZJH 审核 P3e：已下沉到 00工程底座（quartz_foundation 静态库，测试目标经链接拿到），这里不再列
     # 20261012 ZJH Q9a-T3 机械手运动输出：01 的一行一问一答 → 04 文本通道，同理编进测试目标

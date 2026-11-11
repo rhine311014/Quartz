@@ -21,7 +21,9 @@ class IToolRegistry;   // Task 2 定义
 // 当时按「只追加在末尾、旧插件读前面字段不受影响」没升版；尺寸快照的规矩是尺寸一变就升（插件与宿主各按自己的布局构造 / 拷贝整个 Frame）
 // 20261026 ZJH v5（P2-c1 多相机检测工位）：Frame 末尾追加 vecPeers（同组其它相机的帧，104 → 136 字节，Debug）。按 v4 定下的规矩尺寸一变就升：
 // 没重建的旧算子插件在注册之前就被点名拒绝，不在布局对不上的 Frame 上跑
-inline constexpr quint32 kAbiVersion = 5;
+// 20261111 ZJH v6（标定 P4 多路各自一份标定）：RunContext 末尾追加 pCalibs（96 → 104 字节，Debug）；ICalibView 同期在末尾追加的 unusableReason / statusNote
+// （P3，虚函数表尾部、纯调用方不受影响）也一并算进这次升版。没重建的旧算子插件在注册之前就被点名拒绝
+inline constexpr quint32 kAbiVersion = 6;
 
 // 20260902 ZJH 插件指纹（spec §5.7）：只准尾部增长，全部字段 trivially copyable，跨 DLL 按字节比
 struct ToolPluginAbi {

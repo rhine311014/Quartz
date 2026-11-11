@@ -67,6 +67,9 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
     req.strStopAfter = target.strNode;   // 20261011 ZJH 跑到目标节点为止
     req.pFrame = pFrame;                 // 20261031 ZJH 喂这一帧
     req.strCalibration = target.strCalibration;  // 20261031 ZJH 与产线同一份标定文件
+    req.mapCameraCalibrations = target.mapCameraCalibrations;   // 20261111 ZJH P4：其余相机各自的标定
+    req.strPrimaryCamera = target.strPrimaryCamera;             // 20261111 ZJH P4：主相机名
+    req.nCameras = target.nCameras;                              // 20261111 ZJH P4：相机总数
     const LocalRunResult res = m_runner.runSync(req);  // 20261031 ZJH 在本线程（回测作业线程）上同步跑
     EvalOutcome o;    // 20261031 ZJH 本次评估结果，缺省是没跑成
     o.view = res.view;  // 20261031 ZJH 显示数据无论成败都带回

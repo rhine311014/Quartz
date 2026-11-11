@@ -20,6 +20,7 @@
 #include <QPair>
 #include <QPointer>
 #include <QSet>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -50,7 +51,16 @@ public:
         QString strStation;                              // 20261026 ZJH 工位（空 = 没打开工位：什么都不画）
         QStringList lstCameras;                          // 20261026 ZJH 工位相机（同方案里的顺序；第一台是主帧）
         QVector<QPair<QString, QString>> vecSources;     // 20261026 ZJH 流程里的图像源（相机来源）：节点名（草稿名）、它的「相机」参数（空 = 第一台）——「移除」看有没有人在读
-        double dMmPerPixel = 0.0;                        // 20261026 ZJH 工位标定的像素当量（0 = 没标定 / 没装载）
+        // 20261111 ZJH P4（每台相机各自一份标定）：每台相机的标定情况（键 = 相机名）。多相机工位的「像素当量」卡按卡上指着的那台取；
+        // 没有这张表（单相机 / 老调用方）退回下面三个字段（主相机那一份）
+        struct CamCalib {
+            double  dMmPerPixel = 0.0;       // 20261111 ZJH 这台相机标定的像素当量（0 = 没标定 / 没装载 / 映射要重做）
+            QString strNote;                 // 20261111 ZJH 状态说明（叠用 / 没叠用 / 映射要重做 / 复制自 / 比例 X ≠ Y；空 = 没有要说的）
+            bool    bConfigured = false;     // 20261111 ZJH 方案里给这台相机配了标定文件
+        };
+        QMap<QString, CamCalib> mapCamCalib;
+        double dMmPerPixel = 0.0;                        // 20261026 ZJH 工位标定的像素当量（0 = 没标定 / 没装载 / 映射要重做）；20261111 ZJH P4：主相机那一份
+        QString strCalibNote;                            // 20261111 ZJH 两层共存：标定的状态说明（叠用 / 没叠用 / 映射要重做 / 比例 X ≠ Y；空 = 没有要说的）
         bool bCalibConfigured = false;                   // 20261026 ZJH 方案里给这个工位配了标定文件（像素当量 0 时说「没装载」而不是「没标定」）
         bool bEditCamera = false;                        // 20261026 ZJH 能改相机参数（调机态 + 设备设置权限）
         bool bCanCalib = false;                          // 20261026 ZJH 能去标定（调机态 + 标定权限）
@@ -105,7 +115,7 @@ signals:
     // 20261103 ZJH 「相机」卡上这台的「移除」：编辑器把它从工位相机表里拿掉
     void removeCameraRequested(const QString& strStation, const QString& strCamera);
     // 20261026 ZJH 「去标定…」
-    void calibRequested(const QString& strStation);
+    void calibRequested(const QString& strStation, const QString& strCamera);   // 20261111 ZJH P4：带上卡上指着的相机
     // 20261103 ZJH U5：「触发」选了一种（nMode = vision::TriggerMode 的值）：编辑器改工位触发（重装、一步撤销）
     void triggerChosen(const QString& strStation, int nMode);
     // 20261104 ZJH P3a：来源 / 图片路径 / 转灰度改了（同工作区页签那一个信号：编辑器经改参那条路写，撤销、权限、锁、热更新都同一份）

@@ -5,6 +5,7 @@
 #include "CalibSolver.h"
 #include "CalibTable.h"
 #include "Overlay.h"   // 20261107 ZJH 单张找板结果画在图上的图元（calibFindOverlays）
+#include "abi/Frame.h" // 20261111 ZJH P4：calibFrameOfCamera 用 abi::FramePtr
 
 #include <QDateTime>   // 20261107 ZJH 采来的板图文件名带时刻（nextCalibImageName）
 #include <QJsonObject> // 20261108 ZJH T3：打开已有标定时按标定文件还原（calibRecordedSetup）
@@ -42,6 +43,11 @@ struct CalibWizardInput {
     // ---- 比例 ----
     double dKnownLengthMm = 0.0;
     double dPixelLength = 0.0;                      // 20261031 ZJH 已知长度在图上量出来的像素长度
+    // 20261111 ZJH P1（用户 11-11「更新一个手动输入像素当量功能」）：比例标定的第二种输入方式——直接填像素当量，X / Y 分开。
+    // bScaleDirect = 真时不看上面两项，按下面两个数装比例（X = 沿列、横向；Y = 沿行、纵向；都 > 0）
+    bool   bScaleDirect = false;
+    double dPixelEqXMm = 0.0;                       // 20261111 ZJH 直接填：X 方向（横向，列）mm/px
+    double dPixelEqYMm = 0.0;                       // 20261111 ZJH 直接填：Y 方向（纵向，行）mm/px
     // ---- 九点（N 点）----
     QVector<vision::CalibPointPair> vecPoints;
     bool bProjective = false;                 // 20261031 ZJH 真 = 透视变换（至少 4 点），假 = 仿射（至少 3 点）
@@ -70,11 +76,24 @@ struct CalibWizardOutcome {
 
 // 20260915 ZJH 标定文件名约定（设计规格 §3.2）：<工位>.calib.json，相对 recipes/。工位名里的路径分隔符换成下划线
 QString calibFileFor(const QString& strStation);
+// 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：某台相机的标定文件名——主相机（空串）沿用 <工位>.calib.json（老方案 / 改名 / 撤销备份都不用变），
+// 其余相机 <工位>.<相机>.calib.json（相机名里的路径分隔符同样换成下划线）
+QString calibFileFor(const QString& strStation, const QString& strCamera);
+// 20261111 ZJH P4：向导底图——从调机图这一帧（可能带同组其它相机的帧）里挑这台相机的；对不上（这一轮没有它的图、或帧来源不明：盘上的图）
+// 退回原帧并置 *pbFallback，调用方在向导里明说（评审 I4）。没帧 / 没指定相机（单相机工位）原样、不置
+abi::FramePtr calibFrameOfCamera(const abi::FramePtr& pFrame, const QString& strCamera, bool* pbFallback);
 double  pixelDistance(double dRow1, double dCol1, double dRow2, double dCol2);  // 20261031 ZJH 两个像素点之间的直线距离（像素），比例模式与实物校验量两点长度用
 // 20260915 ZJH 求解：读图（标定板模式）→ CalibSolver → 摘要。失败时 strError 说清是哪一步（读不了哪张图、哪个参数不合法）
 CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable* pOut);
 // 20260915 ZJH 摘要文案（也给「校验」页与已有标定的回显用）。pReport 可空（比例/九点没有求解报告）
 QStringList calibSummaryLines(const vision::CalibTable& table, const vision::CalibSolveReport* pReport);
+
+// 20261111 ZJH P2（两层共存）：已有标定每一层一行——先「内参层」后「映射层」，没有的写「无」；有记录就带上做的时间；
+// 映射层说清是不是基于去畸变像素、与当前内参是否一致（没叠用 / 内参变了要重做都在这里明说）
+QStringList calibLayerLines(const vision::CalibTable& table);
+// 20261111 ZJH P2：这次选的模式会替换哪一层、保留哪一层的一句话（比例 / 九点 → 替换映射层、保留内参层；各种板 → 替换内参层、保留映射层）。
+// 已有标定没有任何层时说「新建」；换内参会让「基于旧内参去畸变」的映射作废，也在这句里提醒
+QString calibPlanText(const vision::CalibTable& existing, CalibWizardMode mode);
 
 // ============================================================================
 // 20261107 ZJH 标定向导「从相机采一张」（用户 11-07「这个内参标定不能直接相机采图做标定」）：采来的板图放哪、叫什么、当场找一遍板、能从哪几台相机采

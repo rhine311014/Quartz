@@ -59,12 +59,49 @@ QString assemblyOwnerOf(const StationDef& def) {
     return def.extra.value(QStringLiteral("assemblyRecordOwner")).toString();   // 20261023 ZJH 记录工位的所属（普通工位为空）
 }
 
+// 20261111 ZJH P4：相机名规整成标定键（空 / 主相机 = 空串）
+QString StationDef::calibKeyOf(const QString& strCamera) const {
+    const QString strCam = strCamera.trimmed();   // 20261111 ZJH 去首尾空白
+    if (strCam.isEmpty() || strCam == lstCameras.value(0)) return QString();   // 20261111 ZJH 空 / 就是第一台：主相机那一份
+    return strCam;   // 20261111 ZJH 其余原名
+}
+
+// 20261111 ZJH P4：这台相机的标定文件
+QString StationDef::calibrationOf(const QString& strCamera) const {
+    const QString strKey = calibKeyOf(strCamera);   // 20261111 ZJH 规整
+    return strKey.isEmpty() ? strCalibration : mapCameraCalibrations.value(strKey);   // 20261111 ZJH 主相机 = strCalibration
+}
+
+// 20261111 ZJH P4：写这台相机的标定文件（空路径 = 删掉这一份）
+void StationDef::setCalibrationOf(const QString& strCamera, const QString& strPath) {
+    const QString strKey = calibKeyOf(strCamera);   // 20261111 ZJH 规整
+    if (strKey.isEmpty()) { strCalibration = strPath; return; }   // 20261111 ZJH 主相机：写老键
+    if (strPath.isEmpty()) mapCameraCalibrations.remove(strKey); else mapCameraCalibrations.insert(strKey, strPath);   // 20261111 ZJH 其余：写 / 删表项
+}
+
+// 20261111 ZJH P4 评审 S1：改相机表，标定按名字重新对齐（规则见头文件）
+void StationDef::setCameras(const QStringList& lstNew) {
+    const QString strOldFirst = lstCameras.value(0);   // 20261111 ZJH 旧的第一台（strCalibration 现在属于它）
+    QMap<QString, QString> mapAll = mapCameraCalibrations;   // 20261111 ZJH 相机名 → 标定文件（含主相机那一份）
+    const bool bOwnerless = strOldFirst.isEmpty();           // 20261111 ZJH 原来没有相机（读盘工位）：strCalibration 无主，谁当第一台谁接
+    if (!bOwnerless && !strCalibration.isEmpty()) mapAll.insert(strOldFirst, strCalibration);   // 20261111 ZJH 旧第一台的标定按名字记下
+    lstCameras = lstNew;                               // 20261111 ZJH 换上新相机表
+    const QString strNewFirst = lstNew.value(0);       // 20261111 ZJH 新的第一台
+    if (!bOwnerless) strCalibration.clear();           // 20261111 ZJH 先清空，下面按新第一台重填
+    mapCameraCalibrations = mapAll;                    // 20261111 ZJH 其余按名字留着（被移走的相机也留）
+    if (!strNewFirst.isEmpty() && mapAll.contains(strNewFirst)) {   // 20261111 ZJH 新第一台自己有标定：提升成主相机那一份
+        strCalibration = mapAll.value(strNewFirst);
+        mapCameraCalibrations.remove(strNewFirst);
+    }
+}
+
 // 20261031 ZJH 从方案 JSON 读一个工位定义，非法值拒收并写原因（不钳位）
 bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     static const QStringList s_lstKnown = {QStringLiteral("name"), QStringLiteral("executor"), QStringLiteral("cameras"), QStringLiteral("trigger"),  // 20261031 ZJH 本函数认识的顶层键，其余原样进 extra
                                            QStringLiteral("queue"), QStringLiteral("calibration"), QStringLiteral("flow"), QStringLiteral("heartbeatMs"),
                                            QStringLiteral("budgetMs"), QStringLiteral("outputs"),   // 20260929 ZJH M9 C6b：outputs 认识了，不再躺进 extra
-                                           QStringLiteral("capture")};   // 20260929 ZJH M9 C6c：capture 认识了，不再躺进 extra
+                                           QStringLiteral("capture"),   // 20260929 ZJH M9 C6c：capture 认识了，不再躺进 extra
+                                           QStringLiteral("cameraCalibrations")};   // 20261111 ZJH P4：其余相机各自的标定文件
     strName = o.value(QStringLiteral("name")).toString();                // 20261031 ZJH 工位名
     if (strName.isEmpty()) { if (pErr) *pErr = QCoreApplication::translate("Station", "工位缺 name"); return false; }  // 20261031 ZJH 缺名字：拒收
     strExecutor = o.value(QStringLiteral("executor")).toString(QStringLiteral("local"));  // 20261031 ZJH 执行器，缺键当本机
@@ -207,7 +244,14 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     if (strPolicy != QStringLiteral("DropOldest")) { if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1：v1 队列策略只支持 DropOldest").arg(strName); return false; }
     // 20261031 ZJH 容量小于 1 或帧龄为负：拒收
     if (nQueueCapacity < 1 || nQueueMaxAgeMs < 0) { if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1：队列容量或帧龄非法").arg(strName); return false; }
-    strCalibration = o.value(QStringLiteral("calibration")).toString();  // 20261031 ZJH 引用的标定名
+    strCalibration = o.value(QStringLiteral("calibration")).toString();  // 20261031 ZJH 引用的标定名（20261111 ZJH P4：主相机那一份）
+    // 20261111 ZJH P4：其余相机各自的标定文件；键是相机名、值是路径，空路径与主相机键（规整后落在 strCalibration）不收
+    mapCameraCalibrations.clear();
+    const QJsonObject oCamCal = o.value(QStringLiteral("cameraCalibrations")).toObject();
+    for (auto it = oCamCal.constBegin(); it != oCamCal.constEnd(); ++it) {
+        const QString strPath = it.value().toString();   // 20261111 ZJH 这台相机的标定文件
+        if (!strPath.isEmpty() && !calibKeyOf(it.key()).isEmpty()) mapCameraCalibrations.insert(it.key(), strPath);   // 20261111 ZJH 非主相机才收
+    }
     QString strFlowErr;  // 20261031 ZJH 流程解析的错误原因
     // 20261031 ZJH 解析流程，失败时把流程的原因带上工位名
     if (!flow.fromJson(o.value(QStringLiteral("flow")).toObject(), &strFlowErr)) { if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1 流程：%2").arg(strName, strFlowErr); return false; }
@@ -252,6 +296,13 @@ QJsonObject StationDef::toJson() const {
     q.insert(QStringLiteral("maxAgeMs"), static_cast<double>(nQueueMaxAgeMs));  // 20261031 ZJH 帧龄按浮点写，与读时一致
     o.insert(QStringLiteral("queue"), q);                    // 20261031 ZJH 写队列段
     o.insert(QStringLiteral("calibration"), strCalibration);                    // 20261031 ZJH 标定名
+    // 20261111 ZJH P4：其余相机的标定文件只在有时写出（老方案 / 单相机工位存盘逐字节不变）；先清掉 extra 里可能带来的同名旧值
+    o.remove(QStringLiteral("cameraCalibrations"));
+    if (!mapCameraCalibrations.isEmpty()) {
+        QJsonObject oCams;   // 20261111 ZJH 相机 → 路径
+        for (auto it = mapCameraCalibrations.constBegin(); it != mapCameraCalibrations.constEnd(); ++it) oCams.insert(it.key(), it.value());
+        o.insert(QStringLiteral("cameraCalibrations"), oCams);
+    }
     // 20260929 ZJH M9 C6b：结果信号只在配了设备时写出
     if (!strOutputDevice.isEmpty()) {
         QJsonObject outs;  // 20261031 ZJH 结果信号段
