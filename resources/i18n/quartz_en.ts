@@ -30962,6 +30962,22 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation>Failed to exit preview: %1</translation>
         </message>
         <message>
+            <source>没有启动：先训练或取消启用这些模板（%1）</source>
+            <translation>Not started: train these templates or switch them off first (%1)</translation>
+        </message>
+        <message>
+            <source>目标配方里有模板启用着但没训练，换过去会装不起来：先训练或取消启用。
+%1</source>
+            <translation>The target recipe has templates that are enabled but not trained; switching would fail to load them: train them or switch them off first.
+%1</translation>
+        </message>
+        <message>
+            <source>这份模板启用着但没训练，启动会失败：先训练或取消启用。
+%1</source>
+            <translation>This template is enabled but not trained; starting would fail: train it or switch it off first.
+%1</translation>
+        </message>
+        <message>
             <source>没有启动：先在工作台上选中这些工具、在图上训练（%1）</source>
             <translation>Not started: first select these tools on the workbench and train them on the image (%1)</translation>
         </message>
@@ -34093,6 +34109,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>撤回已停止</source>
             <translation>Revert stopped</translation>
+        </message>
+        <message>
+            <source>这一步是在合成图上做的，眼前已不是那张图，没有可放回的内容</source>
+            <translation>This step was made on the generated picture, which is no longer on screen: there is nothing to put back</translation>
         </message>
         <message>
             <source>训练期间又改了：这次不用，按最新的再训</source>

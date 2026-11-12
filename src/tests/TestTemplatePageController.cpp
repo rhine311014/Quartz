@@ -115,7 +115,7 @@ public:
         ++m_p->nCalls;
         if (m_p->nSleepMs.load() > 0) QThread::msleep(static_cast<unsigned long>(m_p->nSleepMs.load()));
         // 20261112 ZJH P1b B3：多找那一次（要收集实例）被用例按住时在这里等，最多 20 s（用例忘了放开也不会卡死作业线程）
-        for (int i = 0; t.nCollectInstances > 0 && m_p->bHoldMulti.load() && i < 4000; ++i) QThread::msleep(5);
+        for (int i = 0; t.nCollectInstances > 1 && m_p->bHoldMulti.load() && i < 4000; ++i) QThread::msleep(5);   // 20261112 ZJH P1c：只按住多找（收 4 个）；「测试」的主评估只收 1 个，不按
         if (m_p->bThrow.load()) throw std::runtime_error("plugin training blew up");   // 20261011 ZJH Q2c 评审 F5
         if (t.overrides.contains(QStringLiteral("modelFile"))) {   // 20261011 ZJH Q2c 评审 F6：记下这一回让节点把模型写到哪
             QMutexLocker l(&m_p->mutex);
@@ -3773,7 +3773,9 @@ TEST_CASE("P1b B3 the box does not follow the first result while the multi-insta
         rig.pCtl->stop();
         waitIdle(rig.pCtl.get());
     }
-    SUBCASE("a training started while a re-evaluation's multi check is out does not adopt even the confirmed shift (the box is trained where the user really has it)") {
+    // 20261112 ZJH P1c R1（评审 R1 / 协调者裁定）：窗口里点训练，训的就是画面上那个框——显示与训练同一口径（都用 matchShift），不再有「画着 A 训 B」的矛盾。
+    // 改前 train() 多一道「多找没回来就不采用」，与显示（沿用已确认的结论）矛盾：画面是平移后的框、训的却是线上原位
+    SUBCASE("a training started while a re-evaluation's multi check is out trains the box that is displayed (the confirmed shift), not another one") {
         REQUIRE(fnMainEvalAt(32.0, 34.0));
         REQUIRE(fnWaitMulti());
         CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));   // 20261112 ZJH 已确认：跟着挪
@@ -3782,11 +3784,11 @@ TEST_CASE("P1b B3 the box does not follow the first result while the multi-insta
         REQUIRE(ctlPumpUntil([&rig] { return rig.pCtl->lastEval().bMultiPending; }));
         CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));   // 20261112 ZJH 显示沿用已确认的结论
         bool bTrainOk = false;
-        REQUIRE(rig.pCtl->train());                                 // 20261112 ZJH 窗口里点训练：新结论没到手，不采用平移框
+        REQUIRE(rig.pCtl->train());                                 // 20261112 ZJH P1c R1：窗口里点训练：画面上是什么框就训什么框
         rig.pScript->bHoldMulti = false;
         REQUIRE(waitTrainFinished(rig.pCtl.get(), &bTrainOk));
         CHECK(bTrainOk);
-        CHECK(fnRoi() == ctlRoi(10, 10, 40, 40));
+        CHECK(fnRoi() == ctlRoi(17, 19, 47, 49));                   // 20261112 ZJH P1c R1：训的是显示的（已确认平移后的）框；改前训了线上原位 (10,10,40,40)
     }
     rig.pScript->bHoldMulti = false;   // 20261112 ZJH 收尾：不留按住的多找
 }
@@ -3819,3 +3821,176 @@ TEST_CASE("P1b deferred draft step: starting a generated draft pushes nothing; w
     CHECK(session.undoText().contains(QStringLiteral("框模板")));
 }
 
+
+// 20261112 ZJH P1c R2（评审 R2）：「按合成图做的」标记只在起草稿（标准形状 / 装包）那一刻打——之后在合成图上手拖框 / 涂掩模 / 设原点 / 改建模键，
+// 草稿里的内容同样在那张合成图的坐标系里，不打标记的话离开合成图再重做这一步，会把它放到训练图上（页面写「已改」、点训练却训不了）。
+// 要的行为：合成图上做的任何草稿改动都带标记；离开合成图后重做这一步不放回、并说原因（R4：撤销步返回真 + 告警）
+TEST_CASE("P1c R2 every draft edit made on the generated picture is marked as made on it; after leaving that picture, redoing the step does not put it back and says why") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const auto rect = [](double dR1, double dC1, double dR2, double dC2) {   // 20261112 ZJH 一个轴对齐矩形（含端点）
+        HalconCpp::HRegion ho;
+        ho.GenRectangle1(dR1, dC1, dR2, dC2);
+        return ho;
+    };
+    std::function<void()> fnEdit;   // 20261112 ZJH 在合成图上做的那一种草稿改动
+    SUBCASE("box dragged") { fnEdit = [&rig] { rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44)); }; }
+    SUBCASE("mask finished") { fnEdit = [&rig, &rect] { rig.pCtl->onMaskFinished(rect(10, 10, 19, 19)); }; }
+    SUBCASE("clutter finished") { fnEdit = [&rig, &rect] { rig.pCtl->onClutterFinished(rect(30, 30, 39, 39)); }; }
+    SUBCASE("mask layers painted") { fnEdit = [&rig, &rect] { rig.pCtl->setMaskLayers(rect(10, 10, 19, 19), HalconCpp::HRegion(), QStringLiteral("涂一笔")); }; }
+    SUBCASE("origin clicked") { fnEdit = [&rig] { rig.pCtl->onOriginClicked(20.0, 30.0); }; }
+    SUBCASE("model key changed") { fnEdit = [&rig] { rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 3); }; }
+    REQUIRE(static_cast<bool>(fnEdit));
+    REQUIRE(rig.pCtl->useGeneratedImage(grayImage(70), QStringLiteral("标准形状")));
+    CHECK(rig.pCtl->imageSource() == TplImageSource::Generated);
+    const int nIdx0 = session.stack()->index();
+    fnEdit();                                                  // 20261112 ZJH 在合成图上改草稿（没经 beginGeneratedDraft）
+    CHECK(session.stack()->index() == nIdx0 + 1);             // 20261112 ZJH 一条普通草稿步
+    REQUIRE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->draft().bFromGenerated);                  // 20261112 ZJH P1c R2：带「按合成图做的」标记（改前：没有）
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().dirty());                   // 20261112 ZJH 撤销：草稿没了
+    rig.pCtl->setImageSource(TplImageSource::Train);          // 20261112 ZJH 离开合成图：回到训练图
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    strWhy.clear();
+    REQUIRE(session.redo(&strWhy));                           // 20261112 ZJH 重做那一步：做成了（返回真），但草稿放不回来
+    CHECK_FALSE(rig.pCtl->draft().dirty());                   // 20261112 ZJH P1c R2：合成图坐标系里的草稿不放到训练图上（改前：放回了）
+    CHECK_MESSAGE(strWhy.contains(QStringLiteral("没有可放回的内容")), (std::string("P1c R4: the step says nothing could be put back; got: ") + strWhy.toStdString()));   // 20261112 ZJH P1c R4：告警说清楚
+}
+
+// 20261112 ZJH P1c S3（评审建议）：测试拍照换了帧，上一帧确认过的「红框跟着挪」结论不该沿用——新帧的多找没回来之前红框在线上原位（沿用旧结论 = 画着上一帧的挪法）
+TEST_CASE("P1c S3 replacing the frame by a test grab drops the confirmed shift: until the new frame's multi check answers, the box is on the online area") {
+    CtlRig rig(true);
+    {   // 20261112 ZJH 线上那份的训练摘要：训练时定位点在训练图的 (行 25, 列 25)
+        QFile f(rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 25.0}, {QStringLiteral("domainCentroidCol"), 25.0},
+                                          {QStringLiteral("originRow"), 0.0}, {QStringLiteral("originCol"), 0.0}}).toJson());
+    }
+    rig.fnGrab = [](const QString&, std::function<void(const abi::FramePtr&, const QString&)> fnDone, QString*) {
+        QTimer::singleShot(10, [fnDone] {   // 20261112 ZJH 异步回一帧
+            auto p = std::make_shared<abi::Frame>();
+            p->hoImage = grayImage(77);
+            fnDone(p, QStringLiteral("相机「相机1」现拍"));
+        });
+        return true;
+    };
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pScript->nFoundCount = 1;
+    rig.pScript->dFoundRow = 32.0;
+    rig.pScript->dFoundCol = 34.0;
+    rig.pCtl->setImageSource(TplImageSource::Current);
+    REQUIRE(ctlPumpUntil([&rig] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && !rig.pCtl->lastEval().bMultiPending; }));
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));   // 20261112 ZJH 夹具自检：这一帧上已确认只有一件、框跟着挪了
+    rig.pScript->bHoldMulti = true;                             // 20261112 ZJH 新帧的多找先不回
+    QString strWhy;
+    REQUIRE_MESSAGE(rig.pCtl->testOnce(&strWhy), strWhy.toStdString());
+    REQUIRE(ctlPumpUntil([&rig] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bMultiPending; }));   // 20261112 ZJH 新帧的主评估回来了、多找还欠着
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));   // 20261112 ZJH P1c S3：窗口里在线上原位（改前：沿用上一帧的结论，仍是 (17,19,47,49)）
+    rig.pScript->bHoldMulti = false;
+    REQUIRE(ctlPumpUntil([&rig] { return !rig.pCtl->lastEval().bMultiPending; }));
+    CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));   // 20261112 ZJH 多找回来确认只有一件：又跟着挪
+    REQUIRE(waitIdle(rig.pCtl.get()));
+}
+
+// 20261112 ZJH P1c S4（评审建议）：用户在「多找没回来」的窗口里拖了框（草稿里有框），多找回来时挪法的结论变了——画面上画的是草稿框、根本没变，
+// 不该换代（换代 = 页面重挂手柄，会把正拖着的手柄打断）。没有草稿框时照常换代
+TEST_CASE("P1c S4 when the multi check returns while the user holds a draft box, the shift change does not re-hang the handles (no serial bump); without a draft box it still does") {
+    CtlRig rig;
+    {   // 20261112 ZJH 线上那份的训练摘要：训练时定位点在训练图的 (行 25, 列 25)
+        QFile f(rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 25.0}, {QStringLiteral("domainCentroidCol"), 25.0},
+                                          {QStringLiteral("originRow"), 0.0}, {QStringLiteral("originCol"), 0.0}}).toJson());
+    }
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pScript->nFoundCount = 1;
+    rig.pScript->dFoundRow = 32.0;
+    rig.pScript->dFoundCol = 34.0;
+    rig.pScript->bHoldMulti = true;                // 20261112 ZJH 多找先不回
+    rig.pCtl->setImageSource(TplImageSource::Current);
+    REQUIRE(ctlPumpUntil([&rig] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && rig.pCtl->lastEval().bMultiPending; }));
+    SUBCASE("a draft box is held: the serial stays") {
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));   // 20261112 ZJH 窗口里拖框
+        const quint64 nSerial = rig.pCtl->locatorBaseSerial();
+        rig.pScript->bHoldMulti = false;
+        REQUIRE(ctlPumpUntil([&rig] { return !rig.pCtl->lastEval().bMultiPending; }));
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(12, 12, 44, 44));   // 20261112 ZJH 画的还是草稿框
+        CHECK(rig.pCtl->locatorBaseSerial() == nSerial);           // 20261112 ZJH P1c S4：没换代（改前：多找确认可以挪，换代了）
+    }
+    SUBCASE("no draft box: the shift change re-hangs the handles") {
+        const quint64 nSerial = rig.pCtl->locatorBaseSerial();
+        rig.pScript->bHoldMulti = false;
+        REQUIRE(ctlPumpUntil([&rig] { return !rig.pCtl->lastEval().bMultiPending; }));
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));
+        CHECK(rig.pCtl->locatorBaseSerial() > nSerial);            // 20261112 ZJH 对照：没有草稿框，框挪了就要换代
+    }
+    rig.pScript->bHoldMulti = false;
+    REQUIRE(waitIdle(rig.pCtl.get()));
+}
+
+// 20261112 ZJH P1c R5（评审 R5）：补偿出口的撤销栈——标准形状 / 装包起了草稿后训练没生效的各个出口，必须恰好补压一条草稿步（栈不被清、不多不少）；
+// 换方案则整段丢弃（不补压、也不留着复活）。「回测开不成」那个出口只在作业忙标志与 busy() 之间的数据竞争里才走到，无法确定性地测
+TEST_CASE("P1c R5 compensation exits: a failed candidate write and a draft moved during training each leave exactly one draft step (stack kept, undo puts the earlier draft back); a reset drops the deferred step without pushing") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->onRoiDrawn(ctlRoi(11, 11, 41, 41));   // 20261112 ZJH 先在训练图上手拖一个框 B0（栈里先有一步：证明「栈不被清」）
+    REQUIRE(session.stack()->index() == 1);
+    const int nIdx0 = session.stack()->index();     // 20261112 ZJH 起标准形状草稿之前的栈位置
+    REQUIRE(rig.pCtl->useGeneratedImage(grayImage(70), QStringLiteral("标准形状")));
+    rig.pCtl->beginGeneratedDraft(QStringLiteral("起标准形状草稿"));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));   // 20261112 ZJH 合成图上的草稿框 G1（延迟登记中：这两步都不单独压）
+    REQUIRE(session.stack()->index() == nIdx0);
+    REQUIRE(rig.pCtl->draft().bFromGenerated);
+    // 20261112 ZJH 每个出口之后：栈里恰好多一条草稿步；那一步撤销 = 回到起草稿之前的 B0（不是合成图上的 G1）
+    const auto fnCheckOneStepAndUndo = [&](const char* szWhy) {
+        INFO(szWhy);
+        CHECK(session.stack()->index() == nIdx0 + 1);                                  // 20261112 ZJH 恰好一步
+        CHECK(session.stack()->count() == nIdx0 + 1);                                  // 20261112 ZJH 栈没被清、没多出别的步
+        CHECK(session.undoText().contains(QStringLiteral("起标准形状草稿")));
+        QString strWhy;
+        REQUIRE(session.undo(&strWhy));
+        CHECK(rig.pCtl->draft().bRoi);
+        CHECK(rig.pCtl->draft().roi == ctlRoi(11, 11, 41, 41));                        // 20261112 ZJH 撤销：回到起草稿之前的 B0
+        CHECK_FALSE(rig.pCtl->draft().bFromGenerated);
+        CHECK(session.stack()->index() == nIdx0);
+    };
+    SUBCASE("the candidate cannot be written") {
+        rig.pCtl->setWriteFaultForTest(TemplatePageController::TestWriteFault::Fail);
+        bool bOk = true;
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitTrainFinished(rig.pCtl.get(), &bOk));
+        CHECK_FALSE(bOk);                                                              // 20261112 ZJH 训练没生效
+        CHECK(rig.pCtl->draft().dirty());                                              // 20261112 ZJH 草稿照旧留着
+        fnCheckOneStepAndUndo("write failed");
+    }
+    SUBCASE("the draft is moved while the training runs") {
+        bool bOk = true;
+        REQUIRE(rig.pCtl->train());
+        const HalconCpp::HRegion hoMask = [] { HalconCpp::HRegion ho; ho.GenRectangle1(10.0, 10.0, 19.0, 19.0); return ho; }();
+        rig.pCtl->setMaskLayers(hoMask, HalconCpp::HRegion(), QStringLiteral("涂一笔"));   // 20261112 ZJH 训练在途时又涂了一笔
+        REQUIRE(waitTrainFinished(rig.pCtl.get(), &bOk));
+        CHECK_FALSE(bOk);                                                              // 20261112 ZJH 这次作废
+        CHECK(rig.pCtl->draft().bMask);                                                // 20261112 ZJH 后涂的那笔留在草稿里
+        fnCheckOneStepAndUndo("draft moved");
+    }
+    SUBCASE("a reset drops the deferred step: nothing is pushed, and later edits are ordinary steps") {
+        rig.pCtl->reset();                                                             // 20261112 ZJH 换方案
+        CHECK(session.stack()->index() == nIdx0);                                      // 20261112 ZJH 没补压
+        CHECK(session.stack()->count() == nIdx0);                                      // 20261112 ZJH 也没留着复活
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->onOriginClicked(20.0, 30.0);                                         // 20261112 ZJH 之后的改动是普通草稿步（延迟登记已结束；不用拖框：同键 1 s 内会和前面那一步合并）
+        CHECK(session.stack()->index() == nIdx0 + 1);
+        CHECK(session.undoText().contains(QStringLiteral("定位点")));
+    }
+}

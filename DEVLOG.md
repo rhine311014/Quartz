@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 16:30 - 走查修复一复审修复
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplatePageController.cpp`、`TestTemplateExtrasUi.cpp`、`TestTemplateEval.cpp`、`TestTemplateStatus.cpp`、`TestAsmUi.cpp`、`TestSourceRules.cpp`
+- **修改类型**: 修改
+- **修改内容**: 13:14 那次提交（1630b2dc）复审出 1 个阻断、4 个重要问题，本条全部处理。①改参数重评的那一两秒里画面沿用已确认的平移、点「训练」却按没平移的框训：训练改成与画面同一口径，训的就是画面上那个框。②在合成图上手拖框 / 涂掩模 / 点原点 / 改建模键时草稿没打「合成图」标记，训练生效后撤销会把它放回到训练图上：所有改草稿的入口在眼前是合成图时统一打标记（`markDraftPicture`），训练图上拖的框照旧放回。③训练自动角度范围把低于判定门限的弱匹配也算进去、可能撑成 ±180°：只统计分数不低于判定门限的实例。④撤销步放不回内容时底栏带一句说明，不再是看不出变化的「空撤」。⑤启动前与换型前遇到「启用着却没训练」的模板，只弹拦截框说明启动会失败，不再给「仍然启动 / 仍然切换」。⑥小项：换测试帧时清掉已确认的平移结论；用户正拖着草稿框时多找回来不打断；模板页红字行的常驻折行预算 4 → 5。已知：换型路径拦掉后不能从运行画面切到那份配方去训练（原来是换过去装不起来）。验证：全目标构建 0 警告；14 个相关用例文件全绿（含 `TestSourceRules`）；变异逐个施加无存活。未跑全量
+- **关联功能**: 节点设置窗口退役、模板页、撤销
+
 ### 14:50 - 走查修复二评审修复
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.cpp`、`RunWindow.h/.cpp`、`WheelGuard.h`、`src/09界面/模板制作/TemplatePage.cpp`、`TemplateExtrasPanel.cpp`、`src/09界面/节点设置/CavityPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestCavityTemplateUi.cpp`、`TestUiDesignerUi.cpp`
 - **修改类型**: 修改

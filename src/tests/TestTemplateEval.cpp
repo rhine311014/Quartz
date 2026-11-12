@@ -427,42 +427,54 @@ TEST_CASE("Q2c-T7 回测作业：跑完发结果、坏图记错误被跳过、�
 }
 
 // 20261112 ZJH P1b I1：评估器认「分数最高的那个实例」的纯函数——第一个分数是 NaN 时不能一直压着、空穴（无效值）不参与、
-// 位置与角度三列在这个下标上都可用才一起取（只有一两列可用就都不取，不让位置与角度来自不同的件）、最大 |角| 看所有有效实例
-TEST_CASE("P1b pickEvalInstance: best valid score wins (NaN and empty cavities skipped, ties keep the earlier), pose only when row / col / angle are all usable, max |angle| over all valid instances") {
+// 位置与角度三列在这个下标上都可用才一起取（只有一两列可用就都不取，不让位置与角度来自不同的件）、最大 |角| 看所有有效实例。
+// 20261112 ZJH P1c R3：最大 |角| 只统计分数不低于判定门限的实例——回测时查找门限压低了，门限以下的弱匹配（常是翻转 180° 的假匹配）也在列里，不能撑大自动角度范围
+TEST_CASE("P1b pickEvalInstance: best valid score wins (NaN and empty cavities skipped, ties keep the earlier), pose only when row / col / angle are all usable, max |angle| over valid instances at or above the pass threshold") {
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
     const QVariant vNone;   // 20261112 ZJH 无效值：穴位模式的空穴
     // 20261112 ZJH 第一个分数是 NaN：最高分仍是 0.9（下标 2），位置 / 角度取下标 2
-    EvalInstancePick a = pickEvalInstance({dNaN, 0.8, 0.9}, {10.0, 20.0, 30.0}, {11.0, 21.0, 31.0}, {0.0, -170.0, 5.0});
+    EvalInstancePick a = pickEvalInstance({dNaN, 0.8, 0.9}, {10.0, 20.0, 30.0}, {11.0, 21.0, 31.0}, {0.0, -170.0, 5.0}, 0.5);
     REQUIRE(a.nBest == 2);
     CHECK(a.dScore == doctest::Approx(0.9));
     REQUIRE(a.bPose);
     CHECK(a.dRow == doctest::Approx(30.0));
     CHECK(a.dCol == doctest::Approx(31.0));
     CHECK(a.dAngleDeg == doctest::Approx(5.0));
-    CHECK(a.dMaxAbsAngleDeg == doctest::Approx(170.0));   // 20261112 ZJH 最大 |角| 与谁分数最高无关
-    // 20261112 ZJH 空穴（无效值）不参与；同分取靠前的
-    EvalInstancePick b = pickEvalInstance({vNone, 0.7, 0.7}, {vNone, 5.0, 6.0}, {vNone, 7.0, 8.0}, {vNone, 1.0, 2.0});
+    CHECK(a.dMaxAbsAngleDeg == doctest::Approx(170.0));   // 20261112 ZJH 最大 |角| 与谁分数最高无关（0.8 的那个过门限）；NaN 分数的实例（下标 0）不算
+    // 20261112 ZJH 空穴（无效值）不参与；同分取靠前
+    EvalInstancePick b = pickEvalInstance({vNone, 0.7, 0.7}, {vNone, 5.0, 6.0}, {vNone, 7.0, 8.0}, {vNone, 1.0, 2.0}, 0.5);
     CHECK(b.nBest == 1);
     CHECK(b.dRow == doctest::Approx(5.0));
     // 20261112 ZJH 最高分那个实例的角度格是无效值：位置与角度都不取（不能位置取这一件、角度却是别的件的）
-    EvalInstancePick c = pickEvalInstance({0.5, 0.9}, {1.0, 2.0}, {3.0, 4.0}, {QVariant(10.0), vNone});
+    EvalInstancePick c = pickEvalInstance({0.5, 0.9}, {1.0, 2.0}, {3.0, 4.0}, {QVariant(10.0), vNone}, 0.4);
     CHECK(c.nBest == 1);
     CHECK_FALSE(c.bPose);
-    CHECK(c.dMaxAbsAngleDeg == doctest::Approx(10.0));    // 20261112 ZJH 有效实例的最大 |角| 照给
+    CHECK(c.dMaxAbsAngleDeg == doctest::Approx(10.0));    // 20261112 ZJH 门限 0.4：0.5 分的那个过门限，它的 |角| 照给
+    // 20261112 ZJH 同样的数据、判定门限 0.7：0.5 分的实例不过门限，不算；另一个角度格无效——没有可统计的角
+    EvalInstancePick c2 = pickEvalInstance({0.5, 0.9}, {1.0, 2.0}, {3.0, 4.0}, {QVariant(10.0), vNone}, 0.7);
+    CHECK(std::isnan(c2.dMaxAbsAngleDeg));
     // 20261112 ZJH 只有行列、没有角度列：同样都不取
-    EvalInstancePick d = pickEvalInstance({0.5, 0.9}, {1.0, 2.0}, {3.0, 4.0}, {});
+    EvalInstancePick d = pickEvalInstance({0.5, 0.9}, {1.0, 2.0}, {3.0, 4.0}, {}, 0.5);
     CHECK(d.nBest == 1);
     CHECK_FALSE(d.bPose);
     CHECK(std::isnan(d.dMaxAbsAngleDeg));                  // 20261112 ZJH 没有有效角度：NaN（调用方退回显示用的那一个）
     // 20261112 ZJH 分数列里一个有效的都没有：没认出来
-    EvalInstancePick e = pickEvalInstance({vNone, dNaN}, {1.0, 2.0}, {3.0, 4.0}, {0.0, 0.0});
+    EvalInstancePick e = pickEvalInstance({vNone, dNaN}, {1.0, 2.0}, {3.0, 4.0}, {0.0, 0.0}, 0.5);
     CHECK(e.nBest == -1);
     CHECK(std::isnan(e.dScore));
     CHECK_FALSE(e.bPose);
+    CHECK(std::isnan(e.dMaxAbsAngleDeg));                  // 20261112 ZJH P1c R3：NaN / 空穴分数的实例角度不算（改前把它们的角度也算进去）
     // 20261112 ZJH 单实例：与节点标量一致（列长 1）
-    EvalInstancePick f = pickEvalInstance({0.95}, {100.0}, {200.0}, {-3.5});
+    EvalInstancePick f = pickEvalInstance({0.95}, {100.0}, {200.0}, {-3.5}, 0.5);
     CHECK(f.nBest == 0);
     CHECK(f.bPose);
     CHECK(f.dAngleDeg == doctest::Approx(-3.5));
     CHECK(f.dMaxAbsAngleDeg == doctest::Approx(3.5));
+    // 20261112 ZJH P1c R3：低分实例的大角度不撑大范围——0.3 分的实例（假匹配）转了 170°，判定门限 0.7 下不算，范围只看 0.9 分那件的 2°
+    EvalInstancePick g = pickEvalInstance({0.9, 0.3}, {1.0, 2.0}, {3.0, 4.0}, {2.0, 170.0}, 0.7);
+    CHECK(g.nBest == 0);
+    CHECK(g.dMaxAbsAngleDeg == doctest::Approx(2.0));
+    // 20261112 ZJH 门限降到 0.2（等于把弱匹配也算进来）才是 170°：证明上一条确实是门限在起作用
+    EvalInstancePick g2 = pickEvalInstance({0.9, 0.3}, {1.0, 2.0}, {3.0, 4.0}, {2.0, 170.0}, 0.2);
+    CHECK(g2.dMaxAbsAngleDeg == doctest::Approx(170.0));
 }

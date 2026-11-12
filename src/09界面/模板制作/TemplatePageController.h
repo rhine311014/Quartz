@@ -441,9 +441,10 @@ private:
     QByteArray undoBegin();
     void undoCommit(const QString& strText, const QByteArray& baBefore);  // 20261031 ZJH 写完登记一步：strText 是撤销栈上的说法，baBefore 是改前快照
     // 20261025 ZJH P2-b4b：训练生效这一步——撤销 = 方案对齐回训练前、训练用掉的草稿放回；重做 = 对齐到训练后、草稿清掉
-    // 20261112 ZJH 现象 B：bFromGenerated 真 = 这次训练用的是合成 / 装入的图（标准形状 / 装模板包）。那份草稿的框在合成图的坐标系里，撤销训练时**不放回**
-    //（放回就是「已改，还没训练」、训练图上训不了）；放回的是起草稿之前的草稿（见 GenDefer，起草稿之前那份本身也是合成图草稿时不放回）。draftUsed 只给手拖框那条路（原行为）
-    void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed, bool bFromGenerated = false);
+    // 20261112 ZJH 现象 B / P1c S5：bDraftFromGenerated 真 = 这次训练用掉的那份草稿**本身**是按合成 / 装入图做的（草稿带 bFromGenerated；不是看图来源）。
+    // 那份草稿的框 / 掩模 / 原点在合成图的坐标系里，撤销训练时**不放回**（放回就是「已改，还没训练」、训练图上训不了）；放回的是起草稿之前的草稿
+    //（见 GenDefer，起草稿之前那份本身也是合成图草稿时不放回）。假（手拖框、掩模，在训练图 / 调机图上做的）= 原行为：把 draftUsed（训练用掉的那份）放回
+    void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed, bool bDraftFromGenerated = false);
     // 20261112 ZJH P1b 现象 B（「标准形状」「装模板包」训练生效后撤销一次要整步回去）——延迟登记：这两条路上「起草稿（合成 / 装入图）+ 放框」当时**不压**撤销步，
     // 只记住「起草稿之前的草稿」（可能没有）；训练生效只压训练这一步（撤销它：线上回前一版、草稿回起草稿之前那份；重做：新版本、草稿干净）；
     // 训练没生效（被拒 / 没开训 / 被停 / 没通过 / 训练期间草稿又动过 / 写版本失败）当场补压**一条**草稿步（起草稿之前 → 此刻的草稿），之后行为同原来「草稿步留着」。
@@ -465,6 +466,9 @@ private:
     UndoSession*          m_pHookedSession = nullptr;  // 20261025 ZJH P2-b4b：闸与还原监听挂在哪个会话上了（只挂一次）
     // 20261025 ZJH P2-b4b2：草稿改了一下——登记成不碰方案的反向命令（撤销把这一条的草稿换回改之前；strMergeKey 非空：同键 1 s 内合成一步）
     void recordDraftStep(const QString& strText, const QString& strKey, bool bHadBefore, const TemplateDraft& before, const QString& strMergeKey = QString());
+    // 20261112 ZJH P1c R2：草稿在眼前这张「合成 / 装入图」上被改了（拖框、涂掩模、设原点、改建模键……）——把它记成「按这张合成图做的」（bFromGenerated + 当前换代号）。
+    // 所有改草稿的入口都过这里；眼前不是合成图时什么都不做（训练图上拖的框不带标记，撤销放回照旧）
+    void markDraftPicture(TemplateDraft& d) const;
     std::function<bool()> m_fnUndoRecording;          // 20261025 ZJH P2-b4b：此刻要不要登记
     void onBacktestFinished(const BacktestInputs& in);   // 作业回来：判、生效 / 丢弃
     void onCandidateWritten(const std::shared_ptr<CandidateWrite>& pWrite);   // 20261015 ZJH Q12c-T5 写候选回来（界面线程）：开始 / 排着回测，或按没生效收尾

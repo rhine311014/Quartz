@@ -13996,7 +13996,92 @@ int scenarioUntrainedStart() {
     expect(*pnAsked == 2 && pRt->state() == qv::LineState::Running, "all trained: starts without asking", QString::number(*pnAsked));
     pRun->click();   // 20261102 ZJH 点「停止」收尾
     pump(200);
+    // ---- ⑤ 20261112 ZJH P1c S1：多模板里「启用着却没有参考图」的那一份——产线装参数时整个节点失败、线根本开不起来，不是「会一直判 NG」：
+    // 不给「仍然启动」，弹只有一颗按钮的拦截框点名「工位/节点（模板「X」…）」、说「先训练或取消启用」，不发启动命令 ----
+    qv::FlowNode nMulti;                                 // 20261112 ZJH 一个多模板节点
+    nMulti.strName = QStringLiteral("多模板匹配");       // 20261112 ZJH 节点名
+    nMulti.strType = QStringLiteral("ShapeMatch");       // 20261112 ZJH 形状匹配：模板类
+    nMulti.params.set(QStringLiteral("templates"), QStringLiteral("[{\"name\":\"新\",\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40}}]"));   // 20261112 ZJH 唯一一份：缺 on 键 = 启用、没有参考图
+    pRig->sol.station(kPlain)->flow.nodes << nMulti;     // 20261112 ZJH 挂进普通工位
+    *pstrAnswer = QStringLiteral("仍然启动");            // 20261112 ZJH 就算口子想点「仍然启动」也点不到（框里没这颗）
+    pRun->click();   // 20261112 ZJH 点「启动」
+    pump(200);
+    expect(*pnAsked == 3, "an enabled-but-untrained template pops a blocking box", QString::number(*pnAsked));
+    expect(pstrText->contains(kPlain + QStringLiteral("/多模板匹配")) && pstrText->contains(QStringLiteral("新")), "it names station/node and the template", *pstrText);
+    expect(pstrText->contains(QStringLiteral("启用着但没训练")) && pstrText->contains(QStringLiteral("先训练或取消启用")), "and says what to do: train it or switch it off", *pstrText);
+    expect(!pLstButtons->contains(QStringLiteral("仍然启动")) && !pstrText->contains(QStringLiteral("一直判 NG")), "no 'start anyway', and it does not claim 'keeps failing'", pLstButtons->join(QLatin1Char(',')) + QStringLiteral(" | ") + *pstrText);
+    expect(pRt->state() == qv::LineState::Ready, "the line was not started");
+    // ---- ⑥ 训好之后（有参考图）：不拦、不问，线照常开 ----
+    pRig->sol.station(kPlain)->flow.nodes.last().params.set(QStringLiteral("templates"), QStringLiteral("[{\"name\":\"新\",\"refImage\":\"assets/检测1/多.新.ref.png\",\"on\":true,\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40}}]"));   // 20261112 ZJH 训好了（有参考图）
+    pRun->click();   // 20261112 ZJH 点「启动」
+    pump(200);
+    expect(*pnAsked == 3 && pRt->state() == qv::LineState::Running, "trained: no box, the line starts", QString::number(*pnAsked));
+    pRun->click();   // 20261112 ZJH 点「停止」收尾
+    pump(200);
     return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 失败数归成退出码
+}
+
+// 20261112 ZJH P1c S1 场景 recipeswitchbroken：从顶栏配方下拉换到一份「里面有多模板启用着却没训练」的配方——换过去装参数会失败、线开不起来，
+// 不给「仍然切换」：弹只有一颗按钮的拦截框（点名工位 / 节点 / 模板、说先训练或取消启用），不换型、下拉拨回正在跑的那一份
+int scenarioRecipeSwitchBroken() {
+    auto* pRig = new AsmUiRig();   // 20261112 ZJH 故意不释放（子进程 _Exit）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;   // 20261112 ZJH 台架没搭成：做不下去
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);   // 20261112 ZJH 工程师
+    auto* pDir = new QTemporaryDir;   // 20261112 ZJH 方案目录（不释放：子进程 _Exit）
+    expect(pDir->isValid(), "temp recipe dir");
+    if (!pDir->isValid()) return 1;   // 20261112 ZJH 建不了目录：做不下去
+    {   // 20261112 ZJH a：当前那份（空配方）
+        QFile f(pDir->path() + QStringLiteral("/a.json"));   // 20261112 ZJH a.json
+        if (!f.open(QIODevice::WriteOnly)) return 1;         // 20261112 ZJH 写不了：做不下去
+        f.write("{\"name\":\"a\",\"stations\":[]}");         // 20261112 ZJH 空配方
+    }
+    qv::Solution solBroken = pRig->sol;   // 20261112 ZJH b：拷一份台架的方案，再往普通工位里塞一个启用着却没训练的多模板节点
+    qv::StationDef* pPlain = solBroken.station(kPlain);   // 20261112 ZJH 普通检测工位
+    expect(pPlain != nullptr, "plain station exists");
+    if (!pPlain) return 1;   // 20261112 ZJH 没有普通工位：做不下去
+    qv::FlowNode nMulti;                                 // 20261112 ZJH 一个多模板节点
+    nMulti.strName = QStringLiteral("多模板匹配");       // 20261112 ZJH 节点名
+    nMulti.strType = QStringLiteral("ShapeMatch");       // 20261112 ZJH 形状匹配：模板类
+    nMulti.params.set(QStringLiteral("templates"), QStringLiteral("[{\"name\":\"新\",\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40}}]"));   // 20261112 ZJH 唯一一份：缺 on 键 = 启用、没有参考图
+    pPlain->flow.nodes << nMulti;   // 20261112 ZJH 挂进去
+    {   // 20261112 ZJH 老格式整份方案文件（换型前读一眼目标配方的读法两种格式都认）
+        QFile f(pDir->path() + QStringLiteral("/b.json"));   // 20261112 ZJH b.json
+        if (!f.open(QIODevice::WriteOnly)) return 1;         // 20261112 ZJH 写不了：做不下去
+        f.write(QJsonDocument(solBroken.toJson()).toJson()); // 20261112 ZJH 整份方案 JSON
+    }
+    auto* pMgr = new qv::RecipeManager(pRig->sol, pDir->path() + QStringLiteral("/a.json"));   // 20261112 ZJH 不释放
+    pMgr->setLoader([](const QString& strPath, qv::Solution* pOut, QString*) {   // 20261112 ZJH 假装载器：拦失败了才会走到（会让下面「没换」的断言红）
+        *pOut = qv::Solution::makeEmpty(QFileInfo(strPath).completeBaseName());
+        return true;
+    });
+    pMgr->setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });   // 20261112 ZJH 假装配器
+    pRig->pWin->setRecipeManager(pMgr, pDir->path());   // 20261112 ZJH 运行画面接上换型管理器
+    pump(150);
+    TopBar* pBar = pRig->pWin->findChild<TopBar*>();   // 20261112 ZJH 顶栏
+    expect(pBar != nullptr, "top bar exists");
+    if (!pBar) return 1;   // 20261112 ZJH 没有顶栏：做不下去
+    QComboBox* pCombo = pBar->recipeCombo();   // 20261112 ZJH 配方下拉
+    expect(pCombo->count() >= 2 && pCombo->currentText().startsWith(QStringLiteral("1 ")), "two recipes listed, the first is running", pCombo->currentText());
+    // 20261112 ZJH 确认框口子：记下框里的字与各按钮的字（不 exec）
+    auto* pnAsked = new int(0);          // 20261112 ZJH 弹过几次
+    auto* pstrText = new QString;        // 20261112 ZJH 框里的字
+    auto* pLstButtons = new QStringList; // 20261112 ZJH 各按钮的字
+    pRig->pWin->setStartConfirmHook([=](QMessageBox& box) {   // 20261112 ZJH 注入口子：不弹框
+        ++*pnAsked;                                           // 20261112 ZJH 弹了一次
+        *pstrText = box.text();                               // 20261112 ZJH 框里的字
+        pLstButtons->clear();                                 // 20261112 ZJH 这一次的
+        for (QAbstractButton* pB : box.buttons()) *pLstButtons << pB->text();   // 20261112 ZJH 各按钮
+    });
+    emit pBar->recipeIndexSelected(1);   // 20261112 ZJH 用户在下拉里选了 b
+    pump(300);
+    expect(*pnAsked == 1, "switching to a recipe with an enabled-but-untrained template pops a blocking box", QString::number(*pnAsked));
+    expect(pstrText->contains(kPlain + QStringLiteral("/多模板匹配")) && pstrText->contains(QStringLiteral("新")), "it names station/node and the template", *pstrText);
+    expect(pstrText->contains(QStringLiteral("启用着但没训练")) && pstrText->contains(QStringLiteral("先训练或取消启用")), "and says what to do", *pstrText);
+    expect(!pLstButtons->contains(QStringLiteral("仍然切换")) && !pLstButtons->contains(QStringLiteral("切换")), "there is no switch-anyway button", pLstButtons->join(QLatin1Char(',')));
+    expect(pMgr->currentRecipeNo() == 1, "the recipe was not switched", QString::number(pMgr->currentRecipeNo()));
+    expect(pCombo->currentText().startsWith(QStringLiteral("1 ")), "and the combo is back on the running recipe", pCombo->currentText());
+    return g_nFails == 0 ? 0 : 1;   // 20261112 ZJH 失败数归成退出码
 }
 
 // 20261015 ZJH Q13b 场景 recipes：运行画面接上换型管理器——下拉按「号 · 名」列出；换型管理器自己换了型（PLC 准备配方走的就是这条）
@@ -16669,6 +16754,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("commundo")) nRc = scenarioCommUndo();           // 20261025 ZJH P2-b3b
     else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
     else if (strScenario == QStringLiteral("untrainedstart")) nRc = scenarioUntrainedStart();   // 20261102 ZJH P4-6 开线前检查没训练的模板工具
+    else if (strScenario == QStringLiteral("recipeswitchbroken")) nRc = scenarioRecipeSwitchBroken();   // 20261112 ZJH P1c S1 换型前拦启用着没训练的多模板份
     else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
     else if (strScenario == QStringLiteral("settings")) nRc = scenarioSettings();           // 20261027 ZJH P2-h2
     else if (strScenario == QStringLiteral("hostedpages")) nRc = scenarioHostedPages();     // 20261027 ZJH P2-h3
@@ -17436,6 +17522,15 @@ TEST_CASE("P4-6 start with untrained template tools: the top bar start asks firs
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS untrainedstart")));   // 20261102 ZJH 结论行
+}
+
+// 20261112 ZJH P1c S1：换型前——目标配方里有「启用着却没训练」的多模板份：只弹拦截框，没有「仍然切换」，不换型、下拉拨回
+TEST_CASE("P1c S1 switching to a recipe that holds an enabled-but-untrained multi-template pops a blocking box (no switch-anyway) and does not switch") {
+    QString strOut;   // 20261112 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("recipeswitchbroken"), &strOut);   // 20261112 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261112 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261112 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS recipeswitchbroken")));   // 20261112 ZJH 结论行
 }
 
 // 20261015 ZJH Q13b 场景 recipes：远程换型后配方下拉跟着变

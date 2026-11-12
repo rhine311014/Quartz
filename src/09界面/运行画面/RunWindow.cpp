@@ -919,6 +919,13 @@ void RunWindow::requestRecipeSwitch(const vision::RecipeInfo& targetIn) {
     // 确认窗只放在这个手动入口，不放进 RecipeManager::switchTo——以后 PLC 按编号远程换型不能被它挡住
     // 20261102 ZJH 第 1 刀 A10（docs/界面与原型操作对照-2026-11-02.md）：先按路径读一眼目标配方（不切过去），查里面没训练的模板工具——
     // 在跑时切完会自动重启、绕过顶栏「启动」那道 P4-6 确认，一开线就一直判 NG；读不进就不点名（真换型时会照常报读不进）
+    // 20261112 ZJH P1c S1：目标配方里有「启用着却没训练」的多模板份——换过去装参数会失败、开不了线：不给「仍然切换」，说清原因后拦住（下拉拨回正在跑的那一份）
+    const QStringList lstBrokenTo = enabledUntrainedTemplatesInRecipe(target.strPath, m_registry, m_strRecipeDir);
+    if (!lstBrokenTo.isEmpty()) {
+        showEnabledUntrainedBlock(lstBrokenTo, true);
+        refreshRecipeCombo();   // 20261112 ZJH 下拉拨回正在跑的那一份
+        return;                 // 20261112 ZJH 不换
+    }
     const QStringList lstUntrainedTo = untrainedTemplateNodesInRecipe(target.strPath, m_registry, m_strRecipeDir);
     QMessageBox box(this);
     box.setWindowTitle(tr("切换配方"));  // 20261031 ZJH 确认框标题
@@ -7178,6 +7185,13 @@ void RunWindow::onToggleRun() {
     // 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「没训练也能开线」：轮廓匹配没训练就启动，一开就连续 NG 加报警）：
     // 界面点「启动」时方案里有没训练的模板类工具，先问一句（缺省取消）；PLC / 远程的启动不经这里，照常开、开线时记 WARN（onLineRunningChanged）
     if (eCmd == vision::LineCommand::StartContinuous) {   // 20261102 ZJH 这一下是启动
+        // 20261112 ZJH P1c S1：多模板里启用着却没有参考图的份，产线装参数时整个节点失败、线开不起来——先拦住，没有「仍然启动」；点名哪个工位 / 节点 / 模板
+        const QStringList lstBroken = enabledUntrainedTemplates(m_solution, m_registry);
+        if (!lstBroken.isEmpty()) {   // 20261112 ZJH 有：弹拦截框，不发命令
+            showEnabledUntrainedBlock(lstBroken, false);
+            m_pFooter->showHint(tr("没有启动：先训练或取消启用这些模板（%1）").arg(lstBroken.join(tr("、"))), 8000);   // 20261112 ZJH 底栏再说一遍
+            return;   // 20261112 ZJH 不发命令
+        }
         const QStringList lstUntrained = untrainedTemplateNodes(m_solution, m_registry, m_strRecipeDir);   // 20261102 ZJH 没训练的「工位/节点」
         if (!lstUntrained.isEmpty() && !confirmStartUntrained(lstUntrained)) {   // 20261102 ZJH 有、且人点了取消（或 Esc / ×）
             m_pFooter->showHint(tr("没有启动：先在工作台上选中这些工具、在图上训练（%1）").arg(lstUntrained.join(tr("、"))), 8000);   // 20261102 ZJH 底栏说去哪儿训练（20261103 ZJH U4：模板就地做）
@@ -7190,6 +7204,19 @@ void RunWindow::onToggleRun() {
                     [pSelf, eCmd](const vision::LineResult& res) {
                         if (pSelf) pSelf->onLineCommandDone(eCmd, res);  // 20261031 ZJH 窗口还在才处理结果
                     });
+}
+
+// 20261112 ZJH P1c S1：启用着却没训练的多模板份——拦截框（见头文件）。只有一颗按钮，缺省与 Esc / × 都是它（单按钮框没有「点 × 等于另一个选项」的逃逸键陷阱）
+void RunWindow::showEnabledUntrainedBlock(const QStringList& lstBroken, bool bSwitch) {
+    constexpr int kShowMax = 6;   // 20261112 ZJH 框里最多点名几个（多了框被撑高）
+    QString strList = QStringList(lstBroken.mid(0, kShowMax)).join(tr("、"));   // 20261112 ZJH 点名的几个
+    if (lstBroken.size() > kShowMax) strList = tr("%1 等 %2 个").arg(strList).arg(lstBroken.size());   // 20261112 ZJH 多了说一共几个
+    // 20261112 ZJH 启动前：这份模板启用着没训练，启动会失败；换型前：目标配方里有，换过去装不起来
+    const QString strText = bSwitch ? tr("目标配方里有模板启用着但没训练，换过去会装不起来：先训练或取消启用。\n%1").arg(strList)
+                                    : tr("这份模板启用着但没训练，启动会失败：先训练或取消启用。\n%1").arg(strList);
+    QMessageBox box(QMessageBox::Warning, bSwitch ? tr("切换配方") : tr("启动"), strText, QMessageBox::Ok, this);   // 20261112 ZJH 只有一颗「确定」
+    if (m_fnStartConfirmHook) m_fnStartConfirmHook(box);   // 20261112 ZJH 用例口子：拿到这只框看文字与按钮（没有「仍然…」可点）
+    else box.exec();                                       // 20261112 ZJH 真弹
 }
 
 // 20261102 ZJH P4-6：开线前确认框——点名没训练的工具（多了写前 6 个加「等 N 个」）、说会一直判 NG；「仍然启动 / 取消」，

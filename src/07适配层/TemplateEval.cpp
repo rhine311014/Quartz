@@ -31,8 +31,8 @@ vision::Flow prepareEvalFlow(const vision::Flow& flow, const QString& strNode, c
     return f;                // 20261031 ZJH 返回改好的拷贝
 }
 
-// 20261112 ZJH P1b I1：从多实例结果列里认分数最高的那个实例（见头文件）
-EvalInstancePick pickEvalInstance(const QVariantList& lstScores, const QVariantList& lstRows, const QVariantList& lstCols, const QVariantList& lstAngles) {
+// 20261112 ZJH P1b I1 / P1c R3：从多实例结果列里认分数最高的那个实例（见头文件）
+EvalInstancePick pickEvalInstance(const QVariantList& lstScores, const QVariantList& lstRows, const QVariantList& lstCols, const QVariantList& lstAngles, double dMinScore) {
     EvalInstancePick pick;   // 20261112 ZJH 交回的结果，缺省什么都没认出
     double dBest = 0.0;      // 20261112 ZJH 目前见到的最高有效分数
     for (qsizetype i = 0; i < lstScores.size(); ++i) {   // 20261112 ZJH 逐个实例比分数
@@ -40,31 +40,36 @@ EvalInstancePick pickEvalInstance(const QVariantList& lstScores, const QVariantL
         const double dVal = lstScores.at(i).isValid() ? lstScores.at(i).toDouble(&bConv) : 0.0;   // 20261112 ZJH 无效值（空穴）不参与
         if (!bConv || !std::isfinite(dVal)) continue;     // 20261112 ZJH 不是有限数（NaN 等）：跳过，不让它拖住后面的有效分数
         if (pick.nBest < 0 || dVal > dBest) {             // 20261112 ZJH 第一个有效的，或更高的才换（同分取靠前的）
-            dBest = dVal;
-            pick.nBest = i;
+            dBest = dVal;                                 // 20261112 ZJH 记下新的最高分
+            pick.nBest = i;                               // 20261112 ZJH 记下它的下标
         }
     }
     if (pick.nBest >= 0) pick.dScore = dBest;   // 20261112 ZJH 认出来了：分数就是它的
-    // 20261112 ZJH 所有有效实例里最大的 |角|（和哪个实例分数最高无关）
-    for (const QVariant& v : lstAngles) {
-        bool bConv = false;   // 20261112 ZJH 转没转成数
-        const double dAng = v.isValid() ? v.toDouble(&bConv) : 0.0;
-        if (!bConv || !std::isfinite(dAng)) continue;   // 20261112 ZJH 无效格不算
+    // 20261112 ZJH P1c R3（评审）：最大 |角| 只统计「分数有效且不低于判定门限」的实例——回测时查找门限被压低（max(0.2, 门限/2)），
+    // 0.2 ~ 门限之间的弱匹配（近对称 Mark 上常是翻转 180° 的假匹配）也在列里，它们的角度不能撑大自动角度范围
+    for (qsizetype i = 0; i < lstAngles.size() && i < lstScores.size(); ++i) {   // 20261112 ZJH 逐个实例看角度（分数列没有的下标不统计）
+        bool bScoreConv = false;   // 20261112 ZJH 这个实例的分数转没转成数
+        const double dScore = lstScores.at(i).isValid() ? lstScores.at(i).toDouble(&bScoreConv) : 0.0;   // 20261112 ZJH 无效值（空穴）不统计
+        if (!bScoreConv || !std::isfinite(dScore) || dScore < dMinScore) continue;   // 20261112 ZJH 分数无效或不到判定门限：不统计它的角度
+        bool bAngConv = false;   // 20261112 ZJH 角度转没转成数
+        const double dAng = lstAngles.at(i).isValid() ? lstAngles.at(i).toDouble(&bAngConv) : 0.0;   // 20261112 ZJH 无效格不算
+        if (!bAngConv || !std::isfinite(dAng)) continue;   // 20261112 ZJH 角度不是有限数：跳过
+        // 20261112 ZJH 第一个有效角度直接取 |角|，之后取较大者
         pick.dMaxAbsAngleDeg = std::isfinite(pick.dMaxAbsAngleDeg) ? std::max(pick.dMaxAbsAngleDeg, std::abs(dAng)) : std::abs(dAng);
     }
     if (pick.nBest < 0) return pick;   // 20261112 ZJH 没认出最高分的实例：没有位置可取
     // 20261112 ZJH 三列在这个下标上都可用才一起取；只有一两列可用就都不取（位置与角度不能来自不同的件）
-    const qsizetype n = pick.nBest;
-    if (n < lstRows.size() && n < lstCols.size() && n < lstAngles.size()) {
+    const qsizetype n = pick.nBest;   // 20261112 ZJH 最高分那个实例的下标
+    if (n < lstRows.size() && n < lstCols.size() && n < lstAngles.size()) {   // 20261112 ZJH 三列都够长（下标没越界）
         bool bRowOk = false, bColOk = false, bAngOk = false;   // 20261112 ZJH 三格各自转没转成有限数
-        const double dRow = lstRows.at(n).isValid() ? lstRows.at(n).toDouble(&bRowOk) : 0.0;
-        const double dCol = lstCols.at(n).isValid() ? lstCols.at(n).toDouble(&bColOk) : 0.0;
-        const double dAng = lstAngles.at(n).isValid() ? lstAngles.at(n).toDouble(&bAngOk) : 0.0;
-        if (bRowOk && bColOk && bAngOk && std::isfinite(dRow) && std::isfinite(dCol) && std::isfinite(dAng)) {
-            pick.bPose = true;
-            pick.dRow = dRow;
-            pick.dCol = dCol;
-            pick.dAngleDeg = dAng;
+        const double dRow = lstRows.at(n).isValid() ? lstRows.at(n).toDouble(&bRowOk) : 0.0;        // 20261112 ZJH 行（无效格不转）
+        const double dCol = lstCols.at(n).isValid() ? lstCols.at(n).toDouble(&bColOk) : 0.0;        // 20261112 ZJH 列
+        const double dAng = lstAngles.at(n).isValid() ? lstAngles.at(n).toDouble(&bAngOk) : 0.0;    // 20261112 ZJH 角度
+        if (bRowOk && bColOk && bAngOk && std::isfinite(dRow) && std::isfinite(dCol) && std::isfinite(dAng)) {   // 20261112 ZJH 三格都是有限数
+            pick.bPose = true;        // 20261112 ZJH 位置与角度可用
+            pick.dRow = dRow;         // 20261112 ZJH 取它的行
+            pick.dCol = dCol;         // 20261112 ZJH 取它的列
+            pick.dAngleDeg = dAng;    // 20261112 ZJH 取它的角度
         }
     }
     return pick;   // 20261112 ZJH 交回
@@ -204,7 +209,7 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
         // 第一个分数是 NaN 时以认出来的有效最高分为准（不让 NaN 一直压着）。节点按行 / 列排序（sortBy）时标量取的是排序后的第一个，这里取的是最高分那个——显示口径统一为最高分
         const QString strPre = target.strNode + QLatin1Char('.');   // 20261112 ZJH 结果表键前缀
         const EvalInstancePick pick = pickEvalInstance(lst, res.scalars.value(strPre + QStringLiteral("rows")), res.scalars.value(strPre + QStringLiteral("cols")),
-                                                       res.scalars.value(strPre + QStringLiteral("angles")));
+                                                       res.scalars.value(strPre + QStringLiteral("angles")), target.dThreshold);
         if (pick.nBest >= 0) dScore = pick.dScore;   // 20261112 ZJH 以有效最高分为准
         if (pick.bPose) {                            // 20261112 ZJH 三列都可用：位置与角度同取最高分那个实例
             o.dY = pick.dRow;

@@ -57,7 +57,9 @@ struct EvalTarget {
 // 20261112 ZJH P1b I1：评估器从节点的多实例结果列里认「分数最高的那个实例」并取它的位置与角度（纯函数，单测直接测）。
 // 规则：分数列里转得出有限数的才参与比（穴位模式空穴的无效值、NaN 都不算；同分取靠前的）；认出来之后 rows / cols / angles 三列在这个下标上都可用
 //（下标没越界、格子有效、是有限数）才一起取（bPose），只有一两列可用就都不取（不让位置与角度又来自不同的件）；
-// dMaxAbsAngleDeg = 角度列里所有有效实例的最大 |角|（自动角度范围用，穴位 / 多实例时件有正有反，范围必须盖住全部；角度列没有有效值 = NaN）
+// dMaxAbsAngleDeg = 角度列里「分数有效且不低于 dMinScore（判定门限）」的实例的最大 |角|（自动角度范围用，穴位 / 多实例时件有正有反，范围必须盖住全部真件；
+// 回测时查找门限被压低，门限以下的弱匹配——近对称 Mark 上常是翻转 180° 的假匹配——不统计，免得自动范围被撑成 ±180°；没有可统计的 = NaN）
+// 20261112 ZJH P1c R3：调用方传判定门限（节点的 dThreshold），不传压低后的查找门限
 struct EvalInstancePick {
     qsizetype nBest = -1;       // 分数最高那个实例的下标（-1 = 分数列里没有可比的）
     double    dScore = std::numeric_limits<double>::quiet_NaN();   // 它的分数（nBest < 0 时 NaN）
@@ -67,7 +69,7 @@ struct EvalInstancePick {
     double    dAngleDeg = 0.0;  // bPose 时：角度（度）
     double    dMaxAbsAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 所有有效实例里最大的 |角|（度）
 };
-EvalInstancePick pickEvalInstance(const QVariantList& lstScores, const QVariantList& lstRows, const QVariantList& lstCols, const QVariantList& lstAngles);
+EvalInstancePick pickEvalInstance(const QVariantList& lstScores, const QVariantList& lstRows, const QVariantList& lstCols, const QVariantList& lstAngles, double dMinScore);
 
 // 20261011 ZJH 流程拷贝：目标节点换参、全部图像源改相机来源
 vision::Flow prepareEvalFlow(const vision::Flow& flow, const QString& strNode, const QVariantMap& overrides);

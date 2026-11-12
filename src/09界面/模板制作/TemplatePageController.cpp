@@ -734,6 +734,7 @@ void TemplatePageController::finishTestGrab(const abi::FramePtr& pFrame, const Q
         m_strImageFile.clear();                    // 20261106 ZJH 不来自文件
         m_strBrowseFile.clear();
         m_lastEval = EvalOutcome();                // 20261106 ZJH 旧结果不留
+        m_bShiftConfirmed = false;                 // 20261112 ZJH P1c S3：换了一帧——上一帧上确认过的平移结论作废（新帧的多找没回来之前红框在线上原位）
         // 20261106 ZJH 图的来历：测试拍的、没钉成调机图（宿主给了说法就带上）
         m_strImageLabel = strMsg.isEmpty() ? QCoreApplication::translate("quartz::ui::TemplatePageController", "测试拍的一张（没钉成调机图）")
                                            : QCoreApplication::translate("quartz::ui::TemplatePageController", "测试拍的一张（%1；没钉成调机图）").arg(strMsg);
@@ -1012,6 +1013,7 @@ void TemplatePageController::onRoiDrawn(const QVariantMap& roi) {
     TemplateDraft& d = m_mapDraft[m_strSelected];                      // 20261031 ZJH 这条的草稿，没有就新建
     d.bRoi = true;  // 20261031 ZJH 草稿里改过框
     d.roi = roi;    // 20261031 ZJH 记下新框
+    markDraftPicture(d);   // 20261112 ZJH P1c R2：在合成图上拖的框，坐标在那张图里：记成按合成图做的
     // 20261025 ZJH 停住 / 松手都写一次：同一条模板的框 1 s 内连着改合成一步
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "框模板「%1」").arg(entryTitle(*current())), m_strSelected, bHad, before,
                     QStringLiteral("tpldraft/") + m_strSelected + QStringLiteral("/roi"));
@@ -1033,6 +1035,7 @@ void TemplatePageController::onMaskFinished(const HalconCpp::HRegion& hoMask) {
         d.bMaskCleared = false;           // 20261031 ZJH 不是清空
         d.hoMask = hoMask;                // 20261031 ZJH 记下新掩模
     }
+    markDraftPicture(d);   // 20261112 ZJH P1c R2：在合成图上涂的掩模，同样记成按合成图做的
     // 20261031 ZJH 登记一步草稿撤销
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "改模板「%1」的掩模").arg(entryTitle(*current())), m_strSelected, bHad, before);
     emit changed();                       // 20261031 ZJH 通知页面刷新
@@ -1053,6 +1056,7 @@ void TemplatePageController::onClutterFinished(const HalconCpp::HRegion& hoClutt
         d.bClutterCleared = false;           // 20261031 ZJH 不是清空
         d.hoClutter = hoClutter;             // 20261031 ZJH 记下新负区域
     }
+    markDraftPicture(d);   // 20261112 ZJH P1c R2：同上，负区域
     // 20261031 ZJH 登记一步草稿撤销
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "改模板「%1」的负区域").arg(entryTitle(*current())), m_strSelected, bHad, before);
     emit changed();  // 20261031 ZJH 通知页面刷新
@@ -1085,6 +1089,7 @@ void TemplatePageController::setMaskLayers(const HalconCpp::HRegion& hoMask, con
         d.bClutterCleared = !bHave;
         d.hoClutter = bHave ? hoClutter : HalconCpp::HRegion();
     }
+    markDraftPicture(d);   // 20261112 ZJH P1c R2：两层涂抹同样记成按合成图做的
     // 20261104 ZJH 一步撤销（再调最近一笔：同键 1 s 内合成一步）；步名带上模板名（同「改模板「X」的掩模」）
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "模板「%1」：%2").arg(entryTitle(*current()), strStep), m_strSelected, bHad, before, strMergeKey);
     // 20261104 ZJH 正在训这一条（上一笔触发的重训还没回来）：记下草稿又动过——写入时不清草稿（不然训练期间涂的这几笔被一起清掉）
@@ -1130,6 +1135,7 @@ void TemplatePageController::onOriginClicked(double dRow, double dCol) {
     d.bOrigin = true;  // 20261031 ZJH 草稿里设了原点
     d.dOriginRow = dRow;  // 20261031 ZJH 原点行
     d.dOriginCol = dCol;  // 20261031 ZJH 原点列
+    markDraftPicture(d);  // 20261112 ZJH P1c R2：在合成图上点的原点，同样记成按合成图做的
     // 20261031 ZJH 登记一步草稿撤销
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "设模板「%1」的定位点").arg(entryTitle(*pE)), m_strSelected, bHad, before);
     emit changed();       // 20261031 ZJH 通知页面刷新
@@ -1147,8 +1153,13 @@ void TemplatePageController::setDraftModelParam(const QString& strKey, const QVa
     const double dNew = value.toDouble(&bNumB);                // 20261031 ZJH 新值按数读
     // 20261031 ZJH 两边都是数按误差比，否则按原值比
     const bool bSameAsOnline = varOnline.isValid() && ((bNumA && bNumB) ? std::abs(dOnline - dNew) < 1e-12 : varOnline == value);
-    if (bSameAsOnline) m_mapDraft[m_strSelected].modelParams.remove(strKey);  // 20261031 ZJH 回到线上值：从草稿拿掉
-    else m_mapDraft[m_strSelected].modelParams.insert(strKey, value);         // 20261031 ZJH 不同：记进草稿
+    if (bSameAsOnline) {   // 20261031 ZJH 回到线上值：从草稿拿掉
+        m_mapDraft[m_strSelected].modelParams.remove(strKey);
+    } else {               // 20261031 ZJH 不同：记进草稿
+        TemplateDraft& dModel = m_mapDraft[m_strSelected];   // 20261112 ZJH 这条的草稿
+        dModel.modelParams.insert(strKey, value);            // 20261031 ZJH 记进草稿
+        markDraftPicture(dModel);                            // 20261112 ZJH P1c R2：在合成图上改的建模键，同样记成按合成图做的
+    }
     // 20261025 ZJH 数值框连着拖：同一条模板同一个键 1 s 内合成一步
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "改模板「%1」草稿里的%2").arg(entryTitle(*current()), specLabel(strKey)), m_strSelected, bHad, before,
                     QStringLiteral("tpldraft/") + m_strSelected + QLatin1Char('/') + strKey);
@@ -1488,7 +1499,8 @@ void TemplatePageController::recordDraftStep(const QString& strText, const QStri
     const QPointer<TemplatePageController> pSelf(this);   // 20261025 ZJH 控制器先没了：命令里什么都不做
     // 20261025 ZJH 把这一条的草稿摆成某一份（没有 = 删掉），模板页跟上（手柄重挂、掩模 / 原点重画、状态字）；
     // 方案没动，不发 restoredByUndo（那个让运行窗口重算模板状态、读版本）
-    const auto fnPut = [pSelf, strKey](bool bHad, const TemplateDraft& d) {
+    // 20261112 ZJH P1c R4：pWhy 非空时，对不上图而没放回的写一句告警（撤销 / 重做命令「做成了、有告警」，底栏照样说一声，不让人对着一步空撤发愣）
+    const auto fnPut = [pSelf, strKey](bool bHad, const TemplateDraft& d, QString* pWhy) {
         if (!pSelf) return;                                  // 20261025 ZJH 控制器已析构
         TemplateDraft dPut = d;                           // 20261112 ZJH S3d：摆回去的草稿不脏就不该留「按合成图做的」标记（标记只对有内容的草稿有意义；留着会让之后在训练图上新拖的框也被拒）
         bool bPutHad = bHad;                              // 20261112 ZJH P1b：真要摆回去的有没有（下面对不上的合成图草稿会改成没有）
@@ -1498,7 +1510,11 @@ void TemplatePageController::recordDraftStep(const QString& strText, const QStri
         if (bPutHad && dPut.dirty() && dPut.bFromGenerated) {   // 20261112 ZJH 要放回的是合成图坐标系里的脏草稿：先核对眼前是不是它那张图
             // 20261112 ZJH 眼前是合成 / 装入图、选中的就是这一条、而且就是这份草稿按它做的那一张（换代号对得上）
             const bool bOnItsPicture = pSelf->m_eSource == TplImageSource::Generated && pSelf->m_strSelected == strKey && dPut.nGenSerial == pSelf->m_nGenSerial;
-            if (!bOnItsPicture) bPutHad = false;   // 20261112 ZJH 对不上：当作没有这份草稿，不放
+            if (!bOnItsPicture) {   // 20261112 ZJH 对不上：当作没有这份草稿，不放
+                bPutHad = false;    // 20261112 ZJH 不放
+                // 20261112 ZJH P1c R4：说清楚为什么这一步看起来什么都没变
+                if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::TemplatePageController", "这一步是在合成图上做的，眼前已不是那张图，没有可放回的内容");
+            }
         }
         if (bPutHad) pSelf->m_mapDraft[strKey] = dPut;        // 20261025 ZJH 有：摆成这一份（20261112 ZJH 对不上图的合成图草稿除外，见上）
         else pSelf->m_mapDraft.remove(strKey);                // 20261025 ZJH 没有：删掉
@@ -1512,15 +1528,22 @@ void TemplatePageController::recordDraftStep(const QString& strText, const QStri
     };
     // 20261031 ZJH 登记中性命令：撤销摆回改之前、重做摆回改之后，strMergeKey 同键 1 秒内合并
     m_pUndoSession->recordNeutralAction(strText,
-                                        [fnPut, bHadBefore, before](QString*) {   // 20261112 ZJH 撤销：摆回改之前
-                                            fnPut(bHadBefore, before);   // 20261025 ZJH 撤销：摆回改之前
+                                        [fnPut, bHadBefore, before](QString* pWhy) {   // 20261112 ZJH 撤销：摆回改之前（pWhy：没放回时的告警）
+                                            fnPut(bHadBefore, before, pWhy);   // 20261025 ZJH 撤销：摆回改之前
                                             return true;                 // 20261025 ZJH 草稿总摆得上
                                         },
-                                        [fnPut, bHadAfter, after](QString*) {   // 20261112 ZJH 重做：摆回改之后
-                                            fnPut(bHadAfter, after);     // 20261025 ZJH 重做：摆回改之后
+                                        [fnPut, bHadAfter, after](QString* pWhy) {   // 20261112 ZJH 重做：摆回改之后（pWhy：没放回时的告警）
+                                            fnPut(bHadAfter, after, pWhy);     // 20261025 ZJH 重做：摆回改之后
                                             return true;                 // 20261025 ZJH 草稿总摆得上
                                         },
                                         strMergeKey);   // 20261025 ZJH 框 / 建模键：同键 1 s 内合一步
+}
+
+// 20261112 ZJH P1c R2：草稿在合成图上被改——记成按这张合成图做的（见头文件）
+void TemplatePageController::markDraftPicture(TemplateDraft& d) const {
+    if (m_eSource != TplImageSource::Generated) return;   // 20261112 ZJH 眼前不是合成 / 装入图：不打（训练图上拖的框照旧不带标记）
+    d.bFromGenerated = true;                              // 20261112 ZJH 记成按合成图做的：离开这张图后撤销 / 重做 / 训练都认得出它的坐标系不是眼前的图
+    d.nGenSerial = m_nGenSerial;                          // 20261112 ZJH 按的是哪一张（之后又放了新的合成图，这份就对不上了）
 }
 
 // 20261112 ZJH P1b 现象 B：起草稿时调——开始延迟登记（见头文件 GenDefer）。上一段没收尾的先补压掉；不登记（没接会话 / 生产态）就不延迟
@@ -1592,7 +1615,9 @@ TemplatePageController::ShiftState TemplatePageController::currentShiftState() c
 // 20261112 ZJH P1b B3：评估结果刚变完——挪法变了就换代（页面按新位置重挂手柄），结论到手（不在等多找）就记成「已确认」
 void TemplatePageController::settleShift(const ShiftState& before) {
     const ShiftState after = currentShiftState();   // 20261112 ZJH 变完之后该显示的
-    if (before.bShift != after.bShift || (after.bShift && std::hypot(after.dRow - before.dRow, after.dCol - before.dCol) > 0.25)) ++m_nLocBaseSerial;   // 20261112 ZJH 挪法变了：换代，页面重挂手柄
+    // 20261112 ZJH P1c S4：用户手里有草稿框时画面画的就是草稿框，挪法变不变都不影响它——不换代（换代 = 页面重挂手柄，会把正拖到一半的手柄打断）
+    const bool bDraftBoxShown = draft().bRoi;   // 20261112 ZJH 画面上画的是草稿框
+    if (!bDraftBoxShown && (before.bShift != after.bShift || (after.bShift && std::hypot(after.dRow - before.dRow, after.dCol - before.dCol) > 0.25))) ++m_nLocBaseSerial;   // 20261112 ZJH 挪法变了：换代，页面重挂手柄
     if (!m_lastEval.bMultiPending) {   // 20261112 ZJH 不在等多找：这就是确认后的结论
         m_confirmedShift = after;      // 20261112 ZJH 记下已确认的挪法
         m_bShiftConfirmed = true;      // 20261112 ZJH 之后改参数重评时沿用它，直到新结论到手
@@ -1777,9 +1802,10 @@ bool TemplatePageController::train() {
     //（原来按训练图的老坐标在这张图上训，训的是框下面随便什么东西）。只是平移，不算「换了模型框」：定位点的偏移照旧
     // 20261112 ZJH 现象 E：matchShift 在「眼前是训练图 / 节点示教过穴位 / 评估找到不止一个实例」时交回假——这三种情况下不会采用平移后的框，
     // 只有草稿里真拖过的框（d.bRoi）才当模型区；其余（单实例、非训练图上件挪了位置）仍走这条原有路径
-    // 20261112 ZJH P1b B3：「多找」还没回来（或欠着）时不知道图上别处有没有同款件，也就不知道平移的目标是不是训练的那一件——不采用平移框，按线上框训
-    //（不等多找：自动重训 / 防抖路径也走这里，等了会卡住；多找很快回来，用户看到的框要是平移了再点就是确认后的结论）
-    const bool bShifted = !d.bRoi && !m_lastEval.bMultiPending && !m_bMultiWanted && matchShift(nullptr, nullptr);
+    // 20261112 ZJH P1c R1（评审 R1 / 主会话裁定）：训练与显示同一口径——画面上是什么框就训什么框。「多找还没回来」的情形 matchShift 自己已处理好
+    //（没有已确认的结论就不平移；沿用上一次已确认的结论时，画面上画的也是平移后的框），这里不再另加「多找没回来就不采用」的闸：
+    // 那会让画面画着平移后的框、训的却是线上原位那块（11-10 老问题：训的是框下面随便什么）
+    const bool bShifted = !d.bRoi && matchShift(nullptr, nullptr);
     if (bShifted) {
         d.roi = displayRoi();
         d.bRoi = true;
@@ -3356,7 +3382,7 @@ void TemplatePageController::undoCommit(const QString& strText, const QByteArray
 }
 
 // 20261031 ZJH 训练生效这一步的撤销登记：撤销换回训练前并放回草稿，重做换到训练后并清草稿
-void TemplatePageController::undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsedIn, bool bGenDraft) {
+void TemplatePageController::undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsedIn, bool bDraftFromGenerated) {
     if (baBefore.isEmpty() || !m_pUndoSession) {   // 20261025 ZJH 不登记
         flushGenDefer();                           // 20261112 ZJH P1b：不登记训练步的话，延迟的草稿步也照原样处理（recordDraftStep 同条件下不压）
         return;
@@ -3364,6 +3390,8 @@ void TemplatePageController::undoCommitTrain(const QString& strText, const QByte
     UndoSession* pSession = m_pUndoSession;                // 20261031 ZJH 会话指针抄下来给两个回调用
     const QByteArray baAfter = pSession->stepSnapshot();   // 20261025 ZJH 训练之后
     if (baAfter == baBefore) {                              // 20261025 ZJH 方案没变：不压
+        // 20261112 ZJH P1c S2：训练「成功」却一个字没改方案（几乎走不到：候选与线上完全相同才会）。这里补压的草稿步记的「之后」是此刻还在的草稿，
+        // 而调用方随后会清掉这条草稿（onBacktestFinished 里 m_mapDraft.remove）——之后重做这一步放回的草稿与实际不一致；因几乎走不到、且只多放一份可丢弃的草稿，不另处理
         flushGenDefer();                                    // 20261112 ZJH P1b：训练步没压，延迟的草稿步补压
         return;
     }
@@ -3373,7 +3401,7 @@ void TemplatePageController::undoCommitTrain(const QString& strText, const QByte
     //     放回的是起草稿之前的草稿（延迟登记里记的；没有就删掉），而且起草稿之前那份本身也是合成图草稿（上一次失败留下的）时同样不放回（B2）
     TemplateDraft draftUsed = draftUsedIn;   // 20261112 ZJH 撤销放回的草稿
     bool bUsedHad = true;                    // 20261112 ZJH 撤销时这一条有草稿可放回（假 = 删掉草稿）
-    if (bGenDraft) {
+    if (bDraftFromGenerated) {   // 20261112 ZJH P1c S5：训练用掉的草稿本身是按合成图做的
         draftUsed = TemplateDraft();   // 20261112 ZJH 缺省：不放回任何草稿（删掉）
         bUsedHad = false;
         if (m_gen.bValid && m_gen.strKey == strKey && m_gen.bHadBefore && !(m_gen.before.bFromGenerated && m_gen.before.dirty())) {
@@ -3675,6 +3703,7 @@ bool TemplatePageController::eraseContourAt(double dRow, double dCol, double dPi
     d.bMask = true;  // 20261031 ZJH 草稿里有掩模
     d.bMaskCleared = false;  // 20261031 ZJH 不是清空掩模
     d.hoMask = hoNew;        // 20261031 ZJH 掩模换成擦完的
+    markDraftPicture(d);     // 20261112 ZJH P1c R2：同上（擦边只在训练图上做，眼前是合成图时才会打标记）
     // 20261026 ZJH 对比度三个键原是自动的：锁成这次读回的值（擦一段后自动阈值会变，别的边跟着变）
     const QJsonObject json = currentModelJson();
     // 20261031 ZJH 要锁的三个对比度键与训练摘要里对应的读回键

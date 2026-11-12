@@ -484,6 +484,9 @@ private slots:
     // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。按当前运行态调对应回调，失败弹框说明原因，最后刷新 TopBar 运行态展示
     void onToggleRun();
     bool confirmStartUntrained(const QStringList& lstUntrained);   // 20261102 ZJH P4-6：有没训练的模板工具时问「仍然启动 / 取消」（缺省取消）；交回真 = 仍然启动
+    // 20261112 ZJH P1c S1：多模板里「启用着却没训练」的份——产线装参数会失败、线开不起来（不是「会一直判 NG」），所以只弹一颗按钮的拦截框、没有「仍然…」可点。
+    // bSwitch 真 = 换型前（换过去装不起来），假 = 启动前。用例口子（setStartConfirmHook）两处共用
+    void showEnabledUntrainedBlock(const QStringList& lstBroken, bool bSwitch);
     // 20261015 ZJH Q13a-T3：按运行时此刻的状态刷新顶栏（运行态 chip 与启停按钮）、AppMode 忙
     void refreshLineState();
     // 20261015 ZJH Q13a-T3：产线此刻在不在跑（没给运行时 = 不在跑）

@@ -243,9 +243,10 @@ TEST_CASE("P4-6 untrainedTemplateNodes: names untrained template tools as statio
     CHECK(untrainedTemplateNodes(solEmpty, statusReg(), QString()).isEmpty());
 }
 
-// 20261112 ZJH P1b I4（评审：现象 C 只拦了页面入口）：老方案 / 导入 / 手改清单里「启用着却没有参考图」的那一份，产线装参数时整个节点失败
-//（「模板「X」训练失败：refImage 为空」）。开线前要报：哪个工位、哪个节点、哪份模板没训练——即使同一节点另一份训过也要报；缺 on 键按启用；停用的份不报
-TEST_CASE("P1b I4 untrainedTemplateNodes names a node that has an enabled template without a reference image, even when another template of it is trained (missing on key counts as enabled; disabled ones are not named)") {
+// 20261112 ZJH P1b I4 / P1c S1（评审：现象 C 只拦了页面入口）：老方案 / 导入 / 手改清单里「启用着却没有参考图」的那一份，产线装参数时整个节点失败
+//（「模板「X」训练失败：refImage 为空」）——这一类开不了线，和「没训练会一直判 NG」是两类。enabledUntrainedTemplates 单独列它：哪个工位、哪个节点、哪份模板；
+// 即使同一节点另一份训过也要报；缺 on 键按启用；停用的份不报。untrainedTemplateNodes（会一直判 NG 那一类）不含它
+TEST_CASE("P1c S1 enabledUntrainedTemplates names a multi-template node's enabled template without a reference image, even when another template of it is trained (missing on key counts as enabled; disabled ones are not named); untrainedTemplateNodes does not include this class") {
     Solution sol = statusSolution();   // 20261112 ZJH 只有 B 没训
     FlowNode multi = statusNode(QStringLiteral("多"), QStringLiteral("ShapeMatch"));
     // 20261112 ZJH 第一份训过；第二份「新」没有参考图、缺 on 键（= 启用）
@@ -253,16 +254,32 @@ TEST_CASE("P1b I4 untrainedTemplateNodes names a node that has an enabled templa
                                                                  "{\"name\":\"新\",\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40}}]"));
     sol.stations[0].flow.nodes << multi;
     sol.stations[0].flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("多")};
-    const QStringList lst = untrainedTemplateNodes(sol, statusReg(), QString());
-    REQUIRE(lst.size() == 2);
-    CHECK(lst.at(0) == QStringLiteral("工位1/B"));   // 20261112 ZJH 一份都没训过的，照旧只写「工位/节点」
-    CHECK(lst.at(1).startsWith(QStringLiteral("工位1/多")));   // 20261112 ZJH 点名工位与节点
-    CHECK(lst.at(1).contains(QStringLiteral("新")));          // 20261112 ZJH 点名是哪份模板
+    const QStringList lst = enabledUntrainedTemplates(sol, statusReg());
+    REQUIRE(lst.size() == 1);
+    CHECK(lst.at(0).startsWith(QStringLiteral("工位1/多")));   // 20261112 ZJH 点名工位与节点
+    CHECK(lst.at(0).contains(QStringLiteral("新")));          // 20261112 ZJH 点名是哪份模板
+    CHECK(untrainedTemplateNodes(sol, statusReg(), QString()) == QStringList{QStringLiteral("工位1/B")});   // 20261112 ZJH 「会一直判 NG」那一类不含它
     // 20261112 ZJH 「新」停用了：不报（引擎不训它）
     multi.params.set(QStringLiteral("templates"), QStringLiteral("[{\"name\":\"正\",\"refImage\":\"assets/工位1/多.正.ref.png\",\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40},\"on\":true},"
                                                                  "{\"name\":\"新\",\"on\":false,\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40}}]"));
     sol.stations[0].flow.nodes.last() = multi;
-    CHECK(untrainedTemplateNodes(sol, statusReg(), QString()) == QStringList{QStringLiteral("工位1/B")});
+    CHECK(enabledUntrainedTemplates(sol, statusReg()).isEmpty());
+    // 20261112 ZJH 按路径读一份配方（换型确认窗用，不切过去）：同一判法；读不进交回空表并说原因
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    multi.params.set(QStringLiteral("templates"), QStringLiteral("[{\"name\":\"新\",\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40}}]"));   // 20261112 ZJH 唯一一份：启用着、没训练
+    sol.stations[0].flow.nodes.last() = multi;
+    const QString strPath = tmp.path() + QStringLiteral("/目标.json");
+    QFile f(strPath);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(sol.toJson()).toJson());
+    f.close();
+    QString strErr;
+    const QStringList lstRecipe = enabledUntrainedTemplatesInRecipe(strPath, statusReg(), QString(), &strErr);
+    REQUIRE(lstRecipe.size() == 1);
+    CHECK(lstRecipe.at(0).startsWith(QStringLiteral("工位1/多")));
+    CHECK(enabledUntrainedTemplatesInRecipe(tmp.path() + QStringLiteral("/没有这份.json"), statusReg(), QString(), &strErr).isEmpty());
+    CHECK_FALSE(strErr.isEmpty());
 }
 
 // 20261102 ZJH 第 1 刀 A10：换型确认窗之前按路径读目标配方（不切过去）查没训练的模板工具——与开线前同一判法；读不进交回空表并说原因

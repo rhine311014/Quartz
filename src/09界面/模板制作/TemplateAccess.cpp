@@ -142,31 +142,56 @@ QString trainedNodeKey(const QString& strStation, const QString& strNode) {
     return strStation + QLatin1Char('|') + strNode;   // 20261106 ZJH 「工位|节点」（同调机页 m_mapTrained 的拼法）
 }
 
+// 20261112 ZJH P1c S1：多模板节点里「启用着却没有参考图」的份（见头文件）
+QStringList enabledUntrainedTemplates(const vision::Solution& sol, const vision::ToolRegistry& registry) {
+    const TemplateEntryList lst = templateEntries(sol, registry);   // 20261112 ZJH 全方案模板清单（多模板逐份一条）
+    QStringList lstOrder;                    // 20261112 ZJH 有问题的「工位/节点」（清单顺序、不重复）
+    QHash<QString, QStringList> mapBad;      // 20261112 ZJH 「工位/节点」→ 启用着却没有参考图的模板名
+    for (const TemplateEntry& e : lst.vecEntries) {   // 20261112 ZJH 逐条
+        if (e.eKind != TrainKind::Template || e.nTemplate < 0) continue;   // 20261112 ZJH 只看多模板里的某一份（单份没有「启用」这回事）
+        const vision::FlowNode* pNode = entryNodeOf(sol, e);               // 20261112 ZJH 条目的节点
+        if (!pNode || !pNode->bEnabled) continue;                          // 20261112 ZJH 节点没了 / 停用了：引擎跳过它，不会装参数
+        if (!e.bTemplateOn) continue;                                      // 20261112 ZJH 这一份停用了：引擎不训它
+        if (!readEntryModel(sol, registry, e).value(QStringLiteral("refImage")).toString().isEmpty()) continue;   // 20261112 ZJH 有参考图：训过了
+        const QString strKey = e.strStation + QLatin1Char('/') + e.strNode;   // 20261112 ZJH 「工位/节点」
+        if (!lstOrder.contains(strKey)) lstOrder << strKey;                   // 20261112 ZJH 第一次见：记下顺序
+        mapBad[strKey] << e.strTemplate;                                      // 20261112 ZJH 记下是哪一份
+    }
+    QStringList lstOut;                            // 20261112 ZJH 交回的
+    for (const QString& strKey : lstOrder) {       // 20261112 ZJH 按清单顺序
+        // 20261112 ZJH 写成「工位/节点（模板「X」启用着，但没训练）」，几份用顿号连起来
+        lstOut << QCoreApplication::translate("quartz::ui::TemplateAccess", "%1（模板「%2」启用着，但没训练）")
+                      .arg(strKey, mapBad.value(strKey).join(QCoreApplication::translate("quartz::ui::TemplateAccess", "、")));
+    }
+    return lstOut;   // 20261112 ZJH 交回
+}
+
+// 20261112 ZJH P1c S1：按路径读目标配方、列启用着却没训练的模板（见头文件）
+QStringList enabledUntrainedTemplatesInRecipe(const QString& strRecipePath, const vision::ToolRegistry& registry, const QString& strRecipesDir, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261112 ZJH 调用方常复用同一个串：先清
+    vision::Solution sol;      // 20261112 ZJH 目标配方读进这一份临时方案（不碰当前方案）
+    // 20261112 ZJH 同 untrainedTemplateNodesInRecipe：直接用 loadSolutionFile（不走换型注入的装载器，免得记审计 / 报连线警告）
+    if (!vision::loadSolutionFile(strRecipePath, vision::flowDirOf(strRecipesDir), registry, &sol, pErr, nullptr, nullptr, nullptr))
+        return QStringList();   // 20261112 ZJH 读不进：空表（原因已写进 pErr）
+    return enabledUntrainedTemplates(sol, registry);   // 20261112 ZJH 与开线前同一判法
+}
+
 // 20261102 ZJH P4-6：方案里还没训练的模板类工具（见头文件）
 QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir) {
     const TemplateEntryList lst = templateEntries(sol, registry);   // 20261102 ZJH 全方案模板清单（与模板制作页同一份；下面只看模板类）
     QStringList lstOrder;      // 20261102 ZJH 要训练的模板类节点「工位/节点」（清单顺序、不重复）
     QStringList lstTrained;    // 20261102 ZJH 其中训过的（一个节点的几份有一份训过就算）
-    QHash<QString, QStringList> mapBadTpl;   // 20261112 ZJH P1b I4：「工位/节点」→ 启用着却没有参考图的模板名（多模板才有）
     for (const TemplateEntry& e : lst.vecEntries) {   // 20261102 ZJH 逐条
         if (e.eKind != TrainKind::Template) continue;              // 20261102 ZJH 只看模板类（形状 / 灰度 / 形变匹配）；训练集、交付包各有自己的闸
         const vision::FlowNode* pNode = entryNodeOf(sol, e);       // 20261102 ZJH 条目的节点
         if (!pNode || !pNode->bEnabled) continue;                  // 20261102 ZJH 节点没了 / 停用了：引擎跳过它，不会判 NG
         const QString strKey = e.strStation + QLatin1Char('/') + e.strNode;   // 20261102 ZJH 「工位/节点」
         if (!lstOrder.contains(strKey)) lstOrder << strKey;        // 20261102 ZJH 第一次见：记下（多模板逐份一条，只记一次）
-        const bool bTrained = isModelTrained(readEntryModel(sol, registry, e), strRecipesDir);   // 20261112 ZJH 这一份训没训过
-        if (bTrained) lstTrained << strKey;   // 20261102 ZJH 这一份训过
-        // 20261112 ZJH P1b I4：多模板里启用着、却没有训练的一份：产线装参数时整个节点失败，要点名
-        else if (e.nTemplate >= 0 && e.bTemplateOn) mapBadTpl[strKey] << e.strTemplate;
+        if (isModelTrained(readEntryModel(sol, registry, e), strRecipesDir)) lstTrained << strKey;   // 20261102 ZJH 这一份训过
     }
     QStringList lstOut;   // 20261102 ZJH 交回的：一份都没训过的
     for (const QString& strKey : lstOrder) {   // 20261102 ZJH 按清单顺序
-        if (!lstTrained.contains(strKey)) {                   // 20261102 ZJH 一份都没训过：报「工位/节点」
-            lstOut << strKey;
-        } else if (mapBadTpl.contains(strKey)) {              // 20261112 ZJH P1b I4：有训过的，但还有启用着没训练的份：点名是哪份
-            lstOut << QCoreApplication::translate("quartz::ui::TemplateAccess", "%1（模板「%2」启用着，但没训练）")
-                          .arg(strKey, mapBadTpl.value(strKey).join(QCoreApplication::translate("quartz::ui::TemplateAccess", "、")));
-        }
+        if (!lstTrained.contains(strKey)) lstOut << strKey;   // 20261102 ZJH 没训过：报
     }
     return lstOut;   // 20261102 ZJH 交回
 }

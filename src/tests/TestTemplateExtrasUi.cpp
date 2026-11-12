@@ -2588,7 +2588,8 @@ bool genDraftConsistent(TpxRig* pRig) {
     return !(d.dirty() && d.bFromGenerated) || pRig->pCtl->imageSource() == TplImageSource::Generated;
 }
 
-// 场景 tpxgenseqa：评审 B1 序列甲——标准形状训练没生效 → 撤销 → 拖框 D1 → 撤销 D1 → 拖框 D3 → 训练生效 → 撤销训练：D3 回来、别的步一步没丢
+// 场景 tpxgenseqa：评审 B1 序列甲——标准形状训练没生效 → 撤销 → 拖框 D1 → 撤销 D1 → 拖框 D3 → 训练生效 → 撤销训练：别的步一步没丢；
+// 20261112 ZJH P1c R2：D1 / D3 是在合成图上拖的、坐标在合成图的坐标系里，带「按合成图做的」标记——撤销训练后眼前是训练图，D3 不放回（改前：D3 放回训练图上）
 int scenarioGenSeqA(const QString& strRoot) {
     g_nFails = 0;
     auto* pRig = new TpxRig();
@@ -2613,7 +2614,7 @@ int scenarioGenSeqA(const QString& strRoot) {
     expect(pRig->pUndo->undo(&strWhy), "undo the first drag", strWhy);
     pRig->settle();
     dragRoi(pRig, roiD3);
-    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiD3 && !pRig->pCtl->draft().bFromGenerated, "the hand-dragged box D3 is in the draft");
+    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiD3 && pRig->pCtl->draft().bFromGenerated, "the hand-dragged box D3 is in the draft, marked as made on the generated picture (P1c R2)");
     const int nIdx2 = pRig->undoIndex();
     expect(nIdx2 == nIdx0 + 1, "the stack holds only the D3 step above the start", QString::number(nIdx2 - nIdx0));
     expect(trainByClick(pRig), "training D3 on the generated circle picture passes");
@@ -2622,12 +2623,65 @@ int scenarioGenSeqA(const QString& strRoot) {
     expect(pRig->pUndo->undo(&strWhy), "undo the training", strWhy);
     pRig->settle();
     expect(pRig->param(QStringLiteral("甲"), QStringLiteral("refImage")) == strRefV2 && pRig->pCtl->onlineVersion() == 2, "online is back at v2");
-    expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiD3 && !pRig->pCtl->draft().bFromGenerated, "the hand-dragged box D3 is back in the draft (not the state before the standard shape)");
+    expect(!pRig->pCtl->draft().dirty(), "P1c R2: D3 was made on the generated picture, its coordinates do not belong to the training picture now on screen: it is not put back");
     expect(genDraftConsistent(pRig), "no generated draft on another picture");
     expect(pRig->undoIndex() == nIdx2, "and the D3 step is still on the stack", QString::number(pRig->undoIndex() - nIdx2));
     expect(pRig->pUndo->redo(&strWhy), "redo the training", strWhy);
     pRig->settle();
     expect(pRig->pCtl->onlineVersion() == 3 && !pRig->pCtl->draft().dirty(), "redo: v3 again, clean draft");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxgenseqc：评审 R4 序列 c——标准形状没过补压 S → 在合成图上拖框 D → 训练通过 T → 撤 T（回 v2、草稿空、眼前是训练图）→ 撤 D → 撤 S → 重做 S → 重做 D → 重做 T。
+// 撤 D / 重做 S / 重做 D：这几步的草稿是合成图坐标系里的，眼前是训练图，放不回——但步照样「做成」，不能无声空撤：带告警说清楚；栈一步不丢、线上版本对
+int scenarioGenSeqC(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(prepareV2(pRig), "fixture: 甲 at v2");
+    setCircleAsker(pRig);
+    const QString strRefV2 = pRig->param(QStringLiteral("甲"), QStringLiteral("refImage"));
+    const int nIdx0 = pRig->undoIndex();
+    expect(openExtras(pRig) && clickName(pRig, "tplStdShape"), "standard shape clicked");
+    stopTrainNow(pRig);   // 20261112 ZJH 训练没生效：补压草稿步 S
+    expect(pRig->undoIndex() == nIdx0 + 1 && pRig->pCtl->draft().dirty() && pRig->pCtl->draft().bFromGenerated, "S: one draft step, the generated draft stays", QString::number(pRig->undoIndex() - nIdx0));
+    const QVariantMap roiD = shrunkRoi(pRig->roiCircle, 3.0);   // 20261112 ZJH 在合成图上拖的框 D（要训的）
+    dragRoi(pRig, roiD);
+    expect(pRig->pCtl->draft().roi == roiD && pRig->pCtl->draft().bFromGenerated, "D: the dragged box is in the draft, marked as made on the generated picture");
+    expect(pRig->undoIndex() == nIdx0 + 2, "D is one more step", QString::number(pRig->undoIndex() - nIdx0));
+    expect(trainByClick(pRig), "T: training D on the generated picture passes");
+    expect(pRig->pCtl->onlineVersion() == 3 && pRig->undoIndex() == nIdx0 + 3, "now at v3, T is the third step", QString::number(pRig->undoIndex() - nIdx0));
+    QString strWhy;
+    // ---- 撤 T：回 v2，草稿空 ----
+    expect(pRig->pUndo->undo(&strWhy), "undo T", strWhy);
+    pRig->settle();
+    expect(pRig->pCtl->onlineVersion() == 2 && pRig->param(QStringLiteral("甲"), QStringLiteral("refImage")) == strRefV2 && !pRig->pCtl->draft().dirty(), "undo T: v2, empty draft");
+    expect(pRig->pCtl->imageSource() != TplImageSource::Generated, "the picture on screen is not the generated one now");
+    // ---- 撤 D：放不回、带告警 ----
+    strWhy.clear();
+    expect(pRig->pUndo->undo(&strWhy), "undo D (the step is done, with a warning)", strWhy);
+    pRig->settle();
+    expect(strWhy.contains(QStringLiteral("没有可放回的内容")), "R4: undoing D says nothing could be put back", strWhy);
+    expect(!pRig->pCtl->draft().dirty() && genDraftConsistent(pRig), "and no draft appears on the training picture");
+    // ---- 撤 S：回到做标准形状之前（没有草稿）——合法的还原，不是放不回 ----
+    strWhy.clear();
+    expect(pRig->pUndo->undo(&strWhy), "undo S", strWhy);
+    pRig->settle();
+    expect(pRig->undoIndex() == nIdx0 && !pRig->pCtl->draft().dirty(), "undo S: back at the start, empty draft", QString::number(pRig->undoIndex() - nIdx0));
+    // ---- 重做 S、D、T：S / D 的草稿在合成图坐标系里，眼前是训练图：都放不回、都带告警；T 回 v3 ----
+    strWhy.clear();
+    expect(pRig->pUndo->redo(&strWhy), "redo S", strWhy);
+    pRig->settle();
+    expect(strWhy.contains(QStringLiteral("没有可放回的内容")), "R4: redoing S says nothing could be put back", strWhy);
+    strWhy.clear();
+    expect(pRig->pUndo->redo(&strWhy), "redo D", strWhy);
+    pRig->settle();
+    expect(strWhy.contains(QStringLiteral("没有可放回的内容")), "R4: redoing D says nothing could be put back", strWhy);
+    expect(!pRig->pCtl->draft().dirty() && genDraftConsistent(pRig), "still no generated draft on the training picture");
+    strWhy.clear();
+    expect(pRig->pUndo->redo(&strWhy), "redo T", strWhy);
+    pRig->settle();
+    expect(pRig->pCtl->onlineVersion() == 3 && !pRig->pCtl->draft().dirty() && pRig->undoIndex() == nIdx0 + 3, "redo T: v3 again, clean draft, all three steps are on the stack", QString::number(pRig->undoIndex() - nIdx0));
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2677,9 +2731,11 @@ int scenarioGenSeqB2(const QString& strRoot) {
     expect(pRig->pUndo->undo(&strWhy), "undo the failed import's draft step", strWhy);
     pRig->settle();
     expect(!pRig->pCtl->draft().dirty() && genDraftConsistent(pRig), "that undo leaves a clean draft", pRig->pCtl->draft().dirty() ? QStringLiteral("dirty") : QString());
+    strWhy.clear();
     expect(pRig->pUndo->redo(&strWhy), "redo the failed import's draft step", strWhy);
     pRig->settle();
     expect(genDraftConsistent(pRig), "B2: redoing it never leaves a generated draft on the training picture", QStringLiteral("source %1").arg(static_cast<int>(pRig->pCtl->imageSource())));
+    expect(strWhy.contains(QStringLiteral("没有可放回的内容")), "P1c R4: and the step says nothing could be put back instead of silently doing nothing", strWhy);
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2773,8 +2829,10 @@ int scenarioGenConsist(const QString& strRoot) {
     pRig->pCtl->setImageSource(TplImageSource::Train);
     pRig->settle();
     expect(pRig->pCtl->imageSource() == TplImageSource::Train, "the picture is the training image now");
+    strWhy.clear();
     expect(pRig->pUndo->redo(&strWhy), "redo after switching the picture", strWhy);
     pRig->settle();
+    expect(strWhy.contains(QStringLiteral("没有可放回的内容")), "P1c R4: the redo that could not put the draft back says so", strWhy);
     expect(genDraftConsistent(pRig), "redo never puts generated-picture coordinates onto the training image", QStringLiteral("dirty=%1 gen=%2").arg(pRig->pCtl->draft().dirty()).arg(pRig->pCtl->draft().bFromGenerated));
     expect(!pRig->pCtl->draft().dirty(), "it leaves a clean draft instead");
     return g_nFails == 0 ? 0 : 1;
@@ -3294,6 +3352,7 @@ int runTplExtrasUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tpxgenundo")) nRc = scenarioGenUndo(strRoot);
     else if (strScenario == QStringLiteral("tpxgenseqa")) nRc = scenarioGenSeqA(strRoot);
     else if (strScenario == QStringLiteral("tpxgenseqb2")) nRc = scenarioGenSeqB2(strRoot);
+    else if (strScenario == QStringLiteral("tpxgenseqc")) nRc = scenarioGenSeqC(strRoot);
     else if (strScenario == QStringLiteral("tpxgenseqi3")) nRc = scenarioGenSeqI3(strRoot);
     else if (strScenario == QStringLiteral("tpxgenfull")) nRc = scenarioGenFull(strRoot);
     else if (strScenario == QStringLiteral("tpxgenconsist")) nRc = scenarioGenConsist(strRoot);
@@ -3424,8 +3483,12 @@ TEST_CASE("S3d suggestion 1 after standard shape train / undo / undo the new box
     checkScenario("tpxstaleretrain");
 }
 
-TEST_CASE("P1b B1 failed standard shape, undo, two hand drags, a passing training, undo: the hand-dragged box comes back and no other step is lost") {
+TEST_CASE("P1b B1 failed standard shape, undo, two hand drags, a passing training, undo: the box dragged on the generated picture is not put onto the training picture and no other step is lost") {
     checkScenario("tpxgenseqa");
+}
+
+TEST_CASE("P1c R4 sequence c: failed standard shape, a drag on the generated picture, a passing training, then undo / redo everything: steps that cannot put a generated draft back say so, nothing is lost") {
+    checkScenario("tpxgenseqc");
 }
 
 TEST_CASE("P1b B2 a failed bundle import then a passing standard shape: undoing the training leaves a clean draft, redoing the failed import's draft step never puts generated coordinates on another picture") {
