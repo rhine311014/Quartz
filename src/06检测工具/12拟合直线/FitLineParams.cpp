@@ -68,7 +68,7 @@ const QVector<abi::ParamSpec>& FitLineParams::specs() {
         // 20 MP 上单条线 apply 已经 19 ms，白花这份钱没有意义
         abi::ParamSpec op = spec("outputProfile", "输出幅值曲线", T::Expert, "输出", P::Bool, false);
         // 20261031 ZJH 悬停提示：开了能在节点设置里看剖面与边候选
-        op.strTip = QStringLiteral("打开后在节点设置里画出每个量测点的灰度剖面与边候选，可拖阈值线调参；产线上关着");
+        op.strTip = QStringLiteral("打开后在调机图上画出每个量测点的灰度剖面与边候选，可拖阈值线调参；产线上关着");
         v.push_back(op);  // 20261031 ZJH 加进规格表
         // 20261110 ZJH 用户 11-10「找到的线要能选择显示拟合点，显示直线还是线段」：两项只管叠加怎么画（缺省：画点、画线段）
         abi::ParamSpec sp = spec("showPoints", "显示拟合点", T::Field, "显示", P::Bool, true);

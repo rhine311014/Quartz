@@ -109,7 +109,7 @@ bool outside(double dSeenMin, double dSeenMax, double dMin, double dMax) {
 // 20261031 ZJH 建判定上下限总表：先最近记录、再图集补漏，最后给每行配实测
 QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                        const QVector<abi::CheckItem>& vecLatest, const QVector<ItemStats>& vecImageSet,
-                                       const LineValuesFn& fnLineValues) {
+                                       const LineValuesFn& fnLineValues, const LatestMeta& meta) {
     QVector<LimitSheetRow> vecRows;  // 20261031 ZJH 要交回的行
     QSet<QString> setSeen;   // 「节点|来源|名称」：同一项只出一行（最近一条记录与图集里都有它）
     // 20260928 ZJH ⑤b P3d：键加名称（R12）——逐个检测的 N 条同名同源照样并成一行；读码的「码文比对」「码文正则」来源同为 .text，只按来源会并错
@@ -155,7 +155,9 @@ QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::T
             continue;
         }
         // 20261104 ZJH P3d：判定列——最近一次这一项过没过（与步骤条「判定」那一步同一份检查项）
-        row.latest = latestVerdictOf(row.strNode, row.strSource, row.strItem, vecLatest, &row.dLatest);
+        row.latest = latestVerdictOf(row.strNode, row.strSource, row.strItem, vecLatest, &row.dLatest, &row.dTolBase, &row.nTolCount, &row.dLatestMin, &row.dLatestMax);   // 20261111 ZJH S4a：同时取「±公差」的基准（中位数）；20261112 ZJH 评审 I3：再取最小 / 最大
+        row.eLatestSrc = meta.eSource;                                  // 20261112 ZJH 评审 I4：这份「最近一次」来自试跑还是产线最近一件
+        row.bNoValue = meta.setNoValueNodes.contains(row.strNode);      // 20261112 ZJH 评审 B1：这个节点的值是作废的缺值（上游改过 / 这轮没量出）
         for (const ItemStats& st : vecImageSet) {  // 20261031 ZJH 在图集统计里找同节点、同来源、同名、有样本的那份
             if (nodeOf(st.strNode, st.strSource) != row.strNode || st.strSource != row.strSource || st.strName != row.strItem || st.n <= 0) continue;  // 20261031 ZJH 不是这一项或没样本：看下一份
             row.bHasImageSet = true;                        // 20261031 ZJH 有图集统计
@@ -201,7 +203,20 @@ void recomputeSeen(LimitSheetRow& row) {
     }
     // 20260928 ZJH ⑤b P7c：逐个检测的项才数件（记录号只在这时给）
     const LimitImpact impact = limitImpact(row.vecLine, row.dMin, row.dMax, row.bPerInstance ? row.vecLineRecords : QVector<quint64>{});   // 与运行时判定同一个 inRange
-    if (impact.n <= 0) {   // 一个有效值都没有：「未运行」
+    if (impact.n <= 0) {   // 一个有效值都没有：没有图集、没有产线——看最近一次试跑有没有值
+        // 20261112 ZJH 走查修复二项 2：刚试跑完、没有图集也没有产线记录时，判定列与「± 公差」对话框都有这一项的值（dTolBase = 最近一次有限实测的中位数），
+        // 实测列却写「未运行」——自相矛盾。退到最近一次的值：带来源字样（试跑 / 产线最近一件，评审 I4）；试跑也没有值才是「未运行」。
+        // 评审 I3：逐个检测的多值项写最小~最大区间、按区间判越限（与判定列「任一个不合格就 NG」一致），不只看中位数
+        if (std::isfinite(row.dTolBase) && !row.bNoValue) {
+            row.seen = row.eLatestSrc == LimitSheetRow::LatestSrc::Line ? LimitSheetRow::Seen::LastPiece : LimitSheetRow::Seen::Trial;   // 20261112 ZJH 来源：产线最近一件 / 最近一次试跑（没说按试跑）
+            row.n = row.nTolCount;                   // 20261112 ZJH 样本数：取自几个有限实测值（单个 = 1）
+            row.dSeenMin = std::isfinite(row.dLatestMin) ? row.dLatestMin : row.dTolBase;   // 20261112 ZJH 区间下端（没给最小就退回基准）
+            row.dSeenMax = std::isfinite(row.dLatestMax) ? row.dLatestMax : row.dTolBase;   // 20261112 ZJH 区间上端
+            row.dMean = row.dTolBase;                // 20261112 ZJH 悬停里的「基准」（中位数）
+            row.nNg = -1;                            // 20261112 ZJH 这一份不数超限件数
+            row.bOutside = outside(row.dSeenMin, row.dSeenMax, row.dMin, row.dMax);   // 20261112 ZJH 区间越出现限值就标越限（改限后重算也走这里）
+            return;                                  // 20261112 ZJH 算完，到此为止
+        }
         row.seen = LimitSheetRow::Seen::None;  // 20261031 ZJH 来源：没有
         row.n = 0;         // 20261031 ZJH 样本数 0
         row.nNg = -1;      // 20261031 ZJH 不数超限
@@ -269,7 +284,20 @@ QString seenCellText(const LimitSheetRow& row) {
         return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 产线近 %2 %3%4%5").arg(strRange).arg(row.n).arg(strWord)
             .arg(lstParts.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::LimitSheet", "（%1）").arg(lstParts.join(QStringLiteral(" · "))), strNg);
     }
+    case LimitSheetRow::Seen::Trial:      // 20261112 ZJH 走查修复二项 2：来自最近一次试跑（没有图集和产线时）
+    case LimitSheetRow::Seen::LastPiece: {  // 20261112 ZJH 评审 I4：来自产线最近一件（同样没有图集和产线序列时）
+        // 20261112 ZJH 评审 I3：单个值写数；多个值（逐个检测）写最小~最大，与别的来源同一写法（numberText 按这一项的小数位）
+        const bool bRange = row.dSeenMin != row.dSeenMax;   // 20261112 ZJH 有区间
+        const QString strVal = bRange ? QStringLiteral("%1~%2").arg(numberText(row.dSeenMin, row.nDecimals), numberText(row.dSeenMax, row.nDecimals)) : numberText(row.dSeenMin, row.nDecimals);
+        const bool bPiece = row.seen == LimitSheetRow::Seen::LastPiece;   // 20261112 ZJH 来源是不是产线最近一件
+        const bool bMulti = row.nTolCount > 1;   // 20261112 ZJH 一件有几个值（逐个检测）：说明一句个数
+        QString strHow;   // 20261112 ZJH 「值 · 来源」那半句
+        if (bPiece) strHow = bMulti ? QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 产线最近一件（本件 %2 个）").arg(strVal).arg(row.nTolCount) : QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 产线最近一件").arg(strVal);
+        else        strHow = bMulti ? QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 试跑（本件 %2 个）").arg(strVal).arg(row.nTolCount) : QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 试跑").arg(strVal);
+        return strHow + (row.bOutside ? QCoreApplication::translate("quartz::ui::LimitSheet", "，越限") : QString());   // 20261112 ZJH 区间、来源、越限
+    }
     default:  // 20261031 ZJH 没有数据
+        if (row.bNoValue) return QCoreApplication::translate("quartz::ui::LimitSheet", "需重跑");   // 20261112 ZJH 评审 B1：不是没跑过，是旧值作废了（上游改过 / 这轮没量出）——写「需重跑」
         return QCoreApplication::translate("quartz::ui::LimitSheet", "未运行");  // 20261031 ZJH 写「未运行」
     }
 }
@@ -278,8 +306,13 @@ QString seenCellText(const LimitSheetRow& row) {
 
 // 20261104 ZJH 这一项在最近一次里过没过：量到的有一个不合格 = NG；没有不合格、但有没量到的（或根本没有这一项）= 缺值；都量到且合格 = OK
 LatestVerdict latestVerdictOf(const QString& strNode, const QString& strSource, const QString& strItem,
-                              const QVector<abi::CheckItem>& vecLatest, double* pValue) {
+                              const QVector<abi::CheckItem>& vecLatest, double* pValue, double* pMedian, int* pCount, double* pMin, double* pMax) {
+    if (pMin) *pMin = std::numeric_limits<double>::quiet_NaN();   // 20261112 ZJH 评审 I3：最小 / 最大先当没有
+    if (pMax) *pMax = std::numeric_limits<double>::quiet_NaN();
+    if (pCount) *pCount = 0;   // 20261111 ZJH S4 评审 S2：先当没有有限值
     if (pValue) *pValue = std::numeric_limits<double>::quiet_NaN();   // 20261104 ZJH 先当没有实测
+    if (pMedian) *pMedian = std::numeric_limits<double>::quiet_NaN();  // 20261111 ZJH S4a：中位数也先当没有
+    QVector<double> vecFinite;   // 20261111 ZJH S4a：这一项全部有限实测（求中位数）
     bool bSeen = false;     // 20261104 ZJH 最近一次里有这一项
     bool bAnyNg = false;    // 20261104 ZJH 量到了、不合格的
     bool bAnyMiss = false;  // 20261104 ZJH 没量到的（值不是有限数）
@@ -293,7 +326,18 @@ LatestVerdict latestVerdictOf(const QString& strNode, const QString& strSource, 
             continue;                                      // 20261104 ZJH 不看它的合不合格（NaN 一律判不合格，那是「没量到」不是「量到超差」）
         }
         if (pValue && std::isnan(*pValue)) *pValue = ci.dValue;   // 20261104 ZJH 第一个有限值留给悬停
+        vecFinite << ci.dValue;                            // 20261111 ZJH S4a：收进求中位数的表
         if (!ci.bOk) bAnyNg = true;                        // 20261104 ZJH 量到了、不合格
+    }
+    if (pCount) *pCount = static_cast<int>(vecFinite.size());   // 20261111 ZJH S4 评审 S2：基准取自几个有限值
+    if (!vecFinite.isEmpty()) {   // 20261112 ZJH 评审 I3：全部有限值的最小 / 最大（逐个检测的多值项实测列写区间用）
+        if (pMin) *pMin = *std::min_element(vecFinite.cbegin(), vecFinite.cend());
+        if (pMax) *pMax = *std::max_element(vecFinite.cbegin(), vecFinite.cend());
+    }
+    if (pMedian && !vecFinite.isEmpty()) {                 // 20261111 ZJH S4a：有有限实测才有中位数（口径同 itemSpread：奇数取正中、偶数取中间两个的平均）
+        std::sort(vecFinite.begin(), vecFinite.end());     // 20261111 ZJH 升序排
+        const qsizetype nMid = vecFinite.size() / 2;       // 20261111 ZJH 中间位置
+        *pMedian = (vecFinite.size() % 2 == 1) ? vecFinite.at(nMid) : (vecFinite.at(nMid - 1) + vecFinite.at(nMid)) / 2.0;   // 20261111 ZJH 中位数
     }
     if (bAnyNg) return LatestVerdict::Ng;                  // 20261104 ZJH 量到的有一个不过：NG（压过缺值——人先看超差的）
     if (!bSeen || bAnyMiss) return LatestVerdict::Missing; // 20261104 ZJH 这一轮没有这一项 / 有没量出来的：缺值
@@ -309,6 +353,44 @@ QString latestVerdictText(LatestVerdict verdict) {
     case LatestVerdict::None:    break;                         // 20261104 ZJH 不判：落到下面
     }
     return QStringLiteral("—");   // 20261104 ZJH AI 说明行：不判
+}
+
+// ---- 20261111 ZJH S4a ±公差 ----
+
+// 20261111 ZJH 这一行「±公差」不能用的原因（空 = 能用）
+QString toleranceUnavailableWhy(const LimitSheetRow& row) {
+    if (row.bSelfJudged || !row.keys.found()) {   // 20261111 ZJH 说明行 / 没有限值键：没有可改的上下限
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "这一项没有可改的判定限参数");   // 20261111 ZJH 同窗口判定页「±」按钮的说法
+    }
+    if (row.bNoValue) {   // 20261112 ZJH 走查修复二评审 B1：旧值作废了（上游改过 / 这轮没量出）——没有可信的基准，别拿旧数定公差
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "上游改过、这次没跑到它或没量出值，旧值已作废：重跑一遍（点「试跑一帧」）后才有值、才能定公差");
+    }
+    if (std::isnan(row.dTolBase)) {               // 20261111 ZJH 最近一次没有这一项的有限实测：没有基准值
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "这一项最近一次没有实测值，没有基准可算公差：先点「试跑一帧」或开线跑一轮");   // 20261111 ZJH 说原因与怎么办
+    }
+    return QString();   // 20261111 ZJH 能用
+}
+
+// 20261111 ZJH 按「±公差」给一行算要写的上下限（口径见头文件）
+bool toleranceLimitsFor(const LimitSheetRow& row, double dTol, bool bPercent, double* pMin, double* pMax, QString* pWhy) {
+    if (!toleranceUnavailableWhy(row).isEmpty()) {   // 20261111 ZJH 定不了：不算
+        if (pWhy) *pWhy = toleranceUnavailableWhy(row);   // 20261111 ZJH 交回原因
+        return false;
+    }
+    // 20261111 ZJH S4 评审 S6：百分比且基准接近 0——带宽 = 基准 × 百分比 ≈ 0，上下限都落在 0（点公差）：拒绝，提示改用绝对值
+    if (bPercent && std::abs(dTol) > 0.0 && std::abs(row.dTolBase) < 1e-9) {
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::LimitSheet", "基准值接近 0，按百分比算不出带宽：请改用「绝对值」公差");
+        return false;
+    }
+    const ToleranceRange r = toleranceRange(row.dTolBase, dTol, bPercent, row.nDecimals);   // 20261111 ZJH 与窗口同一个换算函数（四舍五入、负公差取绝对值）
+    // 20261111 ZJH S4 评审 S6：两边都有键、公差 > 0，取整后上下限却相等（小数位把带宽压没了）：拒绝并说明，别悄悄写成点公差（公差 0 是用户要的点公差，放行）
+    if (!row.keys.strMinKey.isEmpty() && !row.keys.strMaxKey.isEmpty() && std::abs(dTol) > 0.0 && r.dMin == r.dMax) {
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::LimitSheet", "公差按 %1 位小数取整后上下限相等：请加大公差或改用绝对值").arg(row.nDecimals);
+        return false;
+    }
+    if (pMin) *pMin = row.keys.strMinKey.isEmpty() ? row.dMin : r.dMin;   // 20261111 ZJH 没有下限键的保留原值（不写）
+    if (pMax) *pMax = row.keys.strMaxKey.isEmpty() ? row.dMax : r.dMax;   // 20261111 ZJH 没有上限键的保留原值（不写）
+    return true;   // 20261111 ZJH 算出来了
 }
 
 // ---- 20261104 ZJH P3d 按最近 N 件 ----

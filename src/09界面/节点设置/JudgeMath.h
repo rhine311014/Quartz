@@ -9,7 +9,7 @@
 //    所以按算子的 ParamSpec 表来解析：只认 tier==Judge 的规格（那正是"判定用参数"的标签），
 //    先找 `<字段>Min/Max`，找不到再回落到 min/max；两边各自可缺（单边限）。
 #include "ParamSpec.h"
-#include "CheckItem.h"       // 20260928 ZJH ⑤b P3d：判定页一行的显示（judgeRowView）
+#include "CheckItem.h"       // 20260928 ZJH ⑤b P3d：判定页一行的显示（20261111 ZJH S5：judgeRowView 已删，include 留给别的声明）
 #include "CheckItemRows.h"   // 20260928 ZJH ⑤b P3d：分组（CheckItemGroup）与本件范围（itemSpread）
 
 #include <QPair>      // 20260929 ZJH P5e-4：limitWrites 的（键, 值）
@@ -101,17 +101,6 @@ LimitImpactLine limitImpactLine(const QVector<double>& vecValues, int nInvalid, 
                                 const QString& strWord = QCoreApplication::translate("quartz::ui::JudgeMath", "件"),
                                 const QVector<quint64>& vecRecords = {}, int nCavities = 0);
 
-// 20260928 ZJH ⑤b P3d（设计修订 v2 R12）：判定页一行（一组）的显示。逐个检测的同一项 N 个合成一行——名字「宽度（6 个）」，
-// 当前值写本件范围「6 个：11.9 ~ 12.8 mm」，任一个不合格判 NG，「±」的基准取本件中位数（对话框写明）。不是逐个的与原来逐字一样
-struct JudgeRowView {
-    QString strName;       // 「宽度（6 个）」/「宽度」
-    QString strValue;      // 「6 个：11.9 ~ 12.8 mm」/「12.3 mm」/「—」
-    bool    bOk = false;   // 全部合格（逐个的：每一个都合格）
-    bool    bMissing = false;   // 一个值都没有
-    bool    bWarn = false;      // 20260929 ZJH P5d：提示（结论合格、判定写「提示」）——单项：合格且标了提示（算不出的也是）；逐个的：全组合格且有提示
-    double  dTolBase = 0.0;     // 「±」的基准：逐个 = 本件有值的中位数；不是逐个的 = 这一项的值；没有值 = NaN（不给定公差）
-    QString strTolNote;    // 「±」对话框写明基准：「本件 6 个的中位数」；不是逐个的空
-};
-JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckItemGroup& g);  // 20261031 ZJH 把一组检查项合成判定页的一行显示
+// 20261111 ZJH S5 评审 S1：原来这里有 JudgeRowView / judgeRowView（节点设置窗口判定页一行的显示：逐个检测合成一行、「±」基准取本件中位数），窗口撤了、无调用者，删除。
 
 }

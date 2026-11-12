@@ -25,7 +25,7 @@ namespace quartz::ui {
 namespace {
 // 20260929 ZJH ③ 修复（P4-3）：输入帧的身份——单跑复用上一轮的表要同一帧。结果里带回的帧是请求帧的拷贝（元数据原样），
 // 编辑器下一轮拿它当输入（预览冻在它上面）照样认得；没有帧与全零元数据同身份（文件来源不给帧、结果里给的是空白帧）。
-// 节点设置窗口的工作图帧用帧号记「第几张工作图」（NodeSetupWindow::m_nWorkGen），换了工作图帧号就变。
+// 工作图帧（调机图 / 钉图）用帧号记「第几张工作图」，换了工作图帧号就变（20261111 ZJH S5：原来这里写的 NodeSetupWindow::m_nWorkGen 已随窗口删除）。
 // 多参数 arg 一次替换：相机名里就算带「%2」也不会被下一个 arg 吃掉
 QString frameIdentity(const abi::Frame* pFrame) {
     if (!pFrame) return QStringLiteral("|0|0|0");   // 与全零元数据那一串相同

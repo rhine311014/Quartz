@@ -11,7 +11,7 @@
 //
 // 20260919 ZJH 猜不出来时必须**明说猜不出来**，不能返回一个凑合的框：
 // 一个错的建议比没有建议更糟——用户会以为软件已经替他找对了，直接按下一步，到产线上才发现模型是背景。
-// 所以 bValid=false 时调用方退回 centeredRoi 那个诚实的"图正中三分之一"。
+// 所以 bValid=false 时调用方明说猜不出来、保持原框（20261111 ZJH S5：原来写的「退回 centeredRoi 那个图正中三分之一」随窗口建模页删除）。
 #include <HalconCpp.h>
 #include <QString>
 #include <QVariantMap>
@@ -19,7 +19,7 @@
 namespace quartz::ui {
 
 struct RoiSuggestion {
-    bool        bValid = false;   // 假 = 猜不出来，调用方退回 centeredRoi
+    bool        bValid = false;   // 假 = 猜不出来，调用方保持原框不动（20261111 ZJH S5：原来写的「退回 centeredRoi」已随窗口建模页删除）
     QVariantMap roi;              // 原图坐标系的 r1/c1/r2/c2（bValid 为假时为空）
     QString     strWhy;           // 猜出来的依据，或猜不出来的原因——两种都要能说给用户听
     double      dCoverage = 0.0;  // 建议框占图幅的比例，供界面显示"框住了约 x%"

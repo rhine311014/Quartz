@@ -1,12 +1,110 @@
 # 开发记录
 
+## [2026-11-12]
+
+### 20:40 - 合并节点设置窗口退役
+- **修改文件**: `src/09界面/模板制作/CavitySession.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`src/10应用/main.cpp`、`src/tests/TestSourceRules.cpp`、`src/tests/TestTemplatePageController.cpp`、`resources/i18n/quartz_en.ts`；删除 `src/09界面/节点设置/NodeSetupWindow.cpp`
+- **修改类型**: 合并
+- **修改内容**: 把分支 ui-nodesetup-retire（8f80d897）合进 ui-field-layout。冲突按两边都要处理：窗口文件随撤窗删除；窗口里分穴示教那段搬到 CavitySession 后仍按旧口径只给主标定，改成 `applyStationCalibration`（与 main 的标定 P4 一致，各相机各用各的标定）；编辑器「调机画面露没露着」用撤窗分支的 `setupScreenWidget()`、「有没有调机图」用 main 的 `hasAnyPin`（多图像源）；选中节点时两边的刷新都调；main.cpp 写标定的 lambda 去掉已删的窗口单例；源码规则表标定向导取 6、模板页取 5、补附加面板 2；翻译文件 TemplatePane 上下文随撤窗并入 TemplatePageController
+- **关联功能**: 节点设置窗口退役、检测工位标定分相机
+
+### 20:03 - 判定页写限值后补跑不触发
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestUiDesignerUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真界面复走走出：在「判定」页的总表里写完一个限值，读它的下游行一直停在「需重跑」，19:10 加的自动补跑没有发生。原因：补跑排的是「整组补旧」那一种，`runAutoNow` 对这一种要求调机画面（预览条 / 规则面板）露着，而判定页上预览条是藏着的；原用例先点回工具页再写，正好绕开了这一处。改成补跑这一次不看画面（与改参那一种同口径），用例改为留在判定页上写。真界面复验：写卡尺上限后 6 行都在、下游「判定」行约 1 秒内有值。同一遍复走确认：实测列显示试跑值、右栏滚轮不改参数、单模板加第二份模板后旧版本列出并标「单模板时期」且不能撤回、撤销后版本记录原样回来、金字塔第 3 层轮廓落在件上、未训练的模板勾不上「产线启用」。没复走：有穴位时的红框、标准形状 / 装包的撤销、「产线最近一件」标注。验证：全目标构建 0 警告，`TestUiDesignerUi`、`TestInstanceViewUi` 全绿
+- **关联功能**: 判定总表、自动重跑
+
+### 19:42 - 走查修复三：层轮廓、版本迁移、指纹
+- **修改文件**: `src/09界面/节点设置/TemplateArtifacts.h/.cpp`、`src/09界面/模板制作/TemplateExtras.cpp`、`TemplateConvert.h/.cpp`（新增）、`TemplateAccess.h/.cpp`、`TemplatePage.cpp`、`TemplatePageController.h/.cpp`、`src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/01视觉内核/InstanceRegions.h/.cpp`、`src/09界面/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`src/tests/CMakeLists.txt`、`TestTemplateConvert.cpp`（新增）、`TestCavityFingerprint.cpp`（新增）、`TestTemplateArtifacts.cpp`、`TestNodeRefCheck.cpp`、`TestTemplateExtrasUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 真界面走查的最后三项（都是 main 上原有的）。①金字塔层轮廓画在图外：实测高层轮廓按该层分辨率给，放大 2^(n-1) 后平移到参考位置（与参考轮廓同一摆法）；老模型缺重心键时不画并说明原因。②单模板节点「新增模板」后原模板的版本记录看不见：版本清单跟着迁到第 0 份（全有或全无，先迁清单后写方案，任一步失败方案与盘上都不变、撤销栈不受影响）；旧版本照样列出、标「单模板时期」、界面与访问层都不给撤回；转换当时登记一条 `convert` 版本作线上版本（原模板训练过才登记），回测结果跟着走；撤销「新增模板」把清单原样迁回，重做复用同一版本号。③穴位「模型改过」误报：指纹只算每份训练过的模板的参考图 / 模型区 / 原点，名字、启停、单模板与清单两种写法不改变指纹；两代老指纹内容没变时仍认；等价编辑时在同一批参数里把存的指纹换成新值；真改了模型照样报。已知遗留：多个配方共用 `assets` 目录时，在一个配方里转多模板后另一个配方的同名单模板看不到版本记录（数据仍在盘上）；旧清单损坏时「新增模板」直接拒绝、界面无自救入口。验证：全目标构建 0 警告；32 个相关用例文件全绿；翻译检查只剩原有 1 处；实现阶段 17 处手工变异均变红。未跑全量、未在真界面复走
+- **关联功能**: 节点设置窗口退役、模板页、版本库、穴位
+
+### 19:10 - 走查修复二复审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`FlowCanvasModel.h/.cpp`、`src/09界面/运行画面/LimitSheet.cpp`、`LimitSheetPanel.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/PerInstanceFakes.h`、`TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestUiDesignerUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 14:50 那次提交（689ca68d）复审出 1 个回归、3 个重要问题，本条处理。①整条试跑时这一轮一个件都没找到，逐个检测的工具在判定总表里留着上一轮的旧值与 OK（与卡片「没有可测」矛盾）：「没有可测」改算这一轮的结论，整条跑时整份换新。②单独重跑的工具结果是「没找到」时被当成失败显示「需重跑」：改为照常显示它自己的检查项（如「个数 0 · NG」）。③写完一个工具的限值 / 改完参数后读它的下游行变「需重跑」、要再点一次整条跑：「改参自动重跑」开着时，自动重算落地后若有下游行因上游变了而作废，紧接着自动补跑一次（只补一次、不循环）；手点的「运行到此」「只运行本节点」不补，仍只跑到点的那个工具；开关关着时行为不变。④删掉节点后再拖一个同名节点，旧节点的数会算到新节点头上：删节点时同步清掉按这个名字存的检查项与来历（模型新增删节点回调）。⑤小项：这一轮被停用 / 不适用的工具整行不留；「需重跑」的说明补上「这次没跑到它」；一条可能静默跳过的撤销用例改成必须成立。验证：全目标构建 0 警告；相关用例文件全绿（InstanceViewUi、UiDesignerUi、LimitSheet、SourceRules、TemplateExtrasUi、TemplatePageController、ToolFlowUi、AsmUi 等）。未跑全量
+- **关联功能**: 节点设置窗口退役、判定总表、自动重跑
+
+### 16:30 - 走查修复一复审修复
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplatePageController.cpp`、`TestTemplateExtrasUi.cpp`、`TestTemplateEval.cpp`、`TestTemplateStatus.cpp`、`TestAsmUi.cpp`、`TestSourceRules.cpp`
+- **修改类型**: 修改
+- **修改内容**: 13:14 那次提交（1630b2dc）复审出 1 个阻断、4 个重要问题，本条全部处理。①改参数重评的那一两秒里画面沿用已确认的平移、点「训练」却按没平移的框训：训练改成与画面同一口径，训的就是画面上那个框。②在合成图上手拖框 / 涂掩模 / 点原点 / 改建模键时草稿没打「合成图」标记，训练生效后撤销会把它放回到训练图上：所有改草稿的入口在眼前是合成图时统一打标记（`markDraftPicture`），训练图上拖的框照旧放回。③训练自动角度范围把低于判定门限的弱匹配也算进去、可能撑成 ±180°：只统计分数不低于判定门限的实例。④撤销步放不回内容时底栏带一句说明，不再是看不出变化的「空撤」。⑤启动前与换型前遇到「启用着却没训练」的模板，只弹拦截框说明启动会失败，不再给「仍然启动 / 仍然切换」。⑥小项：换测试帧时清掉已确认的平移结论；用户正拖着草稿框时多找回来不打断；模板页红字行的常驻折行预算 4 → 5。已知：换型路径拦掉后不能从运行画面切到那份配方去训练（原来是换过去装不起来）。验证：全目标构建 0 警告；14 个相关用例文件全绿（含 `TestSourceRules`）；变异逐个施加无存活。未跑全量
+- **关联功能**: 节点设置窗口退役、模板页、撤销
+
+### 14:50 - 走查修复二评审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.cpp`、`RunWindow.h/.cpp`、`WheelGuard.h`、`src/09界面/模板制作/TemplatePage.cpp`、`TemplateExtrasPanel.cpp`、`src/09界面/节点设置/CavityPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestCavityTemplateUi.cpp`、`TestUiDesignerUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 12:00 那次提交（3bb7abef）评审出 1 个阻断、6 个重要问题，本条全部处理。①单跑上游节点后，下游行不再留着上一次整组的旧值冒充新值：沿用的旧项要过来历新鲜度（上游链 + 调机图签名），不新鲜的行保留但置缺值——判定列「缺值」、实测列「需重跑」并在悬停里说原因、「± 公差」置灰；没钉调机图时旧项一律当缺值；单跑失败或不出项的节点行也留着置缺值；节点改名时检查项跟着换名。②是否「整条跑」按结果里真跑了哪些节点判，「运行到此」与执行器退化时表不再缩水；新项按流程拓扑序插入，不排表尾。③逐个检测的多值项实测列写「最小~最大 · 试跑（本件 N 个）」，越限按区间判，悬停的最小 / 最大是真值。④实测列的来源标注分清「试跑」与「产线最近一件」。⑤撤销 / 重做后模板页按当前模式重写提示行（取样、看金字塔层），不再把仍成立的操作说明清掉。⑥`installWheelGuard` 收进 `WheelGuard.h`，模板下拉、定位框下拉、来源下拉、画笔数值框补装；清空穴位确认框缺省按钮改「否」；空状态提示补「没有调机图时先用最新一帧或从文件打开」；两条英文译文跟着原文重译。已知：写某个工具自己的限值会让读它的下游行变成「需重跑」；删节点后新拖同名节点时旧项会算到新节点头上（未处理）。验证：全目标构建 0 警告；20 个相关用例文件 19 个全绿，`TestSourceRules` 1 例红是 13:14 那次提交给模板页加红字行超了常驻折行预算（下一条修）；11 处手工变异逐个施加均有用例变红，3 处存活为互相冗余的清理。未复审、未跑全量
+- **关联功能**: 节点设置窗口退役、判定总表、模板页
+
+### 13:14 - 走查修复一评审修复
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplateAuto.cpp`、`TemplateCandidate.h`、`TemplatePage.h/.cpp`、`src/09界面/编辑器/UndoSession.h/.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`BacktestJudge.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateEval.cpp`、`TestTemplateExtrasUi.cpp`、`TestTemplatePageController.cpp`、`TestTemplateStatus.cpp`、`TestUndoSession.cpp`
+- **修改类型**: 修改
+- **修改内容**: 10:57 那次提交（896c85b8）评审出 3 个阻断、5 个重要问题，本条全部处理。①撤销一整步换做法：原来训练生效时按栈下标 / 命令地址「收栈」，地址被复用时会真撤掉用户刚拖的框且重做不回——改成延迟登记（标准形状 / 装包起草稿与放框当时不压步，训练生效只压一步，没通过 / 被拒 / 被停时当场补压一条草稿步），`UndoSession::rewindTo` 删除、该文件恢复原样；草稿新增合成图序号，带合成图标记的草稿只在「来源是那张合成图」时才放回，失败后换尺寸重做再撤销不再放出上一份合成图草稿；手拖框草稿的放回行为不变；栈满 200 步时行为不变。②红框平移的时间窗口：别处还有没有件（多找）没回来或发不出时不平移，重评期间沿用上一次已确认的结论，窗口内点「训练」不采用平移框。③评估取实例收成纯函数 `pickEvalInstance`（只比有限分数、行列角度三列都可用才一起取）；训练自动角度范围改用这张图上所有实例的最大 |角|，件有正有反时不再变窄。④开线前检查加一类「启用着却没训练的模板」（老方案、导入、缺 on 键的清单），模板页对这种份出红字并可直接取消启用。有意的显示口径变化：节点按行 / 列排序且找多个时，模板页状态行改取最高分那个实例。验证：全目标构建 0 警告，20 个相关用例文件全绿（TemplatePageController 86 例、TemplateExtrasUi 62 例等），7 组手工变异均有用例变红。未复审、未跑全量
+- **关联功能**: 节点设置窗口退役、模板页、撤销
+
+### 12:00 - 走查修复二：总表、滚轮与小项
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`TemplateExtrasPanel.cpp`、`TemplatePageController.h/.cpp`、`CavitySession.cpp`、`src/09界面/节点设置/CavityPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestCavityTemplateUi.cpp`、`TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真界面走查的第二批，均先红后绿。①写完一行限值后判定总表只剩这一行（本分支让「写限值后自动只重跑这个节点」，而单节点重跑把整组试跑结果整体换掉）：单节点重跑的检查项改成并进上一次整组（原位置换新、其余保留），已删节点的旧项不再交出。②总表「实测」列在只有试跑数据时写「未运行」：图集与产线都没有时显示试跑值并标「试跑」，与判定列、± 公差对话框同一个数。③模板页右栏滚轮会直接改参数：参数网格的数值框 / 下拉、金字塔滑块、穴位区的数值框与下拉都装上 `WheelGuard`，没焦点时滚轮只滚面板。④小项：穴位示教与模板页兜底提示不再叫人去点走不通的「试跑一帧」，改成「用最新一帧 / 从文件打开…」；标准形状对话框、清空穴位确认框、产线重装失败警告框的英文按钮改中文；撤销 / 重做后与金字塔拉回「全部」后清掉已不成立的提示行。验证：全目标构建 0 警告，13 个相关用例文件全绿，8 处手工变异均有用例变红。未评审、未跑全量；滚轮只用合成事件验过
+- **关联功能**: 节点设置窗口退役、判定总表、模板页
+
+### 10:57 - 走查修复一：模板页三项
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplatePage.cpp`、`src/09界面/编辑器/UndoSession.h/.cpp`、`src/07适配层/TemplateEval.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateAccess.cpp`、`TestTemplateEval.cpp`、`TestTemplatePageController.cpp`、`TestTemplateExtrasUi.cpp`、`TestUndoSession.cpp`
+- **修改类型**: 修改
+- **修改内容**: 11-12 真界面走查（本分支 Debug 构建、缺省配方、HALCON 刹车盘例图）走出 8 个问题，本条修其中三项，均先红后绿。①有穴位 / 多实例时红色模型框跟到别的件上、直接点「训练」会按挪过的框建模（main 原有的 evalShift，本分支把穴位搬进模板页后容易撞上）：眼前是训练图、节点示教过穴位、或这次评估多于一个实例时不再平移；评估结果的位置与角度改取分数最高的那个实例（原来分数取最大、角度取第一个，来自不同的件）。②没训练过的模板能勾「产线启用」导致整站装参数失败（本分支 S3 加启停勾时没设防）：访问层拒绝并说「这一份还没训练：训练通过时自动启用」，页面上未训练的份勾灰掉带悬停说明。③「标准形状」「装模板包」训练生效后撤销一次留下合成图坐标的脏草稿（搬功能时没搬对）：生成图 + 放框 + 训练在撤销栈里收成一整步，撤销后草稿回到起草稿之前的样子；为此 `UndoSession` 新增 `rewindTo`。按新语义改了 5 处写死「两步」的旧断言。验证：全目标构建 0 警告，12 个相关用例文件全绿（TemplatePageController 84 例、TemplateExtrasUi 54 例、AsmUi 116 例等），各关键判断手工变异均有用例变红。未评审、未跑全量
+- **关联功能**: 节点设置窗口退役、模板页、撤销
+
+### 03:25 - 清失效译文与收尾验证
+- **修改文件**: `resources/i18n/quartz_en.ts`
+- **修改类型**: 删除
+- **修改内容**: 节点设置窗口退役收尾。手工删 2 条源码里已没有的判定总表译文（「当前值 %1（逐个检测各个值的中位数）」「本行按图集定限」，S4 改文案时遗留）；没跑 `i18n.py update`（会卷进别的会话约 30 条未译的板卡串）。收尾验证：全目标构建 0 警告，在最终产物上把本分支相关的 45 个用例文件逐个跑一遍全绿（AsmUi 116 例、TemplatePageController 83 例、ToolFlowUi 57 例、TemplateExtrasUi 51 例、UiDesignerUi 45 例等）；`i18n.py check` 只剩 main 原有的一处漏包（GeoCalcTool.cpp:233）。未跑全量，全量闸门在合并后的 main 上跑
+- **关联功能**: 节点设置窗口退役、国际化
+
+### 02:57 - 模板清单撤销漏网修复
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateExtras.cpp`、`TemplatePage.cpp`、`TemplateAccess.cpp`、`src/09界面/节点设置/TemplateBundle.cpp`、`TemplateList.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 节点设置窗口退役 S3 第三轮（复审 review_s3c）。撤销「删除」时无条件先腾空原位——删没训练过的份 → 新增同名 → 训练 → 连撤，恢复回来那份不再读到别人的版本；删除改成先收清单再删方案，收不走整个不删；重做删除收不走 / 放不回整步失败。改名时版本清单迁不过去：方案名字改回、整步作罢、不登记撤销，提示说原因。清单属主：条目键比较按 Windows 不分大小写（与读清单同口径）；没记条目键的老清单当属主不明，改名 / 腾位拒绝、删除不收；删除只收属于被删那一份的清单；单份收成多份时第一份的名字也避开盘上已有清单的名字。名字框：打了字不回车点别处，改的是打字时对着的那一份（选中已换走也一样）；整页被藏起时不提交半截名字；程序化藏名字行不回发。合成图草稿标记：草稿摆回时不脏就去掉，带标记而眼前不是合成图时防抖不排重训；标准形状起一份新草稿，不沾装包带来的掩模 / 定位点。写包前先删旧 template.json，中途失败不留下能被读成功的残包。用例新增 14 例（含跨节点文件键碰撞：节点名可带「#」），变异 19 个全部打红
+- **关联功能**: 节点设置窗口退役、模板页、模板包、模板版本
+
+### 01:16 - 撤窗评审修复
+- **修改文件**: `src/01视觉内核/FramePoolPlan.h/.cpp`、`abi/ParamSet.h`、`src/10应用/SolutionAssembler.h/.cpp`、`main.cpp`（仅注释）、`src/09界面/编辑器/FlowEditController.h/.cpp`、`FieldPicker.h/.cpp`、`PreviewStrip.cpp`、`RunSummary.h/.cpp`、`src/09界面/节点设置/JudgeMath.h/.cpp`、`ModelSetup.h/.cpp`、`ModelSuggest.h`、`NodeSetupController.h/.cpp`、`PreviewStripSetupView.h/.cpp`、`RulesPage.h/.cpp`、`TemplateBundle.h`、`src/09界面/运行画面/HalconView.cpp`、`PropertyPanel.h/.cpp`、`RunWindow.h/.cpp`、`图集/ImageSetPanel.cpp`、`系统页/SystemSettingsPage.cpp`、`src/06检测工具/03卡尺/CaliperParams.cpp`、`12拟合直线/FitLineParams.cpp`、`src/07适配层/README.md`、`src/09界面/README.md`、`resources/i18n/quartz_en.ts`、`tools_en.ts`；用例 `TestAsmUi`、`TestCapture`、`TestCavityTemplateUi`、`TestEditorKeys`、`TestFieldPicker`、`TestFramePoolPlan`、`TestInstanceViewUi`、`TestJudgeMath`、`TestModelSetup`、`TestPoolBudget`、`TestRunSummary`、`TestSolutionAssembler`、`TestUiDesignerUi`
+- **修改类型**: 修改 / 删除
+- **修改内容**: 节点设置窗口退役 S5 评审修复。**更正 11-11 22:32 那条的「出货行为变化」**：帧池每台相机的块数不变（default.json 仍是 16）——窗口名下那 1 块其实一直在替判定步骤页攥着的一帧兜底，现在把这一项改名「判定页的图」记进持帧账，池块公式常数回 +4；常驻试跑执行器预留 3 → 2 保持。修一个缺陷：删掉正选中的区内工具后，预览 / 面板 / 「看第几个」下拉还按已经没有的节点摆着，现在草稿里查不到它就按没选中重摆。界面文案 8 处不再提窗口（闲置退回说明改为「已生效的改动保留，可以撤销」，不再承诺按取消回滚；图集双击 = 就地试跑；预览条、试跑真发确认框、卡尺 / 拟合直线参数提示、左栏标题）。删窗口撤后无调用者的代码与用例：ModelSetup 的建模五步与缺省框、JudgeMath::judgeRowView、RunSummary 的节点胶囊、PreviewStripSetupView 的静态图分支、RulesPage 的窗口版说法与 rulesCommitted、PropertyPanel::setHiddenTiers、FieldPicker::instanceOutputNote（abi::paramsToRollback 是导出面，留并标注）。陈旧注释按现状重写。用例：池块清单钉「判定页」一项；主题切换改钉通讯页圆点重画；调机图条按钮的图标 / 提示 / 对象名；顶栏「模板设置」改走生产态真点击；补穴位区、「看第几个」在节点改名 / 删除后不悬空两个场景
+- **关联功能**: 节点设置窗口退役
+
 ## [2026-11-11]
+
+### 23:58 - 模板页补齐复审修复
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/09界面/模板制作/TemplateAccess.h/.cpp`、`TemplateCandidate.h/.cpp`、`TemplateExtras.h/.cpp`、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/节点设置/TemplateBundle.cpp`、`TemplateList.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`、`TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 节点设置窗口退役 S3 复审修复。改名查重改按版本文件键（净化后不分大小写）：与别的在用模板落同一个文件时拒绝并说是哪一份；只差大小写的改名原地改写清单、不再把自己的版本历史收走。改名 / 新增 / 删除的清单处理全部进撤销：撤销 / 重做里迁移失败整步作罢并说原因，被挤走的遗留清单撤销时放回；新增取名跳过盘上已有清单的名字；删除把清单收成 .orphan、撤销搬回。装包：多模板那一份装入没设原点的包时撤掉旧原点；单份包的非零定位点反推成图像坐标、不被首训自动居中盖掉；读包以 hasMask / hasClutter 为准（老包退回看文件）、存包时没有的掩模 / 负区域删掉目录里的旧文件；装包 / 标准形状的草稿带来源标记，眼前的图不是那张时训练前拒绝并说原因；训练生效后来源切回训练图（之后改参数能马上重训）；装包入口先退出看层；右栏警告在换条目 / 撤销重做 / 换方案 / 下一次装包时清掉，多模板丢掉的节点级参数只报与现值不同的；存包文件框关掉后核对选中条目没变；名字被拒时不白收涂抹会话。用例新增 16 例（改名碰撞、撤销链、删除后历史、装包原点 / 掩模 / 来源、文件框期间清单变化），变异 27 个：25 个打红，2 个存活（名字框槽的 isVisible 守卫在隐藏路径上被另外三道守卫先挡住；clearManifestSlot 的活条目检查在线性撤销历史里构造不出走到它的用例）
+- **关联功能**: 节点设置窗口退役、模板页、模板包、模板版本
+
+### 22:32 - 节点设置窗口整窗撤除
+- **修改文件**: 删除 `src/09界面/节点设置/` 下 NodeSetupWindow、NodeSetupBar、NodeRail、ParamSnapshots、TemplatePane、OutputPage、JudgePage、ModelPage、RegionPage、RegionRows（.h/.cpp 共 20 个）与 `src/tests/TestParamSnapshots.cpp`、`TestRegionRows.cpp`；修改 `src/10应用/main.cpp`、`SolutionAssembler.h/.cpp`、`src/01视觉内核/FramePoolPlan.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`编辑器/FlowEditController.h/.cpp`、`EditorKeys.h`、`运行画面/RunWindow.h/.cpp`、`StepPages.cpp`、`节点设置/TemplateBundle.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、README 与若干文件的注释；用例 `TestAsmUi`、`TestUiDesignerUi`、`TestSourceRules`、`TestEditorKeys`、`TestCalcRulesPanelUi`、`TestTemplateBundle`、`TestFramePoolPlan`、`TestPoolBudget`、`TestCapture`、`TestSolutionAssembler`、`TestPermissions`
+- **修改类型**: 删除 / 修改
+- **修改内容**: 节点设置窗口退役 S5（初版，待评审）：整窗删除，工具工作区去掉「更多设置…」入口与提示；main.cpp 删窗口单例与全部接线、Debug 开窗夹具、降权回滚；删 nodeSetupRequested / advancedSetupRequested 信号、Scope::NodeSetup 与窗口键位；顶栏「模板设置」与左栏双击保留（本来就通向主界面：进调机 → 模板页对准 / 工作台选中）。**出货行为变化**：帧池不再为窗口「最近一帧」留 1 块，每台相机池块数少 1（default.json 16 → 15）；常驻试跑执行器预留 3 → 2。TemplateBundle 删原地覆盖版 importTemplate，用例改钉 readTemplateBundle。窗口用例逐条归类：随窗口消失的删（取消按快照回滚、开窗到关窗一步撤销、窗口栏按钮），主界面仍有的改写成等价断言（工作区无「更多设置」入口、键位范围只剩两个、池块数），ScopedAuditActor 守卫用例搬到 TestPermissions。quartz_en.ts 手工删 214 条失效条目
+- **关联功能**: 节点设置窗口退役
 
 ### 21:55 - 找到多个时去掉外圈
 - **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改
 - **修改内容**: 用户 11-11 测试时问「外面这个圆是怎么来的」并定「去掉」。模板页查找个数不等于 1 时，每个找到的实例原先套一个模型框大小的绿圈再写「找到 #序号 分数」；实例挨得近时圈互相压，和模型轮廓叠着也多余。现在只留文字，位置不变（实例左上）。「别处也能匹配」的红圈警告没动。场景 tplnummatches 加一条「标记里没有圆」，先红（3 个）后绿
 - **关联功能**: 模板页、匹配工具查找个数
+
+### 21:08 - 模板页补齐评审修复
+- **修改文件**: `src/09界面/节点设置/TemplateBundle.h/.cpp`、`src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateExtras.h/.cpp`、`TemplateExtrasPanel.h/.cpp`、`TemplatePage.h/.cpp`、`TemplateEffect.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`、`TestTemplateEffect.cpp`
+- **修改类型**: 修改
+- **修改内容**: 节点设置窗口退役 S3 评审修复。装模板包改成「读成内存内容 → 框 / 掩模 / 负区域 / 建模参数整体替换这一条的草稿 → 眼前的图换成包里的参考图 → 自动走页面训练」，通过后留新版本、文件按新名落盘不覆盖现有资产，两步撤销回去；包里不认的参数在右栏留一行警告。多模板的某一份也能存 / 装（单份包与某一份互装）。训练 / 撤回不再把停用的份重新启用（只在从没训练过时打开）。改名把版本表与版本清单迁到新名字下，草稿 / 回测未过标记 / 选中跟着走，一步撤销 / 重做；新名字下的遗留清单先收成 .orphan；名字行常驻、敲到一半不被重建误提交。体检按真框量旋转框；工位闸下沉到控制器 train()，标准形状 / 装包动状态前先查；文件框开着时停防抖；收起「更多」退出看层；参考图惰性读取；现场改模板只用当前帧时装包 / 标准形状提前灰并说原因；参考图路径填着而文件不在时照实提示；灰度 / 形变信息行补「模型区 W×H · 参考点」；存包文件夹名净化。用例扩到 21 个场景 + 3 个纯逻辑用例，变异 32 个（界面 / 控制器 19、纯逻辑 13）全部打红
+- **关联功能**: 节点设置窗口退役、模板页、模板包、模板版本
+
+### 19:16 - 总表±公差与看第几个
+- **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`HalconView.h`、`src/09界面/编辑器/PreviewStrip.h/.cpp`、`FlowEditController.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestLimitSheet.cpp`、`TestUiDesignerUi.cpp`、`TestInstanceViewUi.cpp`（新增）、`TestMain.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 节点设置窗口退役 S4（含评审修复）。④ 判定总表：底部「± 公差…」按钮与行右键菜单，按最近实测（逐个检测取 N 个的中位数）±2%（可选绝对值）一次写上下限、一步撤销，计算 / 判定规则项也支持；右键「本行按图集定限（边距 x%）」；百分比且基准约 0、取整后上下限相等时拒绝并提示；对话框期间基准变了 / 行不在了拒绝；写限值后调机态开着「改了就跑」自动重判。调机图条：逐个检测区里的工具试跑后露出「看第几个」下拉（缺省第一个不合格的），选中后预览与读数看那一个、改参与「只运行本节点」只重跑那一个；只跑一个的结果不进整站结论（总表 / 步骤条 / 卡片仍是上一次整组的，来历记「部分」）；实例图只留正看的那一个；翻调机图不清用户所选
+- **关联功能**: 节点设置窗口退役、判定总表、逐个检测
 
 ### 18:40 - 读盘相机行只在多相机工位露
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/PropertyModel.h/.cpp`、`src/tests/TestAsmUi.cpp`、`src/tests/TestToolFlowUi.cpp`
@@ -32,6 +130,12 @@
 - **修改内容**: 几何运算毫米档改按本路相机的标定换算（`pCalibs->bindingOf(本节点)`，与像素转物理同一取法）；这一路不能换算时原样用标定给的原因报错，不借别的路、不退回像素；两个输入来自不同相机的标定时报错；输入经几何校正时按校正节点的像素当量换算（RectifiedCalib / readRectifyGeometry 挪到公共头两个工具共用）；撤掉切到毫米时「多路不可信」的顶栏提示，CPK 提示保留
 - **关联功能**: 几何运算、检测工位每相机标定
 
+### 16:52 - 模板页补齐七项
+- **修改文件**: `src/09界面/模板制作/TemplateExtras.h/.cpp`（新增）、`TemplateExtrasPanel.h/.cpp`（新增）、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplateEntries.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateExtrasUi.cpp`（新增）、`TestMain.cpp`、`TestSourceRules.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 节点设置窗口退役 S3（初版，待评审）：模板页右栏加可开合的「更多」区——存 / 装模板包、标准形状、金字塔层滑块（只读看各层轮廓）；右栏加「自动建议模型区」按钮与「模型区体检」行；多模板补「本份模板」名字框（改名，沿用重名 / 保留词规则）与「产线启用」勾，清单与下拉给停用的份标「（停用）」；控制器新增 applyEdit（一次改方案过权限、一步撤销、重评）、renameTemplate / setTemplateOn、标准形状图来源；五步主线各动作核对主界面本来就有并补一条用例。与窗口不同处：装模板包后不自动训练；模板包只支持单份节点；改名后版本历史按新名字重新开始
+- **关联功能**: 节点设置窗口退役、模板页
+
 ### 16:08 - 存图与历史评审修复
 - **修改文件**: `src/01视觉内核/abi/PeerImageName.h`（新增）、`abi/CMakeLists.txt`、`PersistPolicy.h/.cpp`、`src/06检测工具/01图像源/ImageSourceTool.cpp`、`ImageSet.cpp`、`ImageSetPanel`、`src/09界面/模板制作/SetupImage.cpp`、`RecentImages.cpp`、`SimCamera.cpp`、`src/06检测工具/13几何运算/GeoCalcTool.cpp`、`src/07适配层/HistoryStore.cpp`、`src/09界面/运行画面/HistoryPanel.cpp`、`RunWindow.cpp`、`src/09界面/工具流程/ToolWorkspaceRows.cpp`、`src/10应用/存储/PersistService.cpp`、`resources/i18n/quartz_en.ts` 及对应用例
 - **修改类型**: 修改
@@ -50,6 +154,12 @@
 - **修改内容**: 多相机 / 多路工位每一路都存图：主路文件名不变，同组帧在扩展名前加 `_C<n>`，同一件各路同存同不存、抽样只算一次，数据库不改表（runs.image 仍记主路）；清盘认带后缀的文件；历史条目带各路缩略图，点开多路件按路分格并排
 - **关联功能**: 存图、清盘、历史面板
 
+### 15:18 - 分穴评审修复
+- **修改文件**: `src/07适配层/BacktestJudge.h`、`TemplateEval.cpp`、`src/09界面/模板制作/CavitySession.h/.cpp`、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/节点设置/CavityPage.h/.cpp`、`src/09界面/编辑器/FlowEditController.h`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCavityTemplateUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 节点设置窗口退役 S2 评审修复：去掉穴位会话自己的叠加层与核对试跑，写回后由模板页评估在眼前这张图上重跑、圈与核对结论都由评估出（EvalOutcome 带 mapCavity，结论按穴位签名判新旧）；示教 / 补 / 归位只在图像来源是当前帧时允许，帧取眼前这张，多图像源经 fnPinFrames 钉各路的图；控制器开窄口 writeNodeParams 统一写 / 撤销登记 / 重评，去掉 friend；编辑被拒后格子退回；权限框后重查节点；示教期间模型改过则丢弃结果；生产精简态会话挂起；容差 1 s 内合并一步；没有穴位时穴位区默认收起；有穴位的节点评估不再压低匹配门限（按产线门限核对）。用例扩到 12 个场景
+- **关联功能**: 节点设置窗口退役、模板页、分穴
+
 ### 14:52 - 修切主题残留
 - **修改文件**: `src/09界面/主题/Theme.cpp`、`src/09界面/装配/AsmDashboard.cpp`、`src/09界面/装配/AsmStageBoard.cpp`、`src/tests/ThemeProbe.h`（新增）、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改
@@ -61,6 +171,18 @@
 - **修改类型**: 修改
 - **修改内容**: 所选卡尺是单边模式时几何运算 edgeA / edgeB 下拉的「第二边 / 两边中点」置灰（工作区与属性面板两处）；上游节点这一轮没有任何输出时报专门的文字；已删 / 改名节点的钉图缓存当场清；文件夹选图缓存加 5 秒时限，试跑、上一张 / 下一张、从文件打开时立即重列（网络盘目录修改时刻不更新也能认到新图）
 - **关联功能**: 几何运算、多路工位调机图
+
+### 14:26 - 分穴搬进模板页
+- **修改文件**: `src/09界面/模板制作/CavitySession.h/.cpp`（新增）、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/节点设置/CavityPage.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCavityTemplateUi.cpp`（新增）、`TestMain.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 节点设置窗口退役 S2：模板页右栏加可开合的「穴位」区（复用 CavityPage 部件，只对形状 / 灰度 / 形变匹配露），新增穴位会话承接窗口里的示教（参考图 / 当前图）、补新穴、归位、核对、表格增删改、重新编号、容差，写入各记一步撤销，试跑通信只拦截不真发。本条是初版，评审提出的叠加重复、多图像源钉图、被拒不退回等问题在下一条提交里修
+- **关联功能**: 节点设置窗口退役、模板页、分穴
+
+### 14:24 - 计算规则表进主界面
+- **修改文件**: `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/节点设置/RulesPage.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCalcRulesPanelUi.cpp`（新增）、`TestMain.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 节点设置窗口退役 S1：工作区新增按工具类型挂专用面板（setTypePanel），选中计算工具时规则表（复用 RulesPage：逐行语法检查、插入字段、试算值与判定、原文模式、整表写对才写回）占图像位；写回走 setParamValue（可撤销、写完重跑），生产态 / 没权限 / 参数锁定时只读并说原因；「改了就跑」的门槛改按「预览条或规则面板露着」判，试算栏按结果来历判新旧；换选中前先把开着的编辑器交到旧节点
+- **关联功能**: 节点设置窗口退役、计算工具、工具面板
 
 ### 14:10 - 写入方跟上启用口径
 - **修改文件**: `src/01视觉内核/Solution.cpp`、`src/09界面/设备页/StationBindingModel.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/节点设置/PreviewStripSetupView.h`、`src/tests/TestDeviceModels.cpp`、`TestToolFlowUi.cpp`
@@ -97,7 +219,6 @@
 - **修改类型**: 修改
 - **修改内容**: 调机图小签与上一张 / 下一张 / 从文件打开跟着选中节点所属那一路走，第 2 路起换图写本路图像源的 setupImage 并进撤销栈；第一路钉不到图不再连累其余几路；文件夹里排第一的图读不出时钉后面第一张读得出的；第 2 路节点画 ROI 前把大图摆成本路的图（原来按第一路的图算坐标）
 - **关联功能**: 多路工位调机
-
 
 ### 00:46 - 评审修复与全量
 - **修改文件**: `src/09界面/工具流程/ToolConnect.cpp`、`src/09界面/编辑器/FlowEditController.cpp/.h`、`src/09界面/编辑器/NodeImageViews.cpp/.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolConnect.cpp`、`TestGeoCalc.cpp`、`TestAsmUi.cpp`、`TestToolFlowUi.cpp`

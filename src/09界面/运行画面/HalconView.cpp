@@ -1069,7 +1069,7 @@ void HalconView::wheelEvent(QWheelEvent* pEvent) {
     // 20260904 ZJH 没窗口（开窗失败/还没显示过）或没帧（还没画出任何东西）时，缩放没有基准可言，忽略；
     // 仍然 accept()，免得事件继续冒泡给父级（比如被外层容器当成普通滚动处理）
     // 20260922 ZJH **不能只认实况帧**（用户 09-22：「这个界面滚轮无法缩放」）。
-    // m_pFrame 是工位推来的实况帧；而节点设置窗口走的是**静态图模式**（setWorkingImage → beginStaticImage），
+    // m_pFrame 是工位推来的实况帧；而静态图模式（原节点设置窗口走 setWorkingImage → beginStaticImage，S5 窗口已撤；现在是调机图 / 掩模编辑 / 模板页走 beginStaticImage），
     // 那里工位根本没在跑，m_pFrame 恒为空 —— 于是滚轮缩放在那个窗口里**从来就没能用过**。
     // redraw() 早在 09-07 就把这件事想明白了（`if (!m_bStatic && !m_pFrame)`，注释原文
     // 「静态图会话时即使 m_pFrame 为空也有图可画」），但滚轮与平移这两处交互没跟着改，漏到今天。

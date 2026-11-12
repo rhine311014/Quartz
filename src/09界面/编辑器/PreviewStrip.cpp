@@ -109,7 +109,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     // 20261031 ZJH 最小宽度按一句典型读数的字宽定
     m_pReadout->setMinimumWidth(m_pReadout->fontMetrics().horizontalAdvance(tr("底图 5472×3648 · x 5471 y 3647 · 灰度 255")));
     // 20261031 ZJH 悬停说明读数读的是哪张图
-    m_pReadout->setToolTip(tr("鼠标所在像素。读的是画面上这张底图——节点设置窗口里它是源图，"
+    m_pReadout->setToolTip(tr("鼠标所在像素。读的是画面上这张底图——调机图是源图，"
                                           "不一定是这个节点实际读的那张（例如经过预处理之后的）"));
     pTopLayout->addWidget(m_pReadout, 0, Qt::AlignVCenter);  // 20261031 ZJH 读数排进标题行
 
@@ -226,6 +226,17 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pSetupChip->setTextFormat(Qt::PlainText);            // 20261102 ZJH 文件名 / 相机名不完全可控：按纯文本显示（同标题行的防御）
     m_pSetupChip->setChipIcon(QString::fromLatin1(icons::kImage));   // 20261102 ZJH 左边挂一个图像图标（P3 视觉体系：Lucide）
     pSetupLayout->addWidget(m_pSetupChip, 1, Qt::AlignVCenter);      // 20261102 ZJH 芯片吃掉剩余宽度（长了让路省略）
+    // 20261111 ZJH S4b：「看第几个」下拉（原来只在节点设置窗口顶栏）——芯片右边、四颗按钮左边；缺省收起（不占宽），宿主有逐个结果时才露
+    m_pInstPick = new QComboBox(m_pSetupBar);
+    m_pInstPick->setObjectName(QStringLiteral("setupInstPick"));   // 20261111 ZJH 用例按名字找
+    m_pInstPick->setToolTip(tr("逐个检测：看第几个。改参后只重跑这一个；「试跑一帧」「运行到此」照旧全跑"));   // 20261111 ZJH 悬停说明（同窗口原文）
+    m_pInstPick->setSizeAdjustPolicy(QComboBox::AdjustToContents);   // 20261111 ZJH 「看 #12 · NG」这么宽就够，不占弹簧的地方
+    m_pInstPick->setFocusPolicy(Qt::NoFocus);                        // 20261111 ZJH 不抢焦点（属性面板里正在敲的数字不能被打断）
+    // 20261111 ZJH S4 评审（看截图）：条上放不下时下拉被挤成一小条、看不到字——给它够显示「看 12 号穴 · NG」这类文字的最小宽度（图条放不下时芯片先省略让路：芯片有 stretch 与省略，下拉没有）
+    m_pInstPick->setMinimumWidth(m_pInstPick->fontMetrics().horizontalAdvance(QStringLiteral("看 12 号穴 · NG")) + 40);   // i18n: skip（只量宽度的样本串，不上屏）
+    m_pInstPick->hide();                                             // 20261111 ZJH 缺省收起
+    connect(m_pInstPick, &QComboBox::activated, this, &PreviewStrip::instanceChosen);   // 20261111 ZJH activated 只在用户选的时候发
+    pSetupLayout->addWidget(m_pInstPick, 0, Qt::AlignVCenter);       // 20261111 ZJH 摆在芯片右边
     m_pBtnSetupPrev = new QToolButton(m_pSetupBar);                  // 20261102 ZJH 「‹ 上一张」
     m_pBtnSetupPrev->setObjectName(QStringLiteral("setupPrev"));     // 20261102 ZJH 用例按名字找
     m_pBtnSetupPrev->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261102 ZJH 向左图标
@@ -836,6 +847,15 @@ void PreviewStrip::setSetupBarState(const SetupBarState& state) {
     m_pBtnSetupLatest->setEnabled(state.bCanLatest);              // 20261102 ZJH 用最新一帧
     // 20261102 ZJH 它的悬停：能用说会做什么，灰着说为什么（Qt 对禁用部件照样弹提示）
     m_pBtnSetupLatest->setToolTip(state.bCanLatest ? tr("把这个工位此刻最新的一帧钉成调机图（存进配方资产），换完在新图上整条跑一遍") : state.strLatestTip);
+}
+
+// 20261111 ZJH S4b：灌入「看第几个」的选项并选中一项，空表时收起（同窗口顶栏 NodeSetupBar::setInstanceChoices）
+void PreviewStrip::setInstanceChoices(const QStringList& lstLabels, int nCurrent) {
+    const QSignalBlocker blocker(m_pInstPick);   // 程序设值：清表、灌表、设选中都不发信号
+    m_pInstPick->clear();                        // 20261111 ZJH 清掉旧选项
+    m_pInstPick->addItems(lstLabels);            // 20261111 ZJH 灌入新的选项文字
+    if (nCurrent >= 0 && nCurrent < lstLabels.size()) m_pInstPick->setCurrentIndex(nCurrent);   // 20261111 ZJH 下标在范围内才设选中，越界保持缺省
+    m_pInstPick->setVisible(!lstLabels.isEmpty());   // 20261111 ZJH 空 = 选中的工具不是逐个的 / 还没有实例：收起
 }
 
 QString PreviewStrip::setupChipText() const { return m_pSetupChip->chipText(); }   // 20261102 ZJH 芯片全文

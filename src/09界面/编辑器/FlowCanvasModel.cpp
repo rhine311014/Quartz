@@ -353,6 +353,7 @@ bool FlowCanvasModel::removeNode(const QString& strName) {
         if (m_flow.edges[i].strFrom == strName || m_flow.edges[i].strTo == strName) m_flow.edges.remove(i);
     }
     vision::removeFromGroups(m_flow, strName);   // 20261011 ZJH Q2d：从群组成员里去掉（剩不到两个解散；删节点命令拍了群组快照，撤销整份放回）
+    if (m_fnRemoved) m_fnRemoved(strName);       // 20261112 ZJH 走查修复二复审 N4：通知宿主清掉按这个名字存的试跑项 / 来历
     return true;  // 20261031 ZJH 删除成功
 }
 

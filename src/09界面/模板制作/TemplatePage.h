@@ -8,8 +8,11 @@
 //   右栏整个交给整页右栏（运行画面摆在网格右 3 列；中间 6 列只剩画模板卡、图像来源、图、效果条）。
 // 决策全在 TemplatePageController；本类只摆、只转发。掩模会话照节点设置那一套（新图形 → 加入 / 擦除 → 完成），完成时只进草稿。
 // ============================================================================
+#include "CavityPage.h"               // 20261111 ZJH S2：穴位部件（QPointer<CavityPage> 成员要完整类型；节点设置/CavityPage.h）
 #include "MaskPaint.h"                // 20261104 ZJH P5-6 掩模三色涂抹（MaskColor / MaskLayers / MaskClip）
 #include "RegionEditSession.h"        // 掩模会话（纯状态机）
+#include "StandardShape.h"            // 20261111 ZJH S3：StandardShapeSpec（标准形状取参数的注入口；节点设置/StandardShape.h）
+#include "TemplateExtrasPanel.h"       // 20261111 ZJH S3：右栏「更多」区部件（QPointer 成员要完整类型）
 #include "TemplatePageController.h"   // TplTool / TplImageSource
 #include "TouchSample.h"              // 20261021 ZJH Q16b-P3：匹配的模型框取样建议
 
@@ -22,10 +25,12 @@
 
 class QButtonGroup;  // 20261031 ZJH 前置声明：工具按钮组（几种图上工具互斥）
 class QComboBox;     // 20261102 ZJH 前置声明：图像来源下拉、枚举参数编辑器
+class QCheckBox;     // 20261111 ZJH S3 修 前置声明：多模板那一份的启用勾
 class QFrame;        // 20261104 ZJH P3b 前置声明：「画模板」卡
 class QGridLayout;   // 20261026 ZJH P2-t1：建模参数网格
 class QHBoxLayout;   // 20261103 ZJH U4：增删模板那一行（就地做时挪到页顶）
 class QLabel;        // 20261031 ZJH 前置声明：状态行、提示、右栏标题
+class QLineEdit;     // 20261111 ZJH S3 修 前置声明：多模板那一份的名字框
 class QProgressBar;  // 20261031 ZJH 前置声明：回测进度条
 class QPushButton;   // 20261031 ZJH 前置声明：各按钮
 class QScrollArea;   // 20261031 ZJH 前置声明：右栏滚动区
@@ -64,7 +69,8 @@ public:
     void setEmbedded(bool bOn);
     // 20261106 ZJH 现场简化 P1a：宿主给一个「工作台上此刻选的是哪个工位」的查询（就地做时是编辑区的工位，其余交空）。
     // 点「训练」时选中条目不在这个工位上就拒训并说原因——换了工位模板页没跟上时，不至于把上一个工位的模板改掉
-    void setContextStationFn(std::function<QString()> fn) { m_fnContextStation = std::move(fn); }
+    // 20261111 ZJH S3 修（评审 I9）：闸下沉到控制器的训练入口（页面的训练按钮、标准形状、装包自动训练统一走），这里只转交
+    void setContextStationFn(std::function<QString()> fn) { if (m_pCtl) m_pCtl->setContextStationFn(std::move(fn)); }
     QString hintShown() const;   // 20261106 ZJH 用例读：提示行此刻的字
     // 20261106 ZJH 现场简化 P3：按位置切换（位置条 + 训好跳下一个）开不开。六步页从卡片打开时关（卡片本身就是位置导航，跳了卡还框着原来那张）
     void setPositionNavEnabled(bool bOn);
@@ -87,6 +93,10 @@ public:
     QPushButton* toolButton(TplTool eTool) const;              // 20261104 ZJH P3b 用例：某个图上工具的按钮（没有 = 空）
     QPushButton* redrawButton() const { return m_pBtnRedraw; }   // 20261104 ZJH P3b 用例：「重新框」
     QComboBox* locatorRoiCombo() const { return m_pLocRoi; }    // 20261105 ZJH P6-2 用例：几何定位改哪个框
+    CavityPage* cavityPage() const { return m_pCavityPage.data(); }    // 20261111 ZJH S2 用例：右栏的穴位部件（只三个匹配的条目露出）
+    int levelView() const { return m_nLevelView; }                      // 20261111 ZJH S3 修 用例：此刻看的金字塔层（0 = 平常的画面）
+    // 20261111 ZJH S3：「标准形状…」取参数的小对话框的注入口（用例交一个不弹框的取参函数；缺省 = 真弹 QDialog）。函数填好形状种类 / 尺寸 / 比例 / 极性，交回假 = 用户取消
+    void setStandardShapeAsker(std::function<bool(StandardShapeSpec*)> fn) { m_fnAskShape = std::move(fn); }
     // 20261104 ZJH P3b：右栏此刻列着 / 管着的参数键（查找期、建模、框 / 掩模 / 负区域 / 原点 / 模板表）——交到整页右栏时宿主让参数面板别再列这些
     QStringList sideKeys() const;
 
@@ -176,6 +186,17 @@ private:
     void syncPosStrip();          // 20261106 ZJH 现场简化 P3：位置条按选中条目的组摆（条目集合变了才重建按钮，否则只改选中与状态字）
     void pickPosition(const QString& strKey);   // 20261106 ZJH 现场简化 P3：换到组里这一条（接了宿主发 positionPicked，没接自己选中）
     void syncSideWidth();         // 20261104 ZJH P5-6：右栏在本页时最窄 = 内容最窄 + 竖滚动条（参数行不折行，内容被裁 / 横着滚走）
+    // 20261111 ZJH S2：右栏的「穴位」区（容器常驻在右栏容器里、排在按签名重建的那份内容后面，重建不动它）
+    void syncCavity();            // 按选中条目露 / 藏，喂穴位部件（内容、忙态、结果行），核对叠加变了就重画大图
+    void scheduleCavitySync();    // 推到下一轮再同步（穴位会话的 changed 可能正是穴位部件自己的信号：不在它里面重摆表格）
+    // 20261111 ZJH S3：右栏「更多」区（存 / 装模板包、标准形状、金字塔层）按选中条目露 / 藏并喂内容；层次的主人（条目 + 模型文件）变了就复位到「全部」
+    void syncExtras();
+    void syncTemplateRow();            // 20261111 ZJH S3 修（评审 I5）：多模板那一份的名字 / 启用行按选中条目露 / 藏并喂内容
+    void onLevelChanged(int nLevel);   // 20261111 ZJH S3：金字塔层滑块拖了：0 = 全部（回平常的画面），n = 只看第 n 层轮廓（手柄收起、只读）
+    void leaveLevelView();             // 20261111 ZJH S3：退出看层（滑块已回 0 / 层次的主人变了）：手柄重挂、画面回平常
+    void showLevelView();              // 20261111 ZJH S3：画第 m_nLevelView 层：垫线上模型的参考图，叠那一层的轮廓（同窗口的模板浏览窗；叠加按节点名过滤，所以填了节点名）
+    void onStandardShape();            // 20261111 ZJH S3：点了「标准形状…」：取参数（小对话框 / 注入口）→ 合成、框、训练
+    void onSuggestBox();               // 20261111 ZJH S3：点了「自动建议」：猜一个模型框放进草稿
     void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
     void syncEmbedRow();         // 20261103 ZJH U4：页顶那一行按选中条目刷新（标题、几份模板的下拉；签名不变不重灌）
     void showImage();            // 图 + 线上评估的叠加 + 草稿（掩模、原点）
@@ -276,7 +297,7 @@ private:
     int           m_nFoundCircles = 0;           // 20261111 ZJH 「找到」标记里圆的个数（用例读；只留文字后恒为 0）
     QLabel*       m_pStatus = nullptr;     // 状态行
     QLabel*       m_pHint = nullptr;       // 提示（控制器的 message）
-    std::function<QString()> m_fnContextStation;   // 20261106 ZJH 现场简化 P1a：工作台此刻的工位（空 = 不限），训练前比对
+    std::function<bool(StandardShapeSpec*)> m_fnAskShape;   // 20261111 ZJH S3：取标准形状参数的函数（空 = 真弹对话框）
     QProgressBar* m_pProgress = nullptr;   // 回测进度
     // 右栏
     QScrollArea*  m_pSideScroll = nullptr;
@@ -285,6 +306,25 @@ private:
     bool          m_bSideOut = false;      // 20261104 ZJH P3b：右栏交给宿主了
     int           m_nNameWidth = 0;        // 20261104 ZJH P3b：参数名一列的定宽（按字宽算一次，同整页右栏参数行）
     QPointer<QWidget> m_pSide;             // 右栏内容（按签名重建；20261104 ZJH P3b：住在 m_pSideHost 里，改守卫指针）
+    QPointer<QWidget>     m_pCavityBox;      // 20261111 ZJH S2：穴位区容器（开关 + 穴位部件；不是三个匹配时整块藏）。守卫指针：右栏交给宿主后宿主先销毁会连它一起删
+    QPointer<QPushButton> m_pCavityToggle;   // 20261111 ZJH S2：穴位区的开合开关（字里带穴数）
+    QPointer<CavityPage>  m_pCavityPage;     // 20261111 ZJH S2：穴位部件（示教 / 补 / 归位 / 核对 / 表格 / 编号 / 容差；信号转给控制器的穴位会话）
+    QPointer<TemplateExtrasPanel> m_pExtrasPanel;   // 20261111 ZJH S3：「更多」区部件（存 / 装模板包、标准形状、金字塔层滑块；住在右栏容器里、排在重建的那份内容后面）
+    int                   m_nLevelView = 0;         // 20261111 ZJH S3：此刻看的金字塔层（0 = 平常的画面）
+    // 20261111 ZJH S3 修（评审 I5）：多模板那一份的「名字框 + 产线启用」常驻控件（住在右栏容器最上面；不随右栏签名重建，只在内容变时 setText / setChecked）
+    QPointer<QWidget>     m_pTplRow;                // 20261111 ZJH 整行（只多模板的某一份露）
+    QPointer<QLineEdit>   m_pTplName;               // 20261111 ZJH 名字框
+    QPointer<QCheckBox>   m_pTplOn;                 // 20261111 ZJH 产线启用勾
+    QPointer<QLabel>      m_pTplWarn;               // 20261112 ZJH P1b I4：启用着却没训练的份的红字提示（平时藏着）
+    static QString tplOnTip();                      // 20261112 ZJH 产线启用勾的悬停说明（一处文字）
+    QString               m_strTplRowKey;           // 20261111 ZJH 这一行此刻对着哪条条目（槽里核对：不是这一条就不提交）
+    bool                  m_bTplNameDirty = false;  // 20261111 ZJH 名字框里有用户敲了还没提交的字（同步时不冲掉）
+    bool                  m_bTplRowSyncing = false; // 20261111 ZJH 程序化改这一行期间不回发
+    QString               m_strLevelOwner;          // 20261111 ZJH S3：层次的主人（条目键 | 模型主干名 | 层数）——变了说明换了条目 / 重训过，层复位
+    // 20261111 ZJH S2 修（评审建议 4）：用户点开关定下的展开 / 收起（按「工位/节点」记）；没点过的按有没有穴位——没有穴位默认收起、有穴位默认展开
+    QHash<QString, bool>  m_mapCavityOpen;
+    QString               m_strCavityNode;   // 20261111 ZJH S2：穴位区此刻对着的「工位/节点」（开关点的是它）
+    bool                  m_bCavitySyncQueued = false;   // 20261111 ZJH S2：下一轮同步已排上（合并多次 changed）
     QLabel*       m_pSideTitle = nullptr;  // 20261031 ZJH 右栏标题（选中条目的名字）
     int           m_nVersionRows = 0;                     // 20261031 ZJH 右栏版本表的行数（用例读）
     QPointer<QWidget> m_pNumMatchesRow;   // 20261111 ZJH 「查找个数」下面的提示行（提示 + 按钮；没有这一行时为空；随右栏重建）

@@ -23,6 +23,8 @@ int sumOf(const FramePoolPlan& plan) {
 TEST_CASE("帧账 ①: 既有场景与 HC1 的账逐字一致") {
     // 20260913 ZJH HC1 验收记录 §5：default.json（1 台相机、1 个工位、队列容量 4）
     // 最坏持有 = 队列 4 + 正在跑 1 + 桥在途 4 + 节流器 1 + 运行画面 1 + 网格 1 + 编辑器 1 + 设置窗口 1 = 14
+    // 20261111 ZJH S5 评审 I1：节点设置窗口撤了，但这 1 块没有空出来——判定步骤页（JudgeStepPage::showRecord 的 m_pLastFrame + 视图）一直攥着一帧，
+    // 原来记在窗口名下的那一项改名「判定页的图」，合计仍是 14
     FramePoolInputs in;
     in.nQueueCapacity = 4;
     in.nConsumers = 1;
@@ -30,6 +32,13 @@ TEST_CASE("帧账 ①: 既有场景与 HC1 的账逐字一致") {
     const FramePoolPlan plan = planFramePool(in, 16);
     INFO(plan.report().toStdString());
     CHECK(plan.nRequired == 14);
+    // 20261111 ZJH S5 评审 I1：清单里有「判定页的图」且计 1 块（它是真持帧方，不是窗口的遗留）；已撤的「节点设置窗口」项不再出现
+    int nJudgePage = 0;   // 20261111 ZJH 判定页那一项的块数
+    for (const FrameHolder& h : plan.vecHolders) {
+        if (h.strName.contains(QStringLiteral("判定页"))) nJudgePage += h.nBlocks;   // 20261111 ZJH 累计名字里带「判定页」的项
+        CHECK_FALSE(h.strName.contains(QStringLiteral("节点设置窗口")));            // 20261111 ZJH 窗口早没了，账里不许再有它的名字
+    }
+    CHECK(nJudgePage == 1);   // 20261111 ZJH 恰好 1 块
     CHECK(plan.nProvisioned == 16);
     CHECK(plan.ok());
 

@@ -911,7 +911,9 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
                                                      "20261108 ZJH 板型方向行（随板型换：原点在哪、转 180° 认不认得出——紧挨下面「世界原点相对板原点」两行，填偏移时要看着它）；"
                                                      "20261111 ZJH 4 → 6：① 已有层说明（随已有标定 / 所选模式 / 标哪台相机 / 读不出换）；② 比例页「按去畸变像素理解」两句（用户 11-11 裁定：手填像素当量 / 手敲像素长度旁要有这句，"
                                                      "按有没有内参层显隐，必须紧挨着输入框——收进 ⓘ 就是没人看的那种说明）"}},
-        {QStringLiteral("模板制作/TemplatePage.cpp"), {4, "右栏键值（路径）、训练状态行、提示行、右栏标题（模板名），都随选中项 / 训练进度变"}},
+        {QStringLiteral("模板制作/TemplatePage.cpp"), {5, "右栏键值（路径）、训练状态行、提示行、右栏标题（模板名），都随选中项 / 训练进度变；"
+                                                  "20261112 ZJH P1c：「启用着但没训练」的出错行（仅在这种状态出现，随勾选 / 训练结果显隐——运行时错误行）"}},
+        {QStringLiteral("模板制作/TemplateExtrasPanel.cpp"), {2, "20261111 ZJH S3：灰着的按钮为什么灰的原因行（随选中项 / 在途变）、金字塔层说明（随滑块 / 模型变；灰着时就是原因）——都是运行时状态行"}},
         {QStringLiteral("登录/ChangePasswordDialog.cpp"), {1, "口令不合格的原因行"}},
         {QStringLiteral("登录/LoginDialog.cpp"), {2, "调用方给的登录原因（每次不同）、登录失败原因行"}},
         {QStringLiteral("登录/SetupGateDialog.cpp"), {2, "开头一句（点名这次要过什么，带参数）、拒绝原因行（接管说明已收进 ⓘ）"}},
@@ -931,13 +933,8 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("编辑器/SamplePanel.cpp"), {5, "样本面板的模型 / 张数 / 门槛 / 消息 / 训练状态（全由状态刷新）"}},
         {QStringLiteral("编辑器/SourceCameraPanel.cpp"), {2, "相机区页脚（写入结果 / 原因）、像素当量那一行（20261111 ZJH 两层共存：随标定变的状态说明——叠用 / 没叠用 / 映射要重做 / 比例 X ≠ Y，较长要折行）"}},
         {QStringLiteral("节点设置/CavityPage.cpp"), {1, "wrapLabel 帮手：模型改过的提醒、容差 / 核对结论、消息行（页顶说明已收进 ⓘ）"}},
-        {QStringLiteral("节点设置/JudgePage.cpp"), {1, "提示 / 结果行（按「±」之后换成结论）"}},
-        {QStringLiteral("节点设置/ModelPage.cpp"), {3, "五步各自的原因、建议消息、模型区体检结论"}},
-        {QStringLiteral("节点设置/NodeSetupWindow.cpp"), {1, "试跑 / 训练失败原因行"}},
-        {QStringLiteral("节点设置/OutputPage.cpp"), {1, "提示 / 结论行"}},
-        {QStringLiteral("节点设置/RegionPage.cpp"), {1, "提示 / 结论行"}},
+        // 20261111 ZJH S5：节点设置窗口整窗退役，它的 NodeSetupWindow / JudgePage / ModelPage / OutputPage / RegionPage / TemplatePane 六个文件的预算行随源文件一并删除
         {QStringLiteral("节点设置/RulesPage.cpp"), {1, "消息行（原文拆分的结论）"}},
-        {QStringLiteral("节点设置/TemplatePane.cpp"), {1, "训练摘要 / 失败原因（含路径）"}},
         {QStringLiteral("装配/AsmDashboard.cpp"), {2, "wrapLabel 帮手（没有装配工位的空状态、金标结论、拍照行、提示、判定原因、运动说明、模板状态、残差、EWMA，全是运行数据）、运动格里非 XYθ 平台那一句"}},
         {QStringLiteral("装配/AsmInspector.cpp"), {1, "makeWrapLabel 帮手：检查器的抬头、名称、节点实现说明（随选中节点换）与各类结论"}},
         {QStringLiteral("装配/AsmMachinePanel.cpp"), {2, "状态行（原因）、缺项清单（机械手平台的说明已收进 ⓘ）"}},

@@ -44,6 +44,7 @@ private:
 //
 // 抽成纯函数是为了能被单元用例钉住：回滚写错会**静默改坏用户的配方**，
 // 是那种"点了取消反而弄丢了原来的值"的最难查的故障。
+// 20261111 ZJH S5 评审 S1：节点设置窗口撤除后暂无调用者（它的「取消按快照回滚」没了），QUARTZ_ABI_API 导出面保留、TestParamSet 照旧钉着。
 QUARTZ_ABI_API QVariantMap paramsToRollback(const ParamSet& snapshot, const ParamSet& current);
 
 }

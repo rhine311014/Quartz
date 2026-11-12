@@ -55,6 +55,7 @@ void appendNode(EntryCtx& ctx, const vision::StationDef& st, const vision::FlowN
                 TemplateEntry t = e;  // 20261031 ZJH 先抄公共字段
                 t.nTemplate = i;      // 20261031 ZJH 第几份
                 t.strTemplate = vecTpl.at(i).strName;  // 20261031 ZJH 那一份的名字
+                t.bTemplateOn = vecTpl.at(i).bOn;      // 20261111 ZJH S3：那一份启用着没有（清单标「停用」、右栏的启用勾读它）
                 t.strLabel = strBase + QStringLiteral(" · ") + vecTpl.at(i).strName;   // 20261011 ZJH 「形状匹配 · 模板2」
                 ctx.vecOut.push_back(t);               // 20261031 ZJH 推进清单
             }

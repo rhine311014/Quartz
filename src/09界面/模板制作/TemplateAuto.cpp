@@ -43,7 +43,9 @@ TemplateAutoValues templateAutoValues(const BacktestInputs& in) {
                                  : QCoreApplication::translate("quartz::ui::TemplateAuto", "只有训练图（%1）− %2，钳 %3–%4")
                                        .arg(num2(dWeakest), num2(kAutoScoreMargin), num2(kAutoScoreFloor), num2(kAutoScoreCeil));
     // ---- 角度：对称，半宽 = max(10°, 实拍最大 |角| + 5°) ----
-    double dMaxAbs = std::isfinite(in.train.dAngleDeg) ? std::abs(in.train.dAngleDeg) : 0.0;   // 20261026 ZJH 训练图上的角（约 0）
+    // 20261026 ZJH 训练图上的角（约 0）；20261112 ZJH P1b I1：取这张图上所有实例里最大的 |角|（autoAngleDeg）
+    const double dTrainAngle = in.train.autoAngleDeg();
+    double dMaxAbs = std::isfinite(dTrainAngle) ? dTrainAngle : 0.0;
     int nAngles = 0;   // 20261026 ZJH 有角度的实拍张数
     // 20261031 ZJH 逐张实拍样本找候选匹配到的最大偏转角
     for (const BacktestSample& s : in.samples) {

@@ -9,7 +9,7 @@
 #include "Thumbnail.h"     // 20261104 ZJH P5-2 Mark 卡的小图（HImage → 小 QImage 的唯一换算口子）
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
 #include "TrainRunner.h"   // 20261027 ZJH A4：送去训练（姊妹项目命令行 + 作业记录）
-#include "ImageSetStats.h"  // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
+#include "ImageSetStats.h"  // 20260915 ZJH M3-T3：批跑结果 → 判定总表「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "CalibWizardLogic.h"   // 20261025 ZJH P2-b5c：calibFileFor（标定向导写的那个文件，撤销记字节）
 #include "AtomicFile.h"         // 20261025 ZJH P2-b5c：foundation::writeFileAtomic（撤销写回标定文件）
@@ -48,12 +48,10 @@
 #include "HalconEngine.h"
 #include "HeadlessRunner.h"
 #include "Logger.h"
-// 20260909 ZJH U1-d Task 6：独立的节点设置窗口（09界面/节点设置）。第三个窗口单例，与 window/editor 一样
-// 只持 solution/registry 的引用；main.cpp 是唯一同时认识三个窗口的地方，三者互相不认识（各自只 emit 意图）
-#include "NodeSetupWindow.h"
+// 20261111 ZJH S5：原来这里 include 独立的节点设置窗口（NodeSetupWindow）。窗口整窗退役，它的五类功能已搬进主界面各处，include 与单例一并删除
 #include "MasterChannel.h"   // 20260925 ZJH B3：通信那一格要主站通道的重连次数
-#include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
-#include <QMouseEvent>    // 20260925 ZJH 同上
+#include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具（QUARTZ_DEV_DRAG）找画框态的图像视图
+#include <QMouseEvent>    // 20260925 ZJH 同上：夹具合成鼠标事件
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
 #include <QAbstractButton>  // 20260930 ZJH 方案 G：同一夹具也点 QToolButton（预览条的 ROI 按钮）
 #include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
@@ -528,11 +526,12 @@ int main(int argc, char* argv[]) {
     quartz::vision::LineVerdictHub lineVerdict;   // 20261026 ZJH P2-e1：单机整线判定（记录扇出的一路；收件回调在运行画面建好之后挂）
     quartz::app::SolutionAssembler assembler(registry, &camHost);  // 20261031 ZJH 方案装配器
     // 20261029 ZJH 审核 A6-3 / A2-18：工位的 HALCON 线程预算先扣掉常驻试跑线程的预留再分——原来工位分满全部逻辑处理器，试跑线程再设的预算
-    // 20261029 ZJH 一加就超核数，后设的线程 tsp_thread_num 静默落空（读回 -1，按全局 thread_num 抢核）。常驻的是三个 LocalFlowRunner：
-    // 20261029 ZJH 上面的 batchRunner（图集批跑）、下面的编辑器 editor（试跑 / 运行到此）、节点设置窗口 setup（训练后自动运行到此），
+    // 20261029 ZJH 一加就超核数，后设的线程 tsp_thread_num 静默落空（读回 -1，按全局 thread_num 抢核）。常驻的是两个 LocalFlowRunner：
+    // 20261029 ZJH 上面的 batchRunner（图集批跑）、下面的编辑器 editor（试跑 / 运行到此），
+    // 20261111 ZJH S5：原来还有节点设置窗口 setup 的那一个（训练后自动运行到此），窗口整窗退役，常驻个数 3 → 2（工位少让出 1 份预算，不会超核数）。
     // 20261029 ZJH 各自的工作线程起来就设 LocalFlowRunner::kHalconThreadBudget。按需才建的（样本库挑图 pSampleRunner、模板评估、一键调优）不预留：
     // 20261029 ZJH 它们设不上时 setThreadNum 读回核对会报 WARN
-    const int nResidentTrialRunners = 3;   // 20261029 ZJH 常驻试跑执行器个数：batchRunner + editor + setup
+    const int nResidentTrialRunners = 2;   // 20261029 ZJH 常驻试跑执行器个数：batchRunner + editor（20261111 ZJH S5：不再有 setup）
     assembler.setHalconReservedThreads(nResidentTrialRunners * quartz::ui::LocalFlowRunner::kHalconThreadBudget);   // 20261029 ZJH 预留 = 个数 × 每条的预算
     assembler.setPersist(&persist);   // 20260927 ZJH ① 装配器包一层发布回调：每条记录先交出口
     assembler.setIoHost(&ioHost);     // 20260929 ZJH M9 C6b：方案 io 段的设备按品牌问它要函数表
@@ -689,13 +688,9 @@ int main(int argc, char* argv[]) {
     // 声明在编辑器之前（比它活得久：编辑器的草稿模型把命令推进它的栈）；接线在下面换型那一段之后（要用产线运行时与换型管理器）
     quartz::ui::UndoSession undoSession(solution);
     quartz::ui::FlowEditController editor(solution, registry, strSolutionPath);  // 20261031 ZJH 流程编辑器控制器，持方案、注册表与方案路径
-    // 20260909 ZJH U1-d Task 6（设计 §5.3）：节点设置窗口单例，第三个窗口。声明在 editor 之后（析构逆序 ⇒
-    // 它先死），同样只持 solution/registry 的引用、构造期不碰任何运行期对象（版面 + 控制器 + 本地执行器）。
-    // 它不需要 strSolutionPath：本窗口**不存盘**（改动即热更新进方案，落盘由 RunWindow/FlowEditController 的
-    // 「脏则存」在退出路径统一处理，见 NodeSetupWindow::closeEvent 的注释）
-    quartz::ui::NodeSetupWindow setup(solution, registry);
+    // 20261111 ZJH S5：原来这里声明第三个窗口单例 NodeSetupWindow setup（只持 solution/registry 的引用）。窗口整窗退役，单例与下面全部 setup.* 接线一并删除
     // 20261015 ZJH Q13a-T3 产线运行时（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §3）：整条产线的生命周期只在这里改。
-    // 步骤由 makeLineSteps 按装配器们造（与组合根用例 TestLineSteps 同一份）。声明在 editor / setup 之后：析构逆序时它先死，
+    // 步骤由 makeLineSteps 按装配器们造（与组合根用例 TestLineSteps 同一份）。声明在 editor 之后：析构逆序时它先死，
     // 步骤里借用的装配器、桥、编辑器都比它活得久；RecipeManager 声明在它之后（先死，换型回调捕 QPointer）
     quartz::app::LineStepDeps lineDeps;
     lineDeps.pSa = &assembler;                // 20261015 ZJH 装配器
@@ -858,10 +853,9 @@ int main(int argc, char* argv[]) {
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &window, &quartz::ui::RunWindow::onFlushed);
     // 20261031 ZJH 节流后的显示刷新：编辑器
     QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &editor, &quartz::ui::FlowEditController::onFlushed);
-    // 20260909 ZJH U1-d Task 6：同一条 flushed 的第三个落点。设置窗口**只记不画**——把同工位的最近一帧记进
-    // m_pLastLive 供「抓当前帧」用，画面照旧是它自己那张静态工作图（NodeSetupWindow.h 约定 ②）。窗口不可见时
-    // 它自己整条早退，不替一个看不见的窗口钉着相机池块
-    QObject::connect(&throttle, &quartz::ui::DisplayThrottle::flushed, &setup, &quartz::ui::NodeSetupWindow::onFlushed);
+    // 20261111 ZJH S5：原来这里是同一条 flushed 的第三个落点（节点设置窗口记「最近一帧」供「抓当前帧」用）。窗口撤了：
+    // 「抓当前帧」在主界面里就是调机图取运行画面此刻那一帧（RunWindow::currentFrame / 编辑器钉图）。20261111 ZJH S5 评审 S3：编辑器自己另记一份最近帧（m_mapLatestFrame，与运行画面同块），
+    // 不是「不再需要另记」；窗口那 1 块池块没有空出来（判定页攥着一帧顶上），预算不变，见 FramePoolPlan「判定页的图」
     // 20260905 ZJH S2-b Task 4：统计源与两个告警信号在这里接上——窗口不认识 SolutionAssembler/AlarmBridge 的
     // 具体来处，组合根（这个函数）负责把三层粘起来，同 window.setRunControl 那三个 lambda 一样的分层要求。
     // alarmBridge 声明早于 window（见上方"声明顺序即生命周期契约"注释），两个 connect 放在 window 构造之后、
@@ -935,17 +929,12 @@ int main(int argc, char* argv[]) {
     // 这条在途批次跑完又会把旧产品的实测灌回新配方（总表与判定页据此「按图集」定限）。换型处置真时置这个标记并
     // cancel，两个 finished 处理器看到标记就整批丢掉并清标记；面板在批次跑着时不给再起一批，不会误吞下一批
     bool bBatchStale = false;
-    // 20260915 ZJH M3-T3 第四项：一批跑完 → 按检查项统计 → 交给设置窗口的判定页（「按图集」按极值 ± 边距 定上下限）
-    QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &setup,
-                     [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
-                         if (bBatchStale) return;   // 旧配方的批次：不喂（标记由下面主窗口那条处理器清，它排在后面）
-                         // 20261031 ZJH 统计这一批，交给设置窗口的判定页
-                         setup.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
-                     });
-    // 20260925 ZJH B8：同一份统计也交给主窗口——调机态「④ 判定」上下限总表的实测列优先用它
+    // 20260915 ZJH M3-T3 第四项：一批跑完 → 按检查项统计 → 交给主窗口的判定总表（「按图集」按极值 ± 边距 定上下限）
+    // 20261111 ZJH S5：原来这里还有一条把同一份统计交给节点设置窗口判定页的连接，窗口撤了；总表（含 S4 的「本行按图集」）吃的就是下面这一条
+    // 20260925 ZJH B8：统计交给主窗口——调机态「④ 判定」上下限总表的实测列优先用它
     QObject::connect(&batchRunner, &quartz::ui::BatchRunner::finished, &window,
                      [&](const QVector<quartz::ui::BatchItemResult>& vecResults, bool) {
-                         if (bBatchStale) { bBatchStale = false; return; }   // 同上；两条处理器按连接顺序跑，这条在后，由它清标记
+                         if (bBatchStale) { bBatchStale = false; return; }   // 旧配方的批次：整批丢掉并清标记（20261111 ZJH S5：原来前面还有一条喂窗口判定页的处理器，现在只剩这一条）
                          // 20261031 ZJH 统计这一批，交给主窗口的上下限总表
                          window.setImageSetStats(batchRunner.station(), quartz::ui::imageSetStats(batchRunner.station(), vecResults));
                      });
@@ -961,7 +950,7 @@ int main(int argc, char* argv[]) {
     // 20260922 ZJH 窗口收敛第②步：把编辑器的部件交给运行画面去摆（B 布局）。
     // **必须排在两者都构造完之后**；它内部会 reparent 一次并 setPanelsDetached(true)
     window.setFlowEditor(&editor);
-    editor.setAdvancedSetupAvailable(true);   // 20261027 ZJH P2-h4（裁定 h-10）：有节点设置窗口——工作区露「更多设置…」
+    // 20261111 ZJH S5：原来这里 editor.setAdvancedSetupAvailable(true)（工作区露「更多设置…」通向节点设置窗口），窗口撤了，入口与这句一并删除
     // 20261027 ZJH A3-a3b：样本库——最近的生产图（本工位、本配方，新到旧，带判定）与挑图专用批跑器
     editor.setSampleSupport([&persist, &solution](const QString& strStation, int nMax, bool bNgOnly, QString* pWhy) {
         QVector<quartz::ui::FlowEditController::SampleSource> out;  // 20261031 ZJH 交回的样本清单
@@ -1124,6 +1113,10 @@ int main(int argc, char* argv[]) {
                                           : QCoreApplication::translate("quartz::app::main", "相机「%1」现拍").arg(strCam));
         }, pErr);
     };
+    // 20261111 ZJH S2：模板页穴位示教 / 核对那一轮试跑的通信安排——与下面「窗口 / 图集 / 挑图试跑」同一个校验件（写 / 发一律拦下）
+    tplHooks.fnTrialDryRun = [&solution] { return quartz::app::makeCommDryRun(solution.comm); };
+    // 20261111 ZJH S2 修：多图像源工位上，模板页穴位示教 / 补新穴 / 归位时第二路起的图像源各吃自己那一路钉的图（编辑器那份读盘缓存，不重读）
+    tplHooks.fnPinFrames = [&editor](const QString&, const quartz::vision::Flow& flow) { return editor.secondaryPinFramesOf(flow); };
     tplHooks.fnSetupImage = [&editor](const QString& strStation) {
         // 20261101 ZJH 编辑器是栈对象（先于本钩子的使用者构造、晚于它析构），按引用捕获
         return editor.setupImageFor(strStation);
@@ -1146,6 +1139,15 @@ int main(int argc, char* argv[]) {
         return QFileDialog::getOpenFileName(&window, QCoreApplication::translate("quartz::app::main", "选一张图"), strStartDir,
                                             QCoreApplication::translate("quartz::app::main", "图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
     };
+    // 20261111 ZJH S3：模板页「存 / 装模板包」的选文件夹框（存 = 选 / 建一个目标文件夹，装 = 选一个已有的模板文件夹；S5：原来节点设置窗口里也有这两个，窗口已撤）
+    tplHooks.fnPickBundleDir = [&window](bool bSave, const QString& strStartDir) {
+        if (bSave) {   // 20261111 ZJH 存：文件框里选目标文件夹，缺省落在模板根目录下以节点名命名；取消交回空
+            return QFileDialog::getSaveFileName(&window, QCoreApplication::translate("quartz::app::main", "存模板到文件夹"), strStartDir,
+                                                QString(), nullptr, QFileDialog::ShowDirsOnly);
+        }
+        // 20261111 ZJH 装：选一个已有的模板文件夹；取消交回空
+        return QFileDialog::getExistingDirectory(&window, QCoreApplication::translate("quartz::app::main", "选一个模板文件夹"), strStartDir);
+    };
     tplHooks.fnPermitEdit = [] { return quartz::ui::PermGuard::instance().require(quartz::ui::Capability::EditParams); };   // 20261011 ZJH 改参数权限
     tplHooks.fnUser = [] { return quartz::foundation::Audit::user(); };   // 20261011 ZJH 版本里记谁
     tplHooks.fnMakeEvaluator = [&registry] {   // 20261011 ZJH 专用执行器（不与编辑器、图集那两个共用）
@@ -1164,8 +1166,7 @@ int main(int argc, char* argv[]) {
     // 20261031 ZJH 模板页写了参数：编辑器重读，键给空
     QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::paramsWritten, &editor,
                      [&editor](const QString& strStation, const QString& strNode) { editor.onExternalParamCommitted(strStation, strNode, QString()); });
-    // 20261031 ZJH 模板页写了参数：节点设置窗口重读
-    QObject::connect(&tplCtl, &quartz::ui::TemplatePageController::paramsWritten, &setup, [&setup](const QString&, const QString&) { setup.refreshParams(); });
+    // 20261111 ZJH S5：原来这里还有一条「模板页写了参数 → 节点设置窗口重读」，窗口撤了；运行画面的参数页由 paramCommitted / 1 秒心跳重读
     // 20261106 ZJH 现场简化 P4：重算「Mark 训没训」缓存（PLC 发标定前核的那份，见装配器那一段）。合并 300 ms：撤销栈拖滑块时一拍一变，不用每拍整份重列
     QTimer markCacheTimer;
     markCacheTimer.setSingleShot(true);   // 20261106 ZJH 一批变化算一次
@@ -1346,49 +1347,14 @@ int main(int argc, char* argv[]) {
                       [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
 
     // ------------------------------------------------------------------------
-    // 20260909 ZJH U1-d Task 6（设计 §5.3）：节点设置窗口的五条接线。这一段是"三个窗口互相不认识"的落点——
-    // 编辑器与运行画面各自只 emit 一条"请为这个节点开设置窗口"的意图，由这里决定拿哪一帧当初始工作图、
-    // 由谁去开；设置窗口改完参数之后再由这里把另外两处的参数面板叫醒。五条依次是：
-    // ① 编辑器 → 设置窗口 nodeSetupRequested（属性面板按钮与图上 ROI）——20260930 ZJH 已删，见下面那条说明
-    // ② 运行画面 → 设置窗口 nodeSetupRequested（顶栏「模板设置」）
-    // ③ 设置窗口 → 运行画面 paramCommitted（刷新运行画面的只读参数页签）
-    // ④ 设置窗口 → 编辑器 paramCommitted（刷新编辑器的属性面板）
-    // ⑤ 编辑器 → 设置窗口 paramCommitted（反向：编辑器改了参数，设置窗口若开着同一个节点也要跟着刷新）
-    // 20260909 ZJH 终审修复波（m1）：原文写"四条"，漏数了 ⑤ 这条反向连接——五条才是这段代码实际接出来的数量
+    // 20261111 ZJH S5：原来这里是节点设置窗口的五条接线（编辑器 / 运行画面 → 窗口 nodeSetupRequested、窗口 ↔ 运行画面 / 编辑器 paramCommitted、
+    // setApplyDraftFn）。窗口整窗退役，整段删除；职责对照见交付报告：
+    //   · 参数被别处改了、各面板重读 —— 编辑器自己改的走上面 editor.paramCommitted → window.refreshParams，运行画面改限值走下面
+    //     window.paramCommitted → editor.onExternalParamCommitted，两条都还在
+    //   · 「一键应用草稿」—— 主界面里编辑器自己有「应用到运行」，不再有第二个窗口要替它应用
     // ------------------------------------------------------------------------
-    // 20260930 ZJH ① 编辑器 → 设置窗口那条已删：属性面板的训练 / 编辑掩模 / 编辑负区域、「在图上编辑」、双击画布卡片
-    // 都改在调机态主界面就地做（用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」），编辑器不再请人开窗。
-    // 设置窗口只剩 ② 运行画面顶栏「模板设置」/ 生产态左栏双击这一个入口（多模板清单、判定规则、换图在那里）
-    // 20260919 ZJH 用户 09-19：设置窗口撞上「该节点尚未应用到运行」时，替用户一键把草稿应用掉。
-    // 组合根来接这条线——两个窗口互不认识对方（09界面 里两个平级窗口互相 include 会绕成一团），
-    // 它们之间的每一次协作都在这里显式接一次，与上面两条 nodeSetupRequested 同一个做法
-    setup.setApplyDraftFn([&editor](const QString& strStation, QString* pErr) {
-        return editor.applyDraftForStation(strStation, pErr);  // 20261031 ZJH 把这个工位的草稿应用到运行
-    });
-    // 运行画面 →设置窗口：顶栏「模板设置」。动作与键都给空串——操作员点的是"我要设置这个节点"，没有指定
-    // 要立刻做哪一步（open() 收到空动作就只打开窗口）。初始工作图取那个工位**那一格**此刻显示的帧
-    QObject::connect(&window, &quartz::ui::RunWindow::nodeSetupRequested, &setup,
-                     [&](const QString& strStation, const QString& strNode) {
-                         setup.open(strStation, strNode, QString(), QString(), window.currentFrame(strStation));  // 20261031 ZJH 打开节点设置窗口，初始工作图取这个工位此刻的帧
-                     });
-    // 设置窗口改了参数（面板提交 / 训练两连击 / 区域会话写盘）→ 另外两个窗口的参数面板重读方案。
-    // 两条各写一遍而不是合成一个 lambda：两个窗口的生命期与可见性各自独立，接成两条连接，将来任一方先析构
-    // 时 Qt 只断它自己那一条（QObject 的连接是按接收方管理的），合成一条反而要在里面判两个对象还在不在
-    QObject::connect(&setup, &quartz::ui::NodeSetupWindow::paramCommitted, &window,
-                     [&window](const QString&, const QString&, const QString&) { window.refreshParams(); });
-    // 20261031 ZJH 设置窗口改了参数：编辑器重读，带上改的键
-    QObject::connect(&setup, &quartz::ui::NodeSetupWindow::paramCommitted, &editor,
-                     [&editor](const QString& strStation, const QString& strNode, const QString& strKey) {
-                         editor.onExternalParamCommitted(strStation, strNode, strKey);   // 20260926 ZJH D1-A1：带着键转过去——改了输入图键要撤掉画布的待应用绑定
-                     });
-    // 反向：编辑器改了参数 → 设置窗口重读。它可能正开着同一个节点（用户从编辑器点「训练」进来、又切回编辑器
-    // 改了个阈值），不刷新的话那边显示的是旧值，用户会拿着两个数字对不上号
-    QObject::connect(&editor, &quartz::ui::FlowEditController::paramCommitted, &setup,
-                     [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
     // 20260915 ZJH M8-T2（U-17）：运行画面双击检查项改了上下限（走 Solution::setParam，审计已在内核记「从 A 到 B」）→
-    // 设置窗口与编辑器若开着同一个节点，判定页/属性面板重读方案。与上面 ③④ 同款，方向相反；仍是两条各接各的
-    QObject::connect(&window, &quartz::ui::RunWindow::paramCommitted, &setup,
-                     [&setup](const QString&, const QString&, const QString&) { setup.refreshParams(); });
+    // 编辑器若开着同一个节点，属性面板重读方案（20261111 ZJH S5：原来还有一条喂节点设置窗口判定页的连接，窗口撤了）
     // 20261031 ZJH 运行画面改了上下限：编辑器重读，带上改的键
     QObject::connect(&window, &quartz::ui::RunWindow::paramCommitted, &editor,
                      [&editor](const QString& strStation, const QString& strNode, const QString& strKey) {
@@ -1403,14 +1369,11 @@ int main(int argc, char* argv[]) {
     // 之后被刷出去，RailBar::setNodes 的合并模型会为其中已删除的节点名新建灰行（鬼影）。dropStation 只清
     // latest 与脏标记、不动 counters，累计产量跨拓扑继续（见 DisplayThrottle.cpp 该函数注释）。
     // throttle 的声明早于 solution，逆序析构时 solution 先死、回调随之作废，捕获引用安全
-    // 20260909 ZJH U1-d Task 6 修复轮 1（I2）：第三个落点——节点设置窗口。它盯着的是**一个节点**，而这次
-    // 替换完全可能把那个节点删掉/改名；不通知它的话，窗口会继续开着一张空表、「运行到此」还会拿一个不存在
-    // 的截断名去跑（详见 NodeSetupWindow::onFlowChanged 的推演）。排在 window.onFlowChanged 之后：两者
-    // 互不依赖，但运行画面是主界面，先让它把左栏/格子摆正
-    solution.setFlowChanged([&throttle, &window, &setup](const QString& strStation) {
+    // 20261111 ZJH S5：原来这里还有第三个落点——节点设置窗口按新流程核对它盯着的节点（节点被删 / 改名就别留着空表）。窗口撤了；
+    // 主界面里对应的承担者是编辑器与运行画面各自的 onFlowChanged / reloadStations（上面 window.onFlowChanged、编辑器 applyTopology 后重铺）
+    solution.setFlowChanged([&throttle, &window](const QString& strStation) {
         throttle.dropStation(strStation);  // 20261031 ZJH 节流器先丢掉这个工位按旧拓扑压着的记录
         window.onFlowChanged(strStation);  // 20261031 ZJH 运行画面清显示缓存、重播种左栏
-        setup.onFlowChanged(strStation);   // 20261031 ZJH 节点设置窗口按新流程核对它盯着的节点
     });
 
     // 20260909 ZJH 用户 09-09「启动后自己运行了」：开机是否自动启动工位改成设置项（缺省开）。关着时只装配不启动，
@@ -1716,9 +1679,7 @@ int main(int argc, char* argv[]) {
     // 20260927 ZJH ② 复查 R2（K8）：换人就作废编辑器属性面板里被引用闸拦下的那次提交（不只降权：另一位工程师登录也不该替前一位点「仍然写入」）
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &editor,
                      [&editor](const QString&, quartz::ui::Role) { editor.discardPendingParamForce(); });
-    // 20260927 ZJH ② 复查 R3：节点设置窗口那份面板同一条规矩（同级换人不降权、窗口不关，K8 只接了编辑器）
-    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &setup,
-                     [&setup](const QString&, quartz::ui::Role) { setup.discardPendingParamForce(); });
+    // 20261111 ZJH S5：原来这里还有一条节点设置窗口那份面板的同一条规矩（同级换人不降权、窗口不关，K8 只接了编辑器），窗口撤了
     // 20260927 ZJH ③ P3：换人（注销 / 闲置降权 / 另一人登录）就关掉「试跑真发」——它是打开它的那个人在那一刻的决定。
     // 审计记在「系统（真发复位）」名下、原因里带新登录的人（此刻 Audit 的当前用户已是新的那位，见上面第一条连接）
     QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &editor,
@@ -1735,20 +1696,11 @@ int main(int argc, char* argv[]) {
             editor.settleRuntimeOnLeave();   // 20261004 ZJH 切回生产：画布排着的改动写进方案；产线在跑而运行还按旧流程装着就当场切过去
         }
     });
-    // 20260925 ZJH A2：降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）。
-    // 放在组合根：运行画面刻意不认识 NodeSetupWindow（分层要求），而能同时看见两边的只有这里。
-    // 判据用「改参数」能力而不是角色名：将来加一个"能调机但不能改参"的角色，这一条自己就对
-    QObject::connect(&quartz::ui::PermGuard::instance(), &quartz::ui::PermGuard::userChanged, &setup,
-                     [&setup](const QString&, quartz::ui::Role) {
-                         if (quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditParams)) return;  // 20261031 ZJH 新用户仍能改参数：不收
-                         // 20260925 ZJH P1 复查 R3：回滚逐键 setParam 的审计记在「系统」头上。本槽在 Audit::setUser 之后跑，
-                         // 不包这一层，每条「参数 X 从 a 改成 b」都记成**操作员**改的——而 A2 要堵的正是操作员改产线参数
-                         const quartz::ui::ScopedAuditActor actor(QStringLiteral("系统（降权回滚）"));
-                         const int nBack = setup.revokeOnDowngrade();  // 20261031 ZJH 按取消退回没确认的参数，返回退回的项数
-                         if (nBack > 0) {  // 20261031 ZJH 有退回的
-                             QZ_LOGI("main", QStringLiteral("降权：节点设置窗口已按取消退回 %1 项未确认的参数").arg(nBack));  // 20261031 ZJH 记一句日志
-                         }
-                     });
+    // 20261111 ZJH S5：原来这里是 20260925 A2 的「降权时收掉节点设置窗口（按「取消」语义退回没确认的参数）」。窗口撤了，这条职责的对照：
+    //   · 「没确认的参数」只存在于窗口的「确定 / 取消」语义里；主界面是改了就生效（可撤销）。（20261111 ZJH S5 评审 S3：主界面仍有待写状态——比如规则表里没写对的行、编辑器被引用闸拦下的提交——
+    //     只是写入那一刻现问权限、被拒就留着不写，不存在「降权时回滚已确认的改动」）
+    //   · 降权时不让操作员继续改参的那一层由权限门承担：PermGuard::require(EditParams) 挡每一次写，RunWindow::enforceModeForRole 把操作员退出调机态
+    //     （「身份不够就退出调机态」，换人 / 构造末尾各挂一次）
     // 20261031 ZJH 顶栏「登录 / 注销」
     QObject::connect(&window, &quartz::ui::RunWindow::loginRequested, &window, [&] {
         if (quartz::ui::PermGuard::instance().role() != quartz::ui::Role::Operator) { quartz::ui::PermGuard::instance().logout(); return; }  // 20261031 ZJH 已登录：点一下就注销
@@ -1770,50 +1722,27 @@ int main(int argc, char* argv[]) {
         quartz::foundation::Audit::record(QStringLiteral("开发夹具登录"), QString(), QStringLiteral("dev-engineer（工程师）"));  // 20261031 ZJH 记审计，事后翻得到
         quartz::ui::AppMode::instance().setMode(quartz::ui::AppMode::loadStartupMode());                      // 20261031 ZJH 按存下的偏好恢复调机态或生产态
     }
-    // 20260925 ZJH A6：夹具的另两个开关，同样只在 Debug 编译、生效即写警告日志。
-    //   QUARTZ_DEV_OPEN_NODE=工位/节点 —— 开机几秒后打开该节点的设置窗口并「运行到此」一次；
-    //   QUARTZ_DEV_TRIAL=1             —— 同时让编辑器「试跑一帧」一次。
-    // 为什么要有：节点设置窗口里跑完之后的样子（本节点胶囊、提示行）与流程清单底部合计，只有真跑过才出现，
+    // 20260925 ZJH A6：夹具的开关，同样只在 Debug 编译、生效即写警告日志。
+    //   QUARTZ_DEV_TRIAL=1             —— 开机几秒后让编辑器「试跑一帧」一次。
+    // 20261111 ZJH S5：原来还有 QUARTZ_DEV_OPEN_NODE=工位/节点（开机几秒后打开该节点的设置窗口并「运行到此」）和 QUARTZ_DEV_HOVER（给窗口里的视图送鼠标移动），
+    // 节点设置窗口整窗退役，这两个开关一并删除。
+    // 为什么要有：试跑完之后的样子（本节点胶囊、提示行）与流程清单底部合计，只有真跑过才出现，
     // 而夹具点不了按钮——合成按键被中文输入法吃掉，坐标点击会动到用户正在用的桌面。
-    // 延时 4 s：等工位起来、主窗口摆好；打开节点设置窗口的动作与编辑器那边「检视」走的是同一个 open()
+    // 延时 4 s：等工位起来、主窗口摆好
     {
-        const QString strDevNode = qEnvironmentVariable("QUARTZ_DEV_OPEN_NODE");  // 20261031 ZJH 要打开设置的「工位/节点」
         const bool bDevTrial = qEnvironmentVariable("QUARTZ_DEV_TRIAL") == QLatin1String("1");  // 20261031 ZJH 是否让编辑器试跑一帧
         // 20260926 ZJH B5：QUARTZ_DEV_SELECT=<节点> —— 试跑前在编辑器画布上选中这个节点（预览条按它过滤叠加、切换器按它出选项）
         const QString strDevSelect = qEnvironmentVariable("QUARTZ_DEV_SELECT");
-        if (!strDevNode.isEmpty() || bDevTrial) {  // 20261031 ZJH 设了打开节点或试跑至少一项才排，都没设不排
-            // 20261031 ZJH 生效即写警告：打开哪个节点、是否试跑、选中哪个
-            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_OPEN_NODE / QUARTZ_DEV_TRIAL：Debug 夹具自动打开节点设置「%1」/ 编辑器试跑=%2 / 选中「%3」")
-                                .arg(strDevNode).arg(bDevTrial).arg(strDevSelect));
+        if (bDevTrial) {  // 20261031 ZJH 设了试跑才排，没设不排
+            // 20261031 ZJH 生效即写警告：是否试跑、选中哪个
+            QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_TRIAL：Debug 夹具让编辑器试跑一帧 / 选中「%1」").arg(strDevSelect));
             // 20261031 ZJH 开机 4 秒后按设置执行
-            QTimer::singleShot(4000, &setup, [&setup, &editor, &window, strDevNode, bDevTrial, strDevSelect] {
+            QTimer::singleShot(4000, &window, [&editor, &window, strDevSelect] {
                 if (!strDevSelect.isEmpty()) {  // 20261031 ZJH 设了要选中的节点
                     if (auto* pCanvas = window.findChild<quartz::ui::FlowCanvas*>()) pCanvas->selectNode(strDevSelect);  // 20261031 ZJH 在画布上选中它
                 }
                 // 私有槽按名字调：与点按钮走的是同一个函数，不为夹具另开公开入口
-                if (bDevTrial) QMetaObject::invokeMethod(&editor, "onTrialRunClicked");
-                const qsizetype nSlash = strDevNode.indexOf(QLatin1Char('/'));  // 20261031 ZJH 「工位/节点」的分隔
-                if (nSlash > 0) {  // 20261031 ZJH 有工位和节点两段
-                    setup.open(strDevNode.left(nSlash), strDevNode.mid(nSlash + 1), QString(), QString(), {});  // 20261031 ZJH 打开该节点的设置窗口
-                    QMetaObject::invokeMethod(&setup, "onRunToNode");           // 20261031 ZJH 按名字调私有槽「运行到此」
-                    // 20260925 ZJH B1：QUARTZ_DEV_HOVER=1 → 再过 2.5 s 给窗口里每个图像视图的正中送一个鼠标移动事件，
-                    // 截图夹具据此看得到像素读数。直接在 Qt 事件层送，不动真鼠标——夹具绝不碰用户的桌面；
-                    // 投递 WM_MOUSEMOVE 那条路试过不通（Qt 6 的鼠标走指针消息）
-                    if (qEnvironmentVariable("QUARTZ_DEV_HOVER") == QLatin1String("1")) {
-                        // 20261031 ZJH 再过 2.5 秒送鼠标移动事件
-                        QTimer::singleShot(2500, &setup, [&setup] {
-                            // 20261031 ZJH 窗口里每个图像视图
-                            for (quartz::ui::HalconView* pView : setup.findChildren<quartz::ui::HalconView*>()) {
-                                if (!pView->isVisible()) continue;  // 20261031 ZJH 不可见：跳过
-                                const QPointF ptLocal(pView->width() / 2.0, pView->height() / 2.0);  // 20261031 ZJH 视图正中
-                                // 20261031 ZJH 合成一个鼠标移动事件
-                                QMouseEvent evMove(QEvent::MouseMove, ptLocal, pView->mapToGlobal(ptLocal),
-                                                   Qt::NoButton, Qt::NoButton, Qt::NoModifier);
-                                QCoreApplication::sendEvent(pView, &evMove);  // 20261031 ZJH 同步送给视图，出像素读数
-                            }
-                        });
-                    }
-                }
+                QMetaObject::invokeMethod(&editor, "onTrialRunClicked");
             });
         }
         // 20260925 ZJH B2/B4：QUARTZ_DEV_CLICK=<按钮文字>[,<按钮文字>…] → 开机 7 s 后按顺序点这些按钮（每个隔 0.8 s），
@@ -1957,7 +1886,8 @@ int main(int argc, char* argv[]) {
         // 20260930 ZJH 调机界面改版 P2：QUARTZ_DEV_ACTIVATE_NODE=<节点> → 开机 11 s 后在左栏工位/节点栏里选中这个节点并「激活」它
         // （等于用户在生产画面左栏双击那一行）。走的是与双击同一条路：先 setCurrentRow（发 currentRowChanged → nodeSelected），
         // 再发列表自己的 itemActivated（RailBar 接它发 nodeActivated → RunWindow::requestNodeSetup）。
-        // 截图夹具据此验证「生产态直接改模板」：工程师开得出模板设置窗口、操作员弹登录框、审计记下这次打开
+        // 截图夹具据此验证「生产态直接改模板」：工程师进调机态并对准该节点的模板、操作员弹登录框、审计记下这次进入
+        // （20261111 ZJH S5：节点设置窗口已撤，原来写的「开得出模板设置窗口」不成立）
         const QString strDevActivate = qEnvironmentVariable("QUARTZ_DEV_ACTIVATE_NODE");
         if (!strDevActivate.isEmpty()) {  // 20261031 ZJH 设了才排
             QZ_LOGW("main", QStringLiteral("QUARTZ_DEV_ACTIVATE_NODE：Debug 夹具激活左栏节点「%1」").arg(strDevActivate));  // 20261031 ZJH 生效即写警告
@@ -2064,9 +1994,10 @@ int main(int argc, char* argv[]) {
 #endif
     // 20260915 ZJH M5-T2：标定向导。底图取那个工位此刻显示的帧（在图上点点用）；保存后把路径写进方案并**重装工位**——
     // StationRunner 构造时一次性加载标定，不是热更新对象。重装走与「应用拓扑」同一条停机 → 重装 → 重启的路
-    // 20260915 ZJH 主窗口关了，编辑器/节点设置窗口若还开着就一起关。三个窗口互不为父子（设计 §5.3），
+    // 20260915 ZJH 主窗口关了，编辑器若还开着就一起关。窗口互不为父子（设计 §5.3），
     // quitOnLastWindowClosed 会等它们全关才退出——用户关了运行画面却发现进程还在（任务栏没了、日志还在写）。
     // 各窗口的 closeEvent 照常跑：编辑器草稿脏会"三选一"问，用户选取消就留下编辑器继续改，关掉它进程才退
+    // （20261111 ZJH S5：原来这里还有一句 setup.close() 把节点设置窗口一起关，窗口撤了）
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &editor, [&] {
         editor.resetTrialSend(QStringLiteral("程序退出"), QCoreApplication::translate("quartz::app::main", "程序退出"));   // 20260927 ZJH ③ P3：先关「试跑真发」（留痕要赶在日志停掉之前）；第一个进审计（i18n: skip）
         // 20260922 ZJH 窗口收敛第③步：编辑器已经不是窗口了（部件归运行画面摆），close() 对它没有意义。
@@ -2075,7 +2006,6 @@ int main(int argc, char* argv[]) {
         // （运行画面自己的 closeEvent 已经 accept 过）。用户在三选一里选「取消」的语义退化成
         // 「别应用、也别丢，就这样留着」——草稿本来就在方案文件之外，下次起来还在
         (void)editor.requestClose();
-        setup.close();  // 20261031 ZJH 节点设置窗口一起关
     });
     // 20261031 ZJH 运行画面请求标定某个工位：开标定向导，保存后写进方案、重装工位并登记撤销
     // 20261111 ZJH P4（多路检测工位每台相机各自一份标定）：带上要标的相机（空 = 单相机工位 / 主相机）
@@ -2126,14 +2056,13 @@ int main(int argc, char* argv[]) {
         // 20260929 ZJH ③ 修复（P4-2）：向导「保存」写完盘（固定文件名原子替换）才 Accepted——从这一刻起这个工位的标定就换了，
         // 不管下面方案路径写不写得进去。图集批跑在向导的嵌套事件循环里照样往前走：还在跑的这一批前半按旧标定、后半按新标定
         // （试跑按文件修改时间重装），已跑完的那一批全是旧标定——都不能再拿来「按图集」定限。
-        // 处置同换型（P3 复查 R11）：本工位的批次还在跑就置作废标记并取消；这个工位的图集统计（总表 + 设置窗口判定页）清掉
+        // 处置同换型（P3 复查 R11）：本工位的批次还在跑就置作废标记并取消；这个工位的图集统计（判定总表）清掉
         if (batchRunner.busy() && batchRunner.station() == strStation) {
             bBatchStale = true;  // 20261031 ZJH 作废这一批的统计
             batchRunner.cancel();  // 20261031 ZJH 取消批次
             QZ_LOGI("main", QStringLiteral("工位「%1」重新标定时图集批次还在跑：已取消，这一批的统计作废").arg(strStation));  // 20261031 ZJH 记一句日志
         }
         window.setImageSetStats(strStation, {});  // 20261031 ZJH 运行画面的图集统计清掉
-        setup.dropImageSetStats(strStation);      // 20261031 ZJH 节点设置窗口的图集统计清掉
         QString strErr;  // 20261031 ZJH 写方案或重装失败的原因
         // 20261111 ZJH P4：写这台相机的标定路径（主相机 = 老键；清掉最后一层时路径为空 = 清引用）
         if (!solution.setStationCameraCalibration(strStation, strCamName, dlg.savedRelativePath(), &strErr)) {  // 20261031 ZJH 新标定路径写进方案
@@ -2165,7 +2094,7 @@ int main(int argc, char* argv[]) {
         // 20261025 ZJH 把标定文件写成 ba（bExists 假 = 删掉）、方案路径换成 strPath、重装（保持原运行态）；平台不走回去
         // 20261026 ZJH 评审：先换方案路径（失败什么都没动）、再写文件（失败把路径换回去），不留半截；撤 / 重做同保存一样作废这个工位的图集批跑与统计
         // 20261026 ZJH 评审 1：先核标定文件此刻还是 (bExpectExists, baExpect)——之后又标过（再开向导保存 / 别处换了文件）就拒，不拿旧的盖掉
-        const auto fnPutCalib = [&solution, &lineRt, &batchRunner, &bBatchStale, &window, &setup, strStation, strCamName, strCalibFile](
+        const auto fnPutCalib = [&solution, &lineRt, &batchRunner, &bBatchStale, &window, strStation, strCamName, strCalibFile](
                                     bool bExpectExists, const QByteArray& baExpect, bool bExists, const QByteArray& ba, const QString& strPath, QString* pWhy) {
             QString strPutErr;   // 20261025 ZJH 失败原因
             QFile fNow(strCalibFile);                   // 20261026 ZJH 此刻的标定文件
@@ -2207,7 +2136,6 @@ int main(int argc, char* argv[]) {
                 batchRunner.cancel();  // 20261031 ZJH 取消批次
             }
             window.setImageSetStats(strStation, {});  // 20261031 ZJH 运行画面的图集统计清掉
-            setup.dropImageSetStats(strStation);      // 20261031 ZJH 节点设置窗口的图集统计清掉
             // 20261029 ZJH 审核 A6-1：经 reassembleFromUi——产线忙时记成欠装、忙完补做（原来忙时被拒、不记欠装，撤回去的标定不生效）
             if (!quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::Calibration, &strPutErr) && pWhy) {
                 *pWhy = QCoreApplication::translate("quartz::app::main", "标定已换回，但重装工位失败：%1").arg(strPutErr);   // 20261025 ZJH 文件与路径换回了：照样算撤成
@@ -2227,7 +2155,7 @@ int main(int argc, char* argv[]) {
                                  });
     });
 
-    // 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页）。与节点设置窗口同形态：栈上单例、关窗只隐藏。它不认识装配器：
+    // 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页）。栈上单例、关窗只隐藏（20261111 ZJH S5：原来写「与节点设置窗口同形态」，窗口已撤）。它不认识装配器：
     // 参数描述、在线改参、预览、重建、枚举、相机状态都从这里给钩子。预览桥单独一个——桥是单消费者，与运行画面共用会分走帧
     quartz::ui::PreviewBridge deviceBridge;
     quartz::ui::DeviceHooks devHooks;  // 20261031 ZJH 交给设备窗口的钩子
@@ -2393,7 +2321,7 @@ int main(int argc, char* argv[]) {
         editor.refreshParams();  // 20261031 ZJH 编辑器参数面板重读
         window.refreshParams();  // 20261031 ZJH 运行画面参数页重读
     });
-    // 主窗口关了设备窗口一起关（与编辑器、节点设置窗口同一个理由：互不为父子，quitOnLastWindowClosed 会等它）
+    // 主窗口关了设备窗口一起关（与编辑器同一个理由：互不为父子，quitOnLastWindowClosed 会等它）
     QObject::connect(&window, &quartz::ui::RunWindow::closing, &deviceWin, [&deviceWin] { deviceWin.close(); });
     // 设备窗口里的预览会把那台相机从检测取流上摘下来：回到生产态、或换人后没有「设备设置」权限，都要把窗口连同预览一起收掉，
     // 否则生产态下那台相机一直不出检测结果，而能停预览的窗口还可能是上一个人开的。
@@ -2756,8 +2684,8 @@ int main(int argc, char* argv[]) {
             return true;   // 20261106 ZJH 发出去了（成没成看回调）
         };
         // 20261106 ZJH 现场简化 P4 ② 走位步长：写方案里这个流程节点的一个参数——setParam 按声明校验 / 修正、记审计、热更新进工位与运行时镜像；
-        // 调机态登记成一步撤销（同一个键连着改合一步）；别的窗口（编辑器属性表、节点设置）跟着重读
-        wizHooks.fnSetFlowParam = [&solution, &registry, &undoSession, &window, &editor, &setup](const QString& strSt, const QString& strNode, const QString& strKey,
+        // 调机态登记成一步撤销（同一个键连着改合一步）；别的窗口（编辑器属性表、运行画面参数页）跟着重读
+        wizHooks.fnSetFlowParam = [&solution, &registry, &undoSession, &window, &editor](const QString& strSt, const QString& strNode, const QString& strKey,
                                                                                                   const QVariant& value, QVariant* pFixed, QString* pErr) {
             if (!quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditFlow)) {   // 20261106 ZJH 同向导的权限
                 if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "没有改流程的权限");
@@ -2776,7 +2704,6 @@ int main(int argc, char* argv[]) {
             }
             window.refreshParams();                                     // 20261106 ZJH 运行画面的只读参数页签
             editor.onExternalParamCommitted(strSt, strNode, strKey);    // 20261106 ZJH 编辑器属性表
-            setup.refreshParams();                                      // 20261106 ZJH 节点设置窗口
             return true;
         };
         // 20261026 ZJH P2-g3 第 4 步设基准：此刻运行时的引擎变量（当前品种）、设基准（取运行画面包过撤销的那一份）、位置工位最近一帧的图幅
@@ -2980,17 +2907,16 @@ int main(int argc, char* argv[]) {
         pTuneJob->setUndoStepFns([&window] { return window.undoStepBegin(); },
                                  [&window](const QString& strText, const QByteArray& baBefore) { window.undoStepEnd(strText, baBefore); });
         // 20261031 ZJH 一键调优：起作业，完成后通知编辑器与各参数面板，再交回向导
-        wizHooks.fnAutoTune = [pTuneJob, &editor, &window, &setup](const QString& strSt,
-                                                                   std::function<void(const quartz::assembly::AsmAutoTuneReport&)> fnDone, QString* pErr) {
+        wizHooks.fnAutoTune = [pTuneJob, &editor, &window](const QString& strSt,
+                                                           std::function<void(const quartz::assembly::AsmAutoTuneReport&)> fnDone, QString* pErr) {
             // 20261031 ZJH 作业完成回调，参数是调优报告
-            return pTuneJob->start(strSt, [fnDone, &editor, &window, &setup](const quartz::assembly::AsmAutoTuneReport& r) {
+            return pTuneJob->start(strSt, [fnDone, &editor, &window](const quartz::assembly::AsmAutoTuneReport& r) {
                 // 20261012 ZJH Q5 评审 B-7：写了参数的工具逐个告诉编辑器（工作区页签、角标跟上——不刷的话步进按旧值加减，会把调好的值盖掉）；
-                // 运行画面参数页与节点设置窗口重读（setParams 已热更新、记审计）
+                // 运行画面参数页重读（setParams 已热更新、记审计；20261111 ZJH S5：原来还有节点设置窗口，窗口已撤）
                 for (const quartz::assembly::AsmTuneTarget& t : r.vecWritten) editor.onExternalParamCommitted(t.strStation, t.strNode, QString());
                 if (!r.vecWritten.isEmpty()) {  // 20261031 ZJH 写了参数：几处面板重读
                     editor.refreshParams();     // 20261031 ZJH 编辑器参数面板
                     window.refreshParams();     // 20261031 ZJH 运行画面参数页
-                    setup.refreshParams();      // 20261031 ZJH 节点设置窗口
                 }
                 if (fnDone) fnDone(r);   // 20261012 ZJH 交回向导
             // 20261031 ZJH 第三个参数：起不起来的原因
@@ -3216,7 +3142,7 @@ int main(int argc, char* argv[]) {
         // 20261024 ZJH P2-a5 改工位名（设计 P2a-13）：StationEdit::renameStationOnLine——副本上试 → 盘上计划（同流程配方、布局、资产与版本库目录）→ 执行 →
         // 方案换成改名后的 → 存盘（没存成整体退回）→ 存图覆盖 → 审计 → 重装 → 重铺；重铺后从盘上重读界面布局（布局文件里的工位名改过了）
         stationHooks.fnRename = [&solution, &recipeMgr, &persist, &fnReloadUiDocAfterRename, fnStationEditHooks, fnSaveSolutionTo,
-                                 &setup, &tplCtl, &editor, &deviceWin, &batchRunner, &bBatchStale](
+                                 &tplCtl, &editor, &deviceWin, &batchRunner, &bBatchStale](
                                     const QString& strStation, const QString& strNewName, QString* pErr) {
             const QString strTo = strNewName.trimmed();   // 20261024 ZJH 新名（重铺后选到它）
             // 20261024 ZJH 评审 4：现扫一遍方案库（现场手工拷进来的同流程配方也要跟着改；同节点改名那条）
@@ -3263,9 +3189,9 @@ int main(int argc, char* argv[]) {
             const std::function<void()> fnAfterOld = h.fnAfter;   // 20261024 ZJH 重铺之后再从盘上重读界面布局
             const QString strFrom = strStation;                   // 20261024 ZJH 原名（收尾时改全局布局用）
             // 20261031 ZJH 改名收尾：作废各处按旧名攒着的快照，改全局布局里的工位名，再重读画面
-            h.fnAfter = [fnAfterOld, &fnReloadUiDocAfterRename, &recipeMgr, strFrom, strTo, &setup, &tplCtl, &editor, &deviceWin, &batchRunner, &bBatchStale] {
+            h.fnAfter = [fnAfterOld, &fnReloadUiDocAfterRename, &recipeMgr, strFrom, strTo, &tplCtl, &editor, &deviceWin, &batchRunner, &bBatchStale] {
                 // 20261024 ZJH 评审 2：别处按旧名攒着的快照作废（原写「同 BV 导入之后那一套」，20261102 ZJH BV 导入已删）
-                setup.abandonForNewSolution();   // 20261024 ZJH 节点设置窗口：快照全丢、开着就关
+                // 20261111 ZJH S5：原来这里先让节点设置窗口丢快照、开着就关（abandonForNewSolution），窗口撤了
                 tplCtl.reset();                  // 20261024 ZJH 模板制作页：草稿清空、在途回测作废、重列清单（目录搬过了）
                 editor.resetTrialSend(QStringLiteral("工位改名"), QCoreApplication::translate("quartz::app::main", "工位改名"));   // 第一个进审计（i18n: skip）
                 if (batchRunner.busy()) {        // 20261024 ZJH 在途的图集批次作废（统计按工位名攒的）
@@ -3301,8 +3227,8 @@ int main(int argc, char* argv[]) {
     lineCtl.pushStatus();
     // 20260927 ZJH ③ P3（对照猫头鹰「试跑时输出默认只预览，外加一个开关」）：试跑通信接线。
     // 校验件每次试跑请求按**当前**方案的 comm 段新建一份（换型后 solution.comm 变了，按引用捕获读到的就是新的）；
-    // 编辑器另拿「打开试跑真发」的取法：只在产线停着时建试跑自有池（只含能主动去连的主站）。节点设置窗口与图集批跑只拿校验件——
-    // 它们一律只拦截、不真发
+    // 编辑器另拿「打开试跑真发」的取法：只在产线停着时建试跑自有池（只含能主动去连的主站）。图集批跑只拿校验件——
+    // 它一律只拦截、不真发（20261111 ZJH S5：原来节点设置窗口也只拿校验件，窗口已撤）
     const quartz::ui::TrialDryRunFn fnTrialDryRun = [&solution] { return quartz::app::makeCommDryRun(solution.comm); };
     // 20261031 ZJH 给编辑器接试跑通信：只校验的取法、打开试跑真发的取法、产线是否在跑、本机是否从机
     editor.setTrialComm(
@@ -3337,7 +3263,6 @@ int main(int argc, char* argv[]) {
         quartz::comm::CommConfig cfg;                                 // 20261101 ZJH 解析结果（只要过不过）
         return quartz::comm::CommConfig::fromJson(comm, &cfg, pErr);  // 20261101 ZJH 与 SolutionAssembler 装配时同一份口径
     });
-    setup.setTrialDryRunProvider(fnTrialDryRun);  // 20261031 ZJH 节点设置窗口试跑也只拿校验件
     batchRunner.setTrialDryRunProvider(fnTrialDryRun);  // 20261031 ZJH 图集批跑也只拿校验件
     fnTrialDryRunForSamples = fnTrialDryRun;   // 20261027 ZJH A3-a3b：挑图逐张试跑同样一律拦下、不真发（批跑器惰性建，建时取它）
     if (pSampleRunner) pSampleRunner->setTrialDryRunProvider(fnTrialDryRun);   // 20261027 ZJH 已经建了（理论不会：此时窗口还没显示）
@@ -3427,11 +3352,9 @@ int main(int argc, char* argv[]) {
     window.setUiDoc(loadUiDoc());   // 20261019 ZJH 开机先读一次
     // 20261024 ZJH P2-a5：工位改名之后从盘上重读画面（布局文件里绑的工位名改过了；设计页在改名前已经存完关掉）
     fnReloadUiDocAfterRename = [&window, loadUiDoc] { window.reloadUiDoc(loadUiDoc); };
-    // 20260925 ZJH P1 复查 R3：换了配方，节点设置窗口作废（快照全丢、开着就关、不回滚）。
-    // 不接这一条，窗口里存的还是旧配方的快照，换型后点「取消」会把旧配方的值写进新配方的同名节点。
-    // 放组合根的理由同上面降权那条：运行画面刻意不认识 NodeSetupWindow
-    QObject::connect(&recipeMgr, &quartz::vision::RecipeManager::recipeChanged, &setup,
-                     [&setup] { setup.abandonForNewSolution(); });
+    // 20261111 ZJH S5：原来这里是 20260925 P1 复查 R3「换了配方，节点设置窗口作废（快照全丢、开着就关、不回滚）」——窗口里存着旧配方的快照，
+    // 换型后点「取消」会把旧值写进新配方。窗口撤了、主界面没有「取消按快照回滚」这件事，这条随之删除；
+    // 主界面里换型后要清的东西（模板页草稿、图集批次、试跑真发、设备窗口）下面各有一条 recipeChanged 连接
     // 20260926 ZJH P3 复查 R11：在途的图集批次作废（见 bBatchStale 的注释）。只在真有批次在跑时置标记，
     // 否则会把换型之后用户起的第一批吞掉
     // 20260927 ZJH ③ P3：换型就关掉「试跑真发」（试跑池是按旧方案的 comm 段建的）。产线重新起来时启动前钩子也会关，
@@ -3473,9 +3396,8 @@ int main(int argc, char* argv[]) {
     deviceWin.setUndoSession(&undoSession);   // 20261025 ZJH P2-b3：设备窗口改的相机参数、绑定、加相机、导入采集序列进栈
     // 20261025 ZJH P2-b4b：模板页写进方案的动作进栈（调机态才登记）
     tplCtl.setUndoSession(&undoSession, [] { return quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup; });
-    // 20261025 ZJH P2-b4c：老节点设置窗口（P2-h 退役前）调机态开窗到关窗是一步
-    setup.setUndoSession(&undoSession, [] { return quartz::ui::AppMode::instance().mode() == quartz::ui::AppMode::Mode::Setup; });
-    QObject::connect(&setup, &quartz::ui::NodeSetupWindow::undoNotice, &window, [&window](const QString& strText) { window.footerHint(strText, 8000); });   // 20261025 ZJH 评审 M4：主窗口底栏说
+    // 20261111 ZJH S5：原来这里是 20261025 P2-b4c「老节点设置窗口调机态开窗到关窗是一步」（setup.setUndoSession + undoNotice 接主窗口底栏），窗口撤了；
+    // 主界面里每一次改动（编辑器 / 模板页 / 判定总表 / 设备窗口）各自按步登记进上面的会话，撤销提示走 RunWindow 自己的底栏
     // 20261025 ZJH P2-b3 评审 13：设备窗口是顶层窗口，里面按 Ctrl+Z / Ctrl+Y 走主窗口同一条路（闸、编辑区、底栏都一样），结果也写设备窗口的页脚
     deviceWin.setUndoRedoFn([&window](bool bUndo, bool* pOk) { return window.undoRedo(bUndo, pOk); });
     // 20261025 ZJH 闸（P2b-5）：调机态 → 编辑器没在框选 / 掩模编辑 → 产线闸（还原可能要重装：受控没接管、产线忙都拒，同改工位）
@@ -3500,11 +3422,10 @@ int main(int argc, char* argv[]) {
     });
     // 20261025 ZJH 快照还原之后（P2b-3）：只差参数——已经热更新过，几处参数面板重读；结构变了——经产线运行时全量重装（保持原运行态，同编辑器应用），
     // 再重铺、选回编辑器那个工位
-    undoSession.setAfterRestoreFn([&lineRt, &window, &editor, &setup, &deviceWin](bool bStructural, QString* pWhy) {
+    undoSession.setAfterRestoreFn([&lineRt, &window, &editor, &deviceWin](bool bStructural, QString* pWhy) {
         if (!bStructural) {  // 20261031 ZJH 只差参数：参数已热更新，几处面板重读即可
             window.refreshParams();                                                  // 20261025 ZJH 运行画面只读参数页签、开放参数控件、上下限总表
             editor.onExternalParamCommitted(editor.currentStation(), QString(), QString());   // 20261025 ZJH 编辑器属性面板、工作区、「尚未设定」角标
-            setup.refreshParams();                                                   // 20261025 ZJH 节点设置窗口（开着同一个节点时）
             deviceWin.refreshAfterUndo(false);                                       // 20261025 ZJH P2-b3：设备窗口开着就按方案重读（轻量：不枚举相机）
             return true;  // 20261031 ZJH 还原完成
         }
@@ -3577,7 +3498,7 @@ int main(int argc, char* argv[]) {
                      });
 
     // 20260916 ZJH 用户要求：主窗口不要系统标题栏（那条白条），开机就全屏；退出走顶栏「退出」按钮（TopBar::exitClicked）。
-    // 无边框 + showFullScreen 盖住任务栏，是产线 HMI 的标准姿态；编辑器 / 节点设置 / 弹窗仍是带标题栏的普通窗口
+    // 无边框 + showFullScreen 盖住任务栏，是产线 HMI 的标准姿态；编辑器 / 弹窗仍是带标题栏的普通窗口
     window.setWindowFlag(Qt::FramelessWindowHint, true);
     window.showFullScreen();  // 20261031 ZJH 无边框全屏显示主窗口
     // 20260920 ZJH **兜底：窗口永远不许比屏幕宽/高**（用户 09-20 报的「退出按钮会离开出界面」）。

@@ -96,7 +96,6 @@ bool listedOnResultPages(const abi::FieldDesc& fd);
 // pstrRegion 非空时带回它所在区的源名（空 = 不在区里），输出页据此整页置灰（裁定 2：对外只要工位总结论）
 QVector<abi::FieldDesc> outsideViewFields(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strNode,
                                           QString* pstrRegion = nullptr);
-// 20260928 ZJH ⑤b：输出页整页置灰时提示行与悬停写的那句话（输出页是 QWidget 建不了，文字放这里让用例守着）
-QString instanceOutputNote(const QString& strRegion);
+// 20261111 ZJH S5 评审 I3：原来这里有 instanceOutputNote（输出页整页置灰时写的那句话）——输出页随节点设置窗口撤了，无调用者，连实现、用例、译文一并删除
 
 }

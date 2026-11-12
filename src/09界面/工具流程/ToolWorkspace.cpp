@@ -463,16 +463,8 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pTrainL->setContentsMargins(0, 0, 0, 0);   // 20261031 ZJH 不留边
     m_pTrainL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)
     pTop->addWidget(pTrain, 0, Qt::AlignTop);    // 20261031 ZJH 训练区放在参数行右边
-    // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」在训练区右边（缺省不露；宿主按工具开）
-    m_pBtnMore = new QToolButton(m_pPanel);
-    m_pBtnMore->setObjectName(QStringLiteral("wsMore"));  // 20261031 ZJH 起对象名，按名字可找到它
-    m_pBtnMore->setAutoRaise(true);                       // 20261031 ZJH 扁平外观
-    m_pBtnMore->setText(tr("更多设置…"));                     // 20261031 ZJH 按钮文字
-    // 20261031 ZJH 悬停说明这里能打开哪些设置
-    m_pBtnMore->setToolTip(tr("规则表、穴位示教、幅值曲线拖阈值、标准形状、模板包导出导入这几样还在节点设置窗口里：从这里打开"));
-    m_pBtnMore->hide();  // 20261031 ZJH 缺省不露，宿主按工具开
-    connect(m_pBtnMore, &QToolButton::clicked, this, &ToolWorkspace::moreRequested);  // 20261031 ZJH 点了通知宿主打开节点设置窗口
-    pTop->addWidget(m_pBtnMore, 0, Qt::AlignTop);  // 20261031 ZJH 放在训练区右边
+    // 20261111 ZJH S5：原来这里有右上「更多设置…」按钮（通向节点设置窗口，缺省不露、宿主按工具开）。窗口整窗退役、
+    // 里面只有它才有的五类功能已搬进主界面各处，按钮随之删掉（不留死入口）
     auto* pTrigIn = new QFrame(m_pPanel);          // 20261031 ZJH 输入触发器页签
     pTrigIn->setObjectName(QStringLiteral("wsTrigIn"));  // 20261031 ZJH 对象名，样式表按它画边框
     auto* pTrigInL = new QHBoxLayout(pTrigIn);           // 20261031 ZJH 页签里横排图标、文字与加号
@@ -751,7 +743,9 @@ void ToolWorkspace::setImageWidget(QWidget* pImage) {
     // 20261011 ZJH 换父到图像位（启动时一次）。20261104 ZJH P2b：插在图下读数前面（读数在图下）
     auto* pImageL = static_cast<QVBoxLayout*>(m_pImageHost->layout());   // 20261104 ZJH 图像位的竖排（构造时建的就是它）
     pImageL->insertWidget(pImageL->indexOf(m_pReadouts), pImage);       // 20261104 ZJH 读数那一项前面
-    pImage->show();     // 20261031 ZJH 换父后要显式显示
+    // 20261031 ZJH 换父后要显式显示；20261111 ZJH S1 评审 建议 5：专用面板正占着图像位（让位态）时要显式藏起来（加进已显示的布局的部件会被排队显示，不显式 hide 就露出来），面板走了再露
+    if (m_bImageHiddenByPanel) pImage->hide();
+    else pImage->show();
 }
 
 // 20261031 ZJH 换显示内容：模型没变不重建，正在行内输入时推迟重建
@@ -862,9 +856,24 @@ void ToolWorkspace::rebuild() {
     m_pBtnAddResult->setVisible(bValid && !m_model.bGroup && !bField);
     m_pParamScroll->setVisible(!bField);             // 20261104 ZJH P2b：旧样子的页签行（检测排法换成卡片行）
     // 20261104 ZJH P3a：选中的是宿主给了专用卡片的那一类（图像源）、按检测排法摆——专用卡片代替通用卡片行（同一位置）
+    // 20261111 ZJH S1：选中的是宿主给了专用面板的那一类（计算：规则表）——面板占图像位；它的参数都在面板里，卡片行让位（不论排法；群组不算）
+    QWidget* pTypePanel = (bValid && !m_model.bGroup) ? m_mapTypePanels.value(m_model.strType).data() : nullptr;   // 20261111 ZJH S1：此刻该露的专用面板（没有 = 空）
     const bool bTypeCards = bField && bValid && !m_model.bGroup && m_pTypeCards && m_model.strType == m_strTypeCardsType;
-    m_pCardsHost->setVisible(bField && bValid && !bTypeCards);   // 20261104 ZJH P2b：卡片行（20261104 ZJH P3a：专用卡片露着时让位）
+    m_pCardsHost->setVisible(bField && bValid && !bTypeCards && !pTypePanel);   // 20261104 ZJH P2b：卡片行（20261104 ZJH P3a：专用卡片露着时让位）
     if (m_pTypeCards) m_pTypeCards->setVisible(bTypeCards);      // 20261104 ZJH P3a：专用卡片
+    // 20261111 ZJH S1：专用面板露着时占图像位，预览条 / 空状态让位（pTypePanel 见上）
+    for (auto it = m_mapTypePanels.cbegin(); it != m_mapTypePanels.cend(); ++it) {   // 20261111 ZJH S1：逐个专用面板，只留该露的那一个
+        if (it.value()) it.value()->setVisible(it.value() == pTypePanel);            // 20261111 ZJH S1：宿主先没了的跳过
+    }
+    if (pTypePanel && !m_bImageHiddenByPanel) {   // 20261111 ZJH S1：面板刚露出来：预览条与空状态让位
+        if (m_pImage) m_pImage->hide();           // 20261111 ZJH S1：预览条先藏（这一类没有图可看）
+        m_pImageHint->hide();                     // 20261111 ZJH S1：空状态也藏
+        m_bImageHiddenByPanel = true;             // 20261111 ZJH S1：记下是我们藏的
+    } else if (!pTypePanel && m_bImageHiddenByPanel) {   // 20261111 ZJH S1：面板走了：把让出的位置还回去
+        if (m_pImage) m_pImage->show();           // 20261111 ZJH S1：有预览条就露预览条
+        else m_pImageHint->show();                // 20261111 ZJH S1：没放预览条（用例 / 无头）露回空状态
+        m_bImageHiddenByPanel = false;            // 20261111 ZJH S1：不再处于让位态
+    }
     m_pReadouts->setVisible(bField && bValid);       // 20261104 ZJH P2b：图下读数
     // 20261104 ZJH P2b 的连接部件露藏（applyWiring）挪到下面卡片都建好、当场露出来之后：P2 评审第 2 条起列表模式要逐张卡片分「数据 / 触发」露藏
     // 20261011 ZJH Q2d 评审 B-M3：群组上的 × 删的是全部成员——提示说清（原来写「删除这个工具」）
@@ -896,12 +905,13 @@ void ToolWorkspace::rebuild() {
             }
             if (t.eKind == WsTabKind::Ref) continue;   // 20261104 ZJH P2b：检测排法——引用收进标题条那一句（点开能改连接），不上卡
             if (bTypeCards) continue;                  // 20261104 ZJH P3a：专用卡片露着：通用卡片不造（参数由专用卡片与整页右栏摆）
+            if (pTypePanel) continue;                  // 20261111 ZJH S1：专用面板露着：通用卡片不造（参数在面板里）
             // 20261104 ZJH P2b：输入图做一张下拉卡；其余（含区域 / 按钮）都是卡片，按模型顺序进卡片行
             m_pCardsL->addWidget(t.eKind == WsTabKind::Image ? makeImageCard(t) : makeParamTab(t));
         }
         // 20261104 ZJH P2 评审第 6 条：检测排法里一张卡都没有的工具（判定：规则在右栏、连接收在标题那一句）——卡片行露一行次要色提示，
         // 让「右键加到卡片上」看得见；提示本身不接右键（交给卡片行，同空白处）。群组不能加参数：不露
-        if (bField && !m_model.bGroup && !bTypeCards && m_pCardsL->count() == 0) {   // 20261104 ZJH P3a：专用卡片露着时不露这一行
+        if (bField && !m_model.bGroup && !bTypeCards && !pTypePanel && m_pCardsL->count() == 0) {   // 20261104 ZJH P3a：专用卡片露着时不露这一行
             // 20261104 ZJH 有候选：说参数在右栏、右键这里能加；一个可调参数都没有：只说没有
             auto* pHint = new QLabel(m_model.vecMoreParams.isEmpty() ? tr("这个工具没有可调的参数")
                                                                      : tr("这个工具的参数都在右栏；右键这里可以把参数加到卡片上"), m_pCardsHost);
@@ -2200,18 +2210,6 @@ void ToolWorkspace::setBackButton(const QString& strText) {
     m_pBtnBack->setVisible(!strText.isEmpty());   // 20261021 ZJH 空 = 不露
 }
 
-// 20261031 ZJH 宿主决定是否露出右上更多设置按钮
-void ToolWorkspace::setMoreButton(bool bShown) {
-    m_pBtnMore->setVisible(bShown);  // 20261031 ZJH 按宿主给的开关显示或隐藏
-}
-
-// 20261031 ZJH 用例口：点更多设置，不露时返回假
-bool ToolWorkspace::clickMore() {
-    if (m_pBtnMore->isHidden()) return false;   // 20261027 ZJH 不露
-    m_pBtnMore->click();                          // 20261027 ZJH 与用户点同一条路
-    return true;  // 20261031 ZJH 已点
-}
-
 // 20261031 ZJH 用例口：点返回，不露时返回假
 bool ToolWorkspace::clickBack() {
     if (m_pBtnBack->isHidden()) return false;   // 20261021 ZJH 不露
@@ -3085,6 +3083,22 @@ void ToolWorkspace::setTypeCards(const QString& strType, QWidget* pCards) {
 
 // 20261104 ZJH P3a 用例看：专用卡片此刻露着没有
 bool ToolWorkspace::typeCardsShown() const { return m_pTypeCards && !m_pTypeCards->isHidden(); }
+
+// 20261111 ZJH S1：宿主给某一类工具的专用面板——插进图像位（预览条前面、读数上面，换父进面板这一次），先藏着；按此刻的模型重摆一次（选着的正是这一类就露）
+void ToolWorkspace::setTypePanel(const QString& strType, QWidget* pPanel) {
+    if (!pPanel || m_mapTypePanels.value(strType) == pPanel) return;   // 20261111 ZJH S1：没给 / 已给过：不动
+    m_mapTypePanels.insert(strType, pPanel);                           // 20261111 ZJH S1：记下，类型名 → 面板
+    auto* pImageL = static_cast<QVBoxLayout*>(m_pImageHost->layout()); // 20261111 ZJH S1：图像位的竖排（构造时建的就是它）
+    pImageL->insertWidget(pImageL->indexOf(m_pReadouts), pPanel, 1);   // 20261111 ZJH S1：读数那一项前面，吃满图位剩下的高（图让位时它就是主角）
+    pPanel->hide();                                                    // 20261111 ZJH S1：先藏
+    rebuild();                                                         // 20261111 ZJH S1：按此刻的模型摆（选着的正是这一类就露）
+}
+
+// 20261111 ZJH S1 用例看：这一类的专用面板此刻露着没有
+bool ToolWorkspace::typePanelShown(const QString& strType) const {
+    const QPointer<QWidget> pPanel = m_mapTypePanels.value(strType);   // 20261111 ZJH S1：这一类的面板
+    return pPanel && !pPanel->isHidden();                              // 20261111 ZJH S1：给过且没藏
+}
 
 // 20261104 ZJH P3a：宿主给图下那一条带——插在读数下面（图位竖排的最后），先藏着；露不露归宿主
 void ToolWorkspace::setImageStrip(QWidget* pStrip) {

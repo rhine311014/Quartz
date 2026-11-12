@@ -1179,6 +1179,38 @@ TEST_CASE("A2-8 体检: 示教后只改了模型区域，提醒「模型改过�
     CHECK(stale(checkNodeRefs(f, reg())) == 1);   // 20261029 ZJH 要提醒（修前 0）
 }
 
+// 20261112 ZJH 走查三：开线前检查也报过「模型改过，穴位是按旧模型示教的」——单模板加第二份 / 改名 / 启停之后，老算法（整串 templates 进指纹）存的指纹对不上。
+// 现行算法只算每份已训练模板的参考图 / 模型框 / 原点：这些操作不改指纹；真改了模型（换参考图）照旧报
+TEST_CASE("walkfix3 体检: 示教后单模板转清单 / 改名 / 启停不报「模型改过」，换了参考图照报") {
+    Flow f;
+    FlowNode src;   // 20261112 ZJH 一个示教了穴位的形状匹配（单模板，已训练）
+    src.strName = QStringLiteral("匹配");
+    src.strType = QStringLiteral("ShapeMatch");
+    src.params.set(QStringLiteral("cavities"), QStringLiteral(R"js([{"r":1,"c":2},{"r":3,"c":4}])js"));
+    src.params.set(QStringLiteral("numMatches"), 3);
+    src.params.set(QStringLiteral("refImage"), QStringLiteral("a.png"));
+    src.params.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0}, {QStringLiteral("r2"), 110.0}, {QStringLiteral("c2"), 120.0}});
+    f.nodes << src;
+    f.nodes[0].params.set(QStringLiteral("cavityFp"), cavityModelFingerprint(QStringLiteral("ShapeMatch"), f.nodes[0].params, &reg()));   // 示教时存的指纹
+    const auto stale = [](const QVector<RefIssue>& vec) {
+        int n = 0;
+        for (const RefIssue& is : vec) {
+            if (is.code == RefIssueCode::Cavity && is.strKey == QStringLiteral("cavities") && is.strText.startsWith(QStringLiteral("模型改过"))) ++n;
+        }
+        return n;
+    };
+    CHECK(stale(checkNodeRefs(f, reg())) == 0);   // 刚示教：不提醒
+    // 单模板收成清单第 0 份、再加一份停用的空模板；第 0 份改名、停用——都不是改模型
+    const QString strRoi = QStringLiteral(R"("modelRoi":{"r1":10,"c1":20,"r2":110,"c2":120})");
+    f.nodes[0].params.set(QStringLiteral("templates"), QStringLiteral(R"([{"name":"模板","on":true,"refImage":"a.png",)") + strRoi + QStringLiteral(R"(},{"name":"模板2","on":false,"refImage":"",)") + strRoi + QStringLiteral("}]"));
+    CHECK(stale(checkNodeRefs(f, reg())) == 0);   // 修前 1
+    f.nodes[0].params.set(QStringLiteral("templates"), QStringLiteral(R"([{"name":"改名了","on":false,"refImage":"a.png",)") + strRoi + QStringLiteral(R"(},{"name":"模板2","on":false,"refImage":"",)") + strRoi + QStringLiteral("}]"));
+    CHECK(stale(checkNodeRefs(f, reg())) == 0);   // 修前 1
+    // 真换了参考图：照报
+    f.nodes[0].params.set(QStringLiteral("templates"), QStringLiteral(R"([{"name":"改名了","on":false,"refImage":"b.png",)") + strRoi + QStringLiteral("}]"));
+    CHECK(stale(checkNodeRefs(f, reg())) == 1);
+}
+
 // 20261029 ZJH 全仓审核相邻问题（审核 S7 的编辑期一侧）：PLC 写运行期 parseRows 对 format / wordOrder 写错（大小写、别名、不是字符串）、
 // scale 为 0 整表拒绝（ConfigError）；体检原来只核 key，编辑期一条都查不出，要到产线跑起来才报。两边必须同口径：缺键取缺省不报
 TEST_CASE("审核 S7 体检: PLC 分配表 format / wordOrder 写错、scale 为 0 当场报 BadRows 并点名行与原文；缺键与合法写法不报") {

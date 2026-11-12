@@ -93,7 +93,7 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         abi::ParamSpec op = spec("outputProfile", "输出幅值曲线", T::Expert, "输出", P::Bool, false);
         // 20261031 ZJH 提示：说明输出哪几样，并提醒产线运行时关掉
         op.strTip = QStringLiteral("输出沿量测方向的灰度剖面（profile）与全部边候选（edgePos/edgeAmp），"
-                                   "供设置窗口画曲线、拖阈值线。产线运行时请关掉——每帧几百个数，没人看");
+                                   "供调机图上画曲线、拖阈值线。产线运行时请关掉——每帧几百个数，没人看");
         v.push_back(op);  // 20261031 ZJH 入表
         // 20261021 ZJH Q16a-P2（设计 R2，取舍 A-c）：节距判定。缺省 ∓1e9 = 不判（老配方不变 NG）；
         // 下限管「最小节距」、上限管「最大节距」——一排里有一个间距不对就判不过。

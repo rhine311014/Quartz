@@ -170,7 +170,7 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // 为什么不给 ParamType 加 List 一档：那要动 abi 的类型枚举、ParamSignature 的类型名表、
         // 属性表的渲染——为一个算子的需求改全局类型系统不划算。界面侧另给一个「模板列表」对话框来编辑它
         // 20260920 ZJH **不能放「模型」组**：TemplateBundle::templateParamGroups() = {模型,建模,负区域,原点}，
-        // 导出/导入是按**组整组搬运**的（exportTemplate 把整组键写进包、importTemplate 整组 setParam 落回去）。
+        // 导出/导入是按**组整组搬运**的（exportTemplate 把整组键写进包、装包时 readTemplateBundle 整组读出来放进草稿；20261111 ZJH S5：原来写的 importTemplate 已删除）。
         // templates 若在「模型」组里，装一个单模板包就会把目的地节点的**整张模板清单覆盖掉**，
         // 而且覆盖成源节点那套指向别人资产的路径。单独开一个「多模板」组，不进那张表
         abi::ParamSpec tpl = spec("templates", "模板列表", T::Expert, "多模板", P::Text, QString());

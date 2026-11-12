@@ -125,7 +125,7 @@ void writeBack(QWidget* pEditor, const PropertyRow& row, const QVariant& value) 
 // 一个列表同时表达"选没选"和"第几层"，用户不用在两个控件之间对照。
 //
 // 为什么就地弹窗、不走 roiEditRequested 那套宿主分发：那条路要在 FlowEditController 与
-// NodeSetupWindow 两个宿主里各加一支键名特判，而这里根本不需要宿主的图/会话上下文——
+// NodeSetupWindow 两个宿主里各加一支键名特判（20261111 ZJH S5：后者已撤，现在只有编辑器一个宿主，理由照旧），而这里根本不需要宿主的图/会话上下文——
 // 候选在 PropertyModel 里已经算完了。与 File 分支就地弹 QFileDialog 同一取向
 bool pickMultiKeys(QWidget* pParent, const QString& strLabel, const QString& strTip,
                    const QStringList& lstSelected, const QStringList& lstRest, QString* pStrOut) {
@@ -387,9 +387,7 @@ void PropertyPanel::rebuild() {
     const QVector<PropertyRow> vecRows = m_model.rows();  // 20261031 ZJH 当前节点的全部行
     // 20261031 ZJH 按固定档位顺序逐档建树
     for (const TierInfo& tierInfo : kTierOrder) {
-        // 20260914 ZJH M1-T5：整档跳过——节点设置窗口把「判定」档藏起来（上下限只在判定页改）。
-        // 放在档这一层而不是行那一层：档节点是懒建的，档内一行都不进就不会出现一个空的「判定」分组标题
-        if (m_setHiddenTiers.contains(tierInfo.tier)) continue;
+        // 20261111 ZJH S5 评审 S1：原来这里按 m_setHiddenTiers 整档跳过（节点设置窗口藏「判定」档用），窗口撤了，整段删除
         QTreeWidgetItem* pTierItem = nullptr;          // 20260904 ZJH 懒建：这一层第一次遇到可见行才建，层下没有可见行就不建该层节点
         QMap<QString, QTreeWidgetItem*> mapGroups;     // 20260904 ZJH 本层内 分组名 → 分组节点，出了这层循环就不再用
         // 20261031 ZJH 逐行看是否属于这一档
@@ -895,13 +893,6 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
         if (row.strDependKey == strKey) { bHasDependents = true; break; }  // 20261031 ZJH 找到一个就够了
     }
     if (bHasDependents) rebuild();            // 20261031 ZJH 有依赖行：整树重建
-}
-
-// 20261031 ZJH 设不显示的档，变了才重建
-void PropertyPanel::setHiddenTiers(const QSet<abi::ParamTier>& setTiers) {
-    if (m_setHiddenTiers == setTiers) return;  // 20261031 ZJH 没变：不重建
-    m_setHiddenTiers = setTiers;               // 20261031 ZJH 记下要藏的档
-    rebuild();  // 20261031 ZJH 按新设置重建
 }
 
 // 20261031 ZJH 这次提交会不会新引入引用错误，返回给人看的若干句，空 = 放行

@@ -100,7 +100,7 @@ QVector<abi::OverlayItem> contoursToOverlay(const HalconCpp::HXLDCont& cont, abi
 }
 // 20260908 ZJH 终审 I2（写侧的一半）：`.gshm` / `.contours.hobj` / `.model.json` 三份资产由**工位线程**在 train() 里写，
 // 而界面在**主线程**读同一批文件（当初是编辑器「检视」的 beginInspect；09-20「检视」删除后是模板窗格：
-// NodeSetupWindow::refreshTemplatePane 经 TemplateArtifacts.cpp 的 loadTemplateArtifacts 读）。直接往目标路径写会留下一个毫秒级窗口：
+// 模板页 / 工作区经 TemplateArtifacts.cpp 的 loadTemplateArtifacts 读；20261111 ZJH S5：原来写的 NodeSetupWindow::refreshTemplatePane 已随窗口删除）。直接往目标路径写会留下一个毫秒级窗口：
 // 用户点完「训练」（或区域会话「完成」，那条路径还会连着触发两次重训）界面随即去读（当初是点「检视」，现在是模板窗格自动重读），就可能读到半份文件——
 // `.contours.hobj` 读半截会抛异常、落进 catch 弹框（可接受），但 `.model.json` 读半截时 QJsonDocument::fromJson 返回
 // 空对象、重心静默变 0，轮廓被画到图像左上角而**一条错都不报**。统一改成「先写 <path>.tmp、再改名覆盖」。

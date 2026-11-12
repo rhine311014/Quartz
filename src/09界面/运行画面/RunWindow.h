@@ -304,9 +304,9 @@ public:
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
     void setUserText(const QString& strName, const QString& strRole, bool bLoggedIn);   // 20260915 ZJH M8-T1：顶栏用户 chip
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
-    // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
+    // 由本窗口从 m_solution 取；双击一行原来交组合根开节点设置窗口，20261027 ZJH P2-h4 起由本窗口就地在编辑区选中工具、按这张图试跑
     void setImageSetSupport(BatchRunner* pRunner);
-    // 20260925 ZJH B8：一批图集跑完的统计（组合根在 BatchRunner::finished 里算好交来，与节点设置窗口判定页同一份）。
+    // 20260925 ZJH B8：一批图集跑完的统计（组合根在 BatchRunner::finished 里算好交来；20261111 ZJH S5：原来节点设置窗口判定页也吃同一份，窗口已撤）。
     // 按工位存；「④ 判定」总表的实测列优先用它（新型号上线时只有它）
     void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
 
@@ -338,11 +338,10 @@ public:
     // 只转发 RailBar 已有的这两个只读访问器，同 setRunControl 三个 lambda 一样的分层要求（窗口互相不认识对方）
     QString currentStation() const;
     QString currentNode() const;  // 20261031 ZJH 左栏此刻选中的节点名（没有 = 空）
-    // 20260909 ZJH U1-d Task 6（设计 §5.3）：某个工位那一格此刻显示的那一帧（可空）。给节点设置窗口当
-    // "初始工作图"用——操作员在运行画面上看着哪一格点的「模板设置」，设置窗口就该拿那一格的画面开工，
-    // 而不是自己再去等一帧（软触发工位可能要等好几分钟）。经 StationGrid::view(strStation)->currentFrame()
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：某个工位那一格此刻显示的那一帧（可空）。原来给节点设置窗口当
+    // "初始工作图"用（20261111 ZJH S5：窗口已撤，现在编辑器的调机图 / 标定向导取底图等处用它）。经 StationGrid::view(strStation)->currentFrame()
     // 转调，工位不在网格里（超过 9 个被截掉的那些、或名字对不上）时返回空。
-    // 只读访问器，不改任何状态；帧是 shared_ptr，取出来的这一份会多钉住一块池块一会儿（设置窗口深拷贝后即释放）
+    // 只读访问器，不改任何状态；帧是 shared_ptr，取出来的这一份会多钉住一块池块一会儿（原为设置窗口深拷贝后即释放；S5 窗口已撤，取的人各自拷贝或用完即放）
     abi::FramePtr currentFrame(const QString& strStation) const;
     SpcStore* spcStore() { return m_pSpcStore; }   // 20260913 ZJH main.cpp 用它把桥的 recordReady 接过来
     // ---- 20261109 ZJH CPK 统计 P1（设计 docs/superpowers/specs/2026-11-09-quartz-cpk-design.md）----
@@ -373,14 +372,12 @@ signals:
     void editFlowRequested();
     // 20260914 ZJH 用户 09-14 要求的「界面」入口被点了（已过生产态那道闸），组合根据此打开布局编辑
     void uiEditRequested();
-    // 20260909 ZJH U1-d Task 6：「模板设置」——同一条分层要求（本类不认识 NodeSetupWindow），只是这一条要
-    // 带上"给哪个节点"：工位/节点取按下那一刻 RailBar 的选中态。没有选中节点时按钮是禁用的，走不到这里
-    // 20261027 ZJH P2-h4（裁定 h-10）：「模板设置」与图集双击不再发它（就地调）；只剩调机态工作区「更多设置…」——只在窗口里有的那几页
-    void nodeSetupRequested(const QString& strStation, const QString& strNode);
+    // 20261111 ZJH S5：原来这里有 nodeSetupRequested（请组合根开节点设置窗口）——「模板设置」与图集双击早在 P2-h4 就不发它了，
+    // 最后一个发它的入口（工作区「更多设置…」）随窗口整窗退役一并撤掉，信号删除
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
     void calibRequested(const QString& strStation, const QString& strCamera);   // 20261111 ZJH P4：带上要标的相机（空 = 单相机 / 主相机）
     void deviceRequested();   // 20260929 ZJH M9 C4b：过了「调机态 + 设备设置权限」两道闸，请组合根开设备窗口
-    // 20260915 ZJH 主窗口真的关了（closeEvent 已 accept、方案已按脏则存处理）。编辑器/节点设置窗口与本窗口没有父子关系
+    // 20260915 ZJH 主窗口真的关了（closeEvent 已 accept、方案已按脏则存处理）。编辑器 / 设备窗口与本窗口没有父子关系（20261111 ZJH S5：原来还有节点设置窗口）
     // （各自独立开关，见 FlowEditController.h 的理由），它们若还开着 quitOnLastWindowClosed 就不会触发，进程留在后台——
     // 组合根据此把它们一起 close()（各自的 closeEvent 照常做自己的收尾与"脏则问"）
     void closing();
@@ -488,6 +485,9 @@ private slots:
     // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。按当前运行态调对应回调，失败弹框说明原因，最后刷新 TopBar 运行态展示
     void onToggleRun();
     bool confirmStartUntrained(const QStringList& lstUntrained);   // 20261102 ZJH P4-6：有没训练的模板工具时问「仍然启动 / 取消」（缺省取消）；交回真 = 仍然启动
+    // 20261112 ZJH P1c S1：多模板里「启用着却没训练」的份——产线装参数会失败、线开不起来（不是「会一直判 NG」），所以只弹一颗按钮的拦截框、没有「仍然…」可点。
+    // bSwitch 真 = 换型前（换过去装不起来），假 = 启动前。用例口子（setStartConfirmHook）两处共用
+    void showEnabledUntrainedBlock(const QStringList& lstBroken, bool bSwitch);
     // 20261015 ZJH Q13a-T3：按运行时此刻的状态刷新顶栏（运行态 chip 与启停按钮）、AppMode 忙
     void refreshLineState();
     // 20261015 ZJH Q13a-T3：产线此刻在不在跑（没给运行时 = 不在跑）
@@ -568,7 +568,8 @@ private:
     // 第三条路；藏起来的按钮也仍然可以被程序化 click()。返回 false 表示"这一次不许做"，调用方就地返回
     bool guardSetupOnly(const QString& strWhat);
     // 20260930 ZJH 调机界面改版 P2：「模板设置」的唯一实现（顶栏按钮 + 生产态左栏双击节点）。**不过 guardSetupOnly**——
-    // 用户 09-30 要求生产界面能直接改模板；只过权限门（「改参数」），生产态开窗记一条审计。节点空串时只提示不开窗
+    // 用户 09-30 要求生产界面能直接改模板；只过权限门（「改参数」），生产态进调机记一条审计。节点空串时只提示、不动
+    // 20261111 ZJH S5：节点设置窗口已撤——它进调机态后把节点摆到模板页（模板页接得住）或回工作台选中它
     void requestNodeSetup(QString strStation, QString strNode);   // 20261027 ZJH P2-h4 评审 3：按值（左栏发的是它成员的引用，跨过闸门框与切态之后会变）
     // 20260925 ZJH A2：**身份不够就退出调机态**。挂两处：换人（PermGuard::userChanged）与构造末尾。
     // 缺陷原貌：注销只换一套画面、不离开调机态；启动又按上次的态恢复——于是会出现「操作员 + 调机态」，
@@ -961,6 +962,8 @@ private:
     // 20261104 ZJH P3d：判定页的图——画最近一次（与 latestCheckItems 同一个取法：试跑认试跑、否则产线最近一条、再否则试跑），帧是那一次的图，
     // 没有就用工具页预览条此刻那张（调机图）；图上方写调机图是哪张、叠加是哪一次。refreshLimitSheet 每次重建都调（进页、试跑完、新记录、改参数）
     void refreshJudgeView();
+    // 20261112 ZJH 走查修复二评审 I4 / B1：上面那份检查项的说明——来源（latestCheckItems 实际走的分支：试跑 / 产线最近一件）与缺值节点（旧值已作废的）。总表 / 步骤条建表时带上
+    LatestMeta latestMeta(const QString& strStation) const;
     QVector<abi::CheckItem> latestCheckItems(const QString& strStation) const;   // 20261103 ZJH 这个工位最近一次的检查项（产线记录优先，没有用编辑器的试跑；上下限总表与步骤条共用）（20261104 ZJH P1 评审第 2 条：工具流程摆着的是试跑时认试跑）
     // 20261103 ZJH 上下限总表有几项、最近一次几项没过（判定那一步）；20261104 ZJH P3 评审第 4 条：与判定列同一口径（NG 才算没过）、缺值几项另交
     void stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails, int* pnMissing) const;

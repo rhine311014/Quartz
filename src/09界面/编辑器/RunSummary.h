@@ -1,7 +1,7 @@
 #pragma once
 // 20260925 ZJH A6（阿丘 AQVision 对照：模块对话框底栏左侧常驻「执行 · OK/NG · 耗时」）：
 // 一次本地试跑之后，**两个常驻位置**该写什么——
-//   · 节点设置窗口左下角的「本节点」胶囊：本节点这一轮的结论 + 本节点耗时（+ 整条/到此的总耗时）；
+//   · （20261111 ZJH S5：原来还有节点设置窗口左下角的「本节点」胶囊，已随窗口删除）
 //   · 编辑器流程清单底部那一行：这次本地试跑的整条合计（对应阿丘流程栏底部的「流程总耗时」）。
 //
 // 为什么要有：原先试跑结论只写在一行会被二十多处其它提示覆盖的提示里，而且只报总耗时——
@@ -24,18 +24,7 @@
 
 namespace quartz::ui {
 
-// 20260925 ZJH 节点设置窗口「本节点」胶囊的内容
-struct NodePill {
-    QString    strText;                  // 胶囊上的字；空串 = 还没有结论（界面显示「--」）
-    QString    strTip;                   // 悬停提示：全文 + 出错原因（胶囊限宽会省略，全文只在这里）
-    ResultTone tone = ResultTone::Dim;   // 字色档位，与清单结果列同一套
-};
-
-// 20260925 ZJH 按一次本地试跑的结果算胶囊。
-//   strNode      —— 本窗口的目标节点
-//   strStopAt    —— 这次请求的截断节点（空 = 整条）；决定写「整条」还是「到此」
-//   bNodeEnabled —— 方案里这个节点是否启用；停用时引擎整个跳过它，写「已停用」而不是按 bOk 写成 OK
-NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const QString& strStopAt, bool bNodeEnabled);
+// 20261111 ZJH S5 评审 S1：原来这里有 NodePill / nodeRunPill（节点设置窗口左下角「本节点」胶囊），窗口撤了、无调用者，删除；下面的口径 ①②③ 仍是清单底部那一行的口径。
 
 // 20260925 ZJH 编辑器流程清单底部那一行
 struct FlowFooter {
@@ -56,7 +45,7 @@ QStringList instanceChoiceLabels(int nCount, const QVariantList& lstOks, bool bC
 // 20260928 ZJH ⑤b P5a：都合格时退到第一个**有料**的（lstFilled 明确为假的是空穴，区内不跑，看它什么都没有）
 int instanceChoiceDefault(int nCount, const QVariantList& lstOks, int nPicked, const QVariantList& lstFilled = {});
 
-// 20260925 ZJH 档位 → 字色。清单结果列、清单底部、节点设置胶囊共用，不在三处各写一个 switch
+// 20260925 ZJH 档位 → 字色。清单结果列、清单底部共用（20261111 ZJH S5：原来还有节点设置胶囊，已删），不在几处各写一个 switch
 inline QColor resultToneColor(ResultTone tone, const ThemeTokens& t) {
     switch (tone) {  // 20261031 ZJH 逐档取色
     case ResultTone::Ok:   return t.colorOkText;  // 20261031 ZJH 合格：绿字

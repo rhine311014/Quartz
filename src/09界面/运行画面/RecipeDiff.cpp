@@ -120,7 +120,7 @@ int tierRank(abi::ParamTier tier) {
     }
 }
 
-// 20260925 ZJH 按规格补齐缺键。补不齐（枚举值不在表内之类）就退回原值——不比原先更差（同 ParamSnapshots 的口径）
+// 20260925 ZJH 按规格补齐缺键。补不齐（枚举值不在表内之类）就退回原值——不比原先更差（20261111 ZJH S5：原来写的「同 ParamSnapshots 的口径」，ParamSnapshots 已随节点设置窗口删除）
 abi::ParamSet normalized(const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs) {
     abi::ParamSet out = params;  // 20261031 ZJH 拷一份去补齐，失败不影响原值
     if (!vecSpecs.isEmpty() && abi::ParamSet::validate(vecSpecs, out, nullptr)) return out;  // 20261031 ZJH 有规格且补齐成功：交回补齐后的

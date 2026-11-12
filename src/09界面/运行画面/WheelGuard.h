@@ -28,4 +28,12 @@ public:
     }
 };
 
+// 20261112 ZJH 走查修复二（评审建议 8）：装守卫的两步合成一个内联函数——先把焦点策略改成 StrongFocus（点击或 Tab 才拿焦点；不改的话控件自己的缺省策略可能是
+// WheelFocus，QApplication 在过滤器之前就按滚轮把焦点给了它，守卫就拦不住），再装 WheelGuard（以控件为父对象，随控件销毁）。
+// 别处各自留着的同名做法（guardWheel）不动
+inline void installWheelGuard(QWidget* pWidget) {
+    pWidget->setFocusPolicy(Qt::StrongFocus);          // 20261112 ZJH 点击 / Tab 才拿焦点，滚轮不给焦点
+    pWidget->installEventFilter(new WheelGuard(pWidget));   // 20261112 ZJH 没焦点的滚轮让给外层滚动区
+}
+
 }  // namespace quartz::ui

@@ -30,6 +30,7 @@ struct TemplateEntry {
     QString   strToolType;               // 工具类型
     int       nTemplate = -1;            // 多模板里的第几份（-1 = 节点只有一份）
     QString   strTemplate;               // 多模板那一份的名字
+    bool      bTemplateOn = true;        // 20261111 ZJH S3：多模板那一份启用着没有（false = 停用：产线不训它、不查它；清单里标「停用」；单份恒为真）
     QString   strGroupKey;               // 分组键 = 顶层工位名（检测工位自己 / 装配工位）
     QString   strGroup;                  // 分组标题
     QString   strLabel;                  // 显示文字

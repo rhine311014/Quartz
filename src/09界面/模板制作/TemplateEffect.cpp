@@ -41,6 +41,13 @@ TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, doubl
                        .arg(modelJson.value(QStringLiteral("pointsTop")).toInteger());
     if (modelJson.contains(QStringLiteral("numLevels")))  // 20261031 ZJH 训练摘要带金字塔层数才写
         lstInfo << QCoreApplication::translate("quartz::ui::TemplateEffect", "金字塔 %1 层").arg(modelJson.value(QStringLiteral("numLevels")).toInt());
+    // 20261111 ZJH S3 修（评审 S7③）：灰度 / 形变匹配的训练摘要（参考点方言）：模型区尺寸与参考点（refLen1 / refLen2 是半宽 / 半高）
+    if (modelJson.contains(QStringLiteral("refRow")) && modelJson.contains(QStringLiteral("refCol")) && modelJson.contains(QStringLiteral("refLen1")) && modelJson.contains(QStringLiteral("refLen2")))
+        lstInfo << QCoreApplication::translate("quartz::ui::TemplateEffect", "模型区 %1×%2 px · 参考点 (%3, %4)")
+                       .arg(qRound(2.0 * modelJson.value(QStringLiteral("refLen1")).toDouble()))
+                       .arg(qRound(2.0 * modelJson.value(QStringLiteral("refLen2")).toDouble()))
+                       .arg(modelJson.value(QStringLiteral("refRow")).toDouble(), 0, 'f', 1)
+                       .arg(modelJson.value(QStringLiteral("refCol")).toDouble(), 0, 'f', 1);
     if (eval.bRan && eval.nUs > 0)   // 20261026 ZJH 评审 I5：评估时下限放宽过，叫「评估」不叫「查找」（比产线那一下慢）
         lstInfo << QCoreApplication::translate("quartz::ui::TemplateEffect", "评估 %1 ms").arg(static_cast<double>(eval.nUs) / 1000.0, 0, 'f', 1);
     e.strInfo = lstInfo.join(QStringLiteral(" · "));       // 20261031 ZJH 各项用间隔点连成一行
