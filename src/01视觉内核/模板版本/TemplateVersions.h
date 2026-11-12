@@ -76,8 +76,10 @@ public:
     // 旧清单不存在：bCreateIfMissing 假 = 什么都不做交回真；真 = 从空表起让 fnEdit 加东西，改完仍是空（没有版本、没有回测）就不造空清单。
     // 整步要么成、要么不动：fnEdit 交回假 / 写新清单失败 / 旧清单删不掉（只读被占用）都交回假，新位置不留文件、旧清单原样。旧新只差大小写（同一个文件）：原地改写
     using VersionEditFn = std::function<bool(QVector<TemplateVersion>* pVersions, QJsonObject* pLastBacktest, QString* pErr)>;
+    // 20261112 ZJH 遗留修 1（多个配方共用资产目录）：bKeepOld 真 = 旧清单留着不删（别的配方还按旧名字找它；等于「复制 + 改」）；
+    // bOverwriteNew 真 = 新位置已有清单时覆盖它（撤销上面那种复制：改好的内容写回原名字），旧清单删不掉时把被覆盖的原样写回
     bool moveEntryEdited(const QString& strStation, const QString& strOldFileKey, const QString& strNewFileKey, const QString& strNewEntryKey,
-                         bool bCreateIfMissing, const VersionEditFn& fnEdit, QString* pErr);
+                         bool bCreateIfMissing, const VersionEditFn& fnEdit, QString* pErr, bool bKeepOld = false, bool bOverwriteNew = false);
     // 20261111 ZJH S3 修：把 strFileKey 的清单收成同目录下 <文件键>.orphan-<yyyyMMddTHHmmsszzz>.json（不删：用户数据）。目的：删掉模板遗留的版本文件不被同名的新模板「继承」。
     // 清单不存在交回真；*pArchivedTo 非空时写收到哪了
     bool archiveEntry(const QString& strStation, const QString& strFileKey, QString* pErr, QString* pArchivedTo = nullptr);

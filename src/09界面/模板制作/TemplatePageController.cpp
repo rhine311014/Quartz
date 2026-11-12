@@ -2835,8 +2835,33 @@ bool TemplatePageController::addTemplate() {
         QJsonObject jsOldLast;                             // 20261112 ZJH 旧清单里的最近一次回测
         QString strLoadErr;                                // 20261112 ZJH 读不出的原因
         if (!stConv.load(e.strStation, e.fileKey(), &vecOldVersions, &jsOldLast, &strLoadErr, e.key())) {
-            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "加不了：这个模板的版本清单读不出来，转成多模板时搬不过去（%1）").arg(strLoadErr), 3);
-            return false;   // 20261112 ZJH 没加成：方案没动
+            // 20261112 ZJH 遗留修 3：分清两种读不出——清单是好的、只是记着别的条目（撞名）：不是坏文件，照旧拒绝、不给收走；
+            // 文件本身坏了：给自救——第一次点说明并进待确认，10 秒内对同一条再点一次，把坏清单改名收到一边（.orphan-时刻，不删）、版本记录从头记
+            QString strIgnore;   // 20261112 ZJH 不核属主再读一次的原因（不用）
+            const bool bCorrupt = !stConv.load(e.strStation, e.fileKey(), &vecOldVersions, &jsOldLast, &strIgnore);   // 20261112 ZJH 不核属主也读不出 = 文件坏了
+            constexpr qint64 kRepairWindowMs = 10000;   // 20261112 ZJH 待确认的有效时间
+            const bool bArmed = bCorrupt && m_strRepairArmedKey == e.key() && m_repairArmedAt.isValid() && m_repairArmedAt.elapsed() < kRepairWindowMs;   // 20261112 ZJH 这是确认的那一下吗
+            if (!bCorrupt) {   // 20261112 ZJH 撞名：照旧拒绝
+                emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "加不了：这个模板的版本清单读不出来，转成多模板时搬不过去（%1）").arg(strLoadErr), 3);
+                return false;   // 20261112 ZJH 没加成：方案没动
+            }
+            if (!bArmed) {     // 20261112 ZJH 第一次点：说明原因、进待确认
+                m_strRepairArmedKey = e.key();   // 20261112 ZJH 记下是哪一条
+                m_repairArmedAt.start();         // 20261112 ZJH 开始计时
+                emit message(QCoreApplication::translate("quartz::ui::TemplatePageController",
+                                                         "加不了：这个模板的版本清单坏了（%1）。10 秒内再点一次「新增模板」：把坏清单改名收到一边（不删除），版本记录从头记，然后继续").arg(strLoadErr), 3);
+                return false;   // 20261112 ZJH 这一下不加：方案没动
+            }
+            m_strRepairArmedKey.clear();   // 20261112 ZJH 确认用掉了
+            QString strArchErr;            // 20261112 ZJH 收不走的原因
+            QString strArchivedTo;         // 20261112 ZJH 收到哪了
+            if (!stConv.archiveEntry(e.strStation, e.fileKey(), &strArchErr, &strArchivedTo)) {   // 20261112 ZJH 把坏清单改名收走
+                emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "加不了：坏的版本清单收不走（%1）").arg(strArchErr), 3);
+                return false;   // 20261112 ZJH 没加成：方案没动
+            }
+            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "坏的版本清单已收到 %1，版本记录从头记").arg(QFileInfo(strArchivedTo).fileName()), 2);   // 20261112 ZJH 说收到哪了
+        } else {
+            m_strRepairArmedKey.clear();   // 20261112 ZJH 清单读得出：没有待确认的事
         }
         convAuto.paramsBefore = readEntryModel(m_solution, m_registry, e);   // 20261112 ZJH 转换前单模板的建模键现值（认转换前的线上版本）
         convAuto.strNote = QStringLiteral("转为多模板时自动登记");   // 20261112 ZJH 版本说明是数据，照旧中文（i18n: skip）
@@ -2847,6 +2872,9 @@ bool TemplatePageController::addTemplate() {
     // 节点原本没有 templates 键时键反而有了、删掉的 recipeUnset 标记回不来、多记一条审计、方案仍是脏的，快照与撤销基线对不上，下一次 undoBegin 判成栈外写入、清空整个撤销栈）；
     // 方案写失败再把清单迁回。第 0 份叫什么要先算出来（addTemplateItem 只算不写：bPlanOnly），写的是同一份算好的清单
     const auto pConvTrace = std::make_shared<ConvertTrace>();   // 20261112 ZJH 这次转换的记录（撤销 / 重做的回调持有）
+    // 20261112 ZJH 遗留修 1：同一资产目录下别的配方还按原名字看这份版本记录——复制过去、原名字下那份留给它们（方案级条目的参数不随配方，转换对所有配方一起生效，不算）
+    const QStringList lstSharing = (bConvert && m_fnSharedHistory && !entryScoped(e)) ? m_fnSharedHistory(strStation, strNode) : QStringList();
+    pConvTrace->bKeepOld = !lstSharing.isEmpty();   // 20261112 ZJH 有人共用：留旧清单
     TemplateEntry eSlot0 = e;   // 20261112 ZJH 转换后第 0 份的条目（原来那份收成的）
     QString strSelAfterKey;     // 20261112 ZJH 新增的那一份（添加后选中它）的条目键
     int nNew = -1;              // 20261112 ZJH 新那一份的序号
@@ -2879,6 +2907,8 @@ bool TemplatePageController::addTemplate() {
             emit message(strErr, 3);
             return false;
         }
+        if (!lstSharing.isEmpty())   // 20261112 ZJH 遗留修 1：告诉用户版本记录给谁留了一份
+            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "配方「%1」也用着这个模板的版本记录：已给它留了一份").arg(lstSharing.join(QCoreApplication::translate("quartz::ui::TemplatePageController", "、"))), 1);
         // 20261112 ZJH 注：转换前单模板条目的草稿按旧键记，转换后旧键不再有条目；草稿里是整套建模键，搬到清单里的第 0 份会被拒（那里只认 5 个键），所以不迁，照旧留在旧键下（同转换前的行为）
     } else {   // 20261112 ZJH 本来就是清单写法：不涉及版本清单迁移，照旧一步写进方案
         nNew = addTemplateItem(&m_solution, m_registry, strStation, strNode, &strErr, fnNameTaken);  // 20261031 ZJH 往节点的模板清单里加一份，交回它的序号，失败为负

@@ -300,7 +300,7 @@ bool TemplateVersionStore::renameEntry(const QString& strStation, const QString&
 
 // 20261112 ZJH 走查 D：迁移 + 改版本表（见头文件）
 bool TemplateVersionStore::moveEntryEdited(const QString& strStation, const QString& strOldFileKey, const QString& strNewFileKey, const QString& strNewEntryKey,
-                                           bool bCreateIfMissing, const VersionEditFn& fnEdit, QString* pErr) {
+                                           bool bCreateIfMissing, const VersionEditFn& fnEdit, QString* pErr, bool bKeepOld, bool bOverwriteNew) {
     const QString strOldPath = manifestPath(strStation, strOldFileKey);   // 20261112 ZJH 旧清单
     const QString strNewPath = manifestPath(strStation, strNewFileKey);   // 20261112 ZJH 新清单
     const bool bSameFile = manifestLockKey(strOldPath) == manifestLockKey(strNewPath);   // 20261112 ZJH 同一个文件（只差大小写）：原地改写
@@ -323,9 +323,19 @@ bool TemplateVersionStore::moveEntryEdited(const QString& strStation, const QStr
         return bSaved;
     }
     const std::shared_ptr<ManifestSlot> pNew = manifestSlotFor(strNewPath);   // 20261112 ZJH 新清单的登记项
+    QByteArray baNewBefore;        // 20261112 ZJH 遗留修 1：覆盖模式下被覆盖的原文（失败时写回）
+    bool bNewExisted = false;      // 20261112 ZJH 遗留修 1：覆盖之前新位置有没有清单
     {
         const std::lock_guard<std::mutex> guard(pNew->mtx);   // 20261112 ZJH 锁新清单
-        if (QFile::exists(strNewPath)) {   // 20261112 ZJH 新位置上已经有清单（别人的版本）：不覆盖
+        if (bOverwriteNew && QFile::exists(strNewPath)) {     // 20261112 ZJH 遗留修 1：要覆盖：先把原文读下来
+            QFile fBefore(strNewPath);                         // 20261112 ZJH 被覆盖的那份
+            if (!fBefore.open(QIODevice::ReadOnly)) {          // 20261112 ZJH 读不了就不敢覆盖
+                if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单读不了（被占用？）：%1").arg(strNewPath);   // 20261112 ZJH 写原因
+                return false;
+            }
+            baNewBefore = fBefore.readAll();   // 20261112 ZJH 原文
+            bNewExisted = true;                // 20261112 ZJH 记下原来有
+        } else if (QFile::exists(strNewPath)) {   // 20261112 ZJH 新位置上已经有清单（别人的版本）：不覆盖
             if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "新名字下已经有一份版本清单：%1").arg(strNewPath);   // 20261112 ZJH 写原因
             return false;
         }
@@ -333,13 +343,17 @@ bool TemplateVersionStore::moveEntryEdited(const QString& strStation, const QStr
         pNew->nWrites.fetch_add(1);   // 20261112 ZJH 新清单写过一次：缓存要重读
         if (!bSaved) return false;    // 20261112 ZJH 写不成：旧清单还在，整步不生效
     }
-    if (bOldExists) {   // 20261112 ZJH 新的写成了才删旧的
+    if (bOldExists && !bKeepOld) {   // 20261112 ZJH 新的写成了才删旧的（遗留修 1：bKeepOld 时旧的留给别的配方）
         const std::lock_guard<std::mutex> guard(pOld->mtx);   // 20261112 ZJH 锁旧清单
         const bool bRemoved = QFile::remove(strOldPath);      // 20261112 ZJH 删旧清单文件
         pOld->nWrites.fetch_add(1);   // 20261112 ZJH 旧清单变了：缓存要重读
         if (!bRemoved) {   // 20261112 ZJH 删不掉（只读 / 被占用）：新写的撤掉，整步不生效（不留两份）
             const std::lock_guard<std::mutex> guardNew(pNew->mtx);   // 20261112 ZJH 锁新清单（先旧后新：本函数里别处不会反过来拿）
             QFile::remove(strNewPath);       // 20261112 ZJH 撤掉刚写的新清单
+            if (bNewExisted) {               // 20261112 ZJH 遗留修 1：覆盖模式：把被覆盖的原文写回去
+                QFile fBack(strNewPath);     // 20261112 ZJH 原位置
+                if (fBack.open(QIODevice::WriteOnly)) fBack.write(baNewBefore);   // 20261112 ZJH 写回原文
+            }
             pNew->nWrites.fetch_add(1);      // 20261112 ZJH 新清单没了：缓存要重读
             if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "旧的版本清单删不掉（被占用？）：%1").arg(strOldPath);   // 20261112 ZJH 写原因
             return false;

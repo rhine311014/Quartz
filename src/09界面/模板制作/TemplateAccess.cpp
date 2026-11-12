@@ -196,6 +196,34 @@ QStringList enabledUntrainedTemplatesInRecipe(const QString& strRecipePath, cons
     return enabledUntrainedTemplates(sol, registry);   // 20261112 ZJH 与开线前同一判法
 }
 
+// 20261112 ZJH 遗留修 2：把启用着却没训练的多模板份全部停用（见头文件）
+int disableEnabledUntrainedTemplates(vision::Solution* pSol, const vision::ToolRegistry& registry, QString* pErr) {
+    if (!pSol) return -1;   // 20261112 ZJH 没给方案
+    const TemplateEntryList lst = templateEntries(*pSol, registry);   // 20261112 ZJH 全方案模板清单（停用不改变份数与次序，条目的序号一直有效）
+    int nDone = 0;   // 20261112 ZJH 停用了几份
+    for (const TemplateEntry& e : lst.vecEntries) {   // 20261112 ZJH 逐条，判法同 enabledUntrainedTemplates
+        if (e.eKind != TrainKind::Template || e.nTemplate < 0) continue;   // 20261112 ZJH 只看多模板里的某一份
+        const vision::FlowNode* pNode = entryNodeOf(*pSol, e);            // 20261112 ZJH 条目的节点
+        if (!pNode || !pNode->bEnabled || !e.bTemplateOn) continue;       // 20261112 ZJH 节点停用 / 这一份已停用：不用管
+        if (!readEntryModel(*pSol, registry, e).value(QStringLiteral("refImage")).toString().isEmpty()) continue;   // 20261112 ZJH 有参考图：训过了
+        if (!setTemplateEnabled(pSol, registry, e, false, pErr)) return -1;   // 20261112 ZJH 停用这一份；写不进：原因已写
+        ++nDone;   // 20261112 ZJH 记一份
+    }
+    return nDone;   // 20261112 ZJH 交回份数
+}
+
+// 20261112 ZJH 遗留修 2：按路径对一份配方做（见头文件）
+int disableEnabledUntrainedTemplatesInRecipe(const QString& strRecipePath, const vision::ToolRegistry& registry, const QString& strRecipesDir, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261112 ZJH 调用方常复用同一个串：先清
+    vision::Solution sol;      // 20261112 ZJH 目标配方读进这一份临时方案（不碰当前方案）
+    const QString strFlowDir = vision::flowDirOf(strRecipesDir);   // 20261112 ZJH 流程目录（读与存同一个）
+    if (!vision::loadSolutionFile(strRecipePath, strFlowDir, registry, &sol, pErr, nullptr, nullptr, nullptr)) return -1;   // 20261112 ZJH 读不进
+    const int nDone = disableEnabledUntrainedTemplates(&sol, registry, pErr);   // 20261112 ZJH 停用
+    if (nDone <= 0) return nDone;   // 20261112 ZJH 没有要停用的 / 写不进：不存
+    if (!vision::saveSolutionFile(sol, strRecipePath, strFlowDir, pErr)) return -1;   // 20261112 ZJH 存回原文件（两种格式都认的存盘出口）
+    return nDone;   // 20261112 ZJH 交回份数
+}
+
 // 20261102 ZJH P4-6：方案里还没训练的模板类工具（见头文件）
 QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir) {
     const TemplateEntryList lst = templateEntries(sol, registry);   // 20261102 ZJH 全方案模板清单（与模板制作页同一份；下面只看模板类）

@@ -117,6 +117,7 @@
 #include "StationFrameSource.h"   // 20261111 ZJH routeFrameTag（场景 gridroutes）
 #include "StationTile.h"         // 20261026 ZJH 同上：弹窗里那一格的视图
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
+#include "TemplateAccess.h"      // 20261112 ZJH 遗留修 2：enabledUntrainedTemplatesInRecipe（换型拦截的出路走完后核对目标配方）
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
 #include "VerdictBlock.h"        // 20261011 ZJH Q2b-T6：判定块的位置
 #include "ImageSetPanel.h"       // 20261021 ZJH Q17-P3：图集挪进工具流程页签
@@ -15187,6 +15188,26 @@ int scenarioRecipeSwitchBroken() {
     expect(!pLstButtons->contains(QStringLiteral("仍然切换")) && !pLstButtons->contains(QStringLiteral("切换")), "there is no switch-anyway button", pLstButtons->join(QLatin1Char(',')));
     expect(pMgr->currentRecipeNo() == 1, "the recipe was not switched", QString::number(pMgr->currentRecipeNo()));
     expect(pCombo->currentText().startsWith(QStringLiteral("1 ")), "and the combo is back on the running recipe", pCombo->currentText());
+    // 20261112 ZJH 遗留修 2：拦截框给一条出路「停用这几份后切换」（缺省仍是取消）；点它 → 再过照常的换型确认 → 目标配方里那一份被停用、换过去了
+    expect(pLstButtons->contains(QStringLiteral("停用这几份后切换")) && pLstButtons->contains(QStringLiteral("取消")), "the box offers 'disable these and switch' and 'cancel'", pLstButtons->join(QLatin1Char(',')));
+    pRig->pWin->setStartConfirmHook([=](QMessageBox& box) {   // 20261112 ZJH 第二轮口子：拦截框点「停用这几份后切换」，换型确认框点「切换 / 仍然切换」
+        ++*pnAsked;
+        for (QAbstractButton* pB : box.buttons())
+            if (pB->text() == QStringLiteral("停用这几份后切换")) { pB->click(); return; }
+    });
+    // 20261112 ZJH 照常的换型确认框是真弹的（exec）：定时器在它的事件循环里点「切换 / 仍然切换」
+    QTimer::singleShot(150, [] {
+        auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());   // 20261112 ZJH 此刻的模态框
+        if (!pBox) return;                                                            // 20261112 ZJH 没弹：不点
+        for (QAbstractButton* pB : pBox->buttons())
+            if (pB->text() == QStringLiteral("切换") || pB->text() == QStringLiteral("仍然切换")) { pB->click(); return; }
+        pBox->reject();   // 20261112 ZJH 没找到按钮：关掉，不让用例挂住
+    });
+    emit pBar->recipeIndexSelected(1);   // 20261112 ZJH 再选一次 b
+    pump(300);
+    QString strReadErr;                  // 20261112 ZJH 读 b 的原因
+    expect(quartz::ui::enabledUntrainedTemplatesInRecipe(pDir->path() + QStringLiteral("/b.json"), pRig->registry, pDir->path(), &strReadErr).isEmpty(),
+           "after 'disable these and switch' the target recipe no longer has an enabled-but-untrained template", strReadErr);
     return g_nFails == 0 ? 0 : 1;   // 20261112 ZJH 失败数归成退出码
 }
 

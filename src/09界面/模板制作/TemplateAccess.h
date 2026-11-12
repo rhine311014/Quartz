@@ -54,6 +54,11 @@ QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::To
 QStringList enabledUntrainedTemplates(const vision::Solution& sol, const vision::ToolRegistry& registry);
 // 20261112 ZJH P1c S1：同上，按路径读一份配方（不切过去、不报警、不记审计）；读不进交回空表、原因写进 pErr
 QStringList enabledUntrainedTemplatesInRecipe(const QString& strRecipePath, const vision::ToolRegistry& registry, const QString& strRecipesDir, QString* pErr = nullptr);
+// 20261112 ZJH 遗留修 2：把方案里「启用着却没训练」的多模板份全部停用（与 enabledUntrainedTemplates 同一判法）；交回停用了几份，写不进交回 -1（原因进 pErr）
+int disableEnabledUntrainedTemplates(vision::Solution* pSol, const vision::ToolRegistry& registry, QString* pErr = nullptr);
+// 20261112 ZJH 遗留修 2：同上，按路径对一份配方做（读进临时方案 → 停用 → 存回原文件，不切过去）。换型被这些份拦住时的出路：停用后换过去，再训练、再启用。
+// 交回停用了几份；读不进 / 写不进 / 存不下交回 -1（原因进 pErr）
+int disableEnabledUntrainedTemplatesInRecipe(const QString& strRecipePath, const vision::ToolRegistry& registry, const QString& strRecipesDir, QString* pErr = nullptr);
 // 20261102 ZJH 第 1 刀 A10：按路径读一份配方（老的整份方案或配方都认；不切过去、不报警、不记审计），列出里面没训练的模板类工具——
 // 换型确认窗之前用（同 untrainedTemplateNodes 的判法）。读不进交回空表，原因写进 pErr
 QStringList untrainedTemplateNodesInRecipe(const QString& strRecipePath, const vision::ToolRegistry& registry, const QString& strRecipesDir,

@@ -71,7 +71,12 @@ struct EvalTarget {
 struct EvalInstancePick {
     qsizetype nBest = -1;       // 分数最高那个实例的下标（-1 = 分数列里没有可比的）
     double    dScore = std::numeric_limits<double>::quiet_NaN();   // 它的分数（nBest < 0 时 NaN）
-    bool      bPose = false;    // 位置与角度三列在 nBest 上都可用
+    // 20261112 ZJH 遗留修 4：显示用的那一件 = 产线下游取的那一件。结果列的次序就是产线的次序（按分数 / 行 / 列排过，穴位模式按穴号），
+    // 产线取排第一的；评估时查找门限被压低，列里混着门限以下的弱匹配，所以取「列里第一个分数有效且不低于 dMinScore 的」。
+    // 一个过门限的都没有：退回最高分那件（照旧报没找到时的最高分）。按分数排序的节点上它就是最高分那件，与原来一样
+    qsizetype nShown = -1;      // 显示用那一件的下标（-1 = 分数列里没有可比的）
+    double    dShownScore = std::numeric_limits<double>::quiet_NaN();   // 它的分数（nShown < 0 时 NaN）
+    bool      bPose = false;    // 位置与角度三列在 nShown 上都可用（20261112 ZJH 遗留修 4：原来看 nBest）
     double    dRow = 0.0;       // bPose 时：行
     double    dCol = 0.0;       // bPose 时：列
     double    dAngleDeg = 0.0;  // bPose 时：角度（度）

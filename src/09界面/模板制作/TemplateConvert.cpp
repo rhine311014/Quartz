@@ -83,7 +83,8 @@ bool convertVersionsMove(vision::TemplateVersionStore& store, const TemplateEntr
                          ConvertTrace* pTrace, const SlotClearFn& fnClear, QString* pWhy) {
     if (!pTrace) return false;   // 20261112 ZJH 没给记录：做不了
     QString strArchivedAtTo;     // 20261112 ZJH 本次在目标位置挤走的遗留清单
-    if (fnClear && !fnClear(eTo, &strArchivedAtTo, pWhy)) return false;   // 20261112 ZJH 目标位置被活条目占着 / 属主不明：这一步做不了
+    const bool bSharedBack = pTrace->bKeepOld && !bForward;   // 20261112 ZJH 遗留修 1：共用清单的撤销——原键下留着的那份就是自己转换前的，直接覆盖，不当遗留清单收走
+    if (fnClear && !bSharedBack && !fnClear(eTo, &strArchivedAtTo, pWhy)) return false;   // 20261112 ZJH 目标位置被活条目占着 / 属主不明：这一步做不了
     ConvertTrace tmp = *pTrace;  // 20261112 ZJH 在副本上记：失败时原记录不动
     QString strErr;              // 20261112 ZJH 迁不动的原因
     const bool bOk = store.moveEntryEdited(
@@ -91,7 +92,7 @@ bool convertVersionsMove(vision::TemplateVersionStore& store, const TemplateEntr
         [&](QVector<vision::TemplateVersion>* pVec, QJsonObject* pLast, QString*) {   // 20261112 ZJH 搬之前改版本表
             return bForward ? applyConvertForward(pVec, pLast, autoReg, &tmp) : applyConvertBack(pVec, pLast, tmp);
         },
-        &strErr);
+        &strErr, pTrace->bKeepOld && bForward, bSharedBack);   // 20261112 ZJH 遗留修 1：共用时转换留旧清单、撤销覆盖原键
     if (!bOk) {   // 20261112 ZJH 没迁成：挤走的遗留清单放回原位，整步不生效
         if (!strArchivedAtTo.isEmpty()) {
             QString strBack;   // 20261112 ZJH 放不回的原因（只在失败路径，不再往外说）
