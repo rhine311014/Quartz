@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 20:03 - 判定页写限值后补跑不触发
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestUiDesignerUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真界面复走走出：在「判定」页的总表里写完一个限值，读它的下游行一直停在「需重跑」，19:10 加的自动补跑没有发生。原因：补跑排的是「整组补旧」那一种，`runAutoNow` 对这一种要求调机画面（预览条 / 规则面板）露着，而判定页上预览条是藏着的；原用例先点回工具页再写，正好绕开了这一处。改成补跑这一次不看画面（与改参那一种同口径），用例改为留在判定页上写。真界面复验：写卡尺上限后 6 行都在、下游「判定」行约 1 秒内有值。同一遍复走确认：实测列显示试跑值、右栏滚轮不改参数、单模板加第二份模板后旧版本列出并标「单模板时期」且不能撤回、撤销后版本记录原样回来、金字塔第 3 层轮廓落在件上、未训练的模板勾不上「产线启用」。没复走：有穴位时的红框、标准形状 / 装包的撤销、「产线最近一件」标注。验证：全目标构建 0 警告，`TestUiDesignerUi`、`TestInstanceViewUi` 全绿
+- **关联功能**: 判定总表、自动重跑
+
 ### 19:42 - 走查修复三：层轮廓、版本迁移、指纹
 - **修改文件**: `src/09界面/节点设置/TemplateArtifacts.h/.cpp`、`src/09界面/模板制作/TemplateExtras.cpp`、`TemplateConvert.h/.cpp`（新增）、`TemplateAccess.h/.cpp`、`TemplatePage.cpp`、`TemplatePageController.h/.cpp`、`src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/01视觉内核/InstanceRegions.h/.cpp`、`src/09界面/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`src/tests/CMakeLists.txt`、`TestTemplateConvert.cpp`（新增）、`TestCavityFingerprint.cpp`（新增）、`TestTemplateArtifacts.cpp`、`TestNodeRefCheck.cpp`、`TestTemplateExtrasUi.cpp`
 - **修改类型**: 新增 / 修改

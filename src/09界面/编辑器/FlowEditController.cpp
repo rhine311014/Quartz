@@ -3631,7 +3631,9 @@ void FlowEditController::runAutoNow() {
     m_eAutoRunKind = AutoRunKind::None;                              // 20261102 ZJH 做掉了
     m_bAutoRunAgain = false;                                         // 20261102 ZJH 不再补
     // 20261102 ZJH 进工位 / 选中触发的只在调机画面露着时跑（改参那一种照老口径：本地结果态下画面收着也跑）
-    if (eKind != AutoRunKind::Node && !setupScreenWidget()) return;   // 20261111 ZJH S1 评审 I1：同 autoRunReady，选中计算工具时预览条藏着
+    // 20261112 ZJH 真界面复走：写限值后补齐下游的那一次（m_bStaleFillInFlight）是改参那一种的后半截，同样不看画面——
+    // 限值就是在「判定」页的总表里写的，那一页预览条藏着；按「进工位」一类拦掉的话下游行永远停在「需重跑」
+    if (eKind != AutoRunKind::Node && !m_bStaleFillInFlight && !setupScreenWidget()) return;   // 20261111 ZJH S1 评审 I1：同 autoRunReady，选中计算工具时预览条藏着
     // 20261102 ZJH 进工位 / 撤销重做：补大图上结果旧了的那部分（不换选中、通信只拦截、安静）
     if (eKind == AutoRunKind::Full) {
         const QHash<QString, QString> mapAll = currentRunSigs();     // 20261102 ZJH 此刻各节点的来历

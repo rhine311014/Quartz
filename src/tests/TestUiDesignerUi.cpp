@@ -9253,8 +9253,7 @@ int scenarioJudgeStale(const QString& strRoot) {
     expect(sJudge.strWhy.contains(QStringLiteral("缺值")) && !sJudge.strWhy.contains(QStringLiteral("没过")), "2: the judge step counts them as missing, not failed", sJudge.strWhy);
     expect(pSheet->cellText(nRowCal2, 2).contains(QStringLiteral("试跑")), "2: the trial-sourced value of the re-run caliper is labelled as a trial value", pSheet->cellText(nRowCal2, 2));
     // ---- ④ 复审 N3：「改参自动重跑」开着时，写卡尺上限后下游（判定 / 计算）自动补齐——补跑只发生一次、不循环 ----
-    pView->clickNode(kCal);   // 20261112 ZJH 回到工具页：自动重跑只在调机画面（预览条 / 工作区）露着时跑，判定页上预览条藏着
-    pump(300);
+    // 20261112 ZJH 真界面复走：就留在「判定」页上写（限值正是在这一页的总表里写的，预览条藏着）——补跑不能因为画面藏着被拦掉
     AppSettings::setAutoRunOnChange(true);
     pump(150);
     QSignalSpy spyAuto(pEd->findChild<LocalFlowRunner*>(), &LocalFlowRunner::finished);   // 20261112 ZJH 数这之后落地了几轮
