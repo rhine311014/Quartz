@@ -20014,7 +20014,7 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         </message>
         <message>
             <source>眼前没有图：先「从文件打开…」选一张，或让产线（相机）出图后点调机图条上的「用最新一帧」</source>
-            <translation>No image in view: pick one, or let the station produce a frame (for a camera source run one frame first)</translation>
+            <translation>No image in view: first pick one with "Open from file...", or let the line (camera) produce a frame and click "Use latest frame" on the setup image bar</translation>
         </message>
         <message>
             <source>节点「%1」不在这个工位的流程里</source>
@@ -26334,8 +26334,8 @@ Connection status appears here after starting</translation>
             <translation>, out of limits</translation>
         </message>
         <message>
-            <source>%1 · 试跑（本件 %2 个的中位数）</source>
-            <translation>%1 · trial run (median of %2 values in this piece)</translation>
+            <source>%1 · 试跑（本件 %2 个）</source>
+            <translation>%1 · trial run (%2 values in this piece)</translation>
         </message>
         <message>
             <source>%1 · 试跑</source>
@@ -26401,7 +26401,23 @@ Connection status appears here after starting</translation>
             <source>公差按 %1 位小数取整后上下限相等：请加大公差或改用绝对值</source>
             <translation>After rounding to %1 decimals the limits are equal: increase the tolerance or use an absolute one</translation>
         </message>
-    </context>
+    
+        <message>
+            <source>%1 · 产线最近一件（本件 %2 个）</source>
+            <translation>%1 · latest line piece (%2 values in this piece)</translation>
+        </message>
+        <message>
+            <source>%1 · 产线最近一件</source>
+            <translation>%1 · latest line piece</translation>
+        </message>
+        <message>
+            <source>需重跑</source>
+            <translation>Rerun needed</translation>
+        </message>
+        <message>
+            <source>上游改过（或这个工具这次没量出值），旧值已作废：重跑一遍（点「试跑一帧」）后才有值、才能定公差</source>
+            <translation>Upstream changed (or this tool measured nothing this time) and the old value is void: rerun (click "Trial Run") to get a value and set a tolerance</translation>
+        </message></context>
     <context>
         <name>quartz::ui::LimitSheetPanel</name>
         <message>
@@ -26449,8 +26465,8 @@ Connection status appears here after starting</translation>
             <translation>Verdict</translation>
         </message>
         <message>
-            <source>先点「试跑一帧」，或启动产线跑一轮</source>
-            <translation>Click "Trial Run" first, or start the line for one cycle</translation>
+            <source>先点「试跑一帧」（相机来源还没有调机图时，先「用最新一帧」或「从文件打开…」），或启动产线跑一轮</source>
+            <translation>Click "Trial Run" first (with a camera source and no setup image yet, use "Use latest frame" or "Open from file..." first), or start the line for one cycle</translation>
         </message>
         <message>
             <source>按最近 %1 件定上下限</source>
@@ -26728,7 +26744,25 @@ Min %3  Max %4  Mean %5%6</translation>
             <source>本行按图集定限（边距 %1%）</source>
             <translation>This row: limits from image set (margin %1%)</translation>
         </message>
-    </context>
+    
+        <message>
+            <source>产线最近一件</source>
+            <translation>Latest line piece</translation>
+        </message>
+        <message>
+            <source>（± 公差的基准是本件 %1 个值的中位数 %2）</source>
+            <translation>(the ± tolerance base is the median %2 of the %1 values in this piece)</translation>
+        </message>
+        <message>
+            <source>%1：最小 %2  最大 %3%4
+越限按当前限值判；判定列按上一次运行时的限值判，重跑后更新</source>
+            <translation>%1: min %2  max %3%4
+Out-of-limit is judged against the current limits; the verdict column was judged against the limits of the last run and updates after a rerun</translation>
+        </message>
+        <message>
+            <source>需重跑：上游改过（或这个工具这次没量出值），旧值已作废——重跑一遍（点「试跑一帧」）后才有值</source>
+            <translation>Rerun needed: upstream changed (or this tool measured nothing this time) and the old value is void - rerun (click "Trial Run") to get a value</translation>
+        </message></context>
     <context>
         <name>quartz::ui::LineStateView</name>
         <message>
@@ -30782,8 +30816,8 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Overlay: latest line part</translation>
         </message>
         <message>
-            <source>还没跑过：先点「试跑一帧」</source>
-            <translation>Not run yet: click "Trial Run" first</translation>
+            <source>还没跑过：先点「试跑一帧」（相机来源还没有调机图时，先点调机图条上的「用最新一帧」或「从文件打开…」）</source>
+            <translation>Not run yet: click "Trial Run" first (with a camera source and no setup image yet, click "Use latest frame" or "Open from file..." on the setup image bar first)</translation>
         </message>
         <message>
             <source>%1 · %2</source>
@@ -30838,8 +30872,8 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>The limits sheet is built for station "%1" selected on the left: select "%2" there first</translation>
         </message>
         <message>
-            <source>「%1」还没有可改的判定项：先点「试跑一帧」，或启动产线跑一轮</source>
-            <translation>"%1" has no limits to set yet: click "Trial Run" first, or start the line for one cycle</translation>
+            <source>「%1」还没有可改的判定项：先点「试跑一帧」（相机来源还没有调机图时，先「用最新一帧」或「从文件打开…」），或启动产线跑一轮</source>
+            <translation>"%1" has no limits to set yet: click "Trial Run" first (with a camera source and no setup image yet, use "Use latest frame" or "Open from file..." first), or start the line for one cycle</translation>
         </message>
         <message>
             <source>上下限总表在检测工位步骤条的「判定」那一步</source>
@@ -33966,7 +34000,7 @@ Deleted images cannot be recovered. Change anyway?</translation>
         </message>
         <message>
             <source>没有图：相机来源点调机图条上的「用最新一帧」（产线或相机要在出图），或「从文件打开…」（对位工位在卡上点「拍」）</source>
-            <translation>No image: for a camera source click “Trial run one frame” or start the line first (on an alignment station, click “Shoot” on the card); or “Open from file…”</translation>
+            <translation>No image: with a camera source click "Use latest frame" on the setup image bar (the line or camera must be producing images), or "Open from file..." (on an alignment station, click "Shoot" on the card)</translation>
         </message>
         <message>
             <source>最近一张 NG 图 %1</source>

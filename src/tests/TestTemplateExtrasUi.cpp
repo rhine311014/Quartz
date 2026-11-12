@@ -3059,6 +3059,37 @@ int scenarioWheel(const QString& strRoot) {
         expect(!wheelEatenUnfocused(pRig, pW), "3: every spin box / combo / slider in the side column ignores the wheel without focus", QString::fromLatin1(pW->metaObject()->className()) + QLatin1Char(' ') + pW->objectName() + QLatin1Char(' ') + wheelValueOf(pW));
     }
     expect(nChecked >= 3 && nCombo >= 1 && nSpin >= 1, "fixture: the sweep saw a spin box, a combo box and the slider", QStringLiteral("%1 total / %2 combo / %3 spin").arg(nChecked).arg(nCombo).arg(nSpin));
+    // ---- 20261112 评审 I6：「高级」折叠里的编辑器（折叠时不可见，上面的扫描看不到它们）：展开后再扫一遍 ----
+    QPushButton* pAdv = nullptr;   // 20261112 ZJH 「高级（N 项）」开关
+    for (QPushButton* pB : pHost->findChildren<QPushButton*>()) if (pB->text().startsWith(QStringLiteral("高级"))) pAdv = pB;
+    expect(pAdv != nullptr, "fixture: the advanced fold toggle is there");
+    if (pAdv) {
+        pAdv->click();   // 20261112 ZJH 展开
+        pump(200);
+        int nAdvChecked = 0;   // 20261112 ZJH 展开后新看到的编辑器个数
+        for (QWidget* pW : pHost->findChildren<QWidget*>()) {
+            if (!(qobject_cast<QAbstractSpinBox*>(pW) || qobject_cast<QComboBox*>(pW) || qobject_cast<QSlider*>(pW))) continue;
+            if (!pW->isVisibleTo(pRig->pPage) || !pW->isEnabled() || pW->objectName() == QLatin1String("qt_spinbox_lineedit")) continue;
+            if (qobject_cast<QLineEdit*>(pW)) continue;
+            ++nAdvChecked;
+            expect(!wheelEatenUnfocused(pRig, pW), "3: every editor inside the opened advanced fold ignores the wheel without focus too", QString::fromLatin1(pW->metaObject()->className()) + QLatin1Char(' ') + pW->objectName() + QLatin1Char(' ') + wheelValueOf(pW));
+        }
+        expect(nAdvChecked > nChecked, "fixture: expanding the advanced fold made more editors visible", QStringLiteral("%1 -> %2").arg(nChecked).arg(nAdvChecked));
+    }
+    // ---- 20261112 评审建议 8：中栏的下拉 / 数值框（模板下拉、定位框下拉、来源下拉、画笔数值框；不在右栏滚动区里，但鼠标路过滚轮会换模板 / 来源）：行为 + 结构（含藏着的）----
+    QComboBox* pSource = pRig->pPage->sourceCombo();
+    expect(pSource && !wheelEatenUnfocused(pRig, pSource), "3: the image source combo in the centre column ignores the wheel without focus", pSource ? wheelValueOf(pSource) : QString());
+    int nStructural = 0;   // 20261112 ZJH 页里全部数值框 / 下拉 / 滑块个数（含藏着的）
+    for (QWidget* pW : pRig->pPage->findChildren<QWidget*>()) {
+        if (!(qobject_cast<QAbstractSpinBox*>(pW) || qobject_cast<QComboBox*>(pW) || qobject_cast<QSlider*>(pW))) continue;
+        if (pW->objectName() == QLatin1String("qt_spinbox_lineedit") || qobject_cast<QLineEdit*>(pW)) continue;
+        if (pRig->pPage->strip() && pRig->pPage->strip()->isAncestorOf(pW)) continue;   // 20261112 ZJH 预览条（图下的「看第几个」等）是图像区的部件，不在本条范围
+        ++nStructural;
+        QString strChain;   // 20261112 ZJH 失败时带上父链，好认是谁
+        for (QWidget* pP = pW->parentWidget(); pP && pP != pRig->pPage; pP = pP->parentWidget()) strChain += QString::fromLatin1(pP->metaObject()->className()) + QLatin1Char('<');
+        expect(pW->focusPolicy() == Qt::StrongFocus, "3: every spin box / combo / slider of the template page (hidden ones too) has the wheel guard's focus policy", QString::fromLatin1(pW->metaObject()->className()) + QLatin1Char(' ') + pW->objectName() + QLatin1Char(' ') + strChain);
+    }
+    expect(nStructural >= 8, "fixture: the structural sweep saw the editors of the whole page", QString::number(nStructural));
     // ---- 金字塔滑块：有焦点照常 ----
     pSlider->setValue(0);
     pSlider->setFocus(Qt::OtherFocusReason);
@@ -3106,7 +3137,9 @@ int scenarioHintStale(const QString& strRoot) {
     expect(!pRig->pPage->hintShown().contains(QStringLiteral("已生效 v3")), "4c: after undo the hint no longer says v3 is in effect", pRig->pPage->hintShown());
     expect(pRig->pUndo->redo(&strWhy), "redo works", strWhy);
     pRig->settle();
-    expect(!pRig->pPage->hintShown().contains(QStringLiteral("已生效 v2")), "4c: after redo the hint holds no stale 'v2 in effect' either", pRig->pPage->hintShown());
+    // 20261112 ZJH 评审 I6：原来这里断言「不含已生效 v2」是空断言（重做后本来就没有 v2 那句）。换成具体内容：重做回 v3 之后线上是 v3、提示行里不留任何「已生效」旧话
+    expect(pRig->pCtl->onlineVersion() == 3, "redo goes back to v3", QString::number(pRig->pCtl->onlineVersion()));
+    expect(!pRig->pPage->hintShown().contains(QStringLiteral("已生效")), "4c: after redo the hint holds no stale 'in effect' sentence", pRig->pPage->hintShown());
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -3157,6 +3190,62 @@ int scenarioShapeDlg(const QString& strRoot) {
     expect(clickName(pRig, "tplStdShape"), "the standard shape button clicked");
     expect(bSeen, "fixture: the real dialog came up");
     expect(strOk == QStringLiteral("确定") && strCancel == QStringLiteral("取消"), "4b: the dialog's standard buttons are Chinese", strOk + QStringLiteral(" / ") + strCancel);
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 20261112 ZJH 走查修复二评审修复 项 6 场景 tpxhintmode：撤销 / 重做之后页面按当前状态重写提示行——取样 / 看金字塔层的模式还开着就写该模式的说明（不能被无关的撤销清掉），否则清掉已不成立的话
+// ============================================================================
+int scenarioHintMode(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    dragRoi(pRig, shrunkRoi(pRig->roiShape, 4.0));
+    expect(trainByClick(pRig), "fixture: 甲 trained (v2)");
+    pRig->pCtl->setImageSource(TplImageSource::Current);   // 20261112 ZJH 取样要看着调机图
+    pRig->settle();
+    // ---- 与模板无关的一步撤销栈操作：写一个查找期参数（可撤销的一步）----
+    const int nIdx0 = pRig->undoIndex();
+    pRig->pCtl->setLive(QStringLiteral("minScore"), 0.7);
+    pRig->settle();
+    expect(pRig->undoIndex() == nIdx0 + 1, "fixture: writing a live param is one undo step", QString::number(pRig->undoIndex() - nIdx0));
+    // ---- 取样模式开着时撤销这一步：取样说明还在（模式还开着）----
+    QPushButton* pTouch = pRig->pPage->touchButton();
+    expect(pTouch && pTouch->isEnabled(), "fixture: the touch button is enabled");
+    if (!pTouch) return 1;
+    pTouch->click();
+    pump(100);
+    expect(pRig->pPage->touchActive() && pRig->pPage->hintShown().contains(QStringLiteral("把鼠标停在件上")), "fixture: touch mode is on and the hint explains it", pRig->pPage->hintShown());
+    QString strWhy;
+    expect(pRig->pUndo->undo(&strWhy), "undo works", strWhy);
+    pRig->settle();
+    expect(pRig->pPage->touchActive(), "fixture: touch mode survives the unrelated undo");
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("把鼠标停在件上")), "6: touch mode still on: the hint is rewritten to its explanation, not left empty", pRig->pPage->hintShown());
+    expect(pRig->pUndo->redo(&strWhy), "redo works", strWhy);
+    pRig->settle();
+    expect(!pRig->pPage->touchActive() || pRig->pPage->hintShown().contains(QStringLiteral("把鼠标停在件上")), "6: after redo the hint still matches the touch mode", pRig->pPage->hintShown());
+    pTouch->click();   // 20261112 ZJH 关取样
+    pump(100);
+    expect(!pRig->pPage->touchActive(), "fixture: touch mode off");
+    // ---- 取样关着：撤销之后提示行里不留旧话（模式没开 = 清掉）----
+    expect(pRig->pUndo->undo(&strWhy), "undo works again", strWhy);
+    pRig->settle();
+    expect(!pRig->pPage->hintShown().contains(QStringLiteral("把鼠标停在件上")) && !pRig->pPage->hintShown().contains(QStringLiteral("已生效")), "6: no mode on: nothing stale is left in the hint", pRig->pPage->hintShown());
+    // ---- 只撤草稿那条路：取样开着，画一个新框再撤销（draftRestoredByUndo）——说明还在 ----
+    pRig->pCtl->setImageSource(TplImageSource::Current);
+    pRig->settle();
+    pTouch->click();
+    pump(100);
+    expect(pRig->pPage->touchActive(), "fixture: touch mode on again");
+    const int nIdxD = pRig->undoIndex();
+    pRig->pCtl->onRoiDrawn(shrunkRoi(pRig->roiShape, 8.0));   // 20261112 ZJH 草稿里改一步（只进草稿，不碰方案）
+    pRig->settle();
+    if (pRig->undoIndex() > nIdxD) {
+        expect(pRig->pUndo->undo(&strWhy), "undo of the draft step works", strWhy);
+        pRig->settle();
+        expect(!pRig->pPage->touchActive() || pRig->pPage->hintShown().contains(QStringLiteral("把鼠标停在件上")), "6: the draft-only undo path also keeps the mode's explanation", pRig->pPage->hintShown());
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -3211,6 +3300,7 @@ int runTplExtrasUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tpxwheel")) nRc = scenarioWheel(strRoot);   // 20261112 ZJH 走查修复二项 3：右栏滚轮守卫
     else if (strScenario == QStringLiteral("tpxhintstale")) nRc = scenarioHintStale(strRoot);   // 20261112 ZJH 走查修复二项 4c：提示行不留旧话
     else if (strScenario == QStringLiteral("tpxhintstale2")) nRc = scenarioHintStale2(strRoot);
+    else if (strScenario == QStringLiteral("tpxhintmode")) nRc = scenarioHintMode(strRoot);   // 20261112 ZJH 评审项 6：撤销后按当前模式重写提示
     else if (strScenario == QStringLiteral("tpxshapedlg")) nRc = scenarioShapeDlg(strRoot);   // 20261112 ZJH 走查修复二项 4b：标准形状框按钮中文
     else if (strScenario == QStringLiteral("tpxstaleretrain")) nRc = scenarioStaleRetrain(strRoot);
     else if (strScenario == QStringLiteral("tpxstdshapefresh")) nRc = scenarioStdShapeFresh(strRoot);
@@ -3365,6 +3455,10 @@ TEST_CASE("walkfix2 wheel: spin boxes, combo boxes and the pyramid slider in the
 TEST_CASE("walkfix2 hint: after undo / redo and after the pyramid slider goes back to 'all' the page's hint line does not keep a sentence that is no longer true (v3 in effect, template enabled, viewing a level)") {
     checkScenario("tpxhintstale");
     checkScenario("tpxhintstale2");
+}
+
+TEST_CASE("walkfix2 review 6: an undo / redo that does not concern the template does not blank the explanation of the touch mode that is still on; the hint is rewritten from the current state") {
+    checkScenario("tpxhintmode");
 }
 
 TEST_CASE("walkfix2 4b: the standard shape dialog's OK / Cancel buttons read in Chinese (the process has no Qt translation)") {

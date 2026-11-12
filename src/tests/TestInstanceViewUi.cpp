@@ -758,6 +758,8 @@ int scenarioTrialMerge(const QString& strRoot) {
         for (const quartz::abi::CheckItem& ci : pEd->trialCheckItems(strSt)) if (ci.strNode == strNode) return ci.dMax;
         return std::numeric_limits<double>::quiet_NaN();
     };
+    QString strRanOnlyOld = QStringLiteral("<none>");   // 20261112 ZJH 评审 I6：最近一轮结果里实际单跑了哪个节点（按结果判，不按请求）
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pRunner, [&strRanOnlyOld](const LocalRunResult& r) { strRanOnlyOld = r.strRanOnly; });
     expect(trialAndWait(pRig, pRunner), "trialmerge: the whole trial came back");
     expect(pEd->trialCheckItems(strSt).size() == 3, "trialmerge: the whole trial gives 3 check items", QString::number(pEd->trialCheckItems(strSt).size()));
     // ---- 只跑卡尺（先改它的上限，好认新值）：仍是 3 项，卡尺是新值，另两项沿用 ----
@@ -766,7 +768,7 @@ int scenarioTrialMerge(const QString& strRoot) {
     const int nBefore = static_cast<int>(pRig->vecSeen.size());
     QMetaObject::invokeMethod(pEd, "onRunOnlyNode", Qt::DirectConnection, Q_ARG(QString, kMeas));   // 20261112 ZJH 右键「只运行本节点」同一个槽
     expect(waitNextRun(pRunner, nBefore, &pRig->vecSeen), "trialmerge: the run-only run came back");
-    expect(pRig->vecSeen.back().strOnly == kMeas, "trialmerge: it was really a single-node run", pRig->vecSeen.back().strOnly);
+    expect(strRanOnlyOld == kMeas, "trialmerge: the result says it was really a single-node run (strRanOnly)", strRanOnlyOld);   // 20261112 ZJH 评审 I6：按结果判
     expect(pEd->trialCheckItems(strSt).size() == 3, "trialmerge: after a single-node run the station still has all 3 check items", QString::number(pEd->trialCheckItems(strSt).size()));
     expect(fnMaxOf(kMeas) == 55.0, "trialmerge: the re-run node's item has the new limit", QString::number(fnMaxOf(kMeas)));
     expect(fnMaxOf(kMeasB) == 1e9 && fnMaxOf(kMeasC) == 1e9, "trialmerge: the other nodes' items are kept from the whole trial");
@@ -776,7 +778,7 @@ int scenarioTrialMerge(const QString& strRoot) {
     QMetaObject::invokeMethod(pEd, "onRunOnlyNode", Qt::DirectConnection, Q_ARG(QString, kMeasB));
     expect(waitNextRun(pRunner, nBefore2, &pRig->vecSeen), "trialmerge: the second run-only run came back");
     expect(pEd->trialCheckItems(strSt).size() == 3 && fnMaxOf(kMeasB) == 66.0 && fnMaxOf(kMeas) == 55.0, "trialmerge: two single-node runs in a row keep 3 items and both new limits");
-    // ---- 别的工位不串 ----
+    // ---- 别的工位不串（问的不是编辑器此刻的工位：没有）；换工位 / 重载作废上一份见 trialstale 场景 e ----
     expect(pEd->trialCheckItems(QStringLiteral("别的工位")).isEmpty(), "trialmerge: another station gets no items");
     // ---- 删掉一个节点：它的项消失 ----
     expect(pEd->deleteNodes({kMeasC}, &strWhy), "trialmerge: delete a tool", strWhy);
@@ -785,6 +787,115 @@ int scenarioTrialMerge(const QString& strRoot) {
     // ---- 整组再跑：仍是整组（2 项）；不留旧行 ----
     expect(trialAndWait(pRig, pRunner), "trialmerge: the whole trial after the delete came back");
     expect(pEd->trialCheckItems(strSt).size() == 2, "trialmerge: a whole trial replaces everything (2 items)", QString::number(pEd->trialCheckItems(strSt).size()));
+    return g_nFails == 0 ? 0 : 1;   // 20261112 ZJH 失败数交回
+}
+
+// ============================================================================
+// 20261112 ZJH 走查修复二评审修复 场景 trialstale（评审 B1 / I1 / I2 / 建议 1 / 2 / 5）：整组试跑 4 个检查项（卡尺 → 卡尺下游；卡尺2、卡尺3 并列）之后
+//   a 只跑卡尺：卡尺是新值、下游那一项（沿用的旧值，但上游改过）变缺值（NaN、不合格）、并列的两项仍是整组那次的真值；总表不缩
+//   b 运行到此（不是整条跑）：行数不变；没跑到的下游缺值
+//   c 单跑的节点这次没量出值（不出检查项）：它的行留着、缺值，下游也缺值
+//   d 名字复用（卡尺 → 卡尺新，再把卡尺2 改叫卡尺）：新「卡尺」不带旧「卡尺」的值
+//   e 换工位 / 重载之后同工位单跑不合并上一份
+//   并按结果里实际跑了哪个节点（strRanOnly）判，不按请求
+// ============================================================================
+int scenarioTrialStale(const QString& strRoot) {
+    g_nFails = 0;   // 20261112 ZJH 本场景失败数清零
+    auto* pRig = new InstRig();   // 20261112 ZJH 故意不释放
+    const QString kMeasB = QStringLiteral("卡尺2");      // 20261112 ZJH 并列的第二个量测
+    const QString kMeasC = QStringLiteral("卡尺3");      // 20261112 ZJH 并列的第三个量测
+    const QString kDown = QStringLiteral("卡尺下游");    // 20261112 ZJH 卡尺的下游量测（看卡尺发的基准）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol, const QString& strImg) {
+        qv::StationDef st;   // 20261112 ZJH 工位
+        st.strName = QString::fromLatin1(kSt);
+        st.strExecutor = QStringLiteral("local");
+        qv::FlowNode src = mk(kSrc, QStringLiteral("ImageSource"));
+        src.params.set(QStringLiteral("source"), QStringLiteral("file"));
+        src.params.set(QStringLiteral("imageFile"), strImg);
+        qv::FlowNode match = mk(kMatch, QStringLiteral("NccMatch"));
+        match.params.set(QStringLiteral("n"), 1);
+        qv::FlowNode m1 = mk(kMeas, QStringLiteral("Caliper"));
+        m1.params.set(QStringLiteral("emitBase"), true);   // 20261112 ZJH 卡尺发基准：下游量测看到的基准随它变（值 = 基准行 + 1）
+        qv::FlowNode m2 = mk(kMeasB, QStringLiteral("Caliper"));
+        m2.params.set(QStringLiteral("maxValue"), 66.0);   // 20261112 ZJH 与卡尺的参数不同：名字复用那一步靠它认出新旧
+        st.flow.nodes << src << match << m1 << mk(kDown, QStringLiteral("Caliper")) << m2 << mk(kMeasC, QStringLiteral("Caliper"));
+        st.flow.edges << qv::FlowEdge{kSrc, kMatch} << qv::FlowEdge{kMatch, kMeas} << qv::FlowEdge{kMeas, kDown} << qv::FlowEdge{kMatch, kMeasB} << qv::FlowEdge{kMatch, kMeasC};
+        sol.stations.push_back(st);
+        return QString::fromLatin1(kSt);
+    }), "trialstale: rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();
+    if (!pStrip || !pRunner) return 1;
+    AppSettings::setAutoRunOnChange(false);   // 20261112 ZJH 关「改了就跑」：下面各步自己点
+    showStrip(pStrip);
+    const QString strSt = QString::fromLatin1(kSt);   // 20261112 ZJH 工位名
+    QString strRanOnly = QStringLiteral("<none>");   // 20261112 ZJH 最近一轮结果里实际单跑了哪个节点（空 = 不是单跑）
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pRunner, [&strRanOnly](const LocalRunResult& r) { strRanOnly = r.strRanOnly; });   // 20261112 ZJH 按结果判，不按请求
+    // 20261112 ZJH 取某节点那一项（找不到交空项：dValue 记 -12345 作标记）
+    const auto fnItemOf = [&](const QString& strNode) {
+        for (const quartz::abi::CheckItem& ci : pEd->trialCheckItems(strSt)) if (ci.strNode == strNode) return ci;
+        quartz::abi::CheckItem none; none.dValue = -12345.0; return none;
+    };
+    const auto fnIsMissing = [&](const QString& strNode) { const auto ci = fnItemOf(strNode); return std::isnan(ci.dValue) && !ci.bOk; };   // 20261112 ZJH 这一项是缺值（NaN、不合格）
+    const auto fnIsReal = [&](const QString& strNode) { const auto ci = fnItemOf(strNode); return std::isfinite(ci.dValue) && ci.dValue != -12345.0; };   // 20261112 ZJH 这一项是真值
+    const auto fnRunOnly = [&](const QString& strNode) {   // 20261112 ZJH 右键「只运行本节点」并等回来
+        const int nB = static_cast<int>(pRig->vecSeen.size());
+        QMetaObject::invokeMethod(pEd, "onRunOnlyNode", Qt::DirectConnection, Q_ARG(QString, strNode));
+        return waitNextRun(pRunner, nB, &pRig->vecSeen);
+    };
+    expect(trialAndWait(pRig, pRunner), "trialstale: the whole trial came back");
+    expect(pEd->trialCheckItems(strSt).size() == 4 && fnIsReal(kMeas) && fnIsReal(kDown) && fnIsReal(kMeasB) && fnIsReal(kMeasC), "trialstale: whole trial: 4 real items", QString::number(pEd->trialCheckItems(strSt).size()));
+    const double dDownBefore = fnItemOf(kDown).dValue;   // 20261112 ZJH 整组那次下游的值
+    // ---- a. 改卡尺的参数（上下限）后只跑卡尺 ----
+    QString strWhy;
+    expect(pEd->setParamValue(kMeas, QStringLiteral("maxValue"), 55.0, &strWhy), "trialstale: caliper limit written", strWhy);
+    expect(fnRunOnly(kMeas), "trialstale: run-only came back");
+    expect(strRanOnly == kMeas, "trialstale: the RESULT says only the caliper ran", strRanOnly);
+    expect(pEd->trialCheckItems(strSt).size() == 4, "trialstale a: still 4 rows", QString::number(pEd->trialCheckItems(strSt).size()));
+    expect(fnItemOf(kMeas).dMax == 55.0 && fnIsReal(kMeas), "trialstale a: the re-run node has the new real value and limit");
+    expect(fnIsMissing(kDown), "trialstale a: the downstream node's old value is turned into a missing value (upstream changed)", QString::number(fnItemOf(kDown).dValue) + QStringLiteral(" (before ") + QString::number(dDownBefore) + QLatin1Char(')'));
+    expect(fnIsReal(kMeasB) && fnIsReal(kMeasC), "trialstale a: the parallel nodes keep the whole trial's real values");
+    expect(pEd->trialNoValueNodes(strSt).contains(kDown) && !pEd->trialNoValueNodes(strSt).contains(kMeas) && pEd->trialNoValueNodes(strSt).size() == 1, "trialstale a: the missing-value set names exactly the downstream node", QString::number(pEd->trialNoValueNodes(strSt).size()));
+    // ---- b. 运行到此：行数不变，没跑到的下游缺值 ----
+    expect(fnRunOnly(kDown), "trialstale: run only the downstream node to make it real again");
+    expect(fnIsReal(kDown), "trialstale: a single run of the downstream node makes its item real", QString::number(fnItemOf(kDown).dValue));
+    const int nBeforeTo = static_cast<int>(pRig->vecSeen.size());
+    QMetaObject::invokeMethod(pEd, "onRunToNode", Qt::DirectConnection, Q_ARG(QString, kMeas));   // 20261112 ZJH 右键「运行到此」
+    expect(waitNextRun(pRunner, nBeforeTo, &pRig->vecSeen), "trialstale: run-to-here came back");
+    expect(strRanOnly.isEmpty() && pRig->vecSeen.back().strStopAfter == kMeas, "trialstale b: it was a run-to-here, not a single run", strRanOnly + QStringLiteral("|") + pRig->vecSeen.back().strStopAfter);
+    expect(pEd->trialCheckItems(strSt).size() == 4, "trialstale b: run-to-here does not shrink the table", QString::number(pEd->trialCheckItems(strSt).size()));
+    expect(fnIsReal(kMeas) && fnIsMissing(kDown), "trialstale b: the node that was run is real, the one beyond the stop is missing");
+    // ---- c. 单跑的节点这次没量出值：行留着 ----
+    expect(trialAndWait(pRig, pRunner), "trialstale: the whole trial again");
+    expect(pEd->trialNoValueNodes(strSt).isEmpty(), "trialstale: a whole trial leaves no missing-value node");
+    expect(pEd->setParamValue(kMeas, QStringLiteral("failTx"), 100.0, &strWhy), "trialstale: make the caliper fail", strWhy);
+    expect(fnRunOnly(kMeas), "trialstale: run-only of the failing caliper came back");
+    expect(pEd->trialCheckItems(strSt).size() == 4 && fnIsMissing(kMeas) && fnIsMissing(kDown), "trialstale c: a single-run node that gives no item keeps its row as a missing value (and so does the downstream)",
+           QStringLiteral("n=%1 cal=%2 down=%3 ran=%4").arg(pEd->trialCheckItems(strSt).size()).arg(fnItemOf(kMeas).dValue).arg(fnItemOf(kDown).dValue).arg(strRanOnly));
+    expect(pEd->setParamValue(kMeas, QStringLiteral("failTx"), -1.0, &strWhy), "trialstale: caliper fixed again", strWhy);
+    // ---- d. 名字复用：卡尺 → 卡尺新；卡尺2 → 卡尺 ----
+    expect(trialAndWait(pRig, pRunner), "trialstale: the whole trial before the renames");
+    auto* pCanvas = qobject_cast<FlowCanvas*>(pEd->canvasWidget());
+    expect(pCanvas != nullptr, "trialstale: canvas found");
+    const auto fnRename = [&](const QString& strFrom, const QString& strTo) {
+        QTimer::singleShot(300, [strTo] { if (auto* pInput = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) { pInput->setTextValue(strTo); pInput->accept(); } });
+        if (pCanvas) pCanvas->renameNodeInteractive(strFrom);
+        pump(300);
+    };
+    fnRename(kMeas, QStringLiteral("卡尺新"));
+    fnRename(kMeasB, kMeas);   // 20261112 ZJH 原来的卡尺2 改叫「卡尺」（它的上限是 66，原卡尺是 1e9：值 / 上限对不上就是串了）
+    // 20261112 ZJH 改名后（还没重跑）项要跟着节点走：表里按方案名认，方案里的「卡尺」现在叫「卡尺新」、方案里的「卡尺2」现在叫「卡尺」——
+    // 方案名「卡尺」的项还是原卡尺的（上限 55），方案名「卡尺2」的项还是原卡尺2的（上限 66），不能因为草稿名复用而串
+    expect(fnItemOf(QStringLiteral("卡尺新")).dMax == 55.0 && fnItemOf(kMeas).dMax == 66.0 && fnItemOf(kMeasB).dValue == -12345.0, "trialstale d: after the name reuse each item follows the node it was measured by (卡尺新 = old caliper, limit 55; 卡尺 = old 卡尺2, limit 66)",
+           [&] { QStringList l; for (const auto& ci : pEd->trialCheckItems(strSt)) l << ci.strNode + QLatin1Char('=') + QString::number(ci.dMax); return l.join(QLatin1Char(',')); }());
+    // ---- e. 重载（换工位的效果）之后同工位单跑不合并上一份 ----
+    pEd->openStation(strSt);   // 20261112 ZJH 同工位、草稿干净：重载（loadStation 清掉上一份试跑）
+    pump(200);
+    expect(pEd->trialCheckItems(strSt).isEmpty(), "trialstale e: reloading the station clears the previous trial's items");
+    expect(fnRunOnly(kMeasC), "trialstale: run-only after the reload");
+    // 20261112 ZJH 重载后执行器重建，单跑会退化成「运行到此」（带上并行支路），所以不断言个数；断言上一份的东西没被并回来：下游那一项没跑过也就不该在
+    expect(fnItemOf(kDown).dValue == -12345.0 && fnIsReal(kMeasC), "trialstale e: a run right after the reload does not bring back the previous trial's items (the downstream node was not run)", QString::number(pEd->trialCheckItems(strSt).size()));
     return g_nFails == 0 ? 0 : 1;   // 20261112 ZJH 失败数交回
 }
 
@@ -819,6 +930,7 @@ int runInstViewUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("instfix")) nRc = scenarioInstFix(strRoot);   // 20261111 ZJH S4 评审修复：竞态与状态
     else if (strScenario == QStringLiteral("instcavity")) nRc = scenarioInstCavity(strRoot);   // 20261111 ZJH S4 评审修复：固定穴位模式
     else if (strScenario == QStringLiteral("instgone")) nRc = scenarioInstGone(strRoot);   // 20261111 ZJH S5 评审 S2：改名 / 删除后不悬空
+    else if (strScenario == QStringLiteral("trialstale")) nRc = scenarioTrialStale(strRoot);   // 20261112 ZJH 走查修复二评审：旧值新鲜度 / 运行到此 / 失败 / 名字复用 / 重载
     else if (strScenario == QStringLiteral("trialmerge")) nRc = scenarioTrialMerge(strRoot);   // 20261112 ZJH 走查修复二项 1：单节点重跑不缩总表
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261111 ZJH 打结论行、直接终止本进程
@@ -877,4 +989,12 @@ TEST_CASE("walkfix2 trialmerge: after a whole trial a single-node run (run-only 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS trialmerge")));
+}
+
+TEST_CASE("walkfix2 review trialstale: after a whole trial a single run turns the downstream node's carried-over item into a missing value (not the old number); run-to-here and a failing single run keep every row; a reused node name does not inherit the old item; reloading the station drops the previous trial") {
+    QString strOut;   // 20261112 ZJH 子进程输出
+    const int nRc = runInstViewChildProcess(QStringLiteral("trialstale"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS trialstale")));
 }

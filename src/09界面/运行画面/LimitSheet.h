@@ -19,6 +19,7 @@
 #include "JudgeMath.h"
 #include "ToolRegistry.h"
 
+#include <QSet>      // 20261112 ZJH 走查修复二评审：LatestMeta 里缺值节点集合
 #include <QString>
 #include <QVector>
 #include <functional>
@@ -46,8 +47,9 @@ struct LimitSheetRow {
     double    dMax = 1e9;          // 20261031 ZJH 方案里上限的现值；没有这一边的键时是哨兵
 
     // ---- 实测 ----
-    enum class Seen { None, ImageSet, Line, Trial };   // 20261112 ZJH 走查修复二项 2：追加 Trial = 最近一次试跑的值（没有图集和产线时）
-    Seen      seen = Seen::None;   // 数据来自哪里：没有 / 图集 / 产线近期 / 最近一次试跑
+    // 20261112 ZJH 走查修复二项 2：追加 Trial = 最近一次试跑的值（没有图集和产线时）；评审 I4：LastPiece = 同样的「最近一次」但取自产线最近一件（RunWindow::latestCheckItems 走产线分支）——不能标成「试跑」
+    enum class Seen { None, ImageSet, Line, Trial, LastPiece };
+    Seen      seen = Seen::None;   // 数据来自哪里：没有 / 图集 / 产线近期 / 最近一次试跑 / 产线最近一件
     int       n = 0;               // 样本数
     double    dSeenMin = 0.0, dSeenMax = 0.0, dMean = 0.0, dSigma = 0.0;  // 20261031 ZJH 实测的最小、最大、均值、标准差
     int       nNg = -1;            // 产线数据：按**当前**限值会判 NG 几件；图集只知道极值，为 -1
@@ -76,6 +78,20 @@ struct LimitSheetRow {
     // 没有有限实测 = NaN（不给定公差）。建表时按 vecLatest 定。**尾部追加**
     double    dTolBase = std::numeric_limits<double>::quiet_NaN();
     int       nTolCount = 0;   // 20261111 ZJH S4 评审 S2：基准取自几个有限实测值（逐个检测的项 > 1，对话框写「N 个的中位数」；0 = 没有）。**尾部追加**
+    // 20261112 ZJH 走查修复二评审 I3：最近一次这一项全部有限实测的最小 / 最大（逐个检测的多值项实测列写区间、按区间判越限；没有 = NaN）。**尾部追加**
+    double    dLatestMin = std::numeric_limits<double>::quiet_NaN();
+    double    dLatestMax = std::numeric_limits<double>::quiet_NaN();
+    // 20261112 ZJH 评审 I4：「最近一次」检查项的来源（建表时由 LatestMeta 给；没说 = Unknown，按试跑写）。**尾部追加**
+    enum class LatestSrc { Unknown, Trial, Line };
+    LatestSrc eLatestSrc = LatestSrc::Unknown;
+    // 20261112 ZJH 评审 B1：这一行的值是「没有这一轮的值」的缺值（上游改过 / 换过图 / 这轮跑了没出项，旧值已作废，行留着）——总表写原因、「± 公差」置灰。**尾部追加**
+    bool      bNoValue = false;
+};
+
+// 20261112 ZJH 走查修复二评审 I4 / B1：建表时「最近一次」检查项的说明——来源（试跑 / 产线最近一件）与缺值节点（方案名）。RunWindow 按 latestCheckItems 实际走的分支给
+struct LatestMeta {
+    LimitSheetRow::LatestSrc eSource = LimitSheetRow::LatestSrc::Unknown;   // 20261112 ZJH 检查项来源
+    QSet<QString> setNoValueNodes;                                        // 20261112 ZJH 缺值节点（FlowEditController::trialNoValueNodes）
 };
 
 // 20261111 ZJH S4a（节点设置窗口退役：判定页每行「±」搬进总表）：按「±公差」给一行算要写的上下限。
@@ -106,7 +122,7 @@ using LineValuesFn = std::function<LineValues(const QString& strNode, const QStr
 // 20260925 ZJH 建表。flow 取节点类型与参数现值；vecLatest 是这个工位最近一条记录的检查项；vecImageSet 是这个工位的图集统计
 QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                        const QVector<abi::CheckItem>& vecLatest, const QVector<ItemStats>& vecImageSet,
-                                       const LineValuesFn& fnLineValues);
+                                       const LineValuesFn& fnLineValues, const LatestMeta& meta = LatestMeta());
 
 // 20260925 ZJH 限值格子的文字：没有这一边的键 →「—」；哨兵 →「不限」；否则按小数位写数
 QString limitCellText(double dValue, bool bHasKey, int nDecimals);
@@ -122,7 +138,8 @@ QString seenCellText(const LimitSheetRow& row);
 // 这一项（节点、来源「节点.字段」、检查项名）在 vecLatest 里过没过（口径见 LatestVerdict）。节点名按 nodeOf 的口径认（算子留空时从来源拆）。
 // pValue 非空时回填第一个有限实测（没有 = NaN）；20261111 ZJH S4a：pMedian 非空时回填全部有限实测的中位数（「±公差」的基准；没有 = NaN）
 LatestVerdict latestVerdictOf(const QString& strNode, const QString& strSource, const QString& strItem,
-                              const QVector<abi::CheckItem>& vecLatest, double* pValue = nullptr, double* pMedian = nullptr, int* pCount = nullptr);
+                              const QVector<abi::CheckItem>& vecLatest, double* pValue = nullptr, double* pMedian = nullptr, int* pCount = nullptr,
+                              double* pMin = nullptr, double* pMax = nullptr);   // 20261112 ZJH 评审 I3：pMin / pMax 回填全部有限实测的最小 / 最大（没有 = NaN）
 QString latestVerdictText(LatestVerdict verdict);   // 20261104 ZJH 判定格的字：OK / NG / 缺值 / —
 
 // ---- 20261104 ZJH P3d「按最近 20 件定上下限」（设计 §4 P3「判定」：数据取产线近期实测（SPC 序列），不够 20 件时按有的算并说明）----

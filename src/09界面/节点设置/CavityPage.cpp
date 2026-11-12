@@ -72,12 +72,7 @@ QLabel* wrapLabel(QWidget* pParent) {
     return pLabel;                       // 20261031 ZJH 返回这个标签
 }
 
-// 20261112 ZJH 走查修复二项 3：给数值框 / 下拉装滚轮守卫——部件在模板页右栏的滚动区里，滚右栏经过它们时滚一格就改值（容差还会写方案、记审计）。
-// 没有键盘焦点时守卫把滚轮让给外层滚动区；点进去有焦点后照常改值
-void installWheelGuard(QWidget* pWidget) {
-    pWidget->setFocusPolicy(Qt::StrongFocus);          // 20261112 ZJH 缺省 WheelFocus 时 QApplication 在过滤器之前就把焦点给了它，守卫拦不住
-    pWidget->installEventFilter(new WheelGuard(pWidget));   // 20261112 ZJH 守卫以控件为父对象，随控件销毁
-}
+// 20261112 ZJH 走查修复二项 3：部件在模板页右栏的滚动区里，数值框 / 下拉用 WheelGuard.h 的 installWheelGuard 装守卫（滚右栏经过时不改值；容差还会写方案、记审计）
 
 // 20260928 ZJH 坐标输入框：参考系像素，一位小数（穴位只为认件，JSON 里存两位）
 QDoubleSpinBox* coordSpin(QWidget* pParent) {
@@ -385,6 +380,7 @@ void CavityPage::onClear() {
                     QMessageBox::Yes | QMessageBox::No, this);   // 20261112 ZJH 问用户是否确认清空，标准是否按钮
     box.button(QMessageBox::Yes)->setText(tr("是"));   // 20261112 ZJH 「是」键文字（setButtonText 已弃用：改取按钮设字）
     box.button(QMessageBox::No)->setText(tr("否"));    // 20261112 ZJH 「否」键文字
+    box.setDefaultButton(QMessageBox::No);             // 20261112 ZJH 评审建议 9：清空是破坏性操作，回车缺省「否」（Esc / × 本来就算否）
     if (box.exec() != QMessageBox::Yes) return;  // 20261031 ZJH 用户没点「是」就不清
     emit cavitiesEdited({}, tr("清空了穴位：回到按找到的个数判"));  // 20261031 ZJH 交给窗口写回空列表
 }

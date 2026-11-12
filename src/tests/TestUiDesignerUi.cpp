@@ -209,6 +209,7 @@
 #include <QDropEvent>
 #include <QKeyEvent>
 #include <QFocusEvent>   // 20261019 ZJH Q14f 评审 A-M9：造窗口失活的失焦
+#include "LocalFlowRunner.h"   // 20261112 ZJH 评审用例：等单跑回来
 #include <QSignalSpy>    // 20261019 ZJH Q14f 评审 B-G4：控件发没发信号
 #include <QLabel>
 #include <QLineEdit>
@@ -8065,7 +8066,8 @@ int scenarioLimitSheet(const QString& strRoot) {
     pump(100);                                                                    // 20261102 ZJH 摆好
     auto* pEmpty = pSheet->findChild<EmptyState*>();   // 20261102 ZJH 总表的空状态
     // 20261102 ZJH 空状态的下一步说「试跑一帧 / 开线」
-    expect(pEmpty && pEmpty->isVisible() && pEmpty->description() == QStringLiteral("先点「试跑一帧」，或启动产线跑一轮"),
+    // 20261112 ZJH 评审建议 7：没有调机图（相机来源）时试跑一帧不跑——空状态的说法补上走得通的做法（仍以「试跑一帧 / 开线」为主）
+    expect(pEmpty && pEmpty->isVisible() && pEmpty->description().startsWith(QStringLiteral("先点「试跑一帧」")) && pEmpty->description().contains(QStringLiteral("用最新一帧")) && pEmpty->description().endsWith(QStringLiteral("或启动产线跑一轮")),
            "the empty state says run one trial frame or run the line", pEmpty ? pEmpty->description() : QString());
     // 20261102 ZJH ③ 页开着点「试跑一帧」：表自己出来（认试跑、开着跟着刷新）
     emit pBar->trialRunClicked();   // 20261102 ZJH 顶栏「试跑一帧」
@@ -9136,6 +9138,123 @@ int scenarioJudgeTol(const QString& strRoot) {
 }
 
 // ============================================================================
+// ============================================================================
+// 20261112 ZJH 走查修复二评审修复 场景 judgestale（评审 B1 / I4 / 建议 5）：S1 = 图像源 → 卡尺 → 判定 / 计算（判定、计算读卡尺的值）。
+//   ① 整组试跑：三个工具的行都是真值，实测列写「· 试跑」（没有图集 / 产线）
+//   ② 改卡尺上限后只跑卡尺：卡尺行新值；判定、计算两行（沿用的旧值，上游改过）变缺值——判定列「缺值」、实测列「需重跑」、
+//      「± 公差」置灰并说原因、步骤条把它们数作缺值而不是没过
+// ============================================================================
+int scenarioJudgeStale(const QString& strRoot) {
+    const QString strImg = p3dWriteBarImage(strRoot);   // 20261112 ZJH 调机图
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺");   // 20261112 ZJH 节点名
+    const QString kJudge = QStringLiteral("判定"), kCalc = QStringLiteral("计算");  // 20261112 ZJH 判定、计算两个工具
+    auto* pRig = new DesignUiRig();   // 20261112 ZJH 故意不释放（进程收尾一把杀）
+    expect(pRig->setUp(true, strRoot, [&](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261112 ZJH S1
+        qv::FlowNode src;                       // 20261112 ZJH 图像源：单张图片
+        src.strName = kSrc;
+        src.strType = QStringLiteral("ImageSource");
+        src.params.set(QStringLiteral("source"), QStringLiteral("file"));
+        src.params.set(QStringLiteral("imageFile"), strImg);
+        qv::FlowNode cal;                       // 20261112 ZJH 卡尺
+        cal.strName = kCal;
+        cal.strType = QStringLiteral("Caliper");
+        qv::FlowNode judge;                     // 20261112 ZJH 判定工具一条规则（读卡尺的值）
+        judge.strName = kJudge;
+        judge.strType = QStringLiteral("Judge");
+        judge.params.set(QStringLiteral("rule1Left"), kCal + QStringLiteral(".value"));
+        judge.params.set(QStringLiteral("rule1Min"), 0.0);
+        judge.params.set(QStringLiteral("rule1Max"), 1000.0);
+        judge.params.set(QStringLiteral("rule1Name"), QStringLiteral("宽度复核"));
+        qv::FlowNode calc;                      // 20261112 ZJH 计算工具一条规则（读卡尺的值）
+        calc.strName = kCalc;
+        calc.strType = QStringLiteral("Calc");
+        calc.params.set(QStringLiteral("rules"), QStringLiteral(R"js([{"name": "间距", "expr": "{%1.value}", "min": 0, "max": 1000}])js").arg(kCal));
+        st.flow.nodes << src << cal << judge << calc;
+        st.flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kCal, kJudge} << qv::FlowEdge{kCal, kCalc};
+    }), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();             // 20261112 ZJH 运行画面
+    FlowEditController* pEd = pRig->pEditor.get();  // 20261112 ZJH 编辑器
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261112 ZJH 工程师
+    AppSettings::setAutoRunOnChange(false);                                   // 20261112 ZJH 改参不自动重跑
+    AppMode::instance().setMode(AppMode::Mode::Setup);                        // 20261112 ZJH 调机态
+    pump(400);
+    auto* pSheet = pWin->findChild<LimitSheetPanel*>();                  // 20261112 ZJH 上下限总表
+    StepBar* pSteps = pWin->stepBar();                                   // 20261112 ZJH 步骤条
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());     // 20261112 ZJH 编辑器顶栏
+    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());    // 20261112 ZJH 工具流程区
+    expect(pSheet && pBar && pSteps && pView && pSheet->toleranceButton(), "limit sheet, editor bar, step bar, tool flow and the tolerance button found");
+    if (!pSheet || !pBar || !pSteps || !pView || !pSheet->toleranceButton()) return g_nFails;
+    QPushButton* pTolBtn = pSheet->toleranceButton();   // 20261112 ZJH 「± 公差…」
+    auto* pTable = pSheet->findChild<QTableWidget*>();   // 20261112 ZJH 总表里的表格
+    // 20261112 ZJH 重进判定页（先点卡尺换回工作区，再点「判定」：进页那一刻重建总表）
+    const auto fnReenter = [&] {
+        pView->clickNode(kCal);
+        pump(150);
+        pSteps->clickStep(InspectStep::Judge);
+        pump(300);
+    };
+    // ---- 20261112 评审 I4：还没试跑时来一条产线记录（卡尺「宽度」10）——实测列的来源是「产线最近一件」，不能写「试跑」----
+    {
+        auto pPack = std::make_shared<qv::DisplayPack>();   // 20261112 ZJH 显示包
+        quartz::abi::CheckItem ci;                           // 20261112 ZJH 卡尺「宽度」
+        ci.strNode = kCal;
+        ci.strName = QStringLiteral("宽度");
+        ci.strSource = kCal + QStringLiteral(".value");
+        ci.dValue = 10.0;
+        ci.strUnit = QStringLiteral("px");
+        ci.bOk = true;
+        pPack->items << ci;
+        pPack->bOk = true;
+        RecordView rv;   // 20261112 ZJH 一条记录（不带帧）
+        rv.strStation = QStringLiteral("S1");
+        rv.nRunSeq = 1;
+        rv.bOk = true;
+        rv.bEngineOk = true;
+        rv.bHasFrame = true;
+        rv.pDisplay = pPack;
+        StationCounters c;
+        c.nRuns = 1;
+        pWin->onFlushed(QStringLiteral("S1"), rv, c);
+    }
+    pump(200);
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step");
+    pump(300);
+    const int nRowLine = p3dRowOf(pSheet, kCal, QStringLiteral("宽度"));
+    expect(nRowLine >= 0 && pSheet->cellText(nRowLine, 2).contains(QStringLiteral("产线最近一件")) && !pSheet->cellText(nRowLine, 2).contains(QStringLiteral("试跑")),
+           "I4: a value that comes from the line's latest piece is labelled so, not as a trial value", nRowLine >= 0 ? pSheet->cellText(nRowLine, 2) : QStringLiteral("<no row>"));
+    emit pBar->trialRunClicked();
+    expect(p3dUntil([&] { return pSheet->hasRowsFor(kCal) && pSheet->hasRowsFor(kCalc) && pSheet->hasRowsFor(kJudge); }, 20000), "after a whole trial all three tools have rows", pBar->hintText());
+    pump(300);
+    const int nRowCal = p3dRowOf(pSheet, kCal, QStringLiteral("宽度")), nRowJudge = p3dRowOf(pSheet, kJudge, QStringLiteral("宽度复核")), nRowCalc = p3dRowOf(pSheet, kCalc, QStringLiteral("间距"));
+    expect(nRowCal >= 0 && nRowJudge >= 0 && nRowCalc >= 0, "the three rows are found", QStringLiteral("%1 %2 %3").arg(nRowCal).arg(nRowJudge).arg(nRowCalc));
+    if (nRowCal < 0 || nRowJudge < 0 || nRowCalc < 0) return g_nFails;
+    // ---- ① 实测列写「试跑」（没有图集 / 产线）----
+    expect(pSheet->cellText(nRowJudge, 2).contains(QStringLiteral("试跑")) && !pSheet->cellText(nRowJudge, 2).contains(QStringLiteral("未运行")), "1: the measured column shows the trial value (not 'not run')", pSheet->cellText(nRowJudge, 2));
+    // ---- ② 改卡尺上限、只跑卡尺：判定、计算两行变缺值 ----
+    QString strWhy;
+    expect(pEd->setParamValue(kCal, QStringLiteral("max"), 777.0, &strWhy), "the caliper max is written", strWhy);
+    QSignalSpy spyRun(pEd->findChild<LocalFlowRunner*>(), &LocalFlowRunner::finished);   // 20261112 ZJH 等这一轮回来
+    QMetaObject::invokeMethod(pEd, "onRunOnlyNode", Qt::DirectConnection, Q_ARG(QString, kCal));   // 20261112 ZJH 只运行卡尺
+    expect(p3dUntil([&] { return spyRun.count() >= 1; }, 20000), "the caliper-only run came back");
+    pump(400);
+    fnReenter();   // 20261112 ZJH 进页重建总表
+    const int nRowCal2 = p3dRowOf(pSheet, kCal, QStringLiteral("宽度")), nRowJudge2 = p3dRowOf(pSheet, kJudge, QStringLiteral("宽度复核")), nRowCalc2 = p3dRowOf(pSheet, kCalc, QStringLiteral("间距"));
+    expect(nRowCal2 >= 0 && nRowJudge2 >= 0 && nRowCalc2 >= 0 && pTable && pTable->rowCount() == 3, "2: the sheet did not shrink after a single-node run (3 rows)", pTable ? QString::number(pTable->rowCount()) : QString());
+    if (nRowCal2 < 0 || nRowJudge2 < 0 || nRowCalc2 < 0) return g_nFails;
+    expect(pSheet->verdictText(nRowCal2) != QStringLiteral("缺值"), "2: the re-run caliper row has a real verdict", pSheet->verdictText(nRowCal2));
+    expect(pSheet->verdictText(nRowJudge2) == QStringLiteral("缺值") && pSheet->verdictText(nRowCalc2) == QStringLiteral("缺值"), "2: the judge and calc rows (they read the caliper) turn into missing values, not the old numbers",
+           pSheet->verdictText(nRowJudge2) + QStringLiteral("/") + pSheet->verdictText(nRowCalc2));
+    expect(pSheet->cellText(nRowJudge2, 2).contains(QStringLiteral("需重跑")), "2: their measured column says a rerun is needed", pSheet->cellText(nRowJudge2, 2));
+    if (pTable) pTable->setCurrentCell(nRowJudge2, 0);
+    pump(100);
+    expect(!pTolBtn->isEnabled() && pTolBtn->toolTip().contains(QStringLiteral("上游改过")), "2: the tolerance button is grey for a voided value and says why", pTolBtn->toolTip());
+    const InspectStepInfo sJudge = pSteps->steps().value(static_cast<int>(InspectStep::Judge));   // 20261112 ZJH 判定那一步
+    expect(sJudge.strWhy.contains(QStringLiteral("缺值")) && !sJudge.strWhy.contains(QStringLiteral("没过")), "2: the judge step counts them as missing, not failed", sJudge.strWhy);
+    expect(pSheet->cellText(nRowCal2, 2).contains(QStringLiteral("试跑")), "2: the trial-sourced value of the re-run caliper is labelled as a trial value", pSheet->cellText(nRowCal2, 2));
+    return g_nFails;   // 20261112 ZJH 失败数（0 = 全过）
+}
+
 // 20261111 ZJH S4 评审修复 场景 judgetol2（总表单独核：不碰方案 / 编辑器，写回函数用记录的假函数）——
 //   S2 逐个检测项的对话框写「N 个的中位数」；S3 对话框开着期间表刷新（基准变了 / 换了工位）：拒绝并说原因、什么都不写；S4 右键菜单按身份键找回行（行序变了也对）；
 //   S5 写入后当前行恢复、按钮仍亮；S7 提示里写的是宿主钳位后的实际值；S8 计算规则行两个限值一次交、只写一次；S13 写入前现问权限；
@@ -11097,6 +11216,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("judgepage")) nRc = scenarioJudgePage(strRoot);         // 20261104 ZJH P3d：判定页两个入口、图在上表在下、判定列
     else if (strScenario == QStringLiteral("judgerecent")) nRc = scenarioJudgeRecent(strRoot);     // 20261104 ZJH P3d：按最近 20 件定上下限、一步撤销、突出工具
     else if (strScenario == QStringLiteral("judgetol")) nRc = scenarioJudgeTol(strRoot);
+    else if (strScenario == QStringLiteral("judgestale")) nRc = scenarioJudgeStale(strRoot);   // 20261112 ZJH 走查修复二评审：旧值作废成缺值 / 实测列来源字样
     else if (strScenario == QStringLiteral("judgetol2")) nRc = scenarioJudgeTol2();   // 20261111 ZJH S4 评审修复：总表单独核（S2/S3/S4/S5/S7/S8/S13、菜单边距、右键入口）           // 20261111 ZJH S4a：判定总表按 ±公差 / 本行按图集定限
     else if (strScenario == QStringLiteral("p4prod")) nRc = scenarioP4Production(strRoot);         // 20261104 ZJH P4：生产出厂去掉左栏、多工位并排；老布局不动；「界面」能加回
     else if (strScenario == QStringLiteral("newsolchips")) nRc = scenarioNewSolutionChips(strRoot);   // 20261104 ZJH P4：新建方案框相机小签
@@ -11474,4 +11594,12 @@ TEST_CASE("S1-S3 snapui: dragging, resizing and dropping snap to neighbouring ed
     INFO(strOut.toStdString());   // 20261110 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261110 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS snapui")));   // 20261110 ZJH 结论行
+}
+
+TEST_CASE("walkfix2 review judgestale: after a single-node run the tools that read the re-run node turn into missing values (judge column 'missing', measured column 'rerun needed', tolerance button grey with the reason, step bar counts missing not failed); the sheet keeps all rows") {
+    QString strOut;   // 20261112 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("judgestale"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS judgestale")));
 }

@@ -3791,6 +3791,23 @@ QVector<abi::CheckItem> RunWindow::latestCheckItems(const QString& strStation) c
     return {};                                                                       // 20261103 ZJH 都没有：空
 }
 
+// 20261112 ZJH 走查修复二评审 I4 / B1：与 latestCheckItems 同一个分支判断，交回这份检查项的来源与缺值节点
+LatestMeta RunWindow::latestMeta(const QString& strStation) const {
+    LatestMeta meta;   // 20261112 ZJH 要交回的说明
+    if (m_pFlowEditor && m_pFlowEditor->briefsFromTrial(strStation)) {   // 20261112 ZJH 工具流程摆着的是试跑：来源 = 试跑
+        meta.eSource = LimitSheetRow::LatestSrc::Trial;
+        meta.setNoValueNodes = m_pFlowEditor->trialNoValueNodes(strStation);
+        return meta;
+    }
+    const auto it = m_mapLatest.constFind(strStation);   // 20261112 ZJH 产线缓存的最近一条
+    if (it != m_mapLatest.constEnd() && it->pDisplay) { meta.eSource = LimitSheetRow::LatestSrc::Line; return meta; }   // 20261112 ZJH 有产线最近一件：来源 = 产线最近一件（不能标成「试跑」）
+    if (m_pFlowEditor) {   // 20261112 ZJH 没有产线记录：编辑器的试跑
+        meta.eSource = LimitSheetRow::LatestSrc::Trial;
+        meta.setNoValueNodes = m_pFlowEditor->trialNoValueNodes(strStation);
+    }
+    return meta;   // 20261112 ZJH 都没有：来源不明（检查项也是空的）
+}
+
 // 20261103 ZJH S1b：上下限总表有几项（AI 自带判定的说明行不算）、最近一次几项没过——与判定步骤页里那张表同一个建法（不配产线实测：只数项）
 // 20261104 ZJH P3 评审第 4 条：没过 / 缺值按表上判定列同一个判据数（limitSheetCounts：NG 才算没过，缺值另计）——原来把「没量出来」（NaN 判不合格）也算没过，
 // 表上写「缺值」、步骤条却说「没过」
@@ -3801,7 +3818,7 @@ void RunWindow::stepLimitCounts(const QString& strStation, int* pnRows, int* pnF
     if (const vision::StationDef* pDef = m_solution.station(strStation)) {   // 20261103 ZJH 方案里有这个工位
         const QVector<abi::CheckItem> vecLatest = latestCheckItems(strStation);   // 20261103 ZJH 最近一次的检查项
         // 20261103 ZJH 同 refreshLimitSheet 的建法（流程、最近检查项、图集统计）；产线实测不取（这里只数项，不碰 SPC 快照）
-        const QVector<LimitSheetRow> vecRows = buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), LineValuesFn());
+        const QVector<LimitSheetRow> vecRows = buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), LineValuesFn(), latestMeta(strStation));   // 20261112 ZJH 评审 B1 / I4：带上来源与缺值节点（缺值走既有的「缺值另计」，不算没过）
         limitSheetCounts(vecRows, &nRows, &nFails, &nMissing);   // 20261104 ZJH 与判定列同一个判据（建表时每行已按 vecLatest 定了 OK / NG / 缺值）
     }
     if (pnRows) *pnRows = nRows;            // 20261103 ZJH 交回项数
@@ -3951,7 +3968,7 @@ void RunWindow::refreshJudgeView() {
         rv = itLine.value();                                // 20261104 ZJH 整条（带帧就用它的帧：叠加与图同源）
         strFrom = rv.pFrame ? tr("产线最近一件的图与叠加") : tr("叠加：产线最近一件");   // 20261104 ZJH 说清
     } else {                                                // 20261104 ZJH 都没有
-        strFrom = tr("还没跑过：先点「试跑一帧」");            // 20261104 ZJH 说下一步
+        strFrom = tr("还没跑过：先点「试跑一帧」（相机来源还没有调机图时，先点调机图条上的「用最新一帧」或「从文件打开…」）");   // 20261104 ZJH 说下一步（20261112 ZJH 评审建议 7：没有调机图时试跑一帧不跑，补上走得通的做法）
     }
     const bool bOwnFrame = rv.pFrame != nullptr;            // 20261104 ZJH 产线那一条自己带了帧（图不是调机图）
     // 20261104 ZJH 没带帧：用工具页预览条此刻那张（调机图；编辑器在这个工位时）
@@ -6000,7 +6017,7 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
     } else if (!PermGuard::instance().can(Capability::EditParams)) {  // 20261031 ZJH 没有改参数权限：只读
         strNote = tr("当前身份没有「修改参数」权限");   // 20261019 ZJH Q14c 评审 B：能力名与能力表一致（同开放参数的被拒提示）
     }
-    m_pLimitSheet->setRows(strStation, buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), fnLine), strNote);  // 20261031 ZJH 按流程、最近检查项、图集统计与产线实测建行，附只读说明
+    m_pLimitSheet->setRows(strStation, buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), fnLine, latestMeta(strStation)), strNote);   // 20261112 ZJH 评审 B1 / I4：带上来源与缺值节点  // 20261031 ZJH 按流程、最近检查项、图集统计与产线实测建行，附只读说明
     refreshJudgeView();   // 20261104 ZJH P3d：判定页的图与表同一刻换（同一份「最近一次」：进页、试跑完、新记录、改参数都经这里）
 }
 
@@ -6025,7 +6042,7 @@ void RunWindow::openLimitSheetFor(const QString& strStation, const QString& strN
     }
     refreshLimitSheet();   // 20261102 ZJH 按此刻的产线记录 / 试跑现建（页藏着也建：先看有没有这一项，再决定切不切页）
     if (!m_pLimitSheet->hasRowsFor(strNode)) {   // 20261102 ZJH 表里没有这个工具（还没跑过 / 它没有判定限）
-        pBar->setHint(tr("「%1」还没有可改的判定项：先点「试跑一帧」，或启动产线跑一轮").arg(strNode), true);   // 20261102 ZJH 说原因与下一步
+        pBar->setHint(tr("「%1」还没有可改的判定项：先点「试跑一帧」（相机来源还没有调机图时，先「用最新一帧」或「从文件打开…」），或启动产线跑一轮").arg(strNode), true);   // 20261112 ZJH 评审建议 7：补上没有调机图时走得通的做法   // 20261102 ZJH 说原因与下一步
         return;   // 20261102 ZJH 不切页（留在工具流程）
     }
     // 20261102 ZJH 切到上下限页（20261103 ZJH S1b：中间那一格换成「判定」步骤页；进页那一刻按当前工位再建一遍，同原来切页签）

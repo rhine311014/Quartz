@@ -182,6 +182,10 @@ public:
     // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「上下限页不认试跑」）：这个工位最近一次本地试跑的检查项（节点名与来源已换成方案名）。
     // 编辑器此刻不在这个工位、或换工位后还没试跑过：空。运行画面的上下限总表在工位没有产线记录时用它代替
     QVector<abi::CheckItem> trialCheckItems(const QString& strStation) const;
+    // 20261112 ZJH 走查修复二评审 B1：trialCheckItems 里「没有这一轮的值」的节点（方案名）——单节点 / 运行到此这类不是整条跑的结果并进上一次整组的检查项时，
+    // 没重跑的节点若来历不新鲜（上游改过、换过图、同名新节点、没有可比的来历）或这轮跑了却没出项，它的项被改成缺值（dValue = NaN、不合格），节点名记在这里。
+    // 总表据它给「缺值」写原因、「± 公差」置灰；读数标红据它跳过（缺值不是不合格）。条件同 trialCheckItems
+    QSet<QString> trialNoValueNodes(const QString& strStation) const;
     // 20261104 ZJH P1 评审第 2 条：工具流程此刻的结果（流程框 / 清单 / 步骤条定位、测量那几步用的那份简报）是不是这个工位那一次本地试跑的——
     // 试跑落地时置真；产线记录真把简报换掉（不在本地结果态、没钉调机图）或换工位时置假。运行画面的判定那一步与上下限总表按它认试跑（与别的步同源）
     bool briefsFromTrial(const QString& strStation) const;
@@ -738,7 +742,9 @@ private:
     FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）；20260930 ZJH 部件交出去后改住右栏页签「流程」；20261104 ZJH S2：改住工具流程区「列表」那一页
     QSplitter*     m_pLeftSplit = nullptr;  // 20260930 ZJH 独立窗口版面的左栏 { 工具箱 | 流程清单 }；留成员是为了 setPanelsDetached(false) 能把清单放回来
     QVector<vision::NodeBrief> m_vecLastBriefs;   // 20260914 ZJH M1-T7c：最近一次喂给画布的结果，模型变了重摆列表时结果列不清空
-    std::shared_ptr<const vision::DisplayPack> m_pTrialDisplay;   // 20261102 ZJH P3-4：最近一次本地试跑的显示包（检查项按草稿名；换工位清掉）
+    std::shared_ptr<const vision::DisplayPack> m_pTrialDisplay;   // 20261102 ZJH P3-4：最近一次本地试跑的显示包（检查项按草稿名；换工位清掉）。20261112 ZJH 评审建议 4：**就是最近一轮的原包**，不掺合并——单节点 / 运行到此那一轮它只含这一轮跑的节点，叠加、简报、bOk 都是那一轮的
+    QVector<abi::CheckItem> m_vecTrialItems;                      // 20261112 ZJH 走查修复二评审：工位的「最近一次」检查项（草稿名）——整条跑 = 这一轮的；不是整条跑 = 这一轮新项并进上一份（updateTrialItems）。总表 / 步骤条 / 读数标红读它，不读 m_pTrialDisplay->items
+    QSet<QString>           m_setTrialNoValue;                    // 20261112 ZJH 上面那份里改成缺值的节点（草稿名）：来历不新鲜 / 这轮跑了没出项（见 trialNoValueNodes）
     QString m_strTrialStation;                                    // 20261102 ZJH P3-4：那一次试跑的是哪个工位
     bool    m_bBriefsFromTrial = false;                           // 20261104 ZJH P1 评审第 2 条：工具流程此刻的简报来自那一次试跑（产线记录还没顶过它）
     FlowCanvas*    m_pCanvas   = nullptr;         // 20261031 ZJH 节点画布
@@ -1007,6 +1013,8 @@ private:
     QHash<QString, QString> runSigs(const vision::Flow& flow, const QString& strPinKey) const;   // 20261102 ZJH 流程里每个节点的来历
     QHash<QString, QString> currentRunSigs();                 // 20261102 ZJH 此刻（草稿 + 方案参数 + 钉着的调机图）各节点的来历；没有调机图为空
     bool    nodeResultFresh(const QString& strNode, const QHash<QString, QString>& mapNow) const;   // 20261102 ZJH 大图上这个节点的结果是不是此刻这份来历的
+    // 20261112 ZJH 走查修复二评审 B1 / I1 / I2：一轮结果回来后更新 m_vecTrialItems / m_setTrialNoValue（整条跑 = 整份换；其余 = 只换真跑了的节点，沿用的旧项过来历新鲜度）
+    void updateTrialItems(const LocalRunResult& result);
     QString quietRunError(const LocalRunResult& result) const;   // 20261102 ZJH 自动重算这一轮该用红字说的那句（哪个工具、什么原因）；没错为空
 
     // 20260930 ZJH 大图上直接框选 ROI（用户 09-30：「在图上编辑不再弹出这个框」，框选条摆在预览条标题行下面）。

@@ -139,12 +139,7 @@ QVector<abi::OverlayItem> modelBoxOutline(const QVariantMap& roi, const QString&
     return {it};
 }
 
-// 20261112 ZJH 走查修复二项 3：给右栏里的数值框 / 下拉装滚轮守卫——右栏是滚动区，滚到它们上面一格就改值并立刻生效、记审计（走查时最低分数被滚成 0.10）。
-// 没有键盘焦点时守卫把滚轮让给外层滚动区；点进去有焦点后照常改值
-void installWheelGuard(QWidget* pWidget) {
-    pWidget->setFocusPolicy(Qt::StrongFocus);          // 20261112 ZJH 缺省 WheelFocus 时 QApplication 在过滤器之前就把焦点给了它，守卫拦不住
-    pWidget->installEventFilter(new WheelGuard(pWidget));   // 20261112 ZJH 守卫以控件为父对象，随控件销毁
-}
+// 20261112 ZJH 走查修复二项 3：右栏里的数值框 / 下拉装滚轮守卫（installWheelGuard 在 WheelGuard.h：右栏是滚动区，滚到它们上面一格就改值并立刻生效、记审计，走查时最低分数被滚成 0.10）
 
 // 20261111 ZJH S3：「标准形状…」取参数的小对话框——形状种类、外接尺寸、（圆环 / 十字才有的）一个比例、极性。逐项照 NodeSetupWindow::onStandardShape 里那个就地拼的小框搬来
 // （就四个控件、只被这一处用，不另拆文件）。点确定交回真并把选的填进 *pSpec；取消交回假
@@ -287,13 +282,23 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         m_pHint->clear();                  // 20261112 ZJH 清掉旧话
         m_pHint->setProperty("level", 0);  // 20261112 ZJH 颜色档回普通
     });
-    connect(m_pCtl, &TemplatePageController::restoredByUndo, this, [this] {   // 20261025 ZJH P2-b4b 评审 2：撤 / 重做换回了模型框：手柄重挂（不然再碰一下把旧框放进草稿）
+    // 20261112 ZJH 走查修复二评审建议 6：撤销 / 重做之后按**当前状态**重写提示行——撤销栈是整个方案会话共享的，撤一步与模板无关的操作也会走到这里，
+    // 若只清，取样 / 看金字塔层这类模式还开着、操作说明却没了。模式还开着就写该模式的说明；还原过程中已经发出新提示（提示行非空）就不覆盖
+    const auto fnRewriteModeHint = [this] {
+        if (!m_pHint->text().isEmpty()) return;   // 20261112 ZJH 已有新提示：不覆盖
+        if (m_bTouch) m_pHint->setText(tr("把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出"));   // 20261112 ZJH 取样还开着：说怎么用
+        else if (m_nLevelView > 0) m_pHint->setText(tr("正在看金字塔层次（只读）：拉回「全部」继续画模板"));   // 20261112 ZJH 还在看金字塔层：说怎么回去
+    };
+    connect(m_pCtl, &TemplatePageController::restoredByUndo, this, [this, fnRewriteModeHint] {   // 20261025 ZJH P2-b4b 评审 2：撤 / 重做换回了模型框：手柄重挂（不然再碰一下把旧框放进草稿）
         if (m_bPainting) armMaskPaint();   // 20261104 ZJH P5-6 评审 2：同撤回
         m_strRoiKey.clear();  // 20261031 ZJH 手柄要重挂
         applyTool();          // 20261031 ZJH 按当前工具重挂
+        fnRewriteModeHint();  // 20261112 ZJH 评审建议 6：按当前模式重写提示行
     });
     // 20261025 ZJH P2-b4b2 评审 1：撤 / 重做换回了某条草稿——手柄重挂、掩模 / 负区域叠加与原点标记重画（同条目时没有新图来触发 showImage）
     connect(m_pCtl, &TemplatePageController::draftRestoredByUndo, this, &TemplatePage::reapplyToolAfterUndo);
+    // 20261112 ZJH 评审建议 6：只撤草稿那条路（方案没动、不发 undoRestoring）：模式还开着而提示行空了（撤的步骤里清过）就补回模式说明；不清别的话（线上没变，它们仍成立）
+    connect(m_pCtl, &TemplatePageController::draftRestoredByUndo, this, [fnRewriteModeHint] { fnRewriteModeHint(); });
     // 20261111 ZJH S2（节点设置窗口退役：穴位搬进模板页）：穴位部件的七样动作转给控制器的穴位会话（点按钮那一刻把页上选的编号方式也交过去），
     // 会话里的变化（内容 / 提示 / 忙态 / 核对叠加）推到下一轮同步回部件
     if (CavitySession* pCav = m_pCtl->cavity()) {
@@ -387,6 +392,7 @@ void TemplatePage::buildUi() {
     fontEmbed.setBold(true);                           // 20261103 ZJH 粗体：一眼看出在做哪个工具的模板
     m_pEmbedTitle->setFont(fontEmbed);                 // 20261103 ZJH 设回才生效
     m_pEntryCombo = new QComboBox(m_pEmbedRow);        // 20261103 ZJH 几份模板的下拉
+    installWheelGuard(m_pEntryCombo);                  // 20261112 ZJH 走查修复二评审建议 8：不在滚动区里，但鼠标路过滚一格就换模板——没焦点不吃滚轮
     m_pEntryCombo->setToolTip(tr("这个工具挂了几份模板：选一份来做"));
     m_pBtnWorkspace = new QPushButton(tr("工具面板"), m_pEmbedRow);   // 20261103 ZJH 换回这个工具的工作区
     m_pBtnWorkspace->setToolTip(tr("换到这个工具的工作区：输入图、连线、结果、触发都在那里（左上「‹ 模板」回来）"));
@@ -513,6 +519,7 @@ void TemplatePage::buildUi() {
     pToolsL->addWidget(m_pBtnRedraw);  // 20261031 ZJH 摆进工具条（20261104 ZJH P3b：画模板卡的按钮行）
     // 20261105 ZJH P6-2 几何定位改哪个搜索框（找顶点两个框；单框不露）：选了一项手柄挂到那个框上
     m_pLocRoi = new QComboBox(m_pDrawCard);
+    installWheelGuard(m_pLocRoi);   // 20261112 ZJH 走查修复二评审建议 8：没焦点不吃滚轮（路过滚一格就换定位框）
     m_pLocRoi->setObjectName(QStringLiteral("tplLocRoi"));   // 20261105 ZJH 用例按名字找
     m_pLocRoi->setToolTip(tr("改哪个搜索框：选了就把手柄挂到那个框上"));
     m_pLocRoi->hide();                                       // 20261105 ZJH 缺省藏（几何定位且不止一个框才露）
@@ -570,6 +577,7 @@ void TemplatePage::buildUi() {
     auto* pSrcRow = new QHBoxLayout();           // 20261101 ZJH 图像来源这一排
     pSrcRow->addWidget(new QLabel(tr("图像"), pCenter));                 // 20261031 ZJH 「图像」字样
     m_pSource = new QComboBox(pCenter);  // 20261031 ZJH 图像来源下拉
+    installWheelGuard(m_pSource);        // 20261112 ZJH 走查修复二评审建议 8：没焦点不吃滚轮（路过滚一格就换来源、换图）
     // 20261011 ZJH 下标 = TplImageSource 的值（20261101 ZJH P1-2：加「本地文件」，只往后加）
     m_pSource->addItems({tr("训练图"), tr("当前帧"), tr("最近一张 NG 图"), tr("本地文件"), tr("合成 / 装入的图")});   // 20261111 ZJH S3：加「合成 / 装入的图」（标准形状合成的那张 / 装模板包装进来的参考图）
     // 20261031 ZJH 悬停说换图的用处
@@ -2167,6 +2175,7 @@ void TemplatePage::buildMaskBar(QVBoxLayout* pCenterLay) {
     pRowA->addSpacing(uiTokens().nSpace3);                    // 20261104 ZJH 与颜色隔开
     pRowA->addWidget(new QLabel(tr("笔宽"), m_pMaskBar));
     m_pBrushSpin = new QSpinBox(m_pMaskBar);                  // 20261104 ZJH 画笔直径（图像像素）
+    installWheelGuard(m_pBrushSpin);                          // 20261112 ZJH 走查修复二评审建议 8：没焦点不吃滚轮
     m_pBrushSpin->setObjectName(QStringLiteral("tplMaskBrush"));
     m_pBrushSpin->setRange(1, 500);                           // 20261104 ZJH 1～500 px（20 MP 图上 500 px 一笔也够宽）
     m_pBrushSpin->setSuffix(tr(" px"));

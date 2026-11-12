@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 14:50 - 走查修复二评审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.cpp`、`RunWindow.h/.cpp`、`WheelGuard.h`、`src/09界面/模板制作/TemplatePage.cpp`、`TemplateExtrasPanel.cpp`、`src/09界面/节点设置/CavityPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestCavityTemplateUi.cpp`、`TestUiDesignerUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 12:00 那次提交（3bb7abef）评审出 1 个阻断、6 个重要问题，本条全部处理。①单跑上游节点后，下游行不再留着上一次整组的旧值冒充新值：沿用的旧项要过来历新鲜度（上游链 + 调机图签名），不新鲜的行保留但置缺值——判定列「缺值」、实测列「需重跑」并在悬停里说原因、「± 公差」置灰；没钉调机图时旧项一律当缺值；单跑失败或不出项的节点行也留着置缺值；节点改名时检查项跟着换名。②是否「整条跑」按结果里真跑了哪些节点判，「运行到此」与执行器退化时表不再缩水；新项按流程拓扑序插入，不排表尾。③逐个检测的多值项实测列写「最小~最大 · 试跑（本件 N 个）」，越限按区间判，悬停的最小 / 最大是真值。④实测列的来源标注分清「试跑」与「产线最近一件」。⑤撤销 / 重做后模板页按当前模式重写提示行（取样、看金字塔层），不再把仍成立的操作说明清掉。⑥`installWheelGuard` 收进 `WheelGuard.h`，模板下拉、定位框下拉、来源下拉、画笔数值框补装；清空穴位确认框缺省按钮改「否」；空状态提示补「没有调机图时先用最新一帧或从文件打开」；两条英文译文跟着原文重译。已知：写某个工具自己的限值会让读它的下游行变成「需重跑」；删节点后新拖同名节点时旧项会算到新节点头上（未处理）。验证：全目标构建 0 警告；20 个相关用例文件 19 个全绿，`TestSourceRules` 1 例红是 13:14 那次提交给模板页加红字行超了常驻折行预算（下一条修）；11 处手工变异逐个施加均有用例变红，3 处存活为互相冗余的清理。未复审、未跑全量
+- **关联功能**: 节点设置窗口退役、判定总表、模板页
+
 ### 13:14 - 走查修复一评审修复
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplateAuto.cpp`、`TemplateCandidate.h`、`TemplatePage.h/.cpp`、`src/09界面/编辑器/UndoSession.h/.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`BacktestJudge.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateEval.cpp`、`TestTemplateExtrasUi.cpp`、`TestTemplatePageController.cpp`、`TestTemplateStatus.cpp`、`TestUndoSession.cpp`
 - **修改类型**: 修改

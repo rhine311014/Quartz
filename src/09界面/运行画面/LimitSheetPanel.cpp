@@ -110,7 +110,7 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     // 20261028 ZJH P3-g（审核 V12）：这个工位还没有可改的判定项时，表格位摆空状态（原来只在表头写一长句、下面一张空表）
     m_pEmpty = new EmptyState(this);   // 20261028 ZJH 空状态（归本面板所有）
     // 20261028 ZJH 图标 + 标题 + 下一步（20261102 ZJH P3-4：下一步改成「试跑一帧 / 开线」——试跑的检查项也算进来了，图集模拟运行仍认）
-    m_pEmpty->setContent(QString::fromLatin1(icons::kListChecks), tr("还没有可改的判定项"), tr("先点「试跑一帧」，或启动产线跑一轮"));
+    m_pEmpty->setContent(QString::fromLatin1(icons::kListChecks), tr("还没有可改的判定项"), tr("先点「试跑一帧」（相机来源还没有调机图时，先「用最新一帧」或「从文件打开…」），或启动产线跑一轮"));   // 20261112 ZJH 评审建议 7：补上没有调机图时走得通的做法
     m_pTable->hide();   // 20261028 ZJH P3-gi 评审 7：起始还没有行——先摆空状态（同报警面板、图集；setRows 按有没有行换），不先露一张空表
     pRoot->addWidget(m_pEmpty, 1);   // 20261028 ZJH 与表格同一格位（两者只露一个）
 
@@ -251,7 +251,11 @@ void LimitSheetPanel::refill() {
         pSeen->setFlags(pSeen->flags() & ~Qt::ItemIsEditable);  // 20261031 ZJH 实测不可改
         if (row.seen == LimitSheetRow::Seen::None) pSeen->setForeground(tk.colorTextDim);  // 20261031 ZJH 未运行：灰字
         else if (row.bOutside) pSeen->setForeground(tk.colorNgText);                       // 20261031 ZJH 越限：NG 字色
-        if (row.seen != LimitSheetRow::Seen::None) {            // 20261031 ZJH 有数据：悬停写来源、样本数、极值、均值（图集补标准差）
+        if (row.seen == LimitSheetRow::Seen::Trial || row.seen == LimitSheetRow::Seen::LastPiece) {   // 20261112 ZJH 走查修复二评审 I3 / I4 / 建议 5：最近一次的值——悬停写真实最小 / 最大、来源、基准，并说清两列的口径
+            const QString strSrc = row.seen == LimitSheetRow::Seen::LastPiece ? tr("产线最近一件") : tr("最近一次试跑");   // 20261112 ZJH 来源
+            const QString strBase = row.nTolCount > 1 ? tr("（± 公差的基准是本件 %1 个值的中位数 %2）").arg(row.nTolCount).arg(QString::number(row.dMean, 'g', 6)) : QString();   // 20261112 ZJH 多值说基准
+            pSeen->setToolTip(tr("%1：最小 %2  最大 %3%4\n越限按当前限值判；判定列按上一次运行时的限值判，重跑后更新").arg(strSrc, QString::number(row.dSeenMin, 'g', 6), QString::number(row.dSeenMax, 'g', 6), strBase));
+        } else if (row.seen != LimitSheetRow::Seen::None) {            // 20261031 ZJH 有数据：悬停写来源、样本数、极值、均值（图集补标准差）
             // 20261031 ZJH 悬停：来源、样本数、最小、最大、均值，图集再补标准差
             pSeen->setToolTip(tr("%1 %2 个样本\n最小 %3  最大 %4  均值 %5%6")
                                   .arg(row.seen == LimitSheetRow::Seen::ImageSet ? tr("图集") : (row.seen == LimitSheetRow::Seen::Trial ? tr("最近一次试跑") : tr("产线近期")))   // 20261112 ZJH 走查修复二项 2：试跑值也写明来源
@@ -269,6 +273,8 @@ void LimitSheetPanel::refill() {
         // 20261104 ZJH 悬停：量到的写实测；缺值说为什么；说明行说判定在工具里
         if (row.latest == LatestVerdict::None) {
             pVerdict->setToolTip(tr("这个 AI 工具自己判（阈值在工具里），这里不另判"));
+        } else if (row.latest == LatestVerdict::Missing && row.bNoValue) {   // 20261112 ZJH 评审 B1：旧值作废的缺值：说原因与怎么办
+            pVerdict->setToolTip(tr("需重跑：上游改过（或这个工具这次没量出值），旧值已作废——重跑一遍（点「试跑一帧」）后才有值"));
         } else if (row.latest == LatestVerdict::Missing) {
             pVerdict->setToolTip(tr("缺值：最近一次（试跑或产线）没有这一项的实测——没跑到这个工具，或者没量出来"));
         } else {

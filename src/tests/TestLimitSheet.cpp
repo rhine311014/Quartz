@@ -711,3 +711,66 @@ TEST_CASE("walkfix2 总表: 没有图集也没有产线时实测列写最近一�
     CHECK(rEmpty.seen == LimitSheetRow::Seen::None);
     CHECK(seenCellText(rEmpty) == QStringLiteral("未运行"));
 }
+
+// 20261112 ZJH 走查修复二评审 I3：逐个检测的多值项（一件几个值）——判定列是「任一个不合格就 NG」，实测列也要按区间判越限（不能只看中位数）
+TEST_CASE("walkfix2 review 总表: 逐个检测的试跑值写成最小~最大区间并按区间判越限（3 个值 1 / 2 / 5，上限 3：实测标越限，与判定列 NG 一致），悬停数据是真的") {
+    QVector<abi::CheckItem> vecItems;   // 20261112 ZJH 同一项的 3 个值（第 k 个：nInstance = k）
+    const double arrV[3] = {1.0, 2.0, 5.0};
+    for (int k = 0; k < 3; ++k) {
+        abi::CheckItem ci = item("斑点.count", "个数");
+        ci.dValue = arrV[k];
+        ci.nInstance = k;
+        ci.bOk = abi::CheckItem::inRange(ci.dValue, -1e9, 3.0);
+        vecItems << ci;
+    }
+    const QVector<LimitSheetRow> rows = buildLimitSheet(makeFlow(), reg(), vecItems, {}, {});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].latest == LatestVerdict::Ng);   // 20261112 ZJH 判定列：任一个不合格 = NG
+    CHECK(rows[0].seen == LimitSheetRow::Seen::Trial);
+    CHECK(rows[0].dSeenMin == doctest::Approx(1.0));   // 20261112 ZJH 悬停用：真实最小
+    CHECK(rows[0].dSeenMax == doctest::Approx(5.0));   // 20261112 ZJH 悬停用：真实最大
+    CHECK(rows[0].bOutside);                           // 20261112 ZJH 区间越出上限 3：标越限（与判定列一致）
+    CHECK(seenCellText(rows[0]).startsWith(QStringLiteral("1~5")));
+    CHECK(seenCellText(rows[0]).contains(QStringLiteral("试跑")));
+    CHECK(seenCellText(rows[0]).contains(QStringLiteral("3")));   // 20261112 ZJH 说明是本件 3 个
+    CHECK(seenCellText(rows[0]).contains(QStringLiteral("越限")));
+}
+
+// 20261112 ZJH 走查修复二评审 I4 / B1：「最近一次」检查项的来源（试跑 / 产线最近一件）决定实测列的字样；缺值节点（旧值作废）行写「需重跑」、「± 公差」置灰并说原因
+TEST_CASE("walkfix2 review 总表: 来源是产线最近一件时实测列写「产线最近一件」不写「试跑」；缺值节点的行判定「缺值」、实测写「需重跑」、公差说上游改过") {
+    abi::CheckItem ci = item("斑点.count", "个数");
+    ci.dValue = 2.0;
+    ci.bOk = true;
+    LatestMeta metaLine;   // 20261112 ZJH 来源：产线最近一件
+    metaLine.eSource = LimitSheetRow::LatestSrc::Line;
+    const QVector<LimitSheetRow> line = buildLimitSheet(makeFlow(), reg(), {ci}, {}, {}, metaLine);
+    REQUIRE(line.size() == 1);
+    CHECK(line[0].seen == LimitSheetRow::Seen::LastPiece);
+    CHECK(seenCellText(line[0]).contains(QStringLiteral("产线最近一件")));
+    CHECK_FALSE(seenCellText(line[0]).contains(QStringLiteral("试跑")));
+    LatestMeta metaTrial;   // 20261112 ZJH 来源：试跑
+    metaTrial.eSource = LimitSheetRow::LatestSrc::Trial;
+    const QVector<LimitSheetRow> trial = buildLimitSheet(makeFlow(), reg(), {ci}, {}, {}, metaTrial);
+    REQUIRE(trial.size() == 1);
+    CHECK(trial[0].seen == LimitSheetRow::Seen::Trial);
+    CHECK(seenCellText(trial[0]).contains(QStringLiteral("试跑")));
+    // 20261112 ZJH 缺值节点：值是 NaN（FlowEditController 合并时作废的旧值），meta 里点名
+    abi::CheckItem ciVoid = ci;
+    ciVoid.dValue = std::numeric_limits<double>::quiet_NaN();
+    ciVoid.bOk = false;
+    LatestMeta metaVoid;
+    metaVoid.eSource = LimitSheetRow::LatestSrc::Trial;
+    metaVoid.setNoValueNodes.insert(QStringLiteral("斑点"));
+    const QVector<LimitSheetRow> voided = buildLimitSheet(makeFlow(), reg(), {ciVoid}, {}, {}, metaVoid);
+    REQUIRE(voided.size() == 1);
+    CHECK(voided[0].bNoValue);
+    CHECK(voided[0].latest == LatestVerdict::Missing);
+    CHECK(voided[0].seen == LimitSheetRow::Seen::None);
+    CHECK(seenCellText(voided[0]) == QStringLiteral("需重跑"));
+    CHECK(toleranceUnavailableWhy(voided[0]).contains(QStringLiteral("上游改过")));
+    // 20261112 ZJH 没点名的缺值（单纯没量出来）：仍是「未运行」、公差说没有实测值
+    const QVector<LimitSheetRow> plainMiss = buildLimitSheet(makeFlow(), reg(), {ciVoid}, {}, {});
+    REQUIRE(plainMiss.size() == 1);
+    CHECK_FALSE(plainMiss[0].bNoValue);
+    CHECK(seenCellText(plainMiss[0]) == QStringLiteral("未运行"));
+}

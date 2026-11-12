@@ -763,14 +763,17 @@ int scenarioCavEdit(const QString& strRoot) {
     // ---- g6. 清空穴位（确认框点「是」）→ cavities 清空，一步可撤销 ----
     nIdx = pRig->undoIndex();
     QString strYesText, strNoText;   // 20261112 ZJH 走查修复二项 4b：确认框两颗标准按钮的字（进程没装 Qt 译文，不改字就是英文 Yes / No）
-    QTimer::singleShot(300, [&strYesText, &strNoText] {   // 20261111 ZJH 确认框出来后替用户点「是」
+    bool bDefaultIsNo = false;       // 20261112 ZJH 评审建议 9：清空是破坏性操作，缺省按钮是「否」
+    QTimer::singleShot(300, [&strYesText, &strNoText, &bDefaultIsNo] {   // 20261111 ZJH 确认框出来后替用户点「是」
         if (auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            bDefaultIsNo = pBox->defaultButton() == pBox->button(QMessageBox::No);
             if (QAbstractButton* pNo = pBox->button(QMessageBox::No)) strNoText = pNo->text();   // 20261112 ZJH 记「否」的字
             if (QAbstractButton* pYes = pBox->button(QMessageBox::Yes)) { strYesText = pYes->text(); pYes->click(); }
         }
     });
     expect(clickButton(pCav, QStringLiteral("清空穴位")), "g: clear clicked");
     expect(strYesText.contains(QStringLiteral("是")) && strNoText.contains(QStringLiteral("否")), "4b: the clear-cavities confirm box's standard buttons read in Chinese", strYesText + QStringLiteral(" / ") + strNoText);
+    expect(bDefaultIsNo, "9: the destructive confirm box defaults to No");
     expect(waitFor([&] { return pRig->cavities(strNode).isEmpty(); }, 8000), "g: clearing empties the cavities", pRig->param(strNode, QStringLiteral("cavities")));
     settle(pRig);
     expect(pRig->undoIndex() == nIdx + 1, "g: clear is one undo step");

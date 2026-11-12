@@ -955,6 +955,8 @@ private:
     // 20261104 ZJH P3d：判定页的图——画最近一次（与 latestCheckItems 同一个取法：试跑认试跑、否则产线最近一条、再否则试跑），帧是那一次的图，
     // 没有就用工具页预览条此刻那张（调机图）；图上方写调机图是哪张、叠加是哪一次。refreshLimitSheet 每次重建都调（进页、试跑完、新记录、改参数）
     void refreshJudgeView();
+    // 20261112 ZJH 走查修复二评审 I4 / B1：上面那份检查项的说明——来源（latestCheckItems 实际走的分支：试跑 / 产线最近一件）与缺值节点（旧值已作废的）。总表 / 步骤条建表时带上
+    LatestMeta latestMeta(const QString& strStation) const;
     QVector<abi::CheckItem> latestCheckItems(const QString& strStation) const;   // 20261103 ZJH 这个工位最近一次的检查项（产线记录优先，没有用编辑器的试跑；上下限总表与步骤条共用）（20261104 ZJH P1 评审第 2 条：工具流程摆着的是试跑时认试跑）
     // 20261103 ZJH 上下限总表有几项、最近一次几项没过（判定那一步）；20261104 ZJH P3 评审第 4 条：与判定列同一口径（NG 才算没过）、缺值几项另交
     void stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails, int* pnMissing) const;
