@@ -201,7 +201,19 @@ void recomputeSeen(LimitSheetRow& row) {
     }
     // 20260928 ZJH ⑤b P7c：逐个检测的项才数件（记录号只在这时给）
     const LimitImpact impact = limitImpact(row.vecLine, row.dMin, row.dMax, row.bPerInstance ? row.vecLineRecords : QVector<quint64>{});   // 与运行时判定同一个 inRange
-    if (impact.n <= 0) {   // 一个有效值都没有：「未运行」
+    if (impact.n <= 0) {   // 一个有效值都没有：没有图集、没有产线——看最近一次试跑有没有值
+        // 20261112 ZJH 走查修复二项 2：刚试跑完、没有图集也没有产线记录时，判定列与「± 公差」对话框都有这一项的值（dTolBase = 最近一次有限实测的中位数），
+        // 实测列却写「未运行」——自相矛盾。退到试跑值：同一个数，格子里带「试跑」二字（seenCellText）；试跑也没有值才是「未运行」
+        if (std::isfinite(row.dTolBase)) {
+            row.seen = LimitSheetRow::Seen::Trial;   // 20261112 ZJH 来源：最近一次试跑
+            row.n = std::max(1, row.nTolCount);      // 20261112 ZJH 样本数：取自几个有限实测值（单个 = 1）
+            row.dSeenMin = row.dTolBase;             // 20261112 ZJH 区间两端都是这个值
+            row.dSeenMax = row.dTolBase;             // 20261112 ZJH 同上
+            row.dMean = row.dTolBase;                // 20261112 ZJH 均值（悬停用）
+            row.nNg = -1;                            // 20261112 ZJH 试跑值不数超限件数
+            row.bOutside = outside(row.dSeenMin, row.dSeenMax, row.dMin, row.dMax);   // 20261112 ZJH 试跑值越出现限值就标越限（改限后重算也走这里）
+            return;                                  // 20261112 ZJH 试跑值算完，到此为止
+        }
         row.seen = LimitSheetRow::Seen::None;  // 20261031 ZJH 来源：没有
         row.n = 0;         // 20261031 ZJH 样本数 0
         row.nNg = -1;      // 20261031 ZJH 不数超限
@@ -268,6 +280,14 @@ QString seenCellText(const LimitSheetRow& row) {
         // 20261031 ZJH 区间、样本数、括号里的补充、超限那半句
         return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 产线近 %2 %3%4%5").arg(strRange).arg(row.n).arg(strWord)
             .arg(lstParts.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::LimitSheet", "（%1）").arg(lstParts.join(QStringLiteral(" · "))), strNg);
+    }
+    case LimitSheetRow::Seen::Trial: {  // 20261112 ZJH 走查修复二项 2：来自最近一次试跑（没有图集和产线时）——写同判定列 / 公差对话框那个数，带「试跑」二字
+        const QString strValue = QString::number(row.dSeenMin, 'g', 6);   // 20261112 ZJH 试跑值（与「± 公差」对话框的「当前值」同一写法）
+        // 20261112 ZJH 逐个检测的项一件有几个值：基准是它们的中位数，说明一句；越限补一句
+        const QString strHow = (row.bPerInstance && row.nTolCount > 1)
+            ? QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 试跑（本件 %2 个的中位数）").arg(strValue).arg(row.nTolCount)
+            : QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 试跑").arg(strValue);
+        return strHow + (row.bOutside ? QCoreApplication::translate("quartz::ui::LimitSheet", "，越限") : QString());   // 20261112 ZJH 区间、来源、越限
     }
     default:  // 20261031 ZJH 没有数据
         return QCoreApplication::translate("quartz::ui::LimitSheet", "未运行");  // 20261031 ZJH 写「未运行」

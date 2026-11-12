@@ -8,6 +8,7 @@
 #include "IconNames.h"      // 20261028 ZJH P3-b：「高级」开合箭头的图标名
 #include "Icons.h"          // 20261028 ZJH P3-b：themedIcon
 #include "ThemedWidgets.h"  // 20261028 ZJH P3-g：空状态
+#include "WheelGuard.h"     // 20261112 ZJH 走查修复二项 3：右栏数值框 / 下拉没焦点不吃滚轮
 #include "UiMetrics.h"      // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 #include "HalconView.h"     // 图上编辑（模型框手柄、拖框、点击、半透明区域、标记）
 #include "PreviewStrip.h"   // 自己的一份预览条
@@ -138,6 +139,13 @@ QVector<abi::OverlayItem> modelBoxOutline(const QVariantMap& roi, const QString&
     return {it};
 }
 
+// 20261112 ZJH 走查修复二项 3：给右栏里的数值框 / 下拉装滚轮守卫——右栏是滚动区，滚到它们上面一格就改值并立刻生效、记审计（走查时最低分数被滚成 0.10）。
+// 没有键盘焦点时守卫把滚轮让给外层滚动区；点进去有焦点后照常改值
+void installWheelGuard(QWidget* pWidget) {
+    pWidget->setFocusPolicy(Qt::StrongFocus);          // 20261112 ZJH 缺省 WheelFocus 时 QApplication 在过滤器之前就把焦点给了它，守卫拦不住
+    pWidget->installEventFilter(new WheelGuard(pWidget));   // 20261112 ZJH 守卫以控件为父对象，随控件销毁
+}
+
 // 20261111 ZJH S3：「标准形状…」取参数的小对话框——形状种类、外接尺寸、（圆环 / 十字才有的）一个比例、极性。逐项照 NodeSetupWindow::onStandardShape 里那个就地拼的小框搬来
 // （就四个控件、只被这一处用，不另拆文件）。点确定交回真并把选的填进 *pSpec；取消交回假
 bool askStandardShape(QWidget* pParent, StandardShapeSpec* pSpec) {
@@ -165,6 +173,9 @@ bool askStandardShape(QWidget* pParent, StandardShapeSpec* pSpec) {
     pForm->addRow(pLabRatio, pRatio);   // 20261111 ZJH 比例一行（标签随形状改字）
     pForm->addRow(QCoreApplication::translate("quartz::ui::TemplatePage", "极性"), pPolarity);   // 20261111 ZJH 极性一行
     auto* pBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);   // 20261111 ZJH 确定与取消
+    // 20261112 ZJH 走查修复二项 4b：进程没装 Qt 译文，标准按钮不改字就是英文 OK / Cancel（同工具工作区路径框、判定总表对话框的做法）
+    pBox->button(QDialogButtonBox::Ok)->setText(QCoreApplication::translate("quartz::ui::TemplatePage", "确定"));       // 20261112 ZJH 确定键文字
+    pBox->button(QDialogButtonBox::Cancel)->setText(QCoreApplication::translate("quartz::ui::TemplatePage", "取消"));   // 20261112 ZJH 取消键文字
     pForm->addRow(pBox);   // 20261111 ZJH 确定 / 取消一行
     QObject::connect(pBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);   // 20261111 ZJH 点确定：对话框接受
     QObject::connect(pBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);   // 20261111 ZJH 点取消：对话框拒绝
@@ -270,6 +281,11 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         if (m_bPainting) armMaskPaint();   // 20261104 ZJH P5-6 评审 2：撤回换了两层，最近一笔的手柄 / 选区作废，按画法重装
         m_strRoiKey.clear();  // 20261031 ZJH 手柄要重挂
         applyTool();          // 20261031 ZJH 按当前工具重挂
+    });
+    // 20261112 ZJH 走查修复二项 4c：撤 / 重做把方案换回去之前先清提示行（撤销「标准形状训练 v3」后不再写「已生效 v3」，撤销「启用」后不再写「已启用」）
+    connect(m_pCtl, &TemplatePageController::undoRestoring, this, [this] {
+        m_pHint->clear();                  // 20261112 ZJH 清掉旧话
+        m_pHint->setProperty("level", 0);  // 20261112 ZJH 颜色档回普通
     });
     connect(m_pCtl, &TemplatePageController::restoredByUndo, this, [this] {   // 20261025 ZJH P2-b4b 评审 2：撤 / 重做换回了模型框：手柄重挂（不然再碰一下把旧框放进草稿）
         if (m_bPainting) armMaskPaint();   // 20261104 ZJH P5-6 评审 2：同撤回
@@ -1447,6 +1463,7 @@ void TemplatePage::rebuildSide() {
             QWidget* pEditor = nullptr;                       // 20261031 ZJH 这一行的编辑器
             if (s.type == abi::ParamType::Enum) {             // 20261031 ZJH 枚举：下拉
                 auto* pCombo = new QComboBox(m_pSide);        // 20261031 ZJH 下拉编辑器
+                installWheelGuard(pCombo);                    // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
                 // 20261031 ZJH 逐项加：显示文字没写就用值本身
                 for (int i = 0; i < s.lstEnumValue.size(); ++i) pCombo->addItem(s.lstEnumText.value(i, s.lstEnumValue.at(i).toString()), s.lstEnumValue.at(i));
                 pCombo->setCurrentIndex(std::max(0, pCombo->findData(varNow)));                 // 20261031 ZJH 选中此刻的值，找不到选第一项
@@ -1458,6 +1475,7 @@ void TemplatePage::rebuildSide() {
                 pEditor = pCombo;  // 20261031 ZJH 这一行用下拉
             } else if (s.type == abi::ParamType::Int) {              // 20261031 ZJH 整数：整数框
                 auto* pSpin = new QSpinBox(m_pSide);  // 20261031 ZJH 整数框
+                installWheelGuard(pSpin);             // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
                 // 20261031 ZJH 范围取规格的上下界，没写按正负一百万
                 pSpin->setRange(s.varMin.isValid() ? s.varMin.toInt() : -1000000, s.varMax.isValid() ? s.varMax.toInt() : 1000000);
                 pSpin->setValue(varNow.toInt());  // 20261031 ZJH 填上此刻的值
@@ -1475,6 +1493,7 @@ void TemplatePage::rebuildSide() {
                 pEditor = pCheck;                       // 20261031 ZJH 这一行用勾选框
             } else {  // 20261031 ZJH 其余按小数
                 auto* pSpin = new QDoubleSpinBox(m_pSide);  // 20261031 ZJH 小数框
+                installWheelGuard(pSpin);                   // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
                 pSpin->setDecimals(std::max(0, s.nDecimals));  // 20261031 ZJH 小数位数取规格（不小于 0）
                 // 20261031 ZJH 范围取规格的上下界，没写按正负一百万
                 pSpin->setRange(s.varMin.isValid() ? s.varMin.toDouble() : -1.0e6, s.varMax.isValid() ? s.varMax.toDouble() : 1.0e6);
@@ -1690,6 +1709,7 @@ void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& 
         pValue = valueLabel(row.varValue.toString(), m_pSide);   // 20261026 ZJH 不能改的键：只读
     } else if (row.spec.type == abi::ParamType::Enum) {          // 20261031 ZJH 枚举：下拉
         auto* pCombo = new QComboBox(m_pSide);                   // 20261031 ZJH 下拉编辑器
+        installWheelGuard(pCombo);                               // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
         // 20261031 ZJH 逐项加：显示文字没写就用值本身
         for (int i = 0; i < row.spec.lstEnumValue.size(); ++i) pCombo->addItem(row.spec.lstEnumText.value(i, row.spec.lstEnumValue.at(i).toString()), row.spec.lstEnumValue.at(i));
         pCombo->setCurrentIndex(std::max(0, pCombo->findData(row.varValue)));  // 20261031 ZJH 选中此刻的值，找不到选第一项
@@ -1707,6 +1727,7 @@ void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& 
         pValue = pCheck;                        // 20261031 ZJH 第二格用勾选框
     } else if (row.spec.type == abi::ParamType::Int) {  // 20261031 ZJH 整数：整数框
         auto* pSpin = new QSpinBox(m_pSide);    // 20261031 ZJH 整数框
+        installWheelGuard(pSpin);               // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
         // 20261031 ZJH 范围取规格的上下界，没写按正负一百万
         pSpin->setRange(row.spec.varMin.isValid() ? row.spec.varMin.toInt() : -1000000, row.spec.varMax.isValid() ? row.spec.varMax.toInt() : 1000000);
         pSpin->setValue(row.varValue.toInt());  // 20261031 ZJH 填上此刻的值
@@ -1719,6 +1740,7 @@ void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& 
         pValue = pSpin;  // 20261031 ZJH 第二格用整数框
     } else if (row.spec.type == abi::ParamType::Double) {         // 20261031 ZJH 小数：小数框
         auto* pSpin = new QDoubleSpinBox(m_pSide);  // 20261031 ZJH 小数框
+        installWheelGuard(pSpin);                   // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
         pSpin->setDecimals(std::max(0, row.spec.nDecimals));  // 20261031 ZJH 小数位数取规格（不小于 0）
         // 20261031 ZJH 范围取规格的上下界，没写按正负一百万
         pSpin->setRange(row.spec.varMin.isValid() ? row.spec.varMin.toDouble() : -1.0e6, row.spec.varMax.isValid() ? row.spec.varMax.toDouble() : 1.0e6);
@@ -2891,6 +2913,8 @@ void TemplatePage::syncTemplateRow() {
 void TemplatePage::onLevelChanged(int nLevel) {
     if (nLevel == m_nLevelView) return;   // 20261111 ZJH 没变
     m_nLevelView = nLevel;   // 20261111 ZJH 记下看哪一层
+    // 20261112 ZJH 走查修复二项 4c：拉回「全部」后「正在看金字塔层次」这句不再成立——提示行此刻还是它就清掉（别人后来写的提示不动）
+    if (nLevel == 0 && m_pHint->text() == tr("正在看金字塔层次（只读）：拉回「全部」继续画模板")) m_pHint->clear();
     endTouch();   // 20261111 ZJH 取样与看层互斥
     if (nLevel > 0) {   // 20261111 ZJH 进看层：手柄与涂抹收起
         endRoiUi();   // 20261111 ZJH 模型框手柄收起
@@ -2906,6 +2930,7 @@ void TemplatePage::onLevelChanged(int nLevel) {
 void TemplatePage::leaveLevelView() {
     if (m_nLevelView == 0) return;   // 20261111 ZJH 本来就不在看层：什么都不做
     m_nLevelView = 0;   // 20261111 ZJH 层号回 0
+    if (m_pHint->text() == tr("正在看金字塔层次（只读）：拉回「全部」继续画模板")) m_pHint->clear();   // 20261112 ZJH 走查修复二项 4c：退出看层，这句不再成立
     if (m_pExtrasPanel) m_pExtrasPanel->resetLevel();   // 20261111 ZJH 滑块也拉回 0（不发信号）
     if (m_pCtl && m_pCtl->extras()) m_pCtl->extras()->releaseLevelBase();   // 20261111 ZJH 评审 S3：离开看层放掉垫底的参考图
     m_strRoiKey.clear();   // 20261111 ZJH 手柄重挂

@@ -4,6 +4,7 @@
 #include "IconNames.h"      // 开合箭头的图标名
 #include "Icons.h"          // themedIcon
 #include "UiMetrics.h"      // 边距 / 间隔取刻度令牌
+#include "WheelGuard.h"     // 20261112 ZJH 走查修复二项 3：金字塔滑块没焦点不吃滚轮
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -68,6 +69,9 @@ TemplateExtrasPanel::TemplateExtrasPanel(QWidget* pParent) : QWidget(pParent) {
     m_pLevelLabel->setWordWrap(true);   // 20261111 ZJH 说明长句折行
     m_pLevelSlider = new QSlider(Qt::Horizontal, m_pBody);   // 20261111 ZJH 金字塔层滑块
     m_pLevelSlider->setObjectName(QStringLiteral("tplLevelSlider"));   // 20261111 ZJH 用例按名字找
+    // 20261112 ZJH 走查修复二项 3：滑块在右栏的滚动区里，滚右栏经过它时不该被滚轮拖走（还会换画面）：没焦点把滚轮让给外层滚动区，点进去有焦点后照常
+    m_pLevelSlider->setFocusPolicy(Qt::StrongFocus);                   // 20261112 ZJH 缺省 WheelFocus 时 QApplication 在过滤器之前就把焦点给了它，守卫拦不住
+    m_pLevelSlider->installEventFilter(new quartz::ui::WheelGuard(m_pLevelSlider));   // 20261112 ZJH 守卫以滑块为父对象，随滑块销毁
     m_pLevelSlider->setMinimum(0);    // 20261111 ZJH 0 = 全部
     m_pLevelSlider->setMaximum(0);    // 20261111 ZJH 上限等喂内容再设
     m_pLevelSlider->setPageStep(1);   // 20261111 ZJH 翻页一次只走一层

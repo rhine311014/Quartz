@@ -542,7 +542,8 @@ void TemplatePageController::loadImage() {
         } else {  // 20261031 ZJH 没有帧（相机来源、没试跑也没开线）
             // 20261101 ZJH P1-1：说人话——怎么拿到一张图（原来「没有当前帧（工位没在跑）」）
             // 20261104 ZJH P5-4：对位工位的位置在六步页卡上点「拍」（不用开线）
-            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：相机来源先点「试跑一帧」或启动产线（对位工位在卡上点「拍」）；也可以「从文件打开…」");
+            // 20261112 ZJH 走查修复二项 4a：相机来源、没有调机图、产线没在跑时「试跑一帧」是不跑的——原来叫人先点它是死路；改成编辑器那句同口径的做法
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：相机来源点调机图条上的「用最新一帧」（产线或相机要在出图），或「从文件打开…」（对位工位在卡上点「拍」）");
         }
         break;
     }
@@ -3260,6 +3261,7 @@ QString TemplatePageController::undoBlockReason() const {
 
 // 20261031 ZJH 撤或重做把方案换回去之后：作废在途评估、重列、重取图重评，再通知页面
 void TemplatePageController::afterUndoRestored() {
+    emit undoRestoring();   // 20261112 ZJH 走查修复二项 4c：方案已换回去——页面提示行里「已生效 v3」「模板已启用」这类话不再成立，先清掉（下面重列、重取图时新发的提示照常显示）
     // 20261104 ZJH P5-6b 评审 1：涂抹段里撤 / 重做了方案步（训练、右栏参数……）——在路上的预览按撤之前的方案做的，收掉（下面重取图重评，画线上那份）。
     // 停手计时与欠训标记不动：撤训练步之前排在它后面的笔已先被撤掉（每撤一笔计时就停、标记按草稿重算），撤掉的训练不会被训回来；
     // 撤的是无关的步时段里还欠着的笔照常停手训

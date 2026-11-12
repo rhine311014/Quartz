@@ -367,6 +367,7 @@ signals:
     void solutionReset();                            // 20261011 ZJH Q2c 评审 F1：换了方案（reset）——页面收掉图上编辑、清图
     void paramsWritten(const QString& strStation, const QString& strNode);   // 20261011 ZJH Q2c 评审 F17：写了这个节点的参数（别的参数视图跟上）
     void restoredByUndo();                           // 20261025 ZJH P2-b4b：撤 / 重做换回了方案（模板状态重算、页面手柄重挂）
+    void undoRestoring();                            // 20261112 ZJH 走查修复二项 4c：撤 / 重做换回方案**之前**发（页面清掉提示行里已经不成立的话；排在重列、重取图之前，那些过程里新发的提示不被误清）
     void draftRestoredByUndo();                      // 20261025 ZJH P2-b4b2：撤 / 重做换回了某条草稿（方案没动：只模板页跟上——手柄重挂、掩模 / 原点重画）
     void entrySwitched();                            // 20261111 ZJH S3c：选中的条目换了（「更多」区装包留下的警告据此清掉）
 

@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 12:00 - 走查修复二：总表、滚轮与小项
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`TemplateExtrasPanel.cpp`、`TemplatePageController.h/.cpp`、`CavitySession.cpp`、`src/09界面/节点设置/CavityPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestCavityTemplateUi.cpp`、`TestTemplatePageController.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真界面走查的第二批，均先红后绿。①写完一行限值后判定总表只剩这一行（本分支让「写限值后自动只重跑这个节点」，而单节点重跑把整组试跑结果整体换掉）：单节点重跑的检查项改成并进上一次整组（原位置换新、其余保留），已删节点的旧项不再交出。②总表「实测」列在只有试跑数据时写「未运行」：图集与产线都没有时显示试跑值并标「试跑」，与判定列、± 公差对话框同一个数。③模板页右栏滚轮会直接改参数：参数网格的数值框 / 下拉、金字塔滑块、穴位区的数值框与下拉都装上 `WheelGuard`，没焦点时滚轮只滚面板。④小项：穴位示教与模板页兜底提示不再叫人去点走不通的「试跑一帧」，改成「用最新一帧 / 从文件打开…」；标准形状对话框、清空穴位确认框、产线重装失败警告框的英文按钮改中文；撤销 / 重做后与金字塔拉回「全部」后清掉已不成立的提示行。验证：全目标构建 0 警告，13 个相关用例文件全绿，8 处手工变异均有用例变红。未评审、未跑全量；滚轮只用合成事件验过
+- **关联功能**: 节点设置窗口退役、判定总表、模板页
+
 ### 10:57 - 走查修复一：模板页三项
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplatePage.cpp`、`src/09界面/编辑器/UndoSession.h/.cpp`、`src/07适配层/TemplateEval.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateAccess.cpp`、`TestTemplateEval.cpp`、`TestTemplatePageController.cpp`、`TestTemplateExtrasUi.cpp`、`TestUndoSession.cpp`
 - **修改类型**: 修改

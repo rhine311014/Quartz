@@ -54,6 +54,8 @@
 #include <QSettings>
 #include <QTableWidget>
 #include <QTimer>
+#include <QScrollBar>
+#include <QWheelEvent>
 #include <QUndoStack>
 #include <atomic>
 #include <chrono>
@@ -760,12 +762,15 @@ int scenarioCavEdit(const QString& strRoot) {
 
     // ---- g6. 清空穴位（确认框点「是」）→ cavities 清空，一步可撤销 ----
     nIdx = pRig->undoIndex();
-    QTimer::singleShot(300, [] {   // 20261111 ZJH 确认框出来后替用户点「是」
+    QString strYesText, strNoText;   // 20261112 ZJH 走查修复二项 4b：确认框两颗标准按钮的字（进程没装 Qt 译文，不改字就是英文 Yes / No）
+    QTimer::singleShot(300, [&strYesText, &strNoText] {   // 20261111 ZJH 确认框出来后替用户点「是」
         if (auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-            if (QAbstractButton* pYes = pBox->button(QMessageBox::Yes)) pYes->click();
+            if (QAbstractButton* pNo = pBox->button(QMessageBox::No)) strNoText = pNo->text();   // 20261112 ZJH 记「否」的字
+            if (QAbstractButton* pYes = pBox->button(QMessageBox::Yes)) { strYesText = pYes->text(); pYes->click(); }
         }
     });
     expect(clickButton(pCav, QStringLiteral("清空穴位")), "g: clear clicked");
+    expect(strYesText.contains(QStringLiteral("是")) && strNoText.contains(QStringLiteral("否")), "4b: the clear-cavities confirm box's standard buttons read in Chinese", strYesText + QStringLiteral(" / ") + strNoText);
     expect(waitFor([&] { return pRig->cavities(strNode).isEmpty(); }, 8000), "g: clearing empties the cavities", pRig->param(strNode, QStringLiteral("cavities")));
     settle(pRig);
     expect(pRig->undoIndex() == nIdx + 1, "g: clear is one undo step");
@@ -962,6 +967,9 @@ int scenarioCavSrc(const QString& strRoot) {
     expect(clickButton(pCav, QStringLiteral("在当前工作图上示教")), "G5: teach clicked without any image");
     pump(300);
     expect(messageOf(cavPageOf(pRig->pPage)).contains(QStringLiteral("没有图")), "G5: no image says so", messageOf(cavPageOf(pRig->pPage)));
+    // 20261112 ZJH 走查修复二项 4a：没有调机图时「试跑一帧」不会拍帧——提示不叫人去点它，改说「用最新一帧」/「从文件打开…」
+    expect(!messageOf(cavPageOf(pRig->pPage)).contains(QStringLiteral("试跑一帧")) && messageOf(cavPageOf(pRig->pPage)).contains(QStringLiteral("用最新一帧")),
+           "4a: the no-image hint does not send people to the trial-run button (a dead end) but to the real ways", messageOf(cavPageOf(pRig->pPage)));
     expect(!pRig->pCtl->cavity()->busy() && !messageOf(cavPageOf(pRig->pPage)).contains(QStringLiteral("正在找")), "G5: nothing running, the line is not stuck on looking for parts");
 
     // ---- G5：读不出参考图 ----
@@ -1167,6 +1175,84 @@ int scenarioCavGone(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 失败数交回
 }
 
+// ============================================================================
+// 20261112 ZJH 走查修复二 项 3 场景 cavwheel：右栏里的穴位部件（编号 / 起点角下拉、手填行列与容差数值框）没焦点不吃滚轮；
+// 穴位表没有可滚内容（行数没超出表高）时滚轮交给外层面板
+// ============================================================================
+bool cavWheelAccepted(QWidget* pW) {
+    const QPointF posLocal(pW->width() / 2.0, pW->height() / 2.0);   // 20261112 ZJH 控件中心（本地坐标）
+    QWheelEvent ev(posLocal, pW->mapToGlobal(posLocal), QPoint(0, 0), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);   // 20261112 ZJH 向上滚一格
+    ev.accept();   // 20261112 ZJH 与 Qt 派发前的缺省一致
+    QApplication::sendEvent(pW, &ev);   // 20261112 ZJH 送给控件
+    return ev.isAccepted();   // 20261112 ZJH 控件吃了没有
+}
+QString cavWheelValue(QWidget* pW) {
+    if (auto* pD = qobject_cast<QDoubleSpinBox*>(pW)) return QString::number(pD->value(), 'g', 12);   // 20261112 ZJH 小数框
+    if (auto* pC = qobject_cast<QComboBox*>(pW)) return QString::number(pC->currentIndex());          // 20261112 ZJH 下拉
+    return QString();
+}
+int scenarioCavWheel(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new CavRig();
+    expect(pRig->setUp(strRoot, Layout::Plain), "rig set up");
+    const QString strNode = QStringLiteral("找件");   // 20261112 ZJH 被测节点
+    pRig->hoPinned = trayImage(0.0, 0.0, 3);
+    expect(pRig->selectNode(strNode), "node entry selected");
+    expect(expandCav(pRig), "cavity section expanded");
+    settle(pRig);
+    CavityPage* pCav = cavPageOf(pRig->pPage);
+    if (!pCav) return 1;
+    expect(clickButton(pCav, QStringLiteral("在当前工作图上示教")), "teach clicked");
+    expect(waitFor([&] { return pRig->cavities(strNode).size() == 3; }), "3 cavities taught");
+    settle(pRig);
+    pCav = cavPageOf(pRig->pPage);
+    pRig->pPage->activateWindow();   // 20261112 ZJH 窗口激活：焦点才算数
+    pump(100);
+    // ---- 部件里的数值框与下拉：没焦点不吃、不改 ----
+    int nChecked = 0, nCombo = 0, nSpin = 0;   // 20261112 ZJH 查了几个
+    for (QWidget* pW : pCav->findChildren<QWidget*>()) {
+        if (!(qobject_cast<QDoubleSpinBox*>(pW) || qobject_cast<QComboBox*>(pW))) continue;   // 20261112 ZJH 数值框与下拉
+        if (!pW->isVisibleTo(pCav) || !pW->isEnabled()) continue;   // 20261112 ZJH 看不见 / 灰着的不会收到滚轮
+        pW->clearFocus();   // 20261112 ZJH 确保没焦点
+        pump(30);
+        const QString strBefore = cavWheelValue(pW);   // 20261112 ZJH 送之前的值
+        const bool bAccepted = cavWheelAccepted(pW);   // 20261112 ZJH 送一格滚轮
+        pump(30);
+        ++nChecked;
+        if (qobject_cast<QComboBox*>(pW)) ++nCombo; else ++nSpin;
+        expect(!bAccepted && cavWheelValue(pW) == strBefore, "3: a cavity-section spin box / combo without focus neither eats the wheel nor changes",
+               QString::fromLatin1(pW->metaObject()->className()) + QLatin1Char(' ') + strBefore + QStringLiteral(" -> ") + cavWheelValue(pW) + (bAccepted ? QStringLiteral(" (eaten)") : QString()));
+    }
+    expect(nCombo >= 2 && nSpin >= 3, "fixture: the sweep saw the two combos and the three spin boxes", QStringLiteral("%1 combo / %2 spin").arg(nCombo).arg(nSpin));
+    // ---- 手填行框：有焦点照常改 ----
+    QDoubleSpinBox* pRow = spinsOf(pCav).value(0);   // 20261112 ZJH 手填的行框（部件里第一个小数框）
+    expect(pRow != nullptr, "fixture: a spin box to focus");
+    if (pRow) {
+        pRow->setFocus(Qt::OtherFocusReason);
+        pump(50);
+        expect(pRow->hasFocus(), "fixture: the spin box got the focus");
+        const QString strBefore = cavWheelValue(pRow);
+        cavWheelAccepted(pRow);
+        expect(cavWheelValue(pRow) != strBefore, "3: with the focus in it the cavity-section spin box follows the wheel", strBefore + QStringLiteral(" -> ") + cavWheelValue(pRow));
+        pRow->clearFocus();
+    }
+    // ---- 穴位表：3 行、没有可滚内容 → 滚轮要交给外层面板（不吃）----
+    QTableWidget* pTable = tableOf(pCav);
+    expect(pTable != nullptr && pTable->rowCount() == 3 && pTable->verticalScrollBar()->maximum() == 0, "fixture: the cavity table has 3 rows and nothing to scroll",
+           pTable ? QStringLiteral("%1 rows, max %2").arg(pTable->rowCount()).arg(pTable->verticalScrollBar()->maximum()) : QString());
+    if (pTable) expect(!cavWheelAccepted(pTable->viewport()), "3: a cavity table with nothing to scroll leaves the wheel to the panel around it");
+    // ---- 右栏里别的编辑器（查找期参数）同样不吃 ----
+    auto* pMin = qobject_cast<QDoubleSpinBox*>(pRig->pPage->liveEditor(QStringLiteral("minScore")));   // 20261112 ZJH 最低分数数值框（若有）
+    if (pMin && pMin->isEnabled() && pMin->isVisibleTo(pRig->pPage)) {
+        pMin->clearFocus();
+        pump(30);
+        const QString strBefore = cavWheelValue(pMin);
+        const bool bAccepted = cavWheelAccepted(pMin);
+        expect(!bAccepted && cavWheelValue(pMin) == strBefore, "3: the min score box in the same column does not eat the wheel without focus", strBefore + QStringLiteral(" -> ") + cavWheelValue(pMin));
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 // 20261111 ZJH 子进程入口（TestMain 见到 --cavity-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
@@ -1205,6 +1291,7 @@ int runCavityUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("cavprod")) nRc = scenarioCavProd(strRoot);
     else if (strScenario == QStringLiteral("cavtol")) nRc = scenarioCavTol(strRoot);
     else if (strScenario == QStringLiteral("cavcomm")) nRc = scenarioCavComm(strRoot);
+    else if (strScenario == QStringLiteral("cavwheel")) nRc = scenarioCavWheel(strRoot);   // 20261112 ZJH 走查修复二项 3：穴位部件滚轮守卫
     else if (strScenario == QStringLiteral("cavgone")) nRc = scenarioCavGone(strRoot);   // 20261111 ZJH S5 评审 S2：节点改名 / 删除后不悬空
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261111 ZJH 打结论行、直接终止本进程
@@ -1275,4 +1362,8 @@ TEST_CASE("S2 cavities in the template page: the send node upstream of a taught 
 
 TEST_CASE("S5 review S2 cavities in the template page: after the node is renamed the entry and the table follow the new name; after it is deleted the cavity section and the session do not touch it and another node still teaches") {
     checkScenario("cavgone");
+}
+
+TEST_CASE("walkfix2 wheel: the cavity section's spin boxes and combos in the side column ignore the wheel without focus; a cavity table with nothing to scroll leaves the wheel to the panel") {
+    checkScenario("cavwheel");
 }

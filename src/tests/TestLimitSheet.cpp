@@ -58,8 +58,9 @@ TEST_CASE("B8 总表: 只列判定档的键，现值读方案、缺键按规格�
     CHECK(abi::CheckItem::unlimited(r.dMin));                           // 没写 → 规格缺省（不限）
     CHECK(limitCellText(r.dMin, true, r.nDecimals) == QStringLiteral("不限"));
     CHECK(limitCellText(r.dMax, true, r.nDecimals) == QStringLiteral("3"));
-    CHECK(r.seen == LimitSheetRow::Seen::None);
-    CHECK(seenCellText(r) == QStringLiteral("未运行"));
+    // 20261112 ZJH 走查修复二项 2：最近一次里有这一项的实测（item() 缺省值 0）、没有图集和产线：实测列写试跑值（不再写「未运行」）；「未运行」见下面新用例
+    CHECK(r.seen == LimitSheetRow::Seen::Trial);
+    CHECK(seenCellText(r).contains(QStringLiteral("试跑")));
 }
 
 TEST_CASE("B8 总表: 实测图集优先，其次产线；越限判断") {
@@ -651,4 +652,62 @@ TEST_CASE("S4fix S2 / 12: the base counts the finite latest values it came from;
     REQUIRE(rows.size() == 1);
     CHECK(std::isnan(rows[0].dTolBase));   // 20261111 ZJH 只有无穷：没有基准
     CHECK(rows[0].nTolCount == 0);
+}
+
+// 20261112 ZJH 走查修复二项 2：实测列三种来源的优先级与文字——图集 > 产线近期 > 最近一次试跑值 > 未运行
+TEST_CASE("walkfix2 总表: 没有图集也没有产线时实测列写最近一次试跑的值（与判定列同一个数），带「试跑」字样；有图集 / 产线时不变；试跑也没有才写未运行") {
+    abi::CheckItem ciTrial = item("斑点.count", "个数");   // 20261112 ZJH 试跑量到了 2（上限 3：合格）
+    ciTrial.dValue = 2.0;
+    ciTrial.bOk = true;
+    // 20261112 ZJH ① 只有试跑值：Trial、文字带「试跑」与那个数、没越限
+    const QVector<LimitSheetRow> trial = buildLimitSheet(makeFlow(), reg(), {ciTrial}, {}, {});
+    REQUIRE(trial.size() == 1);
+    CHECK(trial[0].seen == LimitSheetRow::Seen::Trial);
+    CHECK(trial[0].n == 1);
+    CHECK(trial[0].dSeenMin == doctest::Approx(2.0));
+    CHECK(trial[0].dSeenMax == doctest::Approx(2.0));
+    CHECK(trial[0].dLatest == doctest::Approx(2.0));       // 判定列 / 悬停用的数
+    CHECK(trial[0].dTolBase == doctest::Approx(2.0));      // ± 公差对话框「当前值」用的数
+    CHECK(seenCellText(trial[0]) == QStringLiteral("2 · 试跑"));
+    CHECK_FALSE(trial[0].bOutside);
+    // 20261112 ZJH ② 试跑值越出现限值（上限 3）：标越限，文字补一句
+    abi::CheckItem ciBad = ciTrial;
+    ciBad.dValue = 5.0;
+    ciBad.bOk = false;
+    const QVector<LimitSheetRow> bad = buildLimitSheet(makeFlow(), reg(), {ciBad}, {}, {});
+    REQUIRE(bad.size() == 1);
+    CHECK(bad[0].seen == LimitSheetRow::Seen::Trial);
+    CHECK(bad[0].bOutside);
+    CHECK(seenCellText(bad[0]).contains(QStringLiteral("试跑")));
+    CHECK(seenCellText(bad[0]).contains(QStringLiteral("越限")));
+    // 20261112 ZJH ③ 改了限值之后重算：试跑值 2 收紧到上限 1 → 越限（recomputeSeen 保持 Trial）
+    LimitSheetRow rTight = trial[0];
+    rTight.dMax = 1.0;
+    recomputeSeen(rTight);
+    CHECK(rTight.seen == LimitSheetRow::Seen::Trial);
+    CHECK(rTight.bOutside);
+    // 20261112 ZJH ④ 有图集：照旧写图集，不出现「试跑」
+    const QVector<LimitSheetRow> withSet = buildLimitSheet(makeFlow(), reg(), {ciTrial}, {stats("斑点.count", 20, 1.0, 2.0)}, {});
+    REQUIRE(withSet.size() == 1);
+    CHECK(withSet[0].seen == LimitSheetRow::Seen::ImageSet);
+    CHECK_FALSE(seenCellText(withSet[0]).contains(QStringLiteral("试跑")));
+    // 20261112 ZJH ⑤ 有产线：照旧写产线
+    const LineValuesFn fnLine = [](const QString&, const QString&) { return QVector<double>{1.0, 2.0}; };
+    const QVector<LimitSheetRow> withLine = buildLimitSheet(makeFlow(), reg(), {ciTrial}, {}, fnLine);
+    REQUIRE(withLine.size() == 1);
+    CHECK(withLine[0].seen == LimitSheetRow::Seen::Line);
+    CHECK_FALSE(seenCellText(withLine[0]).contains(QStringLiteral("试跑")));
+    // 20261112 ZJH ⑥ 试跑没量出来（NaN）：没有试跑值 → 未运行
+    abi::CheckItem ciMiss = ciTrial;
+    ciMiss.dValue = std::numeric_limits<double>::quiet_NaN();
+    ciMiss.bOk = false;
+    const QVector<LimitSheetRow> miss = buildLimitSheet(makeFlow(), reg(), {ciMiss}, {}, {});
+    REQUIRE(miss.size() == 1);
+    CHECK(miss[0].seen == LimitSheetRow::Seen::None);
+    CHECK(seenCellText(miss[0]) == QStringLiteral("未运行"));
+    // 20261112 ZJH ⑦ 什么数据都没有（只靠图集建出来的行去掉图集不可能；用手拼的行）：未运行
+    LimitSheetRow rEmpty;
+    recomputeSeen(rEmpty);
+    CHECK(rEmpty.seen == LimitSheetRow::Seen::None);
+    CHECK(seenCellText(rEmpty) == QStringLiteral("未运行"));
 }

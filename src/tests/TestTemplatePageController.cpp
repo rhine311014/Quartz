@@ -2619,7 +2619,9 @@ TEST_CASE("P1-1 template page current image: through the setup image hook the cu
     pSrc->params.set(QStringLiteral("source"), QStringLiteral("camera"));
     ctl.setImageSource(TplImageSource::Current);
     CHECK_FALSE(ctl.image().IsInitialized());
-    CHECK(ctl.imageLabel().contains(QStringLiteral("试跑一帧")));
+    // 20261112 ZJH 走查修复二项 4a：相机来源、没有调机图、产线没跑时「试跑一帧」是不跑的（说「需要一帧」）——提示不能再叫人点它，改说走得通的做法（编辑器那句同口径：「用最新一帧」/「从文件打开…」）
+    CHECK_FALSE(ctl.imageLabel().contains(QStringLiteral("试跑一帧")));
+    CHECK(ctl.imageLabel().contains(QStringLiteral("用最新一帧")));
     CHECK(ctl.imageLabel().contains(QStringLiteral("从文件打开")));
     CHECK_FALSE(ctl.imageLabel().contains(QStringLiteral("工位没在跑")));
 }

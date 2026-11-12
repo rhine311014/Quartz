@@ -9,6 +9,7 @@
 // 20261104 ZJH P3 评审第 11 条：改经 limitKeysOf——判定节点（ruleNValue ↔ ruleNMin / ruleNMax）、计算节点（rules 原文那一条，键是 rules）的项也列。
 // 找不到判定档键的项不列（这张表只管能改的限值）。
 // 实测优先取图集统计（新型号上线时只有它；与节点设置窗口判定页「按图集」同一套数），没有才取产线近期实测（SPC 序列）。
+// 20261112 ZJH 走查修复二项 2：图集与产线都没有时退到最近一次试跑的值（Seen::Trial，与判定列、「± 公差」对话框同一个数，格子里带「试跑」二字）；试跑也没有才写「未运行」。
 // 20261104 ZJH P3d：产线近期那一份每行都取（有图集的行也留着 vecLine）——实测格照旧图集优先，「按最近 20 件定上下限」用产线这一份。
 // **不用 -1 或 ±1e9 这种哨兵给人看**：没有这一边的键写「—」，有键但不限写「不限」，没有数据写「未运行」。
 // 纯函数，TestLimitSheet.cpp
@@ -45,8 +46,8 @@ struct LimitSheetRow {
     double    dMax = 1e9;          // 20261031 ZJH 方案里上限的现值；没有这一边的键时是哨兵
 
     // ---- 实测 ----
-    enum class Seen { None, ImageSet, Line };
-    Seen      seen = Seen::None;   // 数据来自哪里：没有 / 图集 / 产线近期
+    enum class Seen { None, ImageSet, Line, Trial };   // 20261112 ZJH 走查修复二项 2：追加 Trial = 最近一次试跑的值（没有图集和产线时）
+    Seen      seen = Seen::None;   // 数据来自哪里：没有 / 图集 / 产线近期 / 最近一次试跑
     int       n = 0;               // 样本数
     double    dSeenMin = 0.0, dSeenMax = 0.0, dMean = 0.0, dSigma = 0.0;  // 20261031 ZJH 实测的最小、最大、均值、标准差
     int       nNg = -1;            // 产线数据：按**当前**限值会判 NG 几件；图集只知道极值，为 -1

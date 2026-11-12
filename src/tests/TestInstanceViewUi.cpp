@@ -49,6 +49,8 @@
 #include <QSignalSpy>
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
+#include <limits>
 #include <memory>
 
 #ifdef _WIN32
@@ -721,6 +723,71 @@ int scenarioInstGone(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 失败数交回
 }
 
+// ============================================================================
+// 20261112 ZJH 走查修复二 项 1 场景 trialmerge：整组试跑 3 个检查项之后只跑一个节点（右键「只运行本节点」 / 写限值触发的自动重跑同一条路），
+// 工位的最近试跑检查项仍是整组的 3 项：被重跑那个用新值，其余沿用整组那一次；删掉一个节点后它的那一项消失；别的工位不串
+// ============================================================================
+int scenarioTrialMerge(const QString& strRoot) {
+    g_nFails = 0;   // 20261112 ZJH 本场景失败数清零
+    auto* pRig = new InstRig();   // 20261112 ZJH 故意不释放
+    const QString kMeasB = QStringLiteral("卡尺2");   // 20261112 ZJH 第二个量测
+    const QString kMeasC = QStringLiteral("卡尺3");   // 20261112 ZJH 第三个量测
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol, const QString& strImg) {   // 20261112 ZJH 图像源 → 源 → 三个并列量测
+        qv::StationDef st;   // 20261112 ZJH 工位
+        st.strName = QString::fromLatin1(kSt);
+        st.strExecutor = QStringLiteral("local");
+        qv::FlowNode src = mk(kSrc, QStringLiteral("ImageSource"));
+        src.params.set(QStringLiteral("source"), QStringLiteral("file"));
+        src.params.set(QStringLiteral("imageFile"), strImg);
+        qv::FlowNode match = mk(kMatch, QStringLiteral("NccMatch"));   // 20261112 ZJH 非逐个检测：只给量测一个基准
+        match.params.set(QStringLiteral("n"), 1);
+        st.flow.nodes << src << match << mk(kMeas, QStringLiteral("Caliper")) << mk(kMeasB, QStringLiteral("Caliper")) << mk(kMeasC, QStringLiteral("Caliper"));
+        st.flow.edges << qv::FlowEdge{kSrc, kMatch} << qv::FlowEdge{kMatch, kMeas} << qv::FlowEdge{kMatch, kMeasB} << qv::FlowEdge{kMatch, kMeasC};
+        sol.stations.push_back(st);
+        return QString::fromLatin1(kSt);
+    }), "trialmerge: rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();
+    if (!pStrip || !pRunner) return 1;
+    AppSettings::setAutoRunOnChange(false);   // 20261112 ZJH 关「改了就跑」：下面各步自己点
+    showStrip(pStrip);
+    const QString strSt = QString::fromLatin1(kSt);   // 20261112 ZJH 工位名
+    // 20261112 ZJH 取某节点那一项的上限（找不到 NaN）
+    const auto fnMaxOf = [&](const QString& strNode) {
+        for (const quartz::abi::CheckItem& ci : pEd->trialCheckItems(strSt)) if (ci.strNode == strNode) return ci.dMax;
+        return std::numeric_limits<double>::quiet_NaN();
+    };
+    expect(trialAndWait(pRig, pRunner), "trialmerge: the whole trial came back");
+    expect(pEd->trialCheckItems(strSt).size() == 3, "trialmerge: the whole trial gives 3 check items", QString::number(pEd->trialCheckItems(strSt).size()));
+    // ---- 只跑卡尺（先改它的上限，好认新值）：仍是 3 项，卡尺是新值，另两项沿用 ----
+    QString strWhy;
+    expect(pEd->setParamValue(kMeas, QStringLiteral("maxValue"), 55.0, &strWhy), "trialmerge: the caliper limit is written", strWhy);
+    const int nBefore = static_cast<int>(pRig->vecSeen.size());
+    QMetaObject::invokeMethod(pEd, "onRunOnlyNode", Qt::DirectConnection, Q_ARG(QString, kMeas));   // 20261112 ZJH 右键「只运行本节点」同一个槽
+    expect(waitNextRun(pRunner, nBefore, &pRig->vecSeen), "trialmerge: the run-only run came back");
+    expect(pRig->vecSeen.back().strOnly == kMeas, "trialmerge: it was really a single-node run", pRig->vecSeen.back().strOnly);
+    expect(pEd->trialCheckItems(strSt).size() == 3, "trialmerge: after a single-node run the station still has all 3 check items", QString::number(pEd->trialCheckItems(strSt).size()));
+    expect(fnMaxOf(kMeas) == 55.0, "trialmerge: the re-run node's item has the new limit", QString::number(fnMaxOf(kMeas)));
+    expect(fnMaxOf(kMeasB) == 1e9 && fnMaxOf(kMeasC) == 1e9, "trialmerge: the other nodes' items are kept from the whole trial");
+    // ---- 再只跑一次另一个：还是 3 项 ----
+    expect(pEd->setParamValue(kMeasB, QStringLiteral("maxValue"), 66.0, &strWhy), "trialmerge: the second limit is written", strWhy);
+    const int nBefore2 = static_cast<int>(pRig->vecSeen.size());
+    QMetaObject::invokeMethod(pEd, "onRunOnlyNode", Qt::DirectConnection, Q_ARG(QString, kMeasB));
+    expect(waitNextRun(pRunner, nBefore2, &pRig->vecSeen), "trialmerge: the second run-only run came back");
+    expect(pEd->trialCheckItems(strSt).size() == 3 && fnMaxOf(kMeasB) == 66.0 && fnMaxOf(kMeas) == 55.0, "trialmerge: two single-node runs in a row keep 3 items and both new limits");
+    // ---- 别的工位不串 ----
+    expect(pEd->trialCheckItems(QStringLiteral("别的工位")).isEmpty(), "trialmerge: another station gets no items");
+    // ---- 删掉一个节点：它的项消失 ----
+    expect(pEd->deleteNodes({kMeasC}, &strWhy), "trialmerge: delete a tool", strWhy);
+    pump(250);
+    expect(pEd->trialCheckItems(strSt).size() == 2 && std::isnan(fnMaxOf(kMeasC)), "trialmerge: the deleted node's item is gone", QString::number(pEd->trialCheckItems(strSt).size()));
+    // ---- 整组再跑：仍是整组（2 项）；不留旧行 ----
+    expect(trialAndWait(pRig, pRunner), "trialmerge: the whole trial after the delete came back");
+    expect(pEd->trialCheckItems(strSt).size() == 2, "trialmerge: a whole trial replaces everything (2 items)", QString::number(pEd->trialCheckItems(strSt).size()));
+    return g_nFails == 0 ? 0 : 1;   // 20261112 ZJH 失败数交回
+}
+
 }  // namespace
 
 // 20261111 ZJH 子进程入口（TestMain 见到 --instview-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
@@ -752,6 +819,7 @@ int runInstViewUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("instfix")) nRc = scenarioInstFix(strRoot);   // 20261111 ZJH S4 评审修复：竞态与状态
     else if (strScenario == QStringLiteral("instcavity")) nRc = scenarioInstCavity(strRoot);   // 20261111 ZJH S4 评审修复：固定穴位模式
     else if (strScenario == QStringLiteral("instgone")) nRc = scenarioInstGone(strRoot);   // 20261111 ZJH S5 评审 S2：改名 / 删除后不悬空
+    else if (strScenario == QStringLiteral("trialmerge")) nRc = scenarioTrialMerge(strRoot);   // 20261112 ZJH 走查修复二项 1：单节点重跑不缩总表
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261111 ZJH 打结论行、直接终止本进程
 }
@@ -801,4 +869,12 @@ TEST_CASE("S5 review S2 instgone: after the tool inside a per-instance region is
     INFO(strOut.toStdString());   // 20261111 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261111 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS instgone")));   // 20261111 ZJH 结论行
+}
+
+TEST_CASE("walkfix2 trialmerge: after a whole trial a single-node run (run-only / limit-triggered rerun) keeps the station's check items whole: the re-run node uses its new values, the others keep the whole trial's; a deleted node's item disappears; another station gets none") {
+    QString strOut;   // 20261112 ZJH 子进程输出
+    const int nRc = runInstViewChildProcess(QStringLiteral("trialmerge"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS trialmerge")));
 }

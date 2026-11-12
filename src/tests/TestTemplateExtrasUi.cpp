@@ -68,6 +68,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
@@ -82,6 +83,10 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
+#include <QScrollArea>
+#include <QSpinBox>
+#include <QDoubleSpinBox>
+#include <QWheelEvent>
 #include <QTest>   // 20261112 ZJH S3e：真键盘 / 真鼠标（QTest::keyClicks / mouseClick 走窗口系统，焦点策略照常给）
 #include <QTemporaryDir>
 #include <QTimer>
@@ -2706,6 +2711,177 @@ int scenarioShot(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// ============================================================================
+// 20261112 ZJH 走查修复二 项 3 场景 tpxwheel：模板页右栏里的数值框 / 下拉 / 金字塔滑块没有键盘焦点时不吃滚轮（值不变、事件交回给外层滚动区）；有焦点时照常改值
+// ============================================================================
+// 20261112 ZJH 给控件送一个滚轮事件（直接 sendEvent，等价于 Qt 把滚轮派到这个控件上那一步）；交回控件有没有把它吃掉（accepted）
+bool wheelAccepted(QWidget* pW) {
+    const QPointF posLocal(pW->width() / 2.0, pW->height() / 2.0);   // 20261112 ZJH 控件中心（本地坐标）
+    QWheelEvent ev(posLocal, pW->mapToGlobal(posLocal), QPoint(0, 0), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);   // 20261112 ZJH 向上滚一格
+    ev.accept();   // 20261112 ZJH 与 Qt 派发前的缺省一致：先当吃掉，没焦点的控件要自己 ignore
+    QApplication::sendEvent(pW, &ev);   // 20261112 ZJH 送给控件
+    return ev.isAccepted();   // 20261112 ZJH 控件吃了没有
+}
+
+// 20261112 ZJH 数值框 / 下拉 / 滑块此刻的值（拼成字串好比）
+QString wheelValueOf(QWidget* pW) {
+    if (auto* pD = qobject_cast<QDoubleSpinBox*>(pW)) return QString::number(pD->value(), 'g', 12);   // 20261112 ZJH 小数框
+    if (auto* pI = qobject_cast<QSpinBox*>(pW)) return QString::number(pI->value());                  // 20261112 ZJH 整数框
+    if (auto* pC = qobject_cast<QComboBox*>(pW)) return QString::number(pC->currentIndex());          // 20261112 ZJH 下拉
+    if (auto* pS = qobject_cast<QSlider*>(pW)) return QString::number(pS->value());                   // 20261112 ZJH 滑块
+    return QString();   // 20261112 ZJH 别的控件不管
+}
+
+// 20261112 ZJH 没焦点的控件吃滚轮的情形：送一格滚轮，交回「吃了或值变了」
+bool wheelEatenUnfocused(TpxRig* pRig, QWidget* pW) {
+    pW->clearFocus();   // 20261112 ZJH 确保没有焦点
+    pump(30);
+    const QString strBefore = wheelValueOf(pW);   // 20261112 ZJH 送之前的值
+    const bool bAccepted = wheelAccepted(pW);     // 20261112 ZJH 送一格滚轮
+    pump(30);
+    (void)pRig;
+    return bAccepted || wheelValueOf(pW) != strBefore;   // 20261112 ZJH 吃了事件或改了值 = 没守住
+}
+
+int scenarioWheel(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("乙")), "blank node selected");
+    pRig->pCtl->onRoiDrawn(pRig->roiShape);
+    expect(trainByClick(pRig), "node trained (real backtest) so the level slider is on");
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node reselected");
+    expect(openExtras(pRig), "extras expanded");
+    pRig->pPage->activateWindow();   // 20261112 ZJH 窗口激活：焦点才算数
+    pump(100);
+    QScrollArea* pScroll = pRig->pPage->findChild<QScrollArea*>();   // 20261112 ZJH 右栏滚动区
+    auto* pMin = qobject_cast<QDoubleSpinBox*>(pRig->pPage->liveEditor(QStringLiteral("minScore")));   // 20261112 ZJH 最低分数数值框
+    QSlider* pSlider = pRig->pPage->findChild<QSlider*>(QStringLiteral("tplLevelSlider"));   // 20261112 ZJH 金字塔滑块
+    expect(pScroll && pMin && pMin->isEnabled() && pSlider && pSlider->isEnabled(), "fixture: side scroll area, min score box and the level slider are there and on");
+    if (!pScroll || !pMin || !pSlider) return 1;
+    // ---- 最低分数数值框：没焦点不吃、不改；有焦点照常改 ----
+    expect(!wheelEatenUnfocused(pRig, pMin), "3: the min score box without focus neither eats the wheel nor changes", wheelValueOf(pMin));
+    pMin->setFocus(Qt::OtherFocusReason);
+    pump(50);
+    expect(pMin->hasFocus(), "fixture: the min score box got the focus");
+    const QString strMinBefore = wheelValueOf(pMin);
+    wheelAccepted(pMin);
+    expect(wheelValueOf(pMin) != strMinBefore, "3: with the focus in it the wheel changes the value as usual", strMinBefore + QStringLiteral(" -> ") + wheelValueOf(pMin));
+    pMin->clearFocus();
+    // ---- 右栏里所有数值框 / 下拉 / 滑块：没焦点都不吃（含一个下拉）----
+    int nChecked = 0, nCombo = 0, nSpin = 0;   // 20261112 ZJH 查了几个 / 其中下拉几个 / 数值框几个
+    QWidget* pHost = pScroll->widget();   // 20261112 ZJH 右栏内容
+    for (QWidget* pW : pHost->findChildren<QWidget*>()) {
+        if (!(qobject_cast<QAbstractSpinBox*>(pW) || qobject_cast<QComboBox*>(pW) || qobject_cast<QSlider*>(pW))) continue;   // 20261112 ZJH 只看这三类
+        if (!pW->isVisibleTo(pRig->pPage) || !pW->isEnabled()) continue;   // 20261112 ZJH 看不见 / 灰着的不会收到滚轮
+        if (qobject_cast<QLineEdit*>(pW) || pW->objectName() == QLatin1String("qt_spinbox_lineedit")) continue;   // 20261112 ZJH 数值框里的行编辑不算
+        ++nChecked;
+        if (qobject_cast<QComboBox*>(pW)) ++nCombo;
+        if (qobject_cast<QAbstractSpinBox*>(pW)) ++nSpin;
+        expect(!wheelEatenUnfocused(pRig, pW), "3: every spin box / combo / slider in the side column ignores the wheel without focus", QString::fromLatin1(pW->metaObject()->className()) + QLatin1Char(' ') + pW->objectName() + QLatin1Char(' ') + wheelValueOf(pW));
+    }
+    expect(nChecked >= 3 && nCombo >= 1 && nSpin >= 1, "fixture: the sweep saw a spin box, a combo box and the slider", QStringLiteral("%1 total / %2 combo / %3 spin").arg(nChecked).arg(nCombo).arg(nSpin));
+    // ---- 金字塔滑块：有焦点照常 ----
+    pSlider->setValue(0);
+    pSlider->setFocus(Qt::OtherFocusReason);
+    pump(50);
+    expect(pSlider->hasFocus(), "fixture: the slider got the focus");
+    wheelAccepted(pSlider);
+    pump(100);
+    expect(pSlider->value() != 0, "3: with the focus in it the level slider follows the wheel", QString::number(pSlider->value()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 20261112 ZJH 走查修复二 项 4c 场景 tpxhintstale：撤销 / 重做还原之后、金字塔拉回「全部」之后，页面底部那一行提示不再写已经不成立的话
+// ============================================================================
+int scenarioHintStale(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    dragRoi(pRig, shrunkRoi(pRig->roiShape, 4.0));
+    expect(trainByClick(pRig), "fixture: 甲 trained (v2)");
+    pRig->pCtl->setImageSource(TplImageSource::Train);
+    pRig->settle();
+    // ---- 金字塔：拖到第 1 层写「正在看金字塔层次」，拉回「全部」后这句要没 ----
+    expect(openExtras(pRig), "extras expanded");
+    QSlider* pSlider = pRig->pPage->findChild<QSlider*>(QStringLiteral("tplLevelSlider"));
+    expect(pSlider && pSlider->isEnabled(), "fixture: the level slider is on");
+    if (!pSlider) return 1;
+    pSlider->setValue(1);
+    pump(300);
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("正在看金字塔层次")), "fixture: viewing a level says so", pRig->pPage->hintShown());
+    pSlider->setValue(0);
+    pump(300);
+    expect(!pRig->pPage->hintShown().contains(QStringLiteral("正在看金字塔层次")), "4c: back to 'all' the hint no longer says a level is being viewed", pRig->pPage->hintShown());
+    // ---- 标准形状训成 v3：提示写「已生效 v3」；撤一次之后这句要没（线上已回 v2）；重做之后也不留旧话 ----
+    pRig->pPage->setStandardShapeAsker([](StandardShapeSpec* pSpec) { pSpec->strKind = QStringLiteral("circle"); pSpec->dSize = 100.0; return true; });
+    const int nDone = pRig->nTrainDone;
+    expect(openExtras(pRig) && clickName(pRig, "tplStdShape"), "standard shape clicked");
+    expect(waitTrained(pRig, nDone), "standard shape trained");
+    expect(pRig->pCtl->onlineVersion() == 3 && pRig->pPage->hintShown().contains(QStringLiteral("已生效 v3")), "fixture: the hint says v3 is in effect", pRig->pPage->hintShown());
+    QString strWhy;
+    expect(pRig->pUndo->undo(&strWhy), "undo works", strWhy);
+    pRig->settle();
+    expect(pRig->pCtl->onlineVersion() == 2, "fixture: undo put v2 back", QString::number(pRig->pCtl->onlineVersion()));
+    expect(!pRig->pPage->hintShown().contains(QStringLiteral("已生效 v3")), "4c: after undo the hint no longer says v3 is in effect", pRig->pPage->hintShown());
+    expect(pRig->pUndo->redo(&strWhy), "redo works", strWhy);
+    pRig->settle();
+    expect(!pRig->pPage->hintShown().contains(QStringLiteral("已生效 v2")), "4c: after redo the hint holds no stale 'v2 in effect' either", pRig->pPage->hintShown());
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxhintstale2：多模板里勾「启用」又撤销——提示不再写「已启用」
+int scenarioHintStale2(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")), "template A selected");
+    QCheckBox* pBox = pRig->pPage->findChild<QCheckBox*>(QStringLiteral("tplTplOn"));
+    expect(pBox && pBox->isChecked() && pBox->isEnabled(), "fixture: template A is on and the box can be clicked");
+    expect(clickEnableBox(pRig), "disable clicked");   // 20261112 ZJH 停用
+    pRig->settle();
+    expect(clickEnableBox(pRig), "enable clicked");    // 20261112 ZJH 再启用
+    pRig->settle();
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("已启用")), "fixture: the hint says the template was enabled", pRig->pPage->hintShown());
+    QString strWhy;
+    expect(pRig->pUndo->undo(&strWhy), "undo works", strWhy);
+    pRig->settle();
+    pBox = pRig->pPage->findChild<QCheckBox*>(QStringLiteral("tplTplOn"));
+    expect(pBox && !pBox->isChecked(), "fixture: undo put the template back to off", pBox ? QString::number(pBox->isChecked()) : QString());
+    expect(!pRig->pPage->hintShown().contains(QStringLiteral("已启用")), "4c: after undo the hint no longer says the template is enabled", pRig->pPage->hintShown());
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 20261112 ZJH 走查修复二 项 4b 场景 tpxshapedlg：「标准形状…」小对话框的两颗标准按钮是中文「确定 / 取消」（进程没装 Qt 译文，不改字就是英文 OK / Cancel）
+// ============================================================================
+int scenarioShapeDlg(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("乙")), "blank node selected");
+    expect(openExtras(pRig), "extras expanded");
+    QString strOk, strCancel;   // 20261112 ZJH 对话框里两颗按钮的字
+    bool bSeen = false;         // 20261112 ZJH 看到了对话框
+    // 20261112 ZJH 对话框弹出后（不装注入钩子：走真对话框）读两颗按钮的字，再点取消收掉
+    QTimer::singleShot(500, [&] {
+        auto* pDlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!pDlg) return;
+        bSeen = true;
+        if (auto* pBox = pDlg->findChild<QDialogButtonBox*>()) {
+            if (QPushButton* pO = pBox->button(QDialogButtonBox::Ok)) strOk = pO->text();
+            if (QPushButton* pC = pBox->button(QDialogButtonBox::Cancel)) strCancel = pC->text();
+        }
+        pDlg->reject();
+    });
+    expect(clickName(pRig, "tplStdShape"), "the standard shape button clicked");
+    expect(bSeen, "fixture: the real dialog came up");
+    expect(strOk == QStringLiteral("确定") && strCancel == QStringLiteral("取消"), "4b: the dialog's standard buttons are Chinese", strOk + QStringLiteral(" / ") + strCancel);
+    return g_nFails == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 // 20261111 ZJH 子进程入口（TestMain 见到 --tplextras-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
@@ -2749,6 +2925,10 @@ int runTplExtrasUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tpxownerunknown")) nRc = scenarioOwnerUnknown(strRoot);
     else if (strScenario == QStringLiteral("tpxstdshapeundo")) nRc = scenarioStdShapeUndo(strRoot);
     else if (strScenario == QStringLiteral("tpxgenundo")) nRc = scenarioGenUndo(strRoot);
+    else if (strScenario == QStringLiteral("tpxwheel")) nRc = scenarioWheel(strRoot);   // 20261112 ZJH 走查修复二项 3：右栏滚轮守卫
+    else if (strScenario == QStringLiteral("tpxhintstale")) nRc = scenarioHintStale(strRoot);   // 20261112 ZJH 走查修复二项 4c：提示行不留旧话
+    else if (strScenario == QStringLiteral("tpxhintstale2")) nRc = scenarioHintStale2(strRoot);
+    else if (strScenario == QStringLiteral("tpxshapedlg")) nRc = scenarioShapeDlg(strRoot);   // 20261112 ZJH 走查修复二项 4b：标准形状框按钮中文
     else if (strScenario == QStringLiteral("tpxstaleretrain")) nRc = scenarioStaleRetrain(strRoot);
     else if (strScenario == QStringLiteral("tpxstdshapefresh")) nRc = scenarioStdShapeFresh(strRoot);
     else if (strScenario == QStringLiteral("tpxnamehide")) nRc = scenarioNameHide(strRoot);
@@ -2873,6 +3053,19 @@ TEST_CASE("S3d suggestion 1 after standard shape train / undo / undo the new box
 
 TEST_CASE("fix B standard shape / bundle import with a trained version: picture + box + training are one undo step; one undo puts the old version back with a clean draft, one redo the new one") {
     checkScenario("tpxgenundo");
+}
+
+TEST_CASE("walkfix2 wheel: spin boxes, combo boxes and the pyramid slider in the template page's side column do not eat the wheel and do not change without keyboard focus; with the focus they change as usual") {
+    checkScenario("tpxwheel");
+}
+
+TEST_CASE("walkfix2 hint: after undo / redo and after the pyramid slider goes back to 'all' the page's hint line does not keep a sentence that is no longer true (v3 in effect, template enabled, viewing a level)") {
+    checkScenario("tpxhintstale");
+    checkScenario("tpxhintstale2");
+}
+
+TEST_CASE("walkfix2 4b: the standard shape dialog's OK / Cancel buttons read in Chinese (the process has no Qt translation)") {
+    checkScenario("tpxshapedlg");
 }
 
 TEST_CASE("S3d suggestion 2 standard shape starts a fresh draft (the bundle's mask and locating point are not trained into it)") {

@@ -4,6 +4,7 @@
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "Theme.h"   // 提示文字的次要色 / 不合格色 / 提醒色（换主题跟着换）
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-h：页顶说明收进 ⓘ（InfoTip）
+#include "WheelGuard.h"      // 20261112 ZJH 走查修复二项 3：数值框 / 下拉没焦点不吃滚轮（部件摆在模板页右栏的滚动区里）
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -71,9 +72,17 @@ QLabel* wrapLabel(QWidget* pParent) {
     return pLabel;                       // 20261031 ZJH 返回这个标签
 }
 
+// 20261112 ZJH 走查修复二项 3：给数值框 / 下拉装滚轮守卫——部件在模板页右栏的滚动区里，滚右栏经过它们时滚一格就改值（容差还会写方案、记审计）。
+// 没有键盘焦点时守卫把滚轮让给外层滚动区；点进去有焦点后照常改值
+void installWheelGuard(QWidget* pWidget) {
+    pWidget->setFocusPolicy(Qt::StrongFocus);          // 20261112 ZJH 缺省 WheelFocus 时 QApplication 在过滤器之前就把焦点给了它，守卫拦不住
+    pWidget->installEventFilter(new WheelGuard(pWidget));   // 20261112 ZJH 守卫以控件为父对象，随控件销毁
+}
+
 // 20260928 ZJH 坐标输入框：参考系像素，一位小数（穴位只为认件，JSON 里存两位）
 QDoubleSpinBox* coordSpin(QWidget* pParent) {
     auto* pSpin = new QDoubleSpinBox(pParent);  // 20261031 ZJH 新输入框
+    installWheelGuard(pSpin);               // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
     pSpin->setRange(-100000.0, 100000.0);   // 参考系可能在图外（上游基准把料盘挪开了），不钳到正数
     pSpin->setDecimals(1);                  // 20261031 ZJH 一位小数
     return pSpin;  // 20261031 ZJH 返回这个输入框
@@ -126,9 +135,11 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     auto* pOrderLayout = rowLayout(pOrderRow);             // 20261031 ZJH 编号行横排
     pOrderLayout->addWidget(new QLabel(tr("编号"), pOrderRow));  // 20261031 ZJH 行首标签
     m_pOrder = new QComboBox(pOrderRow);                   // 20261031 ZJH 编号方式下拉
+    installWheelGuard(m_pOrder);                           // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
     m_pOrder->addItem(orderText(CavityOrder::RowMajor));   // 下标与 CavityOrder 的值一一对应
     m_pOrder->addItem(orderText(CavityOrder::ColMajor));   // 20261031 ZJH 第二项：先列后行
     m_pCorner = new QComboBox(pOrderRow);                  // 20261031 ZJH 起点角下拉
+    installWheelGuard(m_pCorner);                          // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮
     // 20261031 ZJH 四个起点角按枚举顺序加进下拉，下标与枚举值一一对应
     for (CavityCorner c : {CavityCorner::TopLeft, CavityCorner::TopRight, CavityCorner::BottomLeft, CavityCorner::BottomRight}) m_pCorner->addItem(cornerText(c));
     m_pRenumber = new QPushButton(tr("重新编号"), pOrderRow);  // 20261031 ZJH 「重新编号」按钮
@@ -200,6 +211,7 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     auto* pTolLayout = rowLayout(pTolRow);  // 20261031 ZJH 容差行横排
     pTolLayout->addWidget(new QLabel(tr("容差"), pTolRow));  // 20261031 ZJH 「容差」标签
     m_pTol = new QDoubleSpinBox(pTolRow);                  // 20261031 ZJH 容差输入框
+    installWheelGuard(m_pTol);                             // 20261112 ZJH 走查修复二项 3：没焦点不吃滚轮（滚一格就写方案、记审计的那种）
     m_pTol->setRange(0.0, 100000.0);                       // 20261031 ZJH 容差只限非负
     m_pTol->setDecimals(1);                  // 20261031 ZJH 一位小数
     m_pTol->setSuffix(QStringLiteral(" px"));               // 20261031 ZJH 单位后缀
@@ -367,9 +379,13 @@ void CavityPage::onClear() {
     if (m_view.vecCavities.isEmpty()) return;  // 20261031 ZJH 本来就没有穴
     // 20260928 ZJH 标准按钮：Esc / × 算「否」（没有自定义按钮，不落逃逸键陷阱）
     // 20261031 ZJH 问用户是否确认清空，标准是否按钮
-    const auto btn = QMessageBox::question(this, tr("清空穴位"),
-                                           tr("清空 %1 个穴位后，本节点回到按找到的个数判（不分穴位、不判空穴）。确定？").arg(m_view.vecCavities.size()));
-    if (btn != QMessageBox::Yes) return;  // 20261031 ZJH 用户没点「是」就不清
+    // 20261112 ZJH 走查修复二项 4b：进程没装 Qt 译文，标准按钮不改字就是英文 Yes / No——仍用标准按钮（Esc / × 算「否」），只把字改成中文
+    QMessageBox box(QMessageBox::Question, tr("清空穴位"),
+                    tr("清空 %1 个穴位后，本节点回到按找到的个数判（不分穴位、不判空穴）。确定？").arg(m_view.vecCavities.size()),
+                    QMessageBox::Yes | QMessageBox::No, this);   // 20261112 ZJH 问用户是否确认清空，标准是否按钮
+    box.button(QMessageBox::Yes)->setText(tr("是"));   // 20261112 ZJH 「是」键文字（setButtonText 已弃用：改取按钮设字）
+    box.button(QMessageBox::No)->setText(tr("否"));    // 20261112 ZJH 「否」键文字
+    if (box.exec() != QMessageBox::Yes) return;  // 20261031 ZJH 用户没点「是」就不清
     emit cavitiesEdited({}, tr("清空了穴位：回到按找到的个数判"));  // 20261031 ZJH 交给窗口写回空列表
 }
 

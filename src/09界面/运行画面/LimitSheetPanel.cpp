@@ -254,7 +254,7 @@ void LimitSheetPanel::refill() {
         if (row.seen != LimitSheetRow::Seen::None) {            // 20261031 ZJH 有数据：悬停写来源、样本数、极值、均值（图集补标准差）
             // 20261031 ZJH 悬停：来源、样本数、最小、最大、均值，图集再补标准差
             pSeen->setToolTip(tr("%1 %2 个样本\n最小 %3  最大 %4  均值 %5%6")
-                                  .arg(row.seen == LimitSheetRow::Seen::ImageSet ? tr("图集") : tr("产线近期"))
+                                  .arg(row.seen == LimitSheetRow::Seen::ImageSet ? tr("图集") : (row.seen == LimitSheetRow::Seen::Trial ? tr("最近一次试跑") : tr("产线近期")))   // 20261112 ZJH 走查修复二项 2：试跑值也写明来源
                                   .arg(row.n)
                                   .arg(QString::number(row.dSeenMin, 'g', 6), QString::number(row.dSeenMax, 'g', 6),
                                        QString::number(row.dMean, 'g', 6),

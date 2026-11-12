@@ -19921,6 +19921,14 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <source>按「%1 · %2」重新编号</source>
             <translation>Renumbered by "%1 · %2"</translation>
         </message>
+        <message>
+            <source>是</source>
+            <translation>Yes</translation>
+        </message>
+        <message>
+            <source>否</source>
+            <translation>No</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::CavitySession</name>
@@ -20005,7 +20013,7 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Teaching / adding new cavities / relocating works on the setup image in view: switch "Image source" to "Current frame" first</translation>
         </message>
         <message>
-            <source>眼前没有图：先选一张图，或让工位出一帧（相机来源先试跑一帧）</source>
+            <source>眼前没有图：先「从文件打开…」选一张，或让产线（相机）出图后点调机图条上的「用最新一帧」</source>
             <translation>No image in view: pick one, or let the station produce a frame (for a camera source run one frame first)</translation>
         </message>
         <message>
@@ -25366,6 +25374,10 @@ Turn it on?</translation>
             <source>看 %1；</source>
             <translation>View %1; </translation>
         </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::FlowListRows</name>
@@ -26322,6 +26334,14 @@ Connection status appears here after starting</translation>
             <translation>, out of limits</translation>
         </message>
         <message>
+            <source>%1 · 试跑（本件 %2 个的中位数）</source>
+            <translation>%1 · trial run (median of %2 values in this piece)</translation>
+        </message>
+        <message>
+            <source>%1 · 试跑</source>
+            <translation>%1 · trial run</translation>
+        </message>
+        <message>
             <source>%1 · 图集 %2 张%3</source>
             <translation>%1 · image set %2 images%3</translation>
         </message>
@@ -26479,6 +26499,10 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>产线近期</source>
             <translation>Line, recent</translation>
+        </message>
+        <message>
+            <source>最近一次试跑</source>
+            <translation>Latest trial run</translation>
         </message>
         <message>
             <source>这个 AI 工具自己判（阈值在工具里），这里不另判</source>
@@ -33849,6 +33873,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>展开后读取</source>
             <translation>Read after expanding</translation>
+        </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
         </message></context>
     <context>
         <name>quartz::ui::TemplatePageController</name>
@@ -33921,7 +33953,7 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Current frame</translation>
         </message>
         <message>
-            <source>没有图：相机来源先点「试跑一帧」或启动产线（对位工位在卡上点「拍」）；也可以「从文件打开…」</source>
+            <source>没有图：相机来源点调机图条上的「用最新一帧」（产线或相机要在出图），或「从文件打开…」（对位工位在卡上点「拍」）</source>
             <translation>No image: for a camera source click “Trial run one frame” or start the line first (on an alignment station, click “Shoot” on the card); or “Open from file…”</translation>
         </message>
         <message>

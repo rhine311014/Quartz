@@ -1453,6 +1453,7 @@ QVector<abi::CheckItem> FlowEditController::trialCheckItems(const QString& strSt
     QVector<abi::CheckItem> vecOut;   // 20261102 ZJH 交回的检查项
     // 20261102 ZJH 逐项换名
     for (abi::CheckItem ci : m_pTrialDisplay->items) {
+        if (!m_model.flow().node(ci.strNode)) continue;           // 20261112 ZJH 走查修复二项 1：草稿里已经没有这个节点（删掉了 / 改过名）：不交（并入单节点重跑的新项之后，旧整组里留着的这一项不能把已删节点的旧行带回总表）
         const QString strLive = m_model.liveNameOf(ci.strNode);   // 20261102 ZJH 草稿名 → 方案名（没改过名就是它自己）
         if (strLive.isEmpty()) continue;                          // 20261102 ZJH 方案里还没有它（刚插、还没同步）：总表认不出，不交
         if (strLive != ci.strNode) {                              // 20261102 ZJH 改过名：来源「节点.字段」的节点部分跟着换
@@ -5684,8 +5685,12 @@ bool FlowEditController::rebuildRuntime(bool bWarnOnFail, QString* pErr) {
         // 20261031 ZJH 产线因重装失败停了：弹框提醒
         if (bWarnOnFail) {
             // 唯一保留的弹框：产线原本在跑、自动重装失败，产线因此停了——这件事必须让人看到，顶栏一行字不够
-            QMessageBox::warning(setupScreenWidget() ? setupScreenWidget()->window() : nullptr, QStringLiteral("Quartz"),   // 20261111 ZJH S1 评审 I1：父窗口取露着的调机画面部件
-                                 strMsg + QStringLiteral("\n\n") + tr("产线已停下。修好原因后点「启动」，会再按新流程重装一次。"));
+            // 20261112 ZJH 走查修复二项 4b：QMessageBox::warning 的标准按钮在没装 Qt 译文的进程里是英文 OK——改成自己的「确定」
+            QMessageBox box(QMessageBox::Warning, QStringLiteral("Quartz"),
+                            strMsg + QStringLiteral("\n\n") + tr("产线已停下。修好原因后点「启动」，会再按新流程重装一次。"),
+                            QMessageBox::Ok, setupScreenWidget() ? setupScreenWidget()->window() : nullptr);   // 20261111 ZJH S1 评审 I1：父窗口取露着的调机画面部件
+            box.button(QMessageBox::Ok)->setText(tr("确定"));   // 20261112 ZJH 确定键文字（setButtonText 已弃用：改取按钮设字）
+            box.exec();   // 20261112 ZJH 等用户点确定（模态）
         }
         return false;   // 仍欠着：下次「启动」再试
     }
@@ -6010,7 +6015,30 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 20261111 ZJH S4 评审 I3：只跑第 k 个的这一轮不更新「整组最近一次」：判定总表的判定列 / ± 基准、步骤条没过数、卡片颜色、开放结果页继续显示上一次整组的结果
     // （预览、读数、曲线、「看第几个」下拉照常显示第 k 个的新结果）
     if (!bPartial) {
-    m_pTrialDisplay = result.view.pDisplay;   // 20261102 ZJH 显示包（隐式共享，不拷检查项）
+    // 20261112 ZJH 走查修复二 项 1：只跑了一个节点（只运行本节点 / 写限值触发的自动重跑 / F7）：显示包只含这一个节点的检查项，整体替换会让判定总表缩成这一个节点的几行。
+    // 改成把这一轮的新检查项并进上一次整组的（同一个工位那一次）：被重跑的节点换成新值、其余沿用整组那一次、保持原来的拓扑顺序；预览与叠加仍按这一轮的结果画（不动 result.view）
+    if (!result.strRanOnly.isEmpty() && m_pTrialDisplay && m_strTrialStation == m_strStation) {
+        const std::shared_ptr<const vision::DisplayPack>& pFresh = result.view.pDisplay;   // 20261112 ZJH 这一轮的显示包
+        auto pMerged = std::make_shared<vision::DisplayPack>(*pFresh);                      // 20261112 ZJH 合并后的显示包：除检查项外都是这一轮的（拷的是向量，图元是隐式共享的小对象）
+        QSet<QString> setFreshNodes;                         // 20261112 ZJH 这一轮出了新检查项的节点（草稿名）
+        setFreshNodes.insert(result.strRanOnly);             // 20261112 ZJH 被点名重跑的节点：即便这一轮它没出检查项（失败 / 没量到），上一次的旧值也作废
+        for (const abi::CheckItem& ciFresh : pFresh->items) setFreshNodes.insert(ciFresh.strNode);   // 20261112 ZJH 这一轮出了项的节点
+        QVector<abi::CheckItem> vecMerged;                   // 20261112 ZJH 合并后的检查项
+        QSet<QString> setEmitted;                            // 20261112 ZJH 已经把新项放进去的节点
+        // 20261112 ZJH 按上一次整组的顺序走：没重跑的节点原样留；重跑的节点在它第一项原来的位置放新项（保持拓扑顺序）
+        for (const abi::CheckItem& ciOld : m_pTrialDisplay->items) {
+            if (!setFreshNodes.contains(ciOld.strNode)) { vecMerged.push_back(ciOld); continue; }   // 20261112 ZJH 没重跑：沿用上一次整组的
+            if (setEmitted.contains(ciOld.strNode)) continue;                                        // 20261112 ZJH 这个节点的新项已放过：旧的丢掉
+            setEmitted.insert(ciOld.strNode);                                                        // 20261112 ZJH 记下已放
+            for (const abi::CheckItem& ciFresh : pFresh->items) if (ciFresh.strNode == ciOld.strNode) vecMerged.push_back(ciFresh);   // 20261112 ZJH 换成这个节点这一轮的新项
+        }
+        // 20261112 ZJH 上一次整组里没有的节点（刚加的）：新项补在末尾
+        for (const abi::CheckItem& ciFresh : pFresh->items) if (!setEmitted.contains(ciFresh.strNode)) { vecMerged.push_back(ciFresh); }
+        pMerged->items = vecMerged;                          // 20261112 ZJH 换上合并后的检查项
+        m_pTrialDisplay = pMerged;                           // 20261112 ZJH 显示包记合并后的（总表 / 判定页取的就是它）
+    } else {
+        m_pTrialDisplay = result.view.pDisplay;   // 20261102 ZJH 显示包（隐式共享，不拷检查项）
+    }
     m_strTrialStation = m_strStation;          // 20261102 ZJH 跑的是这个工位（世代对上了：派工后没换过工位）
     // 20261104 ZJH P1 评审第 2 条：下面 refreshFlowList 把工具流程的简报换成这一轮的——排在它前面置真：
     // 换简报会经 runStateChanged 当场重算步骤条，判定那一步要在那一刻就认这一轮的检查项（与定位、测量同源）
