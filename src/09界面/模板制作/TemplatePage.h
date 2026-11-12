@@ -310,6 +310,8 @@ private:
     QPointer<QWidget>     m_pTplRow;                // 20261111 ZJH 整行（只多模板的某一份露）
     QPointer<QLineEdit>   m_pTplName;               // 20261111 ZJH 名字框
     QPointer<QCheckBox>   m_pTplOn;                 // 20261111 ZJH 产线启用勾
+    QPointer<QLabel>      m_pTplWarn;               // 20261112 ZJH P1b I4：启用着却没训练的份的红字提示（平时藏着）
+    static QString tplOnTip();                      // 20261112 ZJH 产线启用勾的悬停说明（一处文字）
     QString               m_strTplRowKey;           // 20261111 ZJH 这一行此刻对着哪条条目（槽里核对：不是这一条就不提交）
     bool                  m_bTplNameDirty = false;  // 20261111 ZJH 名字框里有用户敲了还没提交的字（同步时不冲掉）
     bool                  m_bTplRowSyncing = false; // 20261111 ZJH 程序化改这一行期间不回发

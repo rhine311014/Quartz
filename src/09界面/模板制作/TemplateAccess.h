@@ -44,7 +44,9 @@ QHash<QString, bool> trainedNodeMap(const vision::Solution& sol, const vision::T
 // 20261106 ZJH trainedNodeMap 的键：「工位|节点」
 QString trainedNodeKey(const QString& strStation, const QString& strNode);
 // 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「没训练也能开线」）：方案里还没训练的模板类工具（形状 / 灰度 / 形变匹配这一类，TrainKind::Template），
-// 写成「工位/节点」、按清单顺序、同一节点只写一次；一个节点的几份有一份训过就不算；停用的节点不算（引擎跳过它，不会判 NG）
+// 写成「工位/节点」、按清单顺序、同一节点只写一次；一个节点的几份有一份训过就不算；停用的节点不算（引擎跳过它，不会判 NG）。
+// 20261112 ZJH P1b I4：多模板节点里「启用着却没有参考图」的份（老方案 / 导入 / 手改清单；缺 on 键按启用）产线装参数时整个节点失败（「模板「X」训练失败：refImage 为空」），
+// 所以即使同一节点另一份训过也要报，写成「工位/节点（模板「X」启用着，但没训练）」（几份用顿号连起来）——开线前就说清哪个工位、哪个节点、哪份模板
 QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir);
 // 20261102 ZJH 第 1 刀 A10：按路径读一份配方（老的整份方案或配方都认；不切过去、不报警、不记审计），列出里面没训练的模板类工具——
 // 换型确认窗之前用（同 untrainedTemplateNodes 的判法）。读不进交回空表，原因写进 pErr

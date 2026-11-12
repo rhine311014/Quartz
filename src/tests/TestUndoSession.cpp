@@ -1117,35 +1117,3 @@ TEST_CASE("P2-b4a UndoSession: large file bytes are kept in a temp dir (same con
     CHECK(vec2[0].strBeforeBlob == vec[0].strAfterBlob);
     CHECK(vec2[0].strAfterBlob == vec[0].strBeforeBlob);
 }
-
-// 20261112 ZJH 用户走查现象 B：模板页把「放框」与「训练」收成一整步时用的 rewindTo——栈拨回某个下标（撤销动作已被作废成空动作的几步被顶掉）、
-// 紧接着推的新命令替代它们；不当成新命令（不记工位旁表）、不动方案；撤 / 重做执行中与越界的下标不动栈
-TEST_CASE("fix B UndoSession rewindTo: rewinds the stack without touching the solution, the next push replaces the rewound steps; out of range or while stepping it does nothing") {
-    Solution sol = twoStations();
-    UndoSession session(sol);
-    int nA = 0, nB = 0;   // 20261112 ZJH 两条草稿命令各自的「做了几次」
-    session.stack()->push(new CountCmd(&nA, QStringLiteral("草稿A")));   // 20261112 ZJH 栈：[A]
-    session.stack()->push(new CountCmd(&nB, QStringLiteral("草稿B")));   // 20261112 ZJH 栈：[A, B]
-    REQUIRE(session.stack()->index() == 2);
-    const QByteArray baNow = session.currentSnapshot();   // 20261112 ZJH 方案此刻的样子（拨栈不该动它）
-    CHECK_FALSE(session.rewindTo(3));    // 20261112 ZJH 越界：不动
-    CHECK_FALSE(session.rewindTo(-1));
-    CHECK(session.stack()->index() == 2);
-    REQUIRE(session.rewindTo(1));        // 20261112 ZJH 拨回只剩 A
-    CHECK(session.stack()->index() == 1);
-    CHECK(nA == 1);                      // 20261112 ZJH A 没被撤
-    CHECK(nB == 0);                      // 20261112 ZJH B 被撤了一次（真命令的撤销照常执行；模板页那几步的撤销是空动作）
-    CHECK(session.currentSnapshot() == baNow);   // 20261112 ZJH 方案没动
-    CHECK(session.isUntouched());                // 20261112 ZJH 认得的方案还是它（不会因为拨栈被当成栈外写入）
-    int nC = 0;
-    session.stack()->push(new CountCmd(&nC, QStringLiteral("训练")));   // 20261112 ZJH 推新命令：顶掉重做尾巴（B）
-    CHECK(session.stack()->count() == 2);   // 20261112 ZJH 栈：[A, 训练]，B 出栈了
-    CHECK(session.stack()->index() == 2);
-    CHECK_FALSE(session.canRedo());
-    CHECK(session.undoText() == QStringLiteral("训练"));
-    QString strWhy;
-    REQUIRE(session.undo(&strWhy));         // 20261112 ZJH 撤一步：撤的是新推的那一步，一步到位
-    CHECK(nC == 0);
-    CHECK(session.stack()->index() == 1);
-    CHECK(session.taggedCount() <= session.stack()->count());   // 20261112 ZJH 工位旁表不留已出栈命令的条目
-}

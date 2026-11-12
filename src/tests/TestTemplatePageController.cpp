@@ -86,6 +86,7 @@ struct FakeScript {
     std::atomic<double> dFoundRow{std::numeric_limits<double>::quiet_NaN()};
     std::atomic<double> dFoundCol{std::numeric_limits<double>::quiet_NaN()};
     std::atomic_int  nFoundCount{0};               // 20261112 ZJH 用户走查现象 E：线上版本在这张图上找到几个实例（0 = 不报个数，同改前）
+    std::atomic_bool bHoldMulti{false};            // 20261112 ZJH P1b B3：收集实例的评估（多找那一次）先不回——造「多找还没回来」的窗口；用例自己放开
     std::atomic_int  nMultiCalls{0};               // 20261106 ZJH 现场简化 P1b：收集实例的评估被叫了几次
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
     QStringList      lstModelFiles;                // 20261011 ZJH Q2c 评审 F6：评估收到的 modelFile 覆盖
@@ -113,6 +114,8 @@ public:
     EvalOutcome evaluate(const EvalTarget& t, const HImage& img) override {
         ++m_p->nCalls;
         if (m_p->nSleepMs.load() > 0) QThread::msleep(static_cast<unsigned long>(m_p->nSleepMs.load()));
+        // 20261112 ZJH P1b B3：多找那一次（要收集实例）被用例按住时在这里等，最多 20 s（用例忘了放开也不会卡死作业线程）
+        for (int i = 0; t.nCollectInstances > 0 && m_p->bHoldMulti.load() && i < 4000; ++i) QThread::msleep(5);
         if (m_p->bThrow.load()) throw std::runtime_error("plugin training blew up");   // 20261011 ZJH Q2c 评审 F5
         if (t.overrides.contains(QStringLiteral("modelFile"))) {   // 20261011 ZJH Q2c 评审 F6：记下这一回让节点把模型写到哪
             QMutexLocker l(&m_p->mutex);
@@ -192,6 +195,19 @@ bool waitSignal(TemplatePageController* p, Signal sig, int nMs = 30000) {
     bool bGot = false;
     QObject::connect(p, sig, &loop, [&]() {
         bGot = true;
+        loop.quit();
+    });
+    QTimer::singleShot(nMs, &loop, &QEventLoop::quit);
+    loop.exec();
+    return bGot;
+}
+// 20261112 ZJH P1b I5：等训练结束并取它「生效没有」（trainFinished 的参数）；最多 nMs
+bool waitTrainFinished(TemplatePageController* p, bool* pOk, int nMs = 30000) {
+    QEventLoop loop;
+    bool bGot = false;
+    QObject::connect(p, &TemplatePageController::trainFinished, &loop, [&](bool bOk) {
+        bGot = true;
+        if (pOk) *pOk = bOk;
         loop.quit();
     });
     QTimer::singleShot(nMs, &loop, &QEventLoop::quit);
@@ -3533,7 +3549,8 @@ TEST_CASE("model box follows the match 11-10: on an image where the part moved, 
         rig.pScript->dFoundRow = dRow;
         rig.pScript->dFoundCol = dCol;
         rig.pCtl->setImageSource(TplImageSource::Current);
-        return ctlPumpUntil([&rig, dRow] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && std::abs(rig.pCtl->lastEval().dY - dRow) < 1e-9; });
+        // 20261112 ZJH P1b B3：框要等「多找」回来、确认图上没有别处的同款件才跟着挪，所以也等多找那一次回来
+        return ctlPumpUntil([&rig, dRow] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && std::abs(rig.pCtl->lastEval().dY - dRow) < 1e-9 && !rig.pCtl->lastEval().bMultiPending; });
     };
     REQUIRE(rig.pCtl->select(rig.strKey));
     REQUIRE(waitIdle(rig.pCtl.get()));
@@ -3616,7 +3633,7 @@ TEST_CASE("fix E model box does not follow the first result when the node has ta
         rig.pScript->dFoundRow = dRow;
         rig.pScript->dFoundCol = dCol;
         rig.pCtl->setImageSource(eSource);
-        return ctlPumpUntil([&rig, dRow] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && std::abs(rig.pCtl->lastEval().dY - dRow) < 1e-9; });
+        return ctlPumpUntil([&rig, dRow] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && std::abs(rig.pCtl->lastEval().dY - dRow) < 1e-9 && !rig.pCtl->lastEval().bMultiPending; });
     };
     // 20261112 ZJH 红框没被平移、定位点还在训练时的位置；不拖直接训练模型区不变；拖了就是拖到的坐标
     const auto fnCheckNoFollow = [&rig, &fnRoi](const char* szWhy) {
@@ -3635,8 +3652,12 @@ TEST_CASE("fix E model box does not follow the first result when the node has ta
         CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));   // 20261112 ZJH 放弃后回到线上原位
         // 20261112 ZJH 不拖直接点训练：训练候选的模型区就是线上的，不是别处那个结果的位置
         REQUIRE(fnRoi() == ctlRoi(10, 10, 40, 40));
+        const int nVerBefore = rig.pCtl->onlineVersion();   // 20261112 ZJH P1b I5：训练前的线上版本（要核训练真的生效、版本涨了，别只等到信号）
+        bool bTrainOk = false;
         REQUIRE(rig.pCtl->train());
-        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(waitTrainFinished(rig.pCtl.get(), &bTrainOk));
+        CHECK(bTrainOk);                                          // 20261112 ZJH P1b I5：训练生效了
+        CHECK(rig.pCtl->onlineVersion() > nVerBefore);            // 20261112 ZJH P1b I5：版本涨了
         CHECK(fnRoi() == ctlRoi(10, 10, 40, 40));
     };
     REQUIRE(rig.pCtl->select(rig.strKey));
@@ -3656,3 +3677,145 @@ TEST_CASE("fix E model box does not follow the first result when the node has ta
         fnCheckNoFollow("training image: the box stays on the online model area");
     }
 }
+
+// 20261112 ZJH P1b B3（评审：守卫「找到不止一个实例」被多找的异步窗口绕过）：节点只找 1 个（缺省）时，主评估回来 nCount 就是 1，别处那件要靠多找那一次（几百 ms ～ 2 s）
+// 才发现。窗口里红框不能平移——此刻点训练 / 拖框会用平移后的坐标；每次改参数重评也不能先跳到另一件再跳回来；多找发不出按「不知道别处有没有」处理
+TEST_CASE("P1b B3 the box does not follow the first result while the multi-instance check is still out (train and drag use the true area), nor when the check could not be sent; a confirmed answer is kept while re-evaluating") {
+    CtlRig rig;
+    {   // 20261112 ZJH 线上那份的训练摘要：训练时定位点在训练图的 (行 25, 列 25)
+        QFile f(rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 25.0}, {QStringLiteral("domainCentroidCol"), 25.0},
+                                          {QStringLiteral("originRow"), 0.0}, {QStringLiteral("originCol"), 0.0}}).toJson());
+    }
+    const auto fnRoi = [&rig] { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("modelRoi")).toMap(); };
+    // 20261112 ZJH 换到「当前帧」、重评，等主评估回来（报的行到了）；多找那一次不等（用例按住它造窗口）
+    const auto fnMainEvalAt = [&rig](double dRow, double dCol) {
+        rig.pScript->dFoundRow = dRow;
+        rig.pScript->dFoundCol = dCol;
+        rig.pCtl->setImageSource(TplImageSource::Current);
+        return ctlPumpUntil([&rig, dRow] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && std::abs(rig.pCtl->lastEval().dY - dRow) < 1e-9; });
+    };
+    // 20261112 ZJH 等多找回来（pending 清掉）
+    const auto fnWaitMulti = [&rig] { return ctlPumpUntil([&rig] { return !rig.pCtl->lastEval().bMultiPending; }); };
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pScript->nFoundCount = 1;   // 20261112 ZJH 缺省的 numMatches=1：主评估只报一个
+    SUBCASE("numMatches=1 and the other part is found only by the multi check: nothing moves in the window; train and drag in the window use the true area") {
+        rig.pScript->bTwin = true;           // 20261112 ZJH 图上还有一处一样的（多找那次才发现）
+        rig.pScript->bHoldMulti = true;      // 20261112 ZJH 多找先不回
+        REQUIRE(fnMainEvalAt(32.0, 34.0));
+        REQUIRE(rig.pCtl->lastEval().bMultiPending);   // 20261112 ZJH 夹具自检：窗口开着
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));   // 20261112 ZJH 窗口里红框在线上原位（改前：已平移到 (17,19,47,49)）
+        double dRow = 0.0, dCol = 0.0;
+        REQUIRE(rig.pCtl->currentOriginPoint(&dRow, &dCol));
+        CHECK(dRow == doctest::Approx(25.0));                       // 20261112 ZJH 定位点也不跟
+        CHECK(dCol == doctest::Approx(25.0));
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));              // 20261112 ZJH 窗口里拖框：草稿就是拖到的坐标
+        CHECK(rig.pCtl->draft().roi == ctlRoi(12, 12, 44, 44));
+        rig.pCtl->discardDraft();
+        // 20261112 ZJH 窗口里不拖直接点训练：按线上框训（改前：采用平移后的框 (17,19,47,49)）
+        const int nVerBefore = rig.pCtl->onlineVersion();
+        bool bTrainOk = false;
+        REQUIRE(rig.pCtl->train());
+        rig.pScript->bHoldMulti = false;     // 20261112 ZJH 放开多找（训练的回测排在它后面）
+        REQUIRE(waitTrainFinished(rig.pCtl.get(), &bTrainOk));
+        CHECK(bTrainOk);
+        CHECK(rig.pCtl->onlineVersion() > nVerBefore);
+        CHECK(fnRoi() == ctlRoi(10, 10, 40, 40));
+    }
+    SUBCASE("numMatches=1 and the multi check finds the other part: the final state is the online area too") {
+        rig.pScript->bTwin = true;
+        REQUIRE(fnMainEvalAt(32.0, 34.0));
+        REQUIRE(fnWaitMulti());
+        CHECK_FALSE(rig.pCtl->lastEval().vecOthers.isEmpty());   // 20261112 ZJH 夹具自检：多找发现了别处的那件
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));
+    }
+    SUBCASE("one part only: the box follows it once the multi check has confirmed there is no other, and keeps following while a re-evaluation is out") {
+        rig.pScript->bHoldMulti = true;
+        REQUIRE(fnMainEvalAt(32.0, 34.0));
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));   // 20261112 ZJH 窗口里还不确认
+        rig.pScript->bHoldMulti = false;
+        REQUIRE(fnWaitMulti());
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));   // 20261112 ZJH 多找回来没有别的件：跟过去（原有行为）
+        // 20261112 ZJH 改参数重评：主评估回来、新的多找还没回来——沿用上一次已确认的结论（还是跟着），不先跳回去
+        rig.pScript->bHoldMulti = true;
+        rig.pCtl->reevaluate();
+        REQUIRE(ctlPumpUntil([&rig] { return rig.pCtl->lastEval().bMultiPending; }));
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));
+        rig.pScript->bHoldMulti = false;
+        REQUIRE(fnWaitMulti());
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));
+    }
+    SUBCASE("two parts: the box stays on the online area and does not jump to the other part and back while a re-evaluation is out") {
+        rig.pScript->bTwin = true;
+        REQUIRE(fnMainEvalAt(32.0, 34.0));
+        REQUIRE(fnWaitMulti());
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));
+        rig.pScript->bHoldMulti = true;
+        rig.pCtl->reevaluate();                                     // 20261112 ZJH 改参数重评
+        REQUIRE(ctlPumpUntil([&rig] { return rig.pCtl->lastEval().bMultiPending; }));
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));   // 20261112 ZJH 窗口里不跳（改前：新结果 nCount=1、vecOthers 被清空 → 先跳到另一件）
+        rig.pScript->bHoldMulti = false;
+        REQUIRE(fnWaitMulti());
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));
+    }
+    SUBCASE("the multi check can not be sent (the job is busy with a queued backtest): unknown whether another part exists, so the box does not follow") {
+        rig.pScript->nSleepMs = 200;   // 20261112 ZJH 主评估多睡一会：趁它在跑点训练，训练排在它后面，评估一回来作业就被训练的回测占着
+        rig.pScript->dFoundRow = 32.0;
+        rig.pScript->dFoundCol = 34.0;
+        rig.pCtl->setImageSource(TplImageSource::Current);
+        REQUIRE(rig.pCtl->train());    // 20261112 ZJH 排在评估后面
+        REQUIRE(ctlPumpUntil([&rig] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound; }));
+        CHECK(rig.pCtl->lastEval().bMultiFailed);                   // 20261112 ZJH 多找发不出：记成「不知道」
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));   // 20261112 ZJH 改前：已平移（多找永远发现不了别处那件）
+        rig.pScript->nSleepMs = 0;
+        rig.pCtl->stop();
+        waitIdle(rig.pCtl.get());
+    }
+    SUBCASE("a training started while a re-evaluation's multi check is out does not adopt even the confirmed shift (the box is trained where the user really has it)") {
+        REQUIRE(fnMainEvalAt(32.0, 34.0));
+        REQUIRE(fnWaitMulti());
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));   // 20261112 ZJH 已确认：跟着挪
+        rig.pScript->bHoldMulti = true;
+        rig.pCtl->reevaluate();                                     // 20261112 ZJH 重评：新的多找还没回来
+        REQUIRE(ctlPumpUntil([&rig] { return rig.pCtl->lastEval().bMultiPending; }));
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(17, 19, 47, 49));   // 20261112 ZJH 显示沿用已确认的结论
+        bool bTrainOk = false;
+        REQUIRE(rig.pCtl->train());                                 // 20261112 ZJH 窗口里点训练：新结论没到手，不采用平移框
+        rig.pScript->bHoldMulti = false;
+        REQUIRE(waitTrainFinished(rig.pCtl.get(), &bTrainOk));
+        CHECK(bTrainOk);
+        CHECK(fnRoi() == ctlRoi(10, 10, 40, 40));
+    }
+    rig.pScript->bHoldMulti = false;   // 20261112 ZJH 收尾：不留按住的多找
+}
+
+// 20261112 ZJH P1b 现象 B（延迟登记）：标准形状 / 装模板包起草稿与放框当时不压撤销步；训练没开起来（train() 被拒）时当场补压**一条**草稿步，
+// 撤销它草稿就没了；补压之后（延迟登记已结束）再拖框是普通草稿步
+TEST_CASE("P1b deferred draft step: starting a generated draft pushes nothing; when train() is refused the one draft step is pushed at once (undo takes the draft away), later box drags are ordinary steps") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(rig.pCtl->useGeneratedImage(grayImage(70), QStringLiteral("标准形状")));
+    const int nIdx0 = session.stack()->index();
+    rig.pCtl->beginGeneratedDraft(QStringLiteral("起标准形状草稿"));
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    CHECK(session.stack()->index() == nIdx0);                       // 20261112 ZJH 起草稿 + 放框：当时不压步
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->draft().bFromGenerated);
+    rig.bPermit = false;                                            // 20261112 ZJH 没权限：train() 被拒
+    CHECK_FALSE(rig.pCtl->train());
+    CHECK(session.stack()->index() == nIdx0 + 1);                   // 20261112 ZJH 被拒：补压了一条草稿步
+    CHECK(session.undoText().contains(QStringLiteral("起标准形状草稿")));
+    CHECK(rig.pCtl->draft().dirty());                               // 20261112 ZJH 草稿照旧留着
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().dirty());                         // 20261112 ZJH 撤销：起草稿之前（没有草稿）
+    rig.pCtl->onRoiDrawn(ctlRoi(14, 14, 46, 46));                   // 20261112 ZJH 延迟登记已结束：这是普通草稿步
+    CHECK(session.stack()->index() == nIdx0 + 1);
+    CHECK(session.undoText().contains(QStringLiteral("框模板")));
+}
+

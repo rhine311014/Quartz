@@ -661,10 +661,16 @@ void TemplatePage::buildUi() {
     m_pTplName->setToolTip(tr("这一份模板的名字（查找结果里就报这个名字）：改完回车生效，可撤销；重名、空名、all / best 会被拒"));   // 20261111 ZJH 悬停说明：改名规则
     m_pTplOn = new QCheckBox(tr("产线启用"), m_pTplRow);     // 20261111 ZJH 启用勾
     m_pTplOn->setObjectName(QStringLiteral("tplTplOn"));   // 20261111 ZJH 用例按名字找
-    m_pTplOn->setToolTip(tr("勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）"));   // 20261111 ZJH 悬停说明：启用 / 停用的意思
+    m_pTplOn->setToolTip(tplOnTip());   // 20261111 ZJH 悬停说明：启用 / 停用的意思（20261112 ZJH 文字只写在 tplOnTip 一处）
     pTplRowL->addWidget(m_pTplName, 1);   // 20261111 ZJH 名字框吃剩余宽度
     pTplRowL->addWidget(m_pTplOn, 0);   // 20261111 ZJH 启用勾取自己的宽度
     pHostL->insertWidget(0, m_pTplRow);   // 20261111 ZJH 摆在右栏容器最上面（之后右栏内容、「更多」区、穴位区依次往下接）
+    m_pTplWarn = new QLabel(tr("这一份已启用但还没训练：产线装参数会失败。请先训练，或取消启用"), m_pSideHost);   // 20261112 ZJH P1b I4：红字提示，摆在名字行下面
+    m_pTplWarn->setObjectName(QStringLiteral("tplTplWarn"));   // 20261112 ZJH 用例按名字找
+    m_pTplWarn->setWordWrap(true);                             // 20261112 ZJH 右栏窄：整句换行
+    m_pTplWarn->setProperty("level", 3);                       // 20261112 ZJH 主题按级别上色（同提示行：3 = 错误红）
+    m_pTplWarn->hide();                                        // 20261112 ZJH 平时藏着，syncTemplateRow 按条目露
+    pHostL->insertWidget(1, m_pTplWarn);                       // 20261112 ZJH 紧挨名字行下面
     m_pTplRow->hide();                    // 20261111 ZJH 先藏着：选中多模板的某一份才露（syncTemplateRow）
     // 20261111 ZJH 敲了字：记下「有没提交的字」（同步时不冲掉）
     connect(m_pTplName, &QLineEdit::textEdited, this, [this] { m_bTplNameDirty = true; });   // 20261111 ZJH 用户敲了字才发（程序化 setText 不发）：记下有没提交的字
@@ -2878,6 +2884,9 @@ void TemplatePage::syncExtras() {
     if (m_nLevelView != 0 && m_pExtrasPanel->level() != m_nLevelView) leaveLevelView();   // 20261111 ZJH 层被夹回 0（层数变少了）：画面也回平常
 }
 
+// 20261112 ZJH 产线启用勾的悬停说明（建勾时与同步时共用这一处文字）
+QString TemplatePage::tplOnTip() { return tr("勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）"); }
+
 // 20261111 ZJH S3 修：多模板那一份的名字 / 启用行：只多模板的某一份露；内容变了才 setText / setChecked（用户敲了还没提交的字不冲掉）；在途 / 精简态只读
 void TemplatePage::syncTemplateRow() {
     if (!m_pCtl || !m_pTplRow || !m_pTplName || !m_pTplOn) return;   // 20261111 ZJH 没有控制器 / 控件已没了
@@ -2890,6 +2899,7 @@ void TemplatePage::syncTemplateRow() {
     if (!bShow) {   // 20261111 ZJH 藏着：忘掉对着哪条、丢掉没提交的字
         m_strTplRowKey.clear();   // 20261111 ZJH 忘掉对着哪一条
         m_bTplNameDirty = false;   // 20261111 ZJH 丢掉没提交的字
+        if (m_pTplWarn) m_pTplWarn->hide();   // 20261112 ZJH P1b I4：红字提示也跟着藏
         return;   // 20261111 ZJH 不是多模板的某一份：没有这一行要同步
     }
     const bool bSameEntry = pEntry->key() == m_strTplRowKey;   // 20261111 ZJH 还是原来那一条
@@ -2901,9 +2911,12 @@ void TemplatePage::syncTemplateRow() {
     // 20261112 ZJH 现象 C：没训练过的一份（没有参考图）不能「产线启用」——启用它产线整个节点装参数就失败。勾灰掉并带悬停说明；
     // 已经是启用着的（老方案里留下的）仍可点：让人至少能把它停用
     const bool bUntrainedOff = !pEntry->bTemplateOn && !m_pCtl->entryTrained(*pEntry);   // 20261112 ZJH 停用着、也没训练过：不能启用
-    m_pTplOn->setEnabled(bEdit && !bUntrainedOff);   // 20261111 ZJH 启用勾能不能改
+    m_pTplOn->setEnabled(bEdit && !bUntrainedOff);   // 20261112 ZJH 启用勾能不能改（在途 / 精简态只读；没训练过且停用着的不能点）
     // 20261112 ZJH 悬停说明：不能启用时说为什么；其余照原来的启用 / 停用说明
-    m_pTplOn->setToolTip(bUntrainedOff ? untrainedEnableWhy() : tr("勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）"));
+    m_pTplOn->setToolTip(bUntrainedOff ? untrainedEnableWhy() : tplOnTip());
+    // 20261112 ZJH P1b I4：已经启用着、却没训练的一份（老方案 / 导入 / 手改清单里留下的）：右栏红字说清后果与办法；勾仍可点，取消启用就行
+    const bool bOnUntrained = pEntry->bTemplateOn && !m_pCtl->entryTrained(*pEntry);
+    if (m_pTplWarn) m_pTplWarn->setVisible(bOnUntrained);
     m_bTplRowSyncing = false;   // 20261111 ZJH 程序化改结束，回发恢复
     if (!bSameEntry) m_bTplNameDirty = false;   // 20261111 ZJH 换了条目：旧条目没提交的字作废
     m_strTplRowKey = pEntry->key();   // 20261111 ZJH 记下现在对着哪一条

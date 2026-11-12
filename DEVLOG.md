@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 13:14 - 走查修复一评审修复
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplateAuto.cpp`、`TemplateCandidate.h`、`TemplatePage.h/.cpp`、`src/09界面/编辑器/UndoSession.h/.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`BacktestJudge.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateEval.cpp`、`TestTemplateExtrasUi.cpp`、`TestTemplatePageController.cpp`、`TestTemplateStatus.cpp`、`TestUndoSession.cpp`
+- **修改类型**: 修改
+- **修改内容**: 10:57 那次提交（896c85b8）评审出 3 个阻断、5 个重要问题，本条全部处理。①撤销一整步换做法：原来训练生效时按栈下标 / 命令地址「收栈」，地址被复用时会真撤掉用户刚拖的框且重做不回——改成延迟登记（标准形状 / 装包起草稿与放框当时不压步，训练生效只压一步，没通过 / 被拒 / 被停时当场补压一条草稿步），`UndoSession::rewindTo` 删除、该文件恢复原样；草稿新增合成图序号，带合成图标记的草稿只在「来源是那张合成图」时才放回，失败后换尺寸重做再撤销不再放出上一份合成图草稿；手拖框草稿的放回行为不变；栈满 200 步时行为不变。②红框平移的时间窗口：别处还有没有件（多找）没回来或发不出时不平移，重评期间沿用上一次已确认的结论，窗口内点「训练」不采用平移框。③评估取实例收成纯函数 `pickEvalInstance`（只比有限分数、行列角度三列都可用才一起取）；训练自动角度范围改用这张图上所有实例的最大 |角|，件有正有反时不再变窄。④开线前检查加一类「启用着却没训练的模板」（老方案、导入、缺 on 键的清单），模板页对这种份出红字并可直接取消启用。有意的显示口径变化：节点按行 / 列排序且找多个时，模板页状态行改取最高分那个实例。验证：全目标构建 0 警告，20 个相关用例文件全绿（TemplatePageController 86 例、TemplateExtrasUi 62 例等），7 组手工变异均有用例变红。未复审、未跑全量
+- **关联功能**: 节点设置窗口退役、模板页、撤销
+
 ### 12:00 - 走查修复二：总表、滚轮与小项
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`TemplateExtrasPanel.cpp`、`TemplatePageController.h/.cpp`、`CavitySession.cpp`、`src/09界面/节点设置/CavityPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestCavityTemplateUi.cpp`、`TestTemplatePageController.cpp`
 - **修改类型**: 修改

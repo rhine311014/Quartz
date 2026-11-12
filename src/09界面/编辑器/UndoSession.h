@@ -139,10 +139,6 @@ public:
     // 栈外写入（PLC / 远程写参数）就被吞了；这一步本身不改方案，没理由认）。对不上：清栈、说原因，再推这一条（成了新栈的第一步）
     // 20261025 ZJH P2-b4b2：strMergeKey 非空——同键 1 s 内合成一步（模板页草稿里连着拖的框）
     bool recordNeutralAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo, const QString& strMergeKey = QString());
-    // 20261112 ZJH 用户走查现象 B：把栈拨回 nIndex（撤掉 nIndex 之后已经做完的步，不经过宿主的闸 / 落盘 / 切工位，不当成新命令）；
-    // 调用方紧接着推一条替代它们的命令（推进去会清掉重做尾巴，被撤掉的命令就此出栈）。只用于「刚压上去、撤销已被作废成空动作」的那几步（模板页把「放框」与「训练」收成一整步）。
-    // 撤 / 重做正在执行、nIndex 越界（不在 [0, 当前下标]）交回假、不动栈
-    bool rewindTo(int nIndex);
     // 20261025 ZJH P2-b3：撤 / 重做之前先叫的（设备窗口把还在防抖的改动写掉、登记上——不然撤完一重读它就丢了）；可以挂多个
     void addFlushFn(std::function<void()> fn) { m_vecFlushFns.push_back(std::move(fn)); }
     // 20261025 ZJH P2-b4a：撤 / 重做之前先叫的「收掉进行中的一步」（编辑器就地框选：把手上的框按「完成」收掉、登记上——撤的就是它）。

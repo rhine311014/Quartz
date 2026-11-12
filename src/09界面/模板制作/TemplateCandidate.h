@@ -38,6 +38,8 @@ struct TemplateDraft {
     // 20261111 ZJH S3c（评审 N6）：这份草稿是按「合成 / 装入的图」（模板包参考图、标准形状图）做的——框 / 掩模 / 原点都在那张图的坐标系里，
     // 眼前的图不是它时拒绝训练（原来换条目再回来图已退回训练图 / 调机图，草稿还在，点训练就把包图坐标系的框训在别的图上）。不算「没训练的改动」
     bool               bFromGenerated = false;
+    // 20261112 ZJH 带 bFromGenerated 的草稿是按第几张合成 / 装入图做的（控制器每放一张新的就加一）：撤销 / 重做放回这种草稿时，眼前不是那一张图就不放（坐标系对不上）
+    int                nGenSerial = 0;
     // 20261011 ZJH 有没有没训练的改动（Q2c-T10 加负区域）
     bool dirty() const { return bRoi || bMask || bMaskCleared || bClutter || bClutterCleared || bOrigin || bOriginCleared || !modelParams.isEmpty(); }
 };

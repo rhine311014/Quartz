@@ -31,6 +31,45 @@ vision::Flow prepareEvalFlow(const vision::Flow& flow, const QString& strNode, c
     return f;                // 20261031 ZJH 返回改好的拷贝
 }
 
+// 20261112 ZJH P1b I1：从多实例结果列里认分数最高的那个实例（见头文件）
+EvalInstancePick pickEvalInstance(const QVariantList& lstScores, const QVariantList& lstRows, const QVariantList& lstCols, const QVariantList& lstAngles) {
+    EvalInstancePick pick;   // 20261112 ZJH 交回的结果，缺省什么都没认出
+    double dBest = 0.0;      // 20261112 ZJH 目前见到的最高有效分数
+    for (qsizetype i = 0; i < lstScores.size(); ++i) {   // 20261112 ZJH 逐个实例比分数
+        bool bConv = false;   // 20261112 ZJH 转没转成数
+        const double dVal = lstScores.at(i).isValid() ? lstScores.at(i).toDouble(&bConv) : 0.0;   // 20261112 ZJH 无效值（空穴）不参与
+        if (!bConv || !std::isfinite(dVal)) continue;     // 20261112 ZJH 不是有限数（NaN 等）：跳过，不让它拖住后面的有效分数
+        if (pick.nBest < 0 || dVal > dBest) {             // 20261112 ZJH 第一个有效的，或更高的才换（同分取靠前的）
+            dBest = dVal;
+            pick.nBest = i;
+        }
+    }
+    if (pick.nBest >= 0) pick.dScore = dBest;   // 20261112 ZJH 认出来了：分数就是它的
+    // 20261112 ZJH 所有有效实例里最大的 |角|（和哪个实例分数最高无关）
+    for (const QVariant& v : lstAngles) {
+        bool bConv = false;   // 20261112 ZJH 转没转成数
+        const double dAng = v.isValid() ? v.toDouble(&bConv) : 0.0;
+        if (!bConv || !std::isfinite(dAng)) continue;   // 20261112 ZJH 无效格不算
+        pick.dMaxAbsAngleDeg = std::isfinite(pick.dMaxAbsAngleDeg) ? std::max(pick.dMaxAbsAngleDeg, std::abs(dAng)) : std::abs(dAng);
+    }
+    if (pick.nBest < 0) return pick;   // 20261112 ZJH 没认出最高分的实例：没有位置可取
+    // 20261112 ZJH 三列在这个下标上都可用才一起取；只有一两列可用就都不取（位置与角度不能来自不同的件）
+    const qsizetype n = pick.nBest;
+    if (n < lstRows.size() && n < lstCols.size() && n < lstAngles.size()) {
+        bool bRowOk = false, bColOk = false, bAngOk = false;   // 20261112 ZJH 三格各自转没转成有限数
+        const double dRow = lstRows.at(n).isValid() ? lstRows.at(n).toDouble(&bRowOk) : 0.0;
+        const double dCol = lstCols.at(n).isValid() ? lstCols.at(n).toDouble(&bColOk) : 0.0;
+        const double dAng = lstAngles.at(n).isValid() ? lstAngles.at(n).toDouble(&bAngOk) : 0.0;
+        if (bRowOk && bColOk && bAngOk && std::isfinite(dRow) && std::isfinite(dCol) && std::isfinite(dAng)) {
+            pick.bPose = true;
+            pick.dRow = dRow;
+            pick.dCol = dCol;
+            pick.dAngleDeg = dAng;
+        }
+    }
+    return pick;   // 20261112 ZJH 交回
+}
+
 // 20261031 ZJH 构造：注册表交给专用执行器
 LocalTemplateEvaluator::LocalTemplateEvaluator(const vision::ToolRegistry& registry) : m_runner(registry), m_registry(registry) {}
 
@@ -138,8 +177,9 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
     {   // 20261026 ZJH P2-t2：角度（度）与个数——效果条的针与结论；字段同形状匹配 / 灰度 / 形变（没有就留缺省）
         // 20261031 ZJH 目标节点的角度标量（键为「节点.angle」）
         const QVariantList lstAngle = res.scalars.value(target.strNode + QStringLiteral(".angle"));
-        if (!lstAngle.isEmpty()) o.dAngleDeg = lstAngle.first().toDouble();  // 20261031 ZJH 有就取第一个，没有保持 NaN
-        // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：找到的位置（定位点落在这张图的哪：x = 列、y = 行）——模板页据此把模型框挪到找到的地方
+        if (!lstAngle.isEmpty()) o.dAngleDeg = lstAngle.first().toDouble();  // 20261031 ZJH 先取节点标量里的第一个（没有保持 NaN）；下面认出多实例里分数最高的那个后，三列都可用就换成它的
+        // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：找到的位置（定位点落在这张图的哪：x = 列、y = 行）——模板页据此把模型框挪到找到的地方；
+        // 同样先取标量里的第一个，下面按分数最高那个实例改写（20261112 ZJH）
         const QVariantList lstRow = res.scalars.value(target.strNode + QStringLiteral(".row"));
         const QVariantList lstCol = res.scalars.value(target.strNode + QStringLiteral(".col"));
         if (!lstRow.isEmpty() && !lstCol.isEmpty()) {
@@ -152,35 +192,26 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
     }
     double dScore = 0.0;   // 20261011 ZJH 多实例取最高；单实例取 score
     bool bHave = false;    // 20261031 ZJH 多实例分数里取到过值
-    qsizetype nBest = -1;  // 20261112 ZJH 现象 E：多实例分数列表里分数最高那个实例的下标（-1 = 没有可比的）
     if (!target.strScoresKey.isEmpty()) {  // 20261031 ZJH 配了多实例分数字段
         // 20261031 ZJH 各实例的分数列表
         const QVariantList lst = res.scalars.value(target.strNode + QLatin1Char('.') + target.strScoresKey);
-        double dBestVal = 0.0;             // 20261112 ZJH 现象 E：目前见到的最高有效分数（只为定下标，不影响下面的 dScore）
-        for (qsizetype i = 0; i < lst.size(); ++i) {   // 20261031 ZJH 逐个实例比，留最高分
-            const QVariant& v = lst.at(i);   // 20261112 ZJH 这一个实例的分数
+        for (const QVariant& v : lst) {    // 20261031 ZJH 逐个实例比，留最高分
             dScore = bHave ? std::max(dScore, v.toDouble()) : v.toDouble();  // 20261031 ZJH 第一个直接取，之后取大
             bHave = true;                  // 20261031 ZJH 已取到至少一个
-            bool bConv = false;            // 20261112 ZJH 现象 E：转得出有限数才参与定下标（穴位模式的空穴是无效值，NaN 也不算）
-            const double dVal = v.isValid() ? v.toDouble(&bConv) : 0.0;
-            if (bConv && std::isfinite(dVal) && (nBest < 0 || dVal > dBestVal)) {   // 20261112 ZJH 更高才换（同分取靠前的，同节点自己排序的口径）
-                dBestVal = dVal;
-                nBest = i;
-            }
         }
-        // 20261112 ZJH 用户走查现象 E：示教了穴位后节点把 row / col / angle 写成「第一个有料的穴」那一件，而分数取各穴最高——状态行的分数与角度来自不同的件
-        //（红框平移用的位置也是）。分数最高的那个实例确定了，位置与角度就从同一个下标取；这几列没有、长度不够、那一格是无效值就保留上面按标量取的第一个
-        if (nBest >= 0) {
-            const QString strPre = target.strNode + QLatin1Char('.');                           // 20261112 ZJH 结果表键前缀
-            const QVariantList lstRows = res.scalars.value(strPre + QStringLiteral("rows"));      // 20261112 ZJH 各实例的行
-            const QVariantList lstCols = res.scalars.value(strPre + QStringLiteral("cols"));      // 20261112 ZJH 各实例的列
-            const QVariantList lstAngles = res.scalars.value(strPre + QStringLiteral("angles"));  // 20261112 ZJH 各实例的角度（度）
-            if (nBest < lstRows.size() && nBest < lstCols.size() && lstRows.at(nBest).isValid() && lstCols.at(nBest).isValid()) {
-                o.dY = lstRows.at(nBest).toDouble();   // 20261112 ZJH 最高分那个实例的行
-                o.dX = lstCols.at(nBest).toDouble();   // 20261112 ZJH 最高分那个实例的列
-            }
-            if (nBest < lstAngles.size() && lstAngles.at(nBest).isValid()) o.dAngleDeg = lstAngles.at(nBest).toDouble();   // 20261112 ZJH 最高分那个实例的角度
+        // 20261112 ZJH 用户走查现象 E + P1b I1：示教了穴位后节点把 row / col / angle 写成「第一个有料的穴」那一件，而分数取各穴最高——状态行的分数与角度来自不同的件
+        //（红框平移用的位置也是）。按分数列认出最高分的那个实例，分数、位置、角度都取它（三列都可用才一起取，否则全保留上面按标量取的第一个）；
+        // 第一个分数是 NaN 时以认出来的有效最高分为准（不让 NaN 一直压着）。节点按行 / 列排序（sortBy）时标量取的是排序后的第一个，这里取的是最高分那个——显示口径统一为最高分
+        const QString strPre = target.strNode + QLatin1Char('.');   // 20261112 ZJH 结果表键前缀
+        const EvalInstancePick pick = pickEvalInstance(lst, res.scalars.value(strPre + QStringLiteral("rows")), res.scalars.value(strPre + QStringLiteral("cols")),
+                                                       res.scalars.value(strPre + QStringLiteral("angles")));
+        if (pick.nBest >= 0) dScore = pick.dScore;   // 20261112 ZJH 以有效最高分为准
+        if (pick.bPose) {                            // 20261112 ZJH 三列都可用：位置与角度同取最高分那个实例
+            o.dY = pick.dRow;
+            o.dX = pick.dCol;
+            o.dAngleDeg = pick.dAngleDeg;
         }
+        o.dMaxAbsAngleDeg = pick.dMaxAbsAngleDeg;    // 20261112 ZJH 所有实例里最大的 |角|（回测写自动角度范围用；没有逐实例角度列 = NaN）
     }
     if (!bHave) {  // 20261031 ZJH 没有多实例分数：退回单实例分数字段
         // 20261031 ZJH 单实例分数（缺省键为「score」）
@@ -381,7 +412,7 @@ bool TemplateBacktestJob::startBacktest(const BacktestRequest& req) {
                             s.bNewRan = o.bRan;      // 20261031 ZJH 候选跑成没有
                             s.bNewFound = o.bFound;  // 20261031 ZJH 候选找到没有
                             s.dNew = o.dScore;              // 20261031 ZJH 候选分数
-                            s.dNewAngleDeg = o.dAngleDeg;   // 20261026 ZJH P2-t3：实拍定角度范围用
+                            s.dNewAngleDeg = o.autoAngleDeg();   // 20261026 ZJH P2-t3：实拍定角度范围用；20261112 ZJH P1b I1：取这张图上所有实例里最大的 |角|（不是显示用的那一个）
                         }
                         if (!o.bRan && s.strError.isEmpty()) s.strError = o.strError;  // 20261031 ZJH 没跑成就记原因，已有原因不覆盖
                     }

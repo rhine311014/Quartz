@@ -32553,6 +32553,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>This template is not trained yet: it is enabled automatically when training passes</translation>
         </message>
         <message>
+            <source>%1（模板「%2」启用着，但没训练）</source>
+            <translation>%1 (template "%2" is enabled but not trained)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
             <source>模板名不能为空</source>
             <translation>The template name must not be empty</translation>
         </message>
@@ -33848,6 +33856,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）</source>
             <translation>Ticked = the line trains and searches it; unticked = disabled (still listed, enable it again any time)</translation>
+        </message>
+        <message>
+            <source>这一份已启用但还没训练：产线装参数会失败。请先训练，或取消启用</source>
+            <translation>This template is enabled but not trained: loading parameters on the line will fail. Train it first, or cancel the enabling</translation>
         </message>
         <message>
             <source>正在看金字塔层次（只读）：拉回「全部」继续画模板</source>

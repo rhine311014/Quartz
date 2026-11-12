@@ -14,6 +14,7 @@
 #include <HalconCpp.h>
 #include <QHash>   // 20261111 ZJH S2 修：EvalOutcome::mapCavity
 #include <QJsonObject>
+#include <cmath>    // 20261112 ZJH P1b：autoAngleDeg 的 std::isfinite / std::abs
 #include <limits>   // 20261026 ZJH P2-t2：角度缺省 NaN
 #include <QString>
 #include <QStringList>
@@ -27,7 +28,18 @@ struct EvalOutcome {
     bool       bRan = false;     // 跑成了（目标节点没报错）
     bool       bFound = false;   // 分数 ≥ 门限
     double     dScore = 0.0;     // 分数（多实例取最高）
-    double     dAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 20261026 ZJH P2-t2：这一件的角度（度；找到第一个的；没有为 NaN）
+    // 20261112 ZJH 这一件的角度（度）：评估器按多实例分数列表认出分数最高的那个实例，位置与角度都取它（同一个实例）；认不出就是节点标量里的第一个；没有为 NaN
+    double     dAngleDeg = std::numeric_limits<double>::quiet_NaN();
+    // 20261112 ZJH 这张图上所有找到的实例里最大的 |角|（度；穴位模式只含归了穴的实例；没有逐实例角度列 = NaN，取 autoAngleDeg() 回退到 |dAngleDeg|）。
+    // 回测写进产线的自动角度范围用它：多实例 / 穴位时件有正有反，范围必须盖住全部，不能只看显示用的那一个实例
+    double     dMaxAbsAngleDeg = std::numeric_limits<double>::quiet_NaN();
+    // 20261112 ZJH 多找那一次（看别处还有没有同款件）发不出：不知道别处有没有——模板页的红框不跟着找到的位置平移
+    bool       bMultiFailed = false;
+    // 20261112 ZJH 回测写自动角度范围用的「这张图上的角」：有逐实例角度列就是所有实例里最大的 |角|，没有就退回显示用那一个的 |角|；都没有 NaN
+    double autoAngleDeg() const {
+        if (std::isfinite(dMaxAbsAngleDeg)) return dMaxAbsAngleDeg;                        // 有逐实例角度列
+        return std::isfinite(dAngleDeg) ? std::abs(dAngleDeg) : std::numeric_limits<double>::quiet_NaN();   // 退回显示用的那一个
+    }
     int        nCount = 0;       // 20261026 ZJH P2-t2：找到几个
     qint64     nUs = 0;          // 20261026 ZJH P2-t2：目标节点这一跑的耗时（微秒；评估时下限放宽过，比产线慢）
     double     dThreshold = 0.0;  // 20261026 ZJH P2-t2 评审 I4：这次判「找到」用的门限（最低分数与相似度取大的那个）
