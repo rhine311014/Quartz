@@ -63,7 +63,13 @@ bool pinFlowAndFrame(const LocalRunRequest& req, vision::Flow* pFlow, abi::Frame
         if (n.strType != QLatin1String("ImageSource")) continue;                       // 20261102 ZJH 只改图像源
         const bool bIsFirst = n.strName == strFirstSource;                             // 20261111 ZJH 这个是不是第一个（启用的）图像源
         const QString strSrc = n.params.value(QStringLiteral("source")).toString();    // 20261102 ZJH 它的来源键
-        if (strSrc != QLatin1String("file") && strSrc != QLatin1String("folder")) continue;   // 20261102 ZJH 相机来源：照旧吃主帧，不改
+        // 20261111 ZJH 相机路各自的调机图：相机来源的图像源在钉图表里有自己那张（带像素、不是主帧）时，同读盘路一样吃自己的（下面打标签挂成同组帧、相机名指过去）；
+        // 表里没有就照旧吃主帧 / 在主帧同组里按它的 camera 参数挑
+        const bool bDiskSource = strSrc == QLatin1String("file") || strSrc == QLatin1String("folder");   // 20261111 ZJH 读盘来源
+        if (!bDiskSource) {                                                            // 20261111 ZJH 相机来源
+            const abi::FramePtr pCamOwn = req.mapPinFrames.value(n.strName);           // 20261111 ZJH 这个相机路自己钉的那张（没有 = 空）
+            if (!pCamOwn || !pCamOwn->hoImage.IsInitialized() || pCamOwn == req.pFrame || bIsFirst) continue;   // 20261111 ZJH 没有自己的 / 没像素 / 就是主帧 / 第一路：照旧吃主帧，不改
+        }
         // 20261110 ZJH 多相机：第二个起的文件 / 文件夹来源、表里没有它自己那张（路径无效或文件夹里没图，编辑器钉不到）：
         // 保持文件来源、自己读盘——读不到就由图像源报「路径不存在 / 没有图片」，不再静默吃第一路的主钉帧冒充自己的图
         // 20261111 ZJH 没有主钉帧时第一个也不例外：没钉到自己的图就保持文件来源、自己读盘报错（不吃一个不存在的主帧）
@@ -84,6 +90,22 @@ bool pinFlowAndFrame(const LocalRunRequest& req, vision::Flow* pFlow, abi::Frame
         }
     }
     if (vecTagged.empty()) return bMainOk;                         // 20261102 ZJH 都吃主帧：帧原样（多数情形，帧身份也原样）；20261111 ZJH 没有主钉帧又没有挂上的：等于没钉
+    // 20261111 ZJH 主钉帧来源不明（没有相机名、没有同组帧：盘上读出的老资产）时，相机来源的图像源按「来源不明的单帧」吃它（frameOfCamera 对单帧放行）；
+    // 可下面一挂上各路自己那几张，主帧就有了同组帧、不再是单帧——还指着相机名的那几个会静默变成「没有相机 X 的图」。这里把它们的相机名清成空（= 主帧），保持原来吃主帧的行为
+    if (req.pFrame && req.pFrame->strCamera.isEmpty() && req.pFrame->vecPeers.empty()) {
+        const QString strTagPrefix = pinCameraTag(QString());      // 20261111 ZJH 打了标签的（吃自己那张的）相机名前缀
+        for (vision::FlowNode& n : pFlow->nodes) {                 // 20261111 ZJH 逐个节点
+            if (n.strType != QLatin1String("ImageSource")) continue;   // 20261111 ZJH 只看图像源
+            // 20261112 ZJH 评审 B3：只清第一路（它吃主帧）。其余相机来源保持 camera 不动：没钉到自己的图就报「没有相机 X 的图」，
+            // 不许被清成吃主帧——三相机工位第一路读 CamB、主帧是无名老资产时，第 3 路（CamC）原来也被清成空、静默拿到 CamB 的像素
+            if (n.strName != strFirstSource) continue;
+            const QString strKind = n.params.value(QStringLiteral("source")).toString();   // 20261111 ZJH 来源键（上面改过的已是 camera）
+            if (strKind == QLatin1String("file") || strKind == QLatin1String("folder")) continue;   // 20261111 ZJH 仍读盘的（没钉到自己的图）：自己读盘，不碰
+            const QString strCam = n.params.value(QStringLiteral("camera")).toString();    // 20261111 ZJH 它读哪台相机
+            if (strCam.isEmpty() || strCam.startsWith(strTagPrefix)) continue;             // 20261111 ZJH 本来就吃主帧 / 吃自己那张：不动
+            n.params.set(QStringLiteral("camera"), QString());                              // 20261111 ZJH 清成空 = 主帧（abi::frameOfCamera 的约定）
+        }
+    }
     // 20261111 ZJH 主帧拷一份（元数据与保活原样）；没有主钉帧时是一个空壳帧（没像素），只用来挂各路自己那几张
     auto pMain = req.pFrame ? std::make_shared<abi::Frame>(*req.pFrame) : std::make_shared<abi::Frame>();
     for (const auto& pTagged : vecTagged) pMain->vecPeers.push_back(pTagged);   // 20261102 ZJH 挂上各钉各的那几张

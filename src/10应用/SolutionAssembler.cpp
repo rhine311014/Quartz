@@ -444,6 +444,16 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
         }
         // 20260927 ZJH ① 结果落库：相机来源的工位，连同它消费的相机告诉出口（超时记录没有帧，按这几台相机定来源）
         if (m_pPersist) m_pPersist->noteStation(def.strName, false, def.lstCameras);
+        // 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）：把「相机表 + 读盘路帧标签」登记成这个工位的路表，同组帧文件名后缀序号按它在表里的固定位置给——
+        // 读盘路的图运行时挂在相机主帧的同组帧里（标签同 displayFrameFor），出口把它们存进回放子树；纯相机 / 纯读盘 / 对位工位 diskRoutesOfCameraStation 为空，不登记
+        if (m_pPersist) {
+            const QStringList lstDiskNodes = diskRoutesOfCameraStation(def);   // 20261111 ZJH 读盘路节点名（流程顺序）
+            if (!lstDiskNodes.isEmpty()) {   // 20261111 ZJH 有读盘路才登记
+                QStringList lstSlotTags = stationTriggerCameras(def);   // 20261111 ZJH 相机表（去空去重，与出口默认的位置表、运行器凑组同一个口径）
+                for (const QString& strDiskNode : lstDiskNodes) lstSlotTags << routeFrameTag(strDiskNode);   // 20261111 ZJH 后面接读盘路的帧标签
+                m_pPersist->noteStationRoutes(def.strName, lstSlotTags);   // 20261111 ZJH 登记
+            }
+        }
         // 20261031 ZJH 逐台处理这个工位列出的相机：首次遇到的开相机建池，再登记扇出与触发
         for (const QString& strCam : def.lstCameras) {
             // 20260904 ZJH Task 6：相机段先解析成强类型 CameraSpec——不管这台相机是不是第一次被引用都重新解析

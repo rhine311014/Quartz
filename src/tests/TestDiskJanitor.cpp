@@ -437,3 +437,41 @@ TEST_CASE("DiskJanitor multi-route: files with a _C<n> route suffix are counted 
     jan.runOnce();
     CHECK(jan.status().nUsedBytes <= 100);
 }
+
+// 20261111 ZJH 混合工位的读盘路同组帧存进 images_replay 子树、文件名带 _C<n>：清盘对回放子树下的 _C<n> 文件同样算进容量账、按天数清掉、回报里带它们，今天的与别人的文件不碰
+TEST_CASE("DiskJanitor mixed station: _C<n> files under the images_replay tree are counted and purged like the main file there; the production tree's camera frames of the same part are handled independently") {
+    QTemporaryDir tmp;   // 20261111 ZJH 临时数据根
+    REQUIRE(tmp.isValid());
+    const QString r = tmp.path();   // 20261111 ZJH 根路径
+    const qint64 nNow = QDateTime(QDate(2026, 10, 10), QTime(12, 0)).toMSecsSinceEpoch();   // 20261111 ZJH 钉住的「现在」
+    const qint64 nOld = nNow - 3600000;   // 20261111 ZJH 一小时前：过了 60 s 保护期
+    // 20261111 ZJH 过期那天的一件：生产树两台相机（主路、_C2），回放树读盘路（_C3；混合工位里主路在生产树，回放树里只有读盘路这一张）
+    makeFile(r + QStringLiteral("/images/2026-09-01/混合/NG/NG_100000_000_S1.bmp"), 100, nOld);
+    makeFile(r + QStringLiteral("/images/2026-09-01/混合/NG/NG_100000_000_S1_C2.bmp"), 100, nOld);
+    makeFile(r + QStringLiteral("/images_replay/2026-09-01/混合/NG/NG_100000_000_S1_C3.bmp"), 100, nOld);
+    makeFile(r + QStringLiteral("/images_replay/2026-09-01/混合/OK/OK_100000_000_S2_C3.jpg"), 100, nOld);   // 20261111 ZJH OK 件的读盘路
+    // 20261111 ZJH 今天的读盘路：留
+    makeFile(r + QStringLiteral("/images_replay/2026-10-10/混合/OK/OK_110000_000_S9_C3.jpg"), 100, nOld);
+    QStringList lstPurged;   // 20261111 ZJH 清盘回报的被删文件
+    DiskJanitor::Config cfg;   // 20261111 ZJH 清盘配置
+    cfg.strDataRoot = r;
+    cfg.fnNowMs = [nNow] { return nNow; };
+    cfg.fnFreeBytes = [] { return qint64(1) << 40; };
+    cfg.fnTotalBytes = [] { return qint64(1) << 41; };
+    cfg.fnPurged = [&lstPurged](const QStringList& lst) { lstPurged << lst; };
+    DiskJanitor jan(cfg);   // 20261111 ZJH 被测清盘
+    JanitorPolicy pol;      // 20261111 ZJH 策略：OK 留 7 天、NG 留 30 天
+    pol.nOkDays = 7;
+    pol.nNgDays = 30;
+    jan.setPolicy(pol);
+    jan.scanNow();
+    CHECK(jan.status().nUsedBytes == 500);   // 20261111 ZJH 容量统计：两棵树下 5 个合规文件（含回放树下的 _C3）× 100
+    jan.runOnce();
+    lstPurged.sort();
+    CHECK(lstPurged == QStringList{QStringLiteral("images/2026-09-01/混合/NG/NG_100000_000_S1.bmp"),
+                                   QStringLiteral("images/2026-09-01/混合/NG/NG_100000_000_S1_C2.bmp"),
+                                   QStringLiteral("images_replay/2026-09-01/混合/NG/NG_100000_000_S1_C3.bmp"),
+                                   QStringLiteral("images_replay/2026-09-01/混合/OK/OK_100000_000_S2_C3.jpg")});   // 20261111 ZJH 过期的四个一起清（回放树下的 _C3 认得）
+    CHECK(QFileInfo::exists(r + QStringLiteral("/images_replay/2026-10-10/混合/OK/OK_110000_000_S9_C3.jpg")));   // 20261111 ZJH 今天的读盘路留着
+    CHECK(jan.status().nUsedBytes == 100);   // 20261111 ZJH 删完只剩今天那一个
+}

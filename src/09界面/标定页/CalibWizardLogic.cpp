@@ -108,6 +108,14 @@ abi::FramePtr calibFrameOfCamera(const abi::FramePtr& pFrame, const QString& str
     return pFrame;
 }
 
+// 20261111 ZJH 向导底图的取法（见头文件）
+abi::FramePtr calibBaseFrame(const abi::FramePtr& pCameraSetupFrame, const abi::FramePtr& pStationFrame, const QString& strCamera, bool* pbFallback) {
+    if (pbFallback) *pbFallback = false;                  // 20261111 ZJH 先当找到了
+    if (strCamera.isEmpty()) return pStationFrame;        // 20261111 ZJH 没指定相机（单相机工位）：站里的帧原样，不看编辑器给的那一帧
+    if (pCameraSetupFrame) return pCameraSetupFrame;      // 20261111 ZJH 编辑器给了这台相机所在那一路钉住的帧：就是它，不提示
+    return calibFrameOfCamera(pStationFrame, strCamera, pbFallback);   // 20261111 ZJH 那一路没钉到图：老办法（同组里挑它；挑不到 / 来源不明置回退标志）
+}
+
 // 20261031 ZJH 两个像素点之间的欧氏距离
 double pixelDistance(double dRow1, double dCol1, double dRow2, double dCol2) {
     return std::sqrt((dRow2 - dRow1) * (dRow2 - dRow1) + (dCol2 - dCol1) * (dCol2 - dCol1));  // 20261031 ZJH 行差与列差的平方和开方

@@ -565,6 +565,7 @@ add_executable(quartz_tests
     TestProfileMath.cpp
     # 20260915 ZJH M5-T2：标定向导三种模式各走一遍（比例 / 合成九点 / HALCON 自带 4 张板图），错误要说清是哪一步
     TestCalibWizardLogic.cpp
+    TestCameraRouteSetup.cpp
     # 20260915 ZJH M8-T1：能力表、用户表（PBKDF2/缺省账户/最后一个管理员/存读）、权限门（放行/提权/拒绝）
     TestPermissions.cpp
     # 20260925 ZJH B6：闲置降权的判定（预警线、到点、32 位 tick 回绕）

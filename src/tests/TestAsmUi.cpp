@@ -8405,6 +8405,204 @@ int scenarioHistoryRoutes() {
     return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 子进程按它退出（expect 只计数）
 }
 
+// 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）——场景 gridmixed：工位「混合」一台相机 CamA、流程里一个相机图像源 + 一个读盘（文件夹）图像源（camera 参数写 CamA，各挂一个测量节点）、
+// 「纯相机」一台相机一个图像源。网格三格（「混合」「混合 · 盘源」「纯相机」）；读盘格标题「混合 · 读盘 · CamA · 盘源 · …」；一条带读盘外壳的记录：相机格画相机的图（640 宽）、读盘格画盘上图（320 宽），
+// 各格只画本路的图元；下一轮读盘文件夹清空（记录里没有读盘外壳）：读盘格清空、相机格照常画；外壳回来读盘格又画上；
+// 历史面板点开混合工位的一件：按路分两格（角标「CamA」「读盘 · CamA · 盘源」，图各是各的），纯相机工位点开仍是一格；读盘图像源停用后重装：收回两格。
+int scenarioGridMixed() {
+    auto* pReg = new qv::ToolRegistry();   // 20261111 ZJH 故意不释放（_Exit 退出）
+    auto* pHost = new qv::PluginHost();
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("grid-mixed")));
+    qv::StationDef stMixed;   // 20261111 ZJH 混合工位：一台相机 + 相机图像源 + 读盘图像源
+    stMixed.strName = QStringLiteral("混合");
+    stMixed.trigger = qv::TriggerMode::Software;
+    stMixed.lstCameras = {QStringLiteral("CamA")};
+    qv::FlowNode nCam;
+    nCam.strName = QStringLiteral("相机源");
+    nCam.strType = QStringLiteral("ImageSource");
+    nCam.params.set(QStringLiteral("source"), QStringLiteral("camera"));
+    nCam.params.set(QStringLiteral("camera"), QStringLiteral("CamA"));
+    qv::FlowNode nDisk;
+    nDisk.strName = QStringLiteral("盘源");
+    nDisk.strType = QStringLiteral("ImageSource");
+    nDisk.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    nDisk.params.set(QStringLiteral("camera"), QStringLiteral("CamA"));   // 20261111 ZJH 这些盘上的图是 CamA 拍的（标定同一个字段）
+    qv::FlowNode nMeasCam;
+    nMeasCam.strName = QStringLiteral("测相机");
+    nMeasCam.strType = QStringLiteral("Caliper");
+    nMeasCam.params.set(QStringLiteral("imageFrom"), QStringLiteral("相机源.image"));
+    qv::FlowNode nMeasDisk;
+    nMeasDisk.strName = QStringLiteral("测盘");
+    nMeasDisk.strType = QStringLiteral("Caliper");
+    nMeasDisk.params.set(QStringLiteral("imageFrom"), QStringLiteral("盘源.image"));
+    stMixed.flow.nodes << nCam << nDisk << nMeasCam << nMeasDisk;
+    stMixed.flow.edges << qv::FlowEdge{QStringLiteral("相机源"), QStringLiteral("测相机"), QString()} << qv::FlowEdge{QStringLiteral("盘源"), QStringLiteral("测盘"), QString()};
+    pSol->stations.push_back(stMixed);
+    qv::StationDef stPlain;   // 20261111 ZJH 纯相机工位：一格
+    stPlain.strName = QStringLiteral("纯相机");
+    stPlain.trigger = qv::TriggerMode::Software;
+    stPlain.lstCameras = {QStringLiteral("CamC")};
+    qv::FlowNode nPlain;
+    nPlain.strName = QStringLiteral("图像源");
+    nPlain.strType = QStringLiteral("ImageSource");
+    stPlain.flow.nodes << nPlain;
+    pSol->stations.push_back(stPlain);
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());
+    pWin->resize(1400, 900);
+    pWin->show();
+    pump(400);
+    StationGrid* pGrid = pWin->findChild<StationGrid*>();
+    expect(pGrid != nullptr, "grid found");
+    if (!pGrid) return 1;
+    const QString kDisk = QStringLiteral("混合 · 盘源");   // 20261111 ZJH 读盘格的键
+    const QString strTag = qv::routeFrameTag(QStringLiteral("盘源"));   // 20261111 ZJH 读盘路标签
+    // 20261111 ZJH ① 三格：单相机的混合工位也摆两格（相机格 + 读盘格）；纯相机工位一格
+    expect(pGrid->stations() == (QStringList{QStringLiteral("混合"), kDisk, QStringLiteral("纯相机")}), "a mixed station gets its camera tile plus one disk tile", pGrid->stations().join(QLatin1Char('|')));
+    expect(pGrid->stationOfTile(kDisk) == QStringLiteral("混合"), "the disk tile belongs to its station");
+    expect(pGrid->tileTitle(kDisk).startsWith(QStringLiteral("混合 · 读盘 · CamA · 盘源")), "the disk tile title says disk + the source's camera + the node name", pGrid->tileTitle(kDisk));
+    expect(pGrid->tileTitle(kDisk) != pGrid->tileTitle(QStringLiteral("混合")), "the disk tile title differs from the camera tile's", pGrid->tileTitle(kDisk));
+    // 20261111 ZJH ② 一条带读盘外壳的记录：相机格画相机的图（640 灰 60）、读盘格画盘上图（320 灰 160），各画各路图元
+    const auto fnImage = [](int nW, int nH, double dGray) {   // 20261111 ZJH 一张 nW × nH、灰度 dGray 的图
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", nW, nH);
+        return img.ScaleImage(0.0, dGray);
+    };
+    const auto fnShell = [&fnImage, &strTag]() {   // 20261111 ZJH 读盘路外壳（标签 = 路标签）
+        auto pS = std::make_shared<quartz::abi::Frame>();
+        pS->strCamera = strTag;
+        pS->hoImage = fnImage(320, 240, 160.0);
+        return pS;
+    };
+    auto pPack = std::make_shared<qv::DisplayPack>();   // 20261111 ZJH 两路各一条图元
+    quartz::abi::OverlayItem ovCam;
+    ovCam.strNode = QStringLiteral("测相机");
+    quartz::abi::OverlayItem ovDisk;
+    ovDisk.strNode = QStringLiteral("测盘");
+    pPack->overlays << ovCam << ovDisk;
+    auto pMain = std::make_shared<quartz::abi::Frame>();   // 20261111 ZJH 主帧（相机）挂读盘外壳
+    pMain->strCamera = QStringLiteral("CamA");
+    pMain->hoImage = fnImage(640, 480, 60.0);
+    pMain->nPartNo = 3;
+    pMain->vecPeers.push_back(fnShell());
+    RecordView rv;
+    rv.strStation = QStringLiteral("混合");
+    rv.nRunSeq = 1;
+    rv.bOk = false;
+    rv.bHasFrame = true;
+    rv.pFrame = pMain;
+    rv.nPartNo = 3;
+    rv.pDisplay = pPack;
+    rv.strFrameCamera = QStringLiteral("CamA");
+    // 20261111 ZJH 历史台账先装上：窗口给它装多路拆分函数，之后喂进来的记录都按路拆
+    auto* pStore = new HistoryStore(200, 50);   // 20261111 ZJH 历史台账（故意不释放）
+    pWin->setHistoryStore(pStore);
+    pStore->onRecord(rv);   // 20261111 ZJH 台账收下这一件（NG，工位「混合」第 1 号）
+    pWin->onFlushed(rv.strStation, rv, StationCounters());
+    pump(300);
+    const auto fnTag = [pGrid](const QString& strKey) {   // 20261111 ZJH 某格此刻画的是哪一路的帧
+        ImageViewPort* pView = pGrid->view(strKey);
+        const quartz::abi::FramePtr pF = pView ? pView->currentFrame() : nullptr;
+        return pF ? pF->strCamera : QStringLiteral("<none>");
+    };
+    const auto fnWidth = [pGrid](const QString& strKey) {   // 20261111 ZJH 某格此刻画的帧的图宽（没有 = -1）
+        ImageViewPort* pView = pGrid->view(strKey);
+        const quartz::abi::FramePtr pF = pView ? pView->currentFrame() : nullptr;
+        return pF && pF->hoImage.IsInitialized() ? static_cast<int>(pF->hoImage.Width().L()) : -1;
+    };
+    const auto fnOverlayNodes = [pGrid](const QString& strKey) {   // 20261111 ZJH 某格此刻画的图元属于哪几个节点
+        QStringList lst;
+        ImageViewPort* pView = pGrid->view(strKey);
+        HalconView* pHv = pView ? qobject_cast<HalconView*>(pView->widget()) : nullptr;   // 20261111 ZJH 显示包挂在 HalconView 上（窄接口没有它）
+        if (pHv && pHv->displayPack()) for (const quartz::abi::OverlayItem& it : pHv->displayPack()->overlays) lst << it.strNode;
+        return lst;
+    };
+    expect(fnTag(QStringLiteral("混合")) == QStringLiteral("CamA") && fnWidth(QStringLiteral("混合")) == 640, "the camera tile draws the camera's live frame, not the disk image", fnTag(QStringLiteral("混合")));
+    expect(fnTag(kDisk) == strTag && fnWidth(kDisk) == 320, "the disk tile draws the disk route's image", fnTag(kDisk));
+    expect(fnOverlayNodes(QStringLiteral("混合")) == QStringList{QStringLiteral("测相机")}, "the camera tile only draws the camera route's overlays", fnOverlayNodes(QStringLiteral("混合")).join(QLatin1Char('|')));
+    expect(fnOverlayNodes(kDisk) == QStringList{QStringLiteral("测盘")}, "the disk tile only draws the disk route's overlays", fnOverlayNodes(kDisk).join(QLatin1Char('|')));
+    // 20261111 ZJH ③ 下一轮读盘文件夹清空（记录里没有读盘外壳）：读盘格清空，相机格照常画
+    auto pMain2 = std::make_shared<quartz::abi::Frame>();
+    pMain2->strCamera = QStringLiteral("CamA");
+    pMain2->hoImage = fnImage(640, 480, 90.0);
+    pMain2->nPartNo = 4;
+    RecordView rv2 = rv;
+    rv2.nRunSeq = 2;
+    rv2.pFrame = pMain2;
+    rv2.nPartNo = 4;
+    pWin->onFlushed(rv2.strStation, rv2, StationCounters());
+    pump(300);
+    expect(fnTag(kDisk) == QStringLiteral("<none>"), "an emptied disk folder clears the disk tile", fnTag(kDisk));
+    expect(fnTag(QStringLiteral("混合")) == QStringLiteral("CamA") && fnWidth(QStringLiteral("混合")) == 640, "while the camera tile keeps drawing the camera frame", fnTag(QStringLiteral("混合")));
+    // 20261111 ZJH ④ 外壳回来：读盘格又画上
+    auto pMain3 = std::make_shared<quartz::abi::Frame>();
+    pMain3->strCamera = QStringLiteral("CamA");
+    pMain3->hoImage = fnImage(640, 480, 70.0);
+    pMain3->vecPeers.push_back(fnShell());
+    RecordView rv3 = rv;
+    rv3.nRunSeq = 3;
+    rv3.pFrame = pMain3;
+    pWin->onFlushed(rv3.strStation, rv3, StationCounters());
+    pump(300);
+    expect(fnTag(kDisk) == strTag && fnWidth(kDisk) == 320, "the disk tile draws again once the disk image is back", fnTag(kDisk));
+    // 20261111 ZJH ⑤ 点读盘格：选中它的工位，外框落在这一格
+    emit pGrid->tileClicked(kDisk);
+    pump(100);
+    expect(pWin->currentStation() == QStringLiteral("混合") && pGrid->selected() == kDisk, "click the disk tile selects its station with the frame on that tile", pGrid->selected());
+    // 20261111 ZJH ⑥ 历史面板：点开混合工位的第 1 件，按路分两格（相机、读盘），角标与图各是各的；纯相机工位的一件仍是一格
+    auto pPlainMain = std::make_shared<quartz::abi::Frame>();
+    pPlainMain->strCamera = QStringLiteral("CamC");
+    pPlainMain->hoImage = fnImage(200, 100, 90.0);
+    RecordView rvPlain;
+    rvPlain.strStation = QStringLiteral("纯相机");
+    rvPlain.nRunSeq = 9;
+    rvPlain.bOk = false;
+    rvPlain.bHasFrame = true;
+    rvPlain.pFrame = pPlainMain;
+    rvPlain.strFrameCamera = QStringLiteral("CamC");
+    pStore->onRecord(rvPlain);
+    const HistoryEntry* pEnt = pStore->find(QStringLiteral("混合"), 1);
+    expect(pEnt != nullptr && pEnt->vecRoutes.size() == 2, "a mixed station's NG part keeps two route entries in history", pEnt ? QString::number(pEnt->vecRoutes.size()) : QStringLiteral("no entry"));
+    if (!pEnt || pEnt->vecRoutes.size() != 2) return 1;
+    expect(pEnt->vecRoutes[0].strLabel == QStringLiteral("CamA") && pEnt->vecRoutes[1].strLabel == QStringLiteral("读盘 · CamA · 盘源"), "history route labels: the camera name, then the disk route's name (same as the grid)",
+           pEnt->vecRoutes[0].strLabel + QLatin1Char('|') + pEnt->vecRoutes[1].strLabel);
+    const HistoryEntry* pEntPlain = pStore->find(QStringLiteral("纯相机"), 9);
+    expect(pEntPlain != nullptr && pEntPlain->vecRoutes.isEmpty(), "a pure camera station's part keeps no per-route images (unchanged)");
+    HistoryPanel* pHist = pWin->findChild<HistoryPanel*>();
+    expect(pHist != nullptr, "history panel found");
+    if (!pHist) return 1;
+    pHist->setStore(pStore);   // 20261111 ZJH 当场按台账重摆
+    pump(50);
+    QTableWidget* pTable = nullptr;   // 20261111 ZJH 最近 N 件列表（四列；检查项表也是 QTableWidget，按列数认）
+    for (QTableWidget* pCand : pHist->findChildren<QTableWidget*>()) if (pCand->columnCount() == 4 && !pTable) pTable = pCand;
+    expect(pTable != nullptr, "history list found");
+    if (!pTable) return 1;
+    bool bSelected = false;   // 20261111 ZJH 点开混合工位那一件
+    for (int r = 0; r < pTable->rowCount(); ++r) {
+        const QTableWidgetItem* pItem = pTable->item(r, 0);
+        if (pItem && pItem->data(Qt::UserRole).toString() == QStringLiteral("混合") && pItem->data(Qt::UserRole + 1).toULongLong() == 1) { pTable->selectRow(r); bSelected = true; break; }
+    }
+    expect(bSelected, "select the mixed station's part in the list");
+    pump(50);
+    QList<QLabel*> lstImg = pHist->findChildren<QLabel*>(QStringLiteral("historyRouteImage"));   // 20261111 ZJH 各路的图格
+    QList<QLabel*> lstName = pHist->findChildren<QLabel*>(QStringLiteral("historyRouteName"));   // 20261111 ZJH 各路的角标
+    const auto fnByRoute = [](QList<QLabel*>& lst) { std::sort(lst.begin(), lst.end(), [](const QLabel* a, const QLabel* b) { return a->property("routeIndex").toInt() < b->property("routeIndex").toInt(); }); };
+    fnByRoute(lstImg);
+    fnByRoute(lstName);
+    expect(lstImg.size() == 2 && lstName.size() == 2, "opening the mixed station's part splits the image area into two tiles", QStringLiteral("%1/%2").arg(lstImg.size()).arg(lstName.size()));
+    if (lstImg.size() != 2 || lstName.size() != 2) return 1;
+    expect(lstName[0]->text() == QStringLiteral("CamA") && lstName[1]->text() == QStringLiteral("读盘 · CamA · 盘源"), "the corner labels are the camera name and the disk route's name", lstName[0]->text() + QLatin1Char('|') + lstName[1]->text());
+    const auto fnRouteImage = [](const QLabel* pLabel) { return pLabel->property("routeImage").value<QImage>(); };   // 20261111 ZJH 那一格存着的源小图
+    expect(fnRouteImage(lstImg[0]).width() == 640 && fnRouteImage(lstImg[1]).width() == 320, "tile 1 shows the camera image and tile 2 the disk image",
+           QStringLiteral("%1/%2").arg(fnRouteImage(lstImg[0]).width()).arg(fnRouteImage(lstImg[1]).width()));
+    // 20261111 ZJH ⑦ 读盘图像源停用后重装：读盘格收回，只剩相机格与纯相机工位
+    pSol->stations[0].flow.nodes[1].bEnabled = false;
+    pWin->refreshGridTiles();
+    pump(300);
+    expect(pGrid->stations() == (QStringList{QStringLiteral("混合"), QStringLiteral("纯相机")}), "disabling the disk source collapses the mixed station back to one tile", pGrid->stations().join(QLatin1Char('|')));
+    return g_nFails == 0 ? 0 : 1;   // 20261111 ZJH 子进程按它退出（expect 只计数）
+}
+
 // 20261026 ZJH P2-e2b（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）场景 gridasm：装配工位四个位置、两台相机（相机1 目标1 + 对象1、相机2 目标2 + 对象2）——
 // 网格 = 普通工位 + 每台相机一格（键 = 那台的第一个位置工位）；还没来帧时标题列这台的几个位置；对象1 的一帧画进相机1 那格、标题换成「对象1（对象 1 · Mark）」；
 // 点这一格选的是这一帧的位置工位（对象1）、右栏跟它；左栏选目标2 外框落在相机2 那格；另一个位置工位的记录来了标题跟着换
@@ -17912,6 +18110,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("gridcams")) nRc = scenarioGridCams();     // 20261026 ZJH P2-e2 多相机工位每台一格
     else if (strScenario == QStringLiteral("gridroutes")) nRc = scenarioGridRoutes();   // 20261111 ZJH 多图像源工位每一路一格
     else if (strScenario == QStringLiteral("historyroutes")) nRc = scenarioHistoryRoutes();   // 20261111 ZJH 多路存图：历史点开多路工位的一件分格看各路
+    else if (strScenario == QStringLiteral("gridmixed")) nRc = scenarioGridMixed();   // 20261111 ZJH 混合工位（相机 + 读盘图像源）读盘路各一格
     else if (strScenario == QStringLiteral("gridasm")) nRc = scenarioGridAsm();       // 20261026 ZJH P2-e2b 装配按相机合格
     else if (strScenario == QStringLiteral("lineverdict")) nRc = scenarioLineVerdict();   // 20261026 ZJH P2-e1 单机整线条
     else if (strScenario == QStringLiteral("dashtpl")) nRc = scenarioDashTemplates();   // 20261015 ZJH Q12c-T3
@@ -18860,6 +19059,13 @@ TEST_CASE("Routes production grid: a station with two file/folder image sources 
 TEST_CASE("History routes: opening a multi-route part in the history panel splits the image area into one tile per route (side by side, 2x2 for three) each showing its own route's image with the route name in the corner; the list thumbnail stays the first route's; opening a single-route part still shows one image") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("historyroutes"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("Mixed production grid: a camera station with a folder image source gets a camera tile drawing the camera's live frame plus a disk tile (titled disk + the source's camera + node name) drawing the disk image, each only with its own route's overlays; an emptied disk folder clears the disk tile while the camera tile keeps drawing; history opens the part split by route with the same names; disabling the disk source collapses the tiles") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("gridmixed"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

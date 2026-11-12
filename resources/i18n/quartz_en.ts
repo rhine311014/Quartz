@@ -8726,6 +8726,10 @@ This position is a calibration source: during the calibration walk the part move
             <source>、</source>
             <translation>, </translation>
         </message>
+        <message>
+            <source>读盘</source>
+            <translation>Disk</translation>
+        </message>
     </context>
     <context>
         <name>HalconAcqCamera</name>
@@ -24535,6 +24539,18 @@ Rename anyway?</translation>
             <translation>The stored setup image is missing: %1</translation>
         </message>
         <message>
+            <source>记下的调机图读不出：%1</source>
+            <translation>The stored setup image cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>这一路还没有图（用最新一帧，或从文件打开）</source>
+            <translation>This route has no picture yet (use the latest frame, or open one from a file)</translation>
+        </message>
+        <message>
+            <source>这一路还没有图</source>
+            <translation>No picture on this route yet</translation>
+        </message>
+        <message>
             <source>记下的调机图不在当前图像源的文件夹里：%1</source>
             <translation>The stored setup image is not in the image source's current folder: %1</translation>
         </message>
@@ -24597,6 +24613,34 @@ Rename anyway?</translation>
         <message>
             <source>产线或相机没在出图</source>
             <translation>The line or camera is not producing images</translation>
+        </message>
+        <message>
+            <source>相机帧翻不了：用「用最新一帧」换这一路的图，或「从文件打开…」挑一张</source>
+            <translation>Camera frames cannot be stepped: use "Use latest frame" to change this route's image, or pick one with "Open from file..."</translation>
+        </message>
+        <message>
+            <source>相机「%1」还没出过图：产线或相机没在出图</source>
+            <translation>Camera "%1" has not produced an image yet: the line or camera is not producing images</translation>
+        </message>
+        <message>
+            <source>最新一帧里没有相机「%1」的图</source>
+            <translation>The latest frame has no picture of camera "%1"</translation>
+        </message>
+        <message>
+            <source>相机「%1」的这一帧拷不下来</source>
+            <translation>This frame of camera "%1" cannot be copied</translation>
+        </message>
+        <message>
+            <source>调机图换成最新一帧（含各相机路）</source>
+            <translation>Setup image changed to the latest frame (including the camera routes)</translation>
+        </message>
+        <message>
+            <source>调机图（%1）换成最新一帧</source>
+            <translation>Setup image (%1) changed to the latest frame</translation>
+        </message>
+        <message>
+            <source>（相机路 %1 在这一组里没有它的图或没存成，没换）</source>
+            <translation> (camera route %1: no picture in this group or not saved, not changed)</translation>
         </message>
         <message>
             <source>图上正在框选 / 编辑掩模：先点「完成」或「取消」再换图</source>
@@ -24841,6 +24885,10 @@ Rename anyway?</translation>
         <message>
             <source>这一帧拷不下来</source>
             <translation>This frame could not be copied</translation>
+        </message>
+        <message>
+            <source>这一组帧里没有相机「%1」的图：用最新一帧存不了</source>
+            <translation>This frame group has no picture of camera "%1": cannot store the latest frame</translation>
         </message>
         <message>
             <source>建不了调机图的目录：%1</source>

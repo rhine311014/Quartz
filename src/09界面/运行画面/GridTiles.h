@@ -39,7 +39,13 @@ inline bool operator==(const GridTile& a, const GridTile& b) {
 // 20261026 ZJH P2-e2b：本机装配工位的位置工位按相机合格（相机先后与键按位置表顺序；格子摆在键那个位置工位在方案里的位置）——同一台相机的几个位置一格，
 // 键 = 第一个不是标定点的位置工位，其余的（含标定点）记成别名、记录送进这一格（归别的装配工位的位置工位不并）；标定点不单占格，那台相机只有标定点时才给它一格
 // （不然标定走位时看不到图）。装配定义读不出的照旧一个位置工位一格
+// 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源，diskRoutesOfCameraStation）：相机格后面每条读盘路再摆一格（单相机工位也摆）——键「工位 · 节点名」、相机字段放路标签（routeFrameTag）、
+// strTitle 整句「工位 · 读盘 · <图像源 camera 参数> · 节点名 · 触发」（camera 参数为空时省掉那一段；不只写相机名，免得和那台相机的实时格重名）、strHeader「读盘 · 触发」（弹窗标题用）
 QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function<QString(const vision::StationDef&)>& fnTrigger);
+
+// 20261111 ZJH 混合工位里读盘路的名字：「读盘 · <图像源 camera 参数> · 节点名」，camera 参数（这些盘上的图是哪台相机拍的，与标定同一个字段）为空时「读盘 · 节点名」。
+// 网格里读盘格的标题与历史面板里读盘路的角标都用它，两处写法一致；不只写相机名（会和那台相机的实时格 / 角标重名）。「读盘」走翻译
+QString diskRouteLabel(const vision::StationDef& st, const QString& strNode);
 
 // 20261026 ZJH 多相机工位里每个节点的图元画在哪台相机的格上：读图的节点 = 读的第一台相机（imageCamerasOf 的头一个）；
 // 不读图的节点跟它引用的节点走（几何计算、位置修正、像素转物理…：图元按取数那台的坐标画；评审 I4）；找不到相机的不在表里 = 画在第一格。
@@ -47,10 +53,12 @@ QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function
 QHash<QString, QString> overlayCameraOf(const vision::StationDef& st, const vision::ToolRegistry& registry);
 
 // 20261111 ZJH 多图像源（文件 / 文件夹）工位的「路」推广相机：一个工位的几格各画哪个「相机」（recordViewForTile 的 lstCameras）。
-// 相机工位（两台及以上）= stationTriggerCameras 原样；文件 / 文件夹多源工位 = 各路的帧标签（routeFrameTag，流程顺序）；其余空表
+// 相机工位（两台及以上）= stationTriggerCameras 原样；文件 / 文件夹多源工位 = 各路的帧标签（routeFrameTag，流程顺序）；其余空表。
+// 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）：相机表后面接各读盘路的帧标签（单相机工位也交「相机 + 路标签」，两路及以上就分格）
 QStringList tileRoutesOf(const vision::StationDef& st);
 // 20261111 ZJH 同上，节点 → 图元画在哪一格：相机工位原样走 overlayCameraOf；文件 / 文件夹多源工位按节点所属那一路（baseSourceNode 上游查找）给路的帧标签，
-// 所属图像源不在路里（停用的、相机来源的）不收 = 画在第一格
+// 所属图像源不在路里（停用的、相机来源的）不收 = 画在第一格。
+// 20261111 ZJH 混合工位：相机路的节点照 overlayCameraOf（单相机的不在表里 = 画在主格），挂在读盘图像源下面的节点（baseSourceNode）记它的路标签——图元只画在本路那一格
 QHash<QString, QString> overlayRouteOf(const vision::StationDef& st, const vision::ToolRegistry& registry);
 
 // 20261026 ZJH 一条记录拆给某一格。lstCameras = 工位一次触发的相机表（stationTriggerCameras；第一台 = 主帧那台）。

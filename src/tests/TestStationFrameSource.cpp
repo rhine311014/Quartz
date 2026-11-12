@@ -169,3 +169,78 @@ TEST_CASE("imageSourceRoutesOf: two or more enabled file/folder sources are rout
         CHECK_FALSE(isRouteFrameTag(QString()));
     }
 }
+
+// 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）的「读盘路」：diskRoutesOfCameraStation 的取舍。
+// 相机来源且有相机时，按流程顺序交回启用的 file / folder 图像源（≥1 条就交）；纯相机、纯读盘、单源、停用的读盘源、对位工位都交空表
+TEST_CASE("diskRoutesOfCameraStation: camera station with enabled file/folder sources gives them in flow order; pure camera, pure disk, single source, disabled disk source and assembly stations give none") {
+    // 20261111 ZJH 用方案 JSON 造工位
+    auto fnMake = [](const char* szJson) {
+        StationDef def;   // 20261111 ZJH 造出来的工位
+        QString strErr;   // 20261111 ZJH 解析失败的原因
+        REQUIRE_MESSAGE(def.fromJson(QJsonDocument::fromJson(szJson).object(), &strErr), strErr.toStdString());
+        return def;       // 20261111 ZJH 交回
+    };
+    SUBCASE("camera + one folder source: one disk route") {
+        const StationDef def = fnMake(R"({"name": "工位1", "cameras": ["Sim1"], "flow": {"nodes": [
+            {"name": "相机源", "type": "ImageSource", "params": {"source": "camera"}},
+            {"name": "盘源", "type": "ImageSource", "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(def) == QStringList{QStringLiteral("盘源")});   // 20261111 ZJH 单条也交（相机路已占一格，读盘路再占一格）
+    }
+    SUBCASE("camera + two disk sources: both, in flow order not name order") {
+        const StationDef def = fnMake(R"({"name": "工位1", "cameras": ["Sim1", "Sim2"], "flow": {"nodes": [
+            {"name": "相机源", "type": "ImageSource", "params": {"source": "camera"}},
+            {"name": "Z盘", "type": "ImageSource", "params": {"source": "file"}},
+            {"name": "A盘", "type": "ImageSource", "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(def) == QStringList{QStringLiteral("Z盘"), QStringLiteral("A盘")});
+    }
+    SUBCASE("a second camera-source node is not a disk route") {
+        const StationDef def = fnMake(R"({"name": "工位1", "cameras": ["Sim1", "Sim2"], "flow": {"nodes": [
+            {"name": "相机源1", "type": "ImageSource", "params": {"source": "camera", "camera": "Sim1"}},
+            {"name": "相机源2", "type": "ImageSource", "params": {"source": "camera", "camera": "Sim2"}},
+            {"name": "盘源", "type": "ImageSource", "params": {"source": "file"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(def) == QStringList{QStringLiteral("盘源")});
+    }
+    SUBCASE("pure camera station (single and multi camera): none") {
+        const StationDef def = fnMake(R"({"name": "工位1", "cameras": ["Sim1", "Sim2"], "flow": {"nodes": [
+            {"name": "相机源1", "type": "ImageSource", "params": {"source": "camera"}},
+            {"name": "相机源2", "type": "ImageSource", "params": {"source": "camera"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(def).isEmpty());
+        const StationDef defNoSource = fnMake(R"({"name": "工位1", "cameras": ["Sim1"], "flow": {"nodes": [
+            {"name": "检测", "type": "Template", "params": {}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(defNoSource).isEmpty());
+    }
+    SUBCASE("pure disk station (single and multi source): none, those are imageSourceRoutesOf's business") {
+        const StationDef def = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "源A", "type": "ImageSource", "params": {"source": "folder"}},
+            {"name": "源B", "type": "ImageSource", "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(def).isEmpty());
+        const StationDef defOne = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "源A", "type": "ImageSource", "params": {"source": "file"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(defOne).isEmpty());
+    }
+    SUBCASE("disabled disk source does not count") {
+        const StationDef def = fnMake(R"({"name": "工位1", "cameras": ["Sim1"], "flow": {"nodes": [
+            {"name": "相机源", "type": "ImageSource", "params": {"source": "camera"}},
+            {"name": "盘源", "type": "ImageSource", "enabled": false, "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(def).isEmpty());
+    }
+    SUBCASE("camera source but the station has no camera: none") {
+        const StationDef def = fnMake(R"({"name": "工位1", "flow": {"nodes": [
+            {"name": "相机源", "type": "ImageSource", "params": {"source": "camera"}},
+            {"name": "盘源", "type": "ImageSource", "params": {"source": "folder"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(def).isEmpty());
+    }
+    SUBCASE("assembly station: none") {
+        const StationDef def = fnMake(R"({"name": "装配", "assembly": {}, "cameras": ["Sim1"], "flow": {"nodes": [
+            {"name": "相机源", "type": "ImageSource", "params": {"source": "camera"}},
+            {"name": "盘源", "type": "ImageSource", "params": {"source": "folder"}}], "edges": []}})");
+        REQUIRE(isAssemblyStation(def));   // 20261111 ZJH 夹具自检
+        CHECK(diskRoutesOfCameraStation(def).isEmpty());
+    }
+    SUBCASE("disk source first (reverse mix): station is a file station, not this function's business") {
+        const StationDef def = fnMake(R"({"name": "工位1", "cameras": ["Sim1"], "flow": {"nodes": [
+            {"name": "盘源", "type": "ImageSource", "params": {"source": "folder"}},
+            {"name": "相机源", "type": "ImageSource", "params": {"source": "camera"}}], "edges": []}})");
+        CHECK(diskRoutesOfCameraStation(def).isEmpty());
+    }
+}

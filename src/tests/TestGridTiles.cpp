@@ -546,3 +546,181 @@ TEST_CASE("Routes recordViewForTile: each route's tile takes its own route's fra
     vNoPack.pDisplay.reset();
     CHECK_FALSE(recordViewForTile(vNoPack, tA, lstRoutes, mapNodeRoute).pDisplay);
 }
+
+// ================================ 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）：读盘路各占一格 ================================
+namespace {
+// 20261111 ZJH 混合工位：cameras = lstCams；流程 = 相机源（读第一台）+ [相机源2（读第二台）]+ 读盘源「盘源」（camera 参数 = strDiskCamera，可空）+ 各自下游一个卡尺 + 接在盘源卡尺后面的判定
+vision::StationDef mkMixedStation(const QString& strName, const QStringList& lstCams, const QString& strDiskCamera, bool bSecondCamSource) {
+    vision::StationDef st = mkStation(strName, lstCams);   // 20261111 ZJH 相机来源工位
+    vision::FlowNode nCam = mkNode(QStringLiteral("相机源"), QStringLiteral("ImageSource"));   // 20261111 ZJH 第一路：相机（决定工位是相机工位）
+    nCam.params.set(QStringLiteral("source"), QStringLiteral("camera"));
+    nCam.params.set(QStringLiteral("camera"), lstCams.first());
+    vision::FlowNode nDisk = mkNode(QStringLiteral("盘源"), QStringLiteral("ImageSource"));   // 20261111 ZJH 读盘路
+    nDisk.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    if (!strDiskCamera.isEmpty()) nDisk.params.set(QStringLiteral("camera"), strDiskCamera);   // 20261111 ZJH 这些图是哪台相机拍的（可空）
+    vision::FlowNode nCalCam = mkNode(QStringLiteral("卡尺相机"), QStringLiteral("Caliper"));   // 20261111 ZJH 读相机源的图
+    nCalCam.params.set(QStringLiteral("imageFrom"), QStringLiteral("相机源.image"));
+    vision::FlowNode nCalDisk = mkNode(QStringLiteral("卡尺盘"), QStringLiteral("Caliper"));   // 20261111 ZJH 读盘源的图
+    nCalDisk.params.set(QStringLiteral("imageFrom"), QStringLiteral("盘源.image"));
+    vision::FlowNode nJudge = mkNode(QStringLiteral("判定"), QStringLiteral("Judge"));   // 20261111 ZJH 接在盘路卡尺后面：跟着盘路走
+    st.flow.nodes << nCam << nDisk << nCalCam << nCalDisk << nJudge;
+    st.flow.edges << vision::FlowEdge{QStringLiteral("相机源"), QStringLiteral("卡尺相机"), QString()}
+                  << vision::FlowEdge{QStringLiteral("盘源"), QStringLiteral("卡尺盘"), QString()}
+                  << vision::FlowEdge{QStringLiteral("卡尺盘"), QStringLiteral("判定"), QString()};
+    if (bSecondCamSource) {   // 20261111 ZJH 第二台相机的相机源与它的卡尺
+        vision::FlowNode nCam2 = mkNode(QStringLiteral("相机源2"), QStringLiteral("ImageSource"));
+        nCam2.params.set(QStringLiteral("source"), QStringLiteral("camera"));
+        nCam2.params.set(QStringLiteral("camera"), lstCams.value(1));
+        vision::FlowNode nCalCam2 = mkNode(QStringLiteral("卡尺相机2"), QStringLiteral("Caliper"));
+        nCalCam2.params.set(QStringLiteral("imageFrom"), QStringLiteral("相机源2.image"));
+        st.flow.nodes << nCam2 << nCalCam2;
+        st.flow.edges << vision::FlowEdge{QStringLiteral("相机源2"), QStringLiteral("卡尺相机2"), QString()};
+    }
+    return st;
+}
+}   // namespace
+
+TEST_CASE("Mixed planGridTiles: a camera station with a folder source gets the camera tiles first (single camera included) and one tile per disk route after them, keyed station - node with the route tag; the title says disk + the source's camera parameter + the node name (camera parameter empty: disk + node name); pure camera and pure disk stations are unchanged") {
+    const auto fnTrig = [](const vision::StationDef& st) { return QStringLiteral("T(") + st.strName + QStringLiteral(")"); };
+    const QString strTag = vision::routeFrameTag(QStringLiteral("盘源"));   // 20261111 ZJH 读盘路标签
+    SUBCASE("two cameras + one disk route with a camera parameter: three tiles") {
+        vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("混合"));
+        sol.stations.push_back(mkMixedStation(QStringLiteral("混合"), {QStringLiteral("CamA"), QStringLiteral("CamB")}, QStringLiteral("CamB"), true));
+        const QVector<GridTile> vec = planGridTiles(sol, fnTrig);
+        REQUIRE(vec.size() == 3);
+        CHECK(vec.at(0) == (GridTile{QStringLiteral("混合"), QStringLiteral("混合"), QString(), QStringLiteral("CamA · T(混合)")}));   // 20261111 ZJH 相机格照旧
+        CHECK(vec.at(1) == (GridTile{QStringLiteral("混合 · CamB"), QStringLiteral("混合"), QStringLiteral("CamB"), QStringLiteral("T(混合)")}));
+        const GridTile& tDisk = vec.at(2);   // 20261111 ZJH 读盘格排在相机格后面
+        CHECK(tDisk.strKey == QStringLiteral("混合 · 盘源"));
+        CHECK(tDisk.strStation == QStringLiteral("混合"));
+        CHECK(tDisk.strCamera == strTag);                                                   // 20261111 ZJH 相机字段放路标签
+        CHECK(tDisk.strTitle == QStringLiteral("混合 · 读盘 · CamB · 盘源 · T(混合)"));     // 20261111 ZJH camera 参数有值：读盘 · 相机 · 节点名（不只写相机名：会和那台相机的实时格重名）
+        CHECK(tDisk.strTitle != vec.at(1).strKey);
+        // 20261111 ZJH 读盘路的名字（网格标题与历史角标共用）：camera 参数有值 = 读盘 · 相机 · 节点名；空 = 读盘 · 节点名
+        CHECK(diskRouteLabel(sol.stations[0], QStringLiteral("盘源")) == QStringLiteral("读盘 · CamB · 盘源"));
+        CHECK(diskRouteLabel(mkMixedStation(QStringLiteral("混合"), {QStringLiteral("CamA")}, QString(), false), QStringLiteral("盘源")) == QStringLiteral("读盘 · 盘源"));
+    }
+    SUBCASE("single camera + one disk route with an empty camera parameter: two tiles, the title falls back to the node name") {
+        vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("混合"));
+        sol.stations.push_back(mkMixedStation(QStringLiteral("混合"), {QStringLiteral("CamA")}, QString(), false));
+        const QVector<GridTile> vec = planGridTiles(sol, fnTrig);
+        REQUIRE(vec.size() == 2);
+        CHECK(vec.at(0) == (GridTile{QStringLiteral("混合"), QStringLiteral("混合"), QString(), QStringLiteral("T(混合)")}));   // 20261111 ZJH 单相机格：标题与从前一字不差
+        CHECK(vec.at(1).strKey == QStringLiteral("混合 · 盘源"));
+        CHECK(vec.at(1).strCamera == strTag);
+        CHECK(vec.at(1).strTitle == QStringLiteral("混合 · 读盘 · 盘源 · T(混合)"));
+        CHECK(vec.at(1).strHeader == QStringLiteral("读盘 · T(混合)"));   // 20261111 ZJH 弹窗标题 = 键 · strHeader：也看得出是读盘路
+        // 20261111 ZJH 没给触发文字：标题不带尾巴
+        const QVector<GridTile> vecNoTrig = planGridTiles(sol, {});
+        REQUIRE(vecNoTrig.size() == 2);
+        CHECK(vecNoTrig.at(1).strTitle == QStringLiteral("混合 · 读盘 · 盘源"));
+    }
+    SUBCASE("two disk routes: one tile each in flow order, the same camera parameter does not make the titles collide") {
+        vision::StationDef st = mkMixedStation(QStringLiteral("混合"), {QStringLiteral("CamA")}, QStringLiteral("CamB"), false);
+        vision::FlowNode nDisk2 = mkNode(QStringLiteral("盘源2"), QStringLiteral("ImageSource"));
+        nDisk2.params.set(QStringLiteral("source"), QStringLiteral("file"));
+        nDisk2.params.set(QStringLiteral("camera"), QStringLiteral("CamB"));
+        st.flow.nodes << nDisk2;
+        vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("混合"));
+        sol.stations.push_back(st);
+        const QVector<GridTile> vec = planGridTiles(sol, fnTrig);
+        REQUIRE(vec.size() == 3);
+        CHECK(vec.at(1).strTitle == QStringLiteral("混合 · 读盘 · CamB · 盘源 · T(混合)"));
+        CHECK(vec.at(2).strTitle == QStringLiteral("混合 · 读盘 · CamB · 盘源2 · T(混合)"));
+        CHECK(vec.at(2).strCamera == vision::routeFrameTag(QStringLiteral("盘源2")));
+    }
+    SUBCASE("a disabled disk source gets no tile") {
+        vision::StationDef st = mkMixedStation(QStringLiteral("混合"), {QStringLiteral("CamA")}, QString(), false);
+        st.flow.nodes[1].bEnabled = false;   // 20261111 ZJH 停用盘源
+        vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("混合"));
+        sol.stations.push_back(st);
+        const QVector<GridTile> vec = planGridTiles(sol, fnTrig);
+        REQUIRE(vec.size() == 1);
+        CHECK(vec.at(0) == (GridTile{QStringLiteral("混合"), QStringLiteral("混合"), QString(), QStringLiteral("T(混合)")}));
+    }
+    SUBCASE("the disk tile key clashing with a station name is skipped, the other tiles untouched") {
+        vision::Solution sol = vision::Solution::makeEmpty(QStringLiteral("混合"));
+        sol.stations.push_back(mkMixedStation(QStringLiteral("混合"), {QStringLiteral("CamA")}, QString(), false));
+        sol.stations.push_back(mkStation(QStringLiteral("混合 · 盘源"), {QStringLiteral("CamQ")}));
+        const QVector<GridTile> vec = planGridTiles(sol, {});
+        QStringList lstKeys;
+        for (const GridTile& t : vec) lstKeys << t.strKey;
+        CHECK(lstKeys == (QStringList{QStringLiteral("混合"), QStringLiteral("混合 · 盘源")}));
+        CHECK(vec.last().strStation == QStringLiteral("混合 · 盘源"));   // 20261111 ZJH 第二个键是那个工位自己的，不是读盘格
+    }
+}
+
+TEST_CASE("Mixed tileRoutesOf / overlayRouteOf: the camera list followed by the disk route tags; nodes under the disk source map to its tag (including a downstream judge), nodes under a camera never do; a single camera + disk station splits too; with the disk source disabled nothing changes") {
+    const QString strTag = vision::routeFrameTag(QStringLiteral("盘源"));   // 20261111 ZJH 读盘路标签
+    const vision::StationDef stDouble = mkMixedStation(QStringLiteral("混合"), {QStringLiteral("CamA"), QStringLiteral("CamB")}, QString(), true);
+    CHECK(tileRoutesOf(stDouble) == (QStringList{QStringLiteral("CamA"), QStringLiteral("CamB"), strTag}));
+    const QHash<QString, QString> m = overlayRouteOf(stDouble, reg());
+    CHECK(m.value(QStringLiteral("盘源")) == strTag);
+    CHECK(m.value(QStringLiteral("卡尺盘")) == strTag);
+    CHECK(m.value(QStringLiteral("判定")) == strTag);                          // 20261111 ZJH 接在盘路卡尺后面：图元跟盘路
+    CHECK(m.value(QStringLiteral("相机源")) == QStringLiteral("CamA"));        // 20261111 ZJH 相机路的节点不串
+    CHECK(m.value(QStringLiteral("卡尺相机")) == QStringLiteral("CamA"));
+    CHECK(m.value(QStringLiteral("相机源2")) == QStringLiteral("CamB"));
+    CHECK(m.value(QStringLiteral("卡尺相机2")) == QStringLiteral("CamB"));
+    // 20261111 ZJH 单相机 + 盘源：也拆（老行为单相机工位不拆）
+    const vision::StationDef stSingle = mkMixedStation(QStringLiteral("混合"), {QStringLiteral("CamA")}, QString(), false);
+    CHECK(tileRoutesOf(stSingle) == (QStringList{QStringLiteral("CamA"), strTag}));
+    const QHash<QString, QString> mSingle = overlayRouteOf(stSingle, reg());
+    CHECK(mSingle.value(QStringLiteral("卡尺盘")) == strTag);
+    CHECK(mSingle.value(QStringLiteral("判定")) == strTag);
+    CHECK_FALSE(mSingle.contains(QStringLiteral("卡尺相机")));                 // 20261111 ZJH 单相机的相机路节点不在表里 = 画在主格
+    CHECK_FALSE(mSingle.contains(QStringLiteral("相机源")));
+    // 20261111 ZJH 盘源停用：回到老行为（单相机不拆、不加路标签）
+    vision::StationDef stOff = stSingle;
+    stOff.flow.nodes[1].bEnabled = false;
+    CHECK(tileRoutesOf(stOff) == QStringList{QStringLiteral("CamA")});
+    CHECK(overlayRouteOf(stOff, reg()).isEmpty());
+}
+
+TEST_CASE("Mixed recordViewForTile: the camera tile keeps the camera frame and only the camera-side overlays, the disk tile takes the disk shell from the main frame's peers (or the outlet's reduced image) and only the disk-side overlays; no disk image this round leaves the disk tile empty") {
+    const QString strTag = vision::routeFrameTag(QStringLiteral("盘源"));   // 20261111 ZJH 读盘路标签
+    const QStringList lstRoutes{QStringLiteral("CamA"), strTag};   // 20261111 ZJH 单相机 + 读盘路
+    auto pMainMut = std::make_shared<abi::Frame>();   // 20261111 ZJH 主帧（相机）挂读盘外壳
+    pMainMut->strCamera = QStringLiteral("CamA");
+    pMainMut->nPartNo = 8;
+    const abi::FramePtr pShell = mkFrame(strTag);
+    pMainMut->vecPeers.push_back(pShell);
+    const abi::FramePtr pMain = pMainMut;
+    auto pPack = std::make_shared<vision::DisplayPack>();   // 20261111 ZJH 图元：相机路、盘路、不在表里（杂项）各一条
+    pPack->overlays << mkOverlay(QStringLiteral("卡尺相机")) << mkOverlay(QStringLiteral("卡尺盘")) << mkOverlay(QStringLiteral("杂项"));
+    RecordView v;
+    v.strStation = QStringLiteral("混合");
+    v.bHasFrame = true;
+    v.pFrame = pMain;
+    v.pDisplay = pPack;
+    v.nPartNo = 8;
+    v.strFrameCamera = QStringLiteral("CamA");
+    const QHash<QString, QString> mapNode{{QStringLiteral("卡尺盘"), strTag}};
+    const GridTile tMain{QStringLiteral("混合"), QStringLiteral("混合"), QString(), QString()};
+    const GridTile tDisk{QStringLiteral("混合 · 盘源"), QStringLiteral("混合"), strTag, QString()};
+    const RecordView rMain = recordViewForTile(v, tMain, lstRoutes, mapNode);
+    CHECK(rMain.pFrame == pMain);                                                                       // 20261111 ZJH 相机格仍画相机的帧
+    CHECK(overlayNodes(rMain) == (QStringList{QStringLiteral("卡尺相机"), QStringLiteral("杂项")}));   // 20261111 ZJH 盘路的图元不串进来
+    const RecordView rDisk = recordViewForTile(v, tDisk, lstRoutes, mapNode);
+    CHECK(rDisk.pFrame == pShell);                                                                      // 20261111 ZJH 读盘格画读盘外壳
+    CHECK(overlayNodes(rDisk) == QStringList{QStringLiteral("卡尺盘")});
+    CHECK(rDisk.nPartNo == 8);
+    // 20261111 ZJH 经过显示出口：读盘格拿出口缩的那张，主格拿主帧缩图
+    RecordView vOut = v;
+    vOut.pFrame.reset();
+    auto pRedMain = std::make_shared<DisplayImage>();
+    auto pRedDisk = std::make_shared<DisplayImage>();
+    vOut.pReduced = pRedMain;
+    vOut.vecPeers.push_back(RecordView::PeerImage{strTag, nullptr, pRedDisk});
+    CHECK(recordViewForTile(vOut, tMain, lstRoutes, mapNode).pReduced == pRedMain);
+    CHECK(recordViewForTile(vOut, tDisk, lstRoutes, mapNode).pReduced == pRedDisk);
+    // 20261111 ZJH 这一轮读盘没图（外壳没挂）：读盘格没图、相机格照常
+    RecordView vNone = v;
+    auto pMainNone = std::make_shared<abi::Frame>();
+    pMainNone->strCamera = QStringLiteral("CamA");
+    vNone.pFrame = pMainNone;
+    const RecordView rNoneDisk = recordViewForTile(vNone, tDisk, lstRoutes, mapNode);
+    CHECK_FALSE(rNoneDisk.pFrame);
+    CHECK_FALSE(rNoneDisk.pReduced);
+    CHECK(recordViewForTile(vNone, tMain, lstRoutes, mapNode).pFrame == vNone.pFrame);
+}

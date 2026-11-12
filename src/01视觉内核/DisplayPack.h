@@ -81,7 +81,10 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
 // 20261111 ZJH 多图像源（文件 / 文件夹）工位的显示帧：lstRoutes = imageSourceRoutesOf（流程顺序的各路图像源节点名）。空表 = 上面的老行为、一字不变。
 // 路数 ≥ 2 时：主帧取流程顺序里第一路有图的（第一路这一轮没图就由下一路顶上），strCamera 打成那一路的标签（routeFrameTag）；其余有图的路各拷一个帧外壳
 // （只拷图像句柄，带自己那一路的标签、不带同组帧）挂进主帧的 vecPeers；一路都没图交空。帧外壳只拷句柄不拷像素，工位线程上不新增像素拷贝
+// 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）的显示帧：lstDiskPeers = diskRoutesOfCameraStation（流程顺序的读盘图像源节点名）。非空且 pCamera 有像素时：
+// 主帧仍是相机帧（像素与相机同组帧都保留，不再把读盘图换进主帧）；读盘路这一轮有图的各拷一个帧外壳（只拷句柄，标签 routeFrameTag(节点名)，不带同组帧）追加在相机同组帧之后。
+// 空表 = 不分读盘路（上面各条行为不变）；非空时 lstRoutes / lstImageSourceNodes 不参与（混合工位的 lstRoutes 本来就是空）
 abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera,
-                              const QStringList& lstRoutes = {});
+                              const QStringList& lstRoutes = {}, const QStringList& lstDiskPeers = {});
 
 }
