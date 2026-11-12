@@ -9252,6 +9252,22 @@ int scenarioJudgeStale(const QString& strRoot) {
     const InspectStepInfo sJudge = pSteps->steps().value(static_cast<int>(InspectStep::Judge));   // 20261112 ZJH 判定那一步
     expect(sJudge.strWhy.contains(QStringLiteral("缺值")) && !sJudge.strWhy.contains(QStringLiteral("没过")), "2: the judge step counts them as missing, not failed", sJudge.strWhy);
     expect(pSheet->cellText(nRowCal2, 2).contains(QStringLiteral("试跑")), "2: the trial-sourced value of the re-run caliper is labelled as a trial value", pSheet->cellText(nRowCal2, 2));
+    // ---- ④ 复审 N3：「改参自动重跑」开着时，写卡尺上限后下游（判定 / 计算）自动补齐——补跑只发生一次、不循环 ----
+    pView->clickNode(kCal);   // 20261112 ZJH 回到工具页：自动重跑只在调机画面（预览条 / 工作区）露着时跑，判定页上预览条藏着
+    pump(300);
+    AppSettings::setAutoRunOnChange(true);
+    pump(150);
+    QSignalSpy spyAuto(pEd->findChild<LocalFlowRunner*>(), &LocalFlowRunner::finished);   // 20261112 ZJH 数这之后落地了几轮
+    expect(pEd->setParamValue(kCal, QStringLiteral("max"), 888.0, &strWhy), "N3: the caliper max is written with auto-run on", strWhy);
+    QElapsedTimer tmN3; tmN3.start(); qint64 nFirstMs = -1;   // 20261112 ZJH 调试：第一轮多久落地
+    expect(p3dUntil([&] { if (nFirstMs < 0 && spyAuto.count() >= 1) nFirstMs = tmN3.elapsed(); return spyAuto.count() >= 2; }, 30000), "N3: the caliper's own run and the follow-up fill both came back", QStringLiteral("count=%1 firstAt=%2ms").arg(spyAuto.count()).arg(nFirstMs));
+    pump(2000);   // 20261112 ZJH 再等一阵：不该有第三轮（不循环）
+    expect(spyAuto.count() == 2, "N3: the fill happens exactly once (caliper run + one fill), no loop", QString::number(spyAuto.count()));
+    fnReenter();
+    const int nRowJudge3 = p3dRowOf(pSheet, kJudge, QStringLiteral("宽度复核")), nRowCalc3 = p3dRowOf(pSheet, kCalc, QStringLiteral("间距"));
+    expect(nRowJudge3 >= 0 && nRowCalc3 >= 0 && pSheet->verdictText(nRowJudge3) != QStringLiteral("缺值") && pSheet->verdictText(nRowCalc3) != QStringLiteral("缺值"),
+           "N3: with auto-run on the downstream rows are filled again (not missing values)", nRowJudge3 >= 0 ? pSheet->verdictText(nRowJudge3) + QStringLiteral("/") + pSheet->verdictText(nRowCalc3) : QString());
+    AppSettings::setAutoRunOnChange(false);
     return g_nFails;   // 20261112 ZJH 失败数（0 = 全过）
 }
 

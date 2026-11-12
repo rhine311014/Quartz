@@ -363,7 +363,7 @@ QString toleranceUnavailableWhy(const LimitSheetRow& row) {
         return QCoreApplication::translate("quartz::ui::LimitSheet", "这一项没有可改的判定限参数");   // 20261111 ZJH 同窗口判定页「±」按钮的说法
     }
     if (row.bNoValue) {   // 20261112 ZJH 走查修复二评审 B1：旧值作废了（上游改过 / 这轮没量出）——没有可信的基准，别拿旧数定公差
-        return QCoreApplication::translate("quartz::ui::LimitSheet", "上游改过（或这个工具这次没量出值），旧值已作废：重跑一遍（点「试跑一帧」）后才有值、才能定公差");
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "上游改过、这次没跑到它或没量出值，旧值已作废：重跑一遍（点「试跑一帧」）后才有值、才能定公差");
     }
     if (std::isnan(row.dTolBase)) {               // 20261111 ZJH 最近一次没有这一项的有限实测：没有基准值
         return QCoreApplication::translate("quartz::ui::LimitSheet", "这一项最近一次没有实测值，没有基准可算公差：先点「试跑一帧」或开线跑一轮");   // 20261111 ZJH 说原因与怎么办

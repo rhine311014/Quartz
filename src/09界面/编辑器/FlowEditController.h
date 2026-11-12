@@ -744,6 +744,8 @@ private:
     QVector<vision::NodeBrief> m_vecLastBriefs;   // 20260914 ZJH M1-T7c：最近一次喂给画布的结果，模型变了重摆列表时结果列不清空
     std::shared_ptr<const vision::DisplayPack> m_pTrialDisplay;   // 20261102 ZJH P3-4：最近一次本地试跑的显示包（检查项按草稿名；换工位清掉）。20261112 ZJH 评审建议 4：**就是最近一轮的原包**，不掺合并——单节点 / 运行到此那一轮它只含这一轮跑的节点，叠加、简报、bOk 都是那一轮的
     QVector<abi::CheckItem> m_vecTrialItems;                      // 20261112 ZJH 走查修复二评审：工位的「最近一次」检查项（草稿名）——整条跑 = 这一轮的；不是整条跑 = 这一轮新项并进上一份（updateTrialItems）。总表 / 步骤条 / 读数标红读它，不读 m_pTrialDisplay->items
+    QSet<QString>           m_setTrialStale;                      // 20261112 ZJH 走查修复二复审 N3：m_setTrialNoValue 里「因来历不新鲜（上游改过 / 换过图）」而作废的那部分（不含失败 / 没出项的）——单跑落地后据它排一次自动补跑
+    bool                    m_bStaleFillInFlight = false;         // 20261112 ZJH 复审 N3：已经为补齐下游排过一次自动补跑、还没落地——防循环：补跑那一轮不再触发补跑
     QSet<QString>           m_setTrialNoValue;                    // 20261112 ZJH 上面那份里改成缺值的节点（草稿名）：来历不新鲜 / 这轮跑了没出项（见 trialNoValueNodes）
     QString m_strTrialStation;                                    // 20261102 ZJH P3-4：那一次试跑的是哪个工位
     bool    m_bBriefsFromTrial = false;                           // 20261104 ZJH P1 评审第 2 条：工具流程此刻的简报来自那一次试跑（产线记录还没顶过它）

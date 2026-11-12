@@ -274,7 +274,7 @@ void LimitSheetPanel::refill() {
         if (row.latest == LatestVerdict::None) {
             pVerdict->setToolTip(tr("这个 AI 工具自己判（阈值在工具里），这里不另判"));
         } else if (row.latest == LatestVerdict::Missing && row.bNoValue) {   // 20261112 ZJH 评审 B1：旧值作废的缺值：说原因与怎么办
-            pVerdict->setToolTip(tr("需重跑：上游改过（或这个工具这次没量出值），旧值已作废——重跑一遍（点「试跑一帧」）后才有值"));
+            pVerdict->setToolTip(tr("需重跑：上游改过、这次没跑到它或没量出值，旧值已作废——重跑一遍（点「试跑一帧」）后才有值"));
         } else if (row.latest == LatestVerdict::Missing) {
             pVerdict->setToolTip(tr("缺值：最近一次（试跑或产线）没有这一项的实测——没跑到这个工具，或者没量出来"));
         } else {

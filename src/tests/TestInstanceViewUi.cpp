@@ -856,6 +856,12 @@ int scenarioTrialStale(const QString& strRoot) {
     expect(fnItemOf(kMeas).dMax == 55.0 && fnIsReal(kMeas), "trialstale a: the re-run node has the new real value and limit");
     expect(fnIsMissing(kDown), "trialstale a: the downstream node's old value is turned into a missing value (upstream changed)", QString::number(fnItemOf(kDown).dValue) + QStringLiteral(" (before ") + QString::number(dDownBefore) + QLatin1Char(')'));
     expect(fnIsReal(kMeasB) && fnIsReal(kMeasC), "trialstale a: the parallel nodes keep the whole trial's real values");
+    // 20261112 复审建议 4：缺值不是不合格——下游节点工作区里的读数没被标红（FlowEditController 标红只认真值判 NG 的项）
+    pEd->focusNode(strSt, kDown);
+    pump(300);
+    bool bRedReadout = false, bSawReadout = false;   // 20261112 ZJH 读数里有没有被标红的 / 有没有读数
+    if (auto* pWsM = pEd->workspaceForTest()) for (const WsResultTab& r : pWsM->model().vecResults) { bSawReadout = true; bRedReadout = bRedReadout || r.bNg; }
+    expect(bSawReadout && !bRedReadout, "trialstale a: the downstream node's readout is not painted red for a missing value", QStringLiteral("saw=%1 red=%2").arg(bSawReadout).arg(bRedReadout));
     expect(pEd->trialNoValueNodes(strSt).contains(kDown) && !pEd->trialNoValueNodes(strSt).contains(kMeas) && pEd->trialNoValueNodes(strSt).size() == 1, "trialstale a: the missing-value set names exactly the downstream node", QString::number(pEd->trialNoValueNodes(strSt).size()));
     // ---- b. 运行到此：行数不变，没跑到的下游缺值 ----
     expect(fnRunOnly(kDown), "trialstale: run only the downstream node to make it real again");
@@ -874,6 +880,12 @@ int scenarioTrialStale(const QString& strRoot) {
     expect(pEd->trialCheckItems(strSt).size() == 4 && fnIsMissing(kMeas) && fnIsMissing(kDown), "trialstale c: a single-run node that gives no item keeps its row as a missing value (and so does the downstream)",
            QStringLiteral("n=%1 cal=%2 down=%3 ran=%4").arg(pEd->trialCheckItems(strSt).size()).arg(fnItemOf(kMeas).dValue).arg(fnItemOf(kDown).dValue).arg(strRanOnly));
     expect(pEd->setParamValue(kMeas, QStringLiteral("failTx"), -1.0, &strWhy), "trialstale: caliper fixed again", strWhy);
+    // ---- f. 复审 N2：单跑一个结果 NotFound 的节点（跑成了、判 NG）：它写的检查项是真项，不是缺值 ----
+    expect(trialAndWait(pRig, pRunner), "trialstale: the whole trial before the NotFound step");
+    expect(pEd->setParamValue(kMeasB, QStringLiteral("notFound"), true, &strWhy) && pEd->setParamValue(kMeasB, QStringLiteral("maxValue"), 5.0, &strWhy), "trialstale: make the second caliper report NotFound with an NG value", strWhy);
+    expect(fnRunOnly(kMeasB), "trialstale: run-only of the NotFound node came back");
+    expect(fnIsReal(kMeasB) && !fnItemOf(kMeasB).bOk, "trialstale f: a single-run NotFound node keeps its real NG item (not a missing value)", QString::number(fnItemOf(kMeasB).dValue));
+    expect(pEd->setParamValue(kMeasB, QStringLiteral("notFound"), false, &strWhy) && pEd->setParamValue(kMeasB, QStringLiteral("maxValue"), 66.0, &strWhy), "trialstale: the second caliper is back to normal", strWhy);
     // ---- d. 名字复用：卡尺 → 卡尺新；卡尺2 → 卡尺 ----
     expect(trialAndWait(pRig, pRunner), "trialstale: the whole trial before the renames");
     auto* pCanvas = qobject_cast<FlowCanvas*>(pEd->canvasWidget());
@@ -896,6 +908,41 @@ int scenarioTrialStale(const QString& strRoot) {
     expect(fnRunOnly(kMeasC), "trialstale: run-only after the reload");
     // 20261112 ZJH 重载后执行器重建，单跑会退化成「运行到此」（带上并行支路），所以不断言个数；断言上一份的东西没被并回来：下游那一项没跑过也就不该在
     expect(fnItemOf(kDown).dValue == -12345.0 && fnIsReal(kMeasC), "trialstale e: a run right after the reload does not bring back the previous trial's items (the downstream node was not run)", QString::number(pEd->trialCheckItems(strSt).size()));
+    // ---- h. 复审 N4：整条跑 → 删「卡尺3」→ 新拖同名节点：运行之前总表里它没有旧值（不「复活」）----
+    expect(trialAndWait(pRig, pRunner), "trialstale: the whole trial before the delete / re-add step");
+    expect(fnIsReal(kMeasC), "trialstale h: fixture: the node has a real item before it is deleted");
+    expect(pEd->deleteNodes({kMeasC}, &strWhy), "trialstale h: delete the node", strWhy);
+    pump(250);
+    auto* pCanvasH = qobject_cast<FlowCanvas*>(pEd->canvasWidget());
+    const QString strReAdded = pCanvasH ? pCanvasH->addNodeAt(QStringLiteral("Caliper"), kMeasC, QPointF(0.0, 0.0), false) : QString();   // 20261112 ZJH 新拖一个卡尺，名字被去重逻辑给成原名（旧的已删）
+    expect(strReAdded == kMeasC, "trialstale h: the re-added node got the old name", strReAdded);
+    expect(fnItemOf(kMeasC).dValue == -12345.0, "trialstale h: the re-added same-name node does not inherit the deleted node's item before any run", QString::number(fnItemOf(kMeasC).dValue));
+    return g_nFails == 0 ? 0 : 1;   // 20261112 ZJH 失败数交回
+}
+
+// ============================================================================
+// 20261112 ZJH 走查修复二复审 N1 场景 trialnoinst：逐个检测的源整组试跑找到 3 个、区内卡尺 3 个值；之后源一个都找不到（n = 0）再整条跑——
+// 卡尺这一轮是 Skipped(NoInstance)「没有可测」，工位最近一次里它不能还是上一轮的 3 个旧真值
+// ============================================================================
+int scenarioTrialNoInst(const QString& strRoot) {
+    g_nFails = 0;   // 20261112 ZJH 本场景失败数清零
+    auto* pRig = new InstRig();   // 20261112 ZJH 故意不释放
+    expect(pRig->setUp(strRoot), "trialnoinst: rig set up (图像源 → 源（逐个检测，3 个）→ 卡尺)");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();
+    if (!pStrip || !pRunner) return 1;
+    AppSettings::setAutoRunOnChange(false);
+    showStrip(pStrip);
+    const QString strSt = QString::fromLatin1(kSt);   // 20261112 ZJH 工位名
+    // 20261112 ZJH 卡尺这一项里有几个是真值（有限值）
+    const auto fnRealCount = [&] { int n = 0; for (const quartz::abi::CheckItem& ci : pEd->trialCheckItems(strSt)) if (ci.strNode == kMeas && std::isfinite(ci.dValue)) ++n; return n; };
+    expect(trialAndWait(pRig, pRunner), "trialnoinst: the whole trial came back");
+    expect(fnRealCount() == 3, "trialnoinst: fixture: the caliper has 3 real values after the first trial", QString::number(fnRealCount()));
+    QString strWhy;
+    expect(pEd->setParamValue(kMatch, QStringLiteral("n"), 0, &strWhy), "trialnoinst: the source finds nothing now", strWhy);
+    expect(trialAndWait(pRig, pRunner), "trialnoinst: the whole trial after the source finds nothing came back");
+    expect(fnRealCount() == 0, "trialnoinst N1: a whole run where the source found nothing does not keep the caliper's values from the previous trial", QString::number(fnRealCount()));
     return g_nFails == 0 ? 0 : 1;   // 20261112 ZJH 失败数交回
 }
 
@@ -930,6 +977,7 @@ int runInstViewUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("instfix")) nRc = scenarioInstFix(strRoot);   // 20261111 ZJH S4 评审修复：竞态与状态
     else if (strScenario == QStringLiteral("instcavity")) nRc = scenarioInstCavity(strRoot);   // 20261111 ZJH S4 评审修复：固定穴位模式
     else if (strScenario == QStringLiteral("instgone")) nRc = scenarioInstGone(strRoot);   // 20261111 ZJH S5 评审 S2：改名 / 删除后不悬空
+    else if (strScenario == QStringLiteral("trialnoinst")) nRc = scenarioTrialNoInst(strRoot);   // 20261112 ZJH 复审 N1：源没找到件后整条跑不留旧值
     else if (strScenario == QStringLiteral("trialstale")) nRc = scenarioTrialStale(strRoot);   // 20261112 ZJH 走查修复二评审：旧值新鲜度 / 运行到此 / 失败 / 名字复用 / 重载
     else if (strScenario == QStringLiteral("trialmerge")) nRc = scenarioTrialMerge(strRoot);   // 20261112 ZJH 走查修复二项 1：单节点重跑不缩总表
     else std::printf("FAIL unknown scenario\n");
@@ -997,4 +1045,12 @@ TEST_CASE("walkfix2 review trialstale: after a whole trial a single run turns th
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS trialstale")));
+}
+
+TEST_CASE("walkfix2 review2 N1: a whole run where the per-instance source found nothing (tools inside the region are Skipped / NoInstance) replaces the previous trial's items instead of carrying the old real values over") {
+    QString strOut;   // 20261112 ZJH 子进程输出
+    const int nRc = runInstViewChildProcess(QStringLiteral("trialnoinst"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS trialnoinst")));
 }

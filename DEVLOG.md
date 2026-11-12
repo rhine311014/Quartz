@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 19:10 - 走查修复二复审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`FlowCanvasModel.h/.cpp`、`src/09界面/运行画面/LimitSheet.cpp`、`LimitSheetPanel.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/PerInstanceFakes.h`、`TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestUiDesignerUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 14:50 那次提交（689ca68d）复审出 1 个回归、3 个重要问题，本条处理。①整条试跑时这一轮一个件都没找到，逐个检测的工具在判定总表里留着上一轮的旧值与 OK（与卡片「没有可测」矛盾）：「没有可测」改算这一轮的结论，整条跑时整份换新。②单独重跑的工具结果是「没找到」时被当成失败显示「需重跑」：改为照常显示它自己的检查项（如「个数 0 · NG」）。③写完一个工具的限值 / 改完参数后读它的下游行变「需重跑」、要再点一次整条跑：「改参自动重跑」开着时，自动重算落地后若有下游行因上游变了而作废，紧接着自动补跑一次（只补一次、不循环）；手点的「运行到此」「只运行本节点」不补，仍只跑到点的那个工具；开关关着时行为不变。④删掉节点后再拖一个同名节点，旧节点的数会算到新节点头上：删节点时同步清掉按这个名字存的检查项与来历（模型新增删节点回调）。⑤小项：这一轮被停用 / 不适用的工具整行不留；「需重跑」的说明补上「这次没跑到它」；一条可能静默跳过的撤销用例改成必须成立。验证：全目标构建 0 警告；相关用例文件全绿（InstanceViewUi、UiDesignerUi、LimitSheet、SourceRules、TemplateExtrasUi、TemplatePageController、ToolFlowUi、AsmUi 等）。未跑全量
+- **关联功能**: 节点设置窗口退役、判定总表、自动重跑
+
 ### 16:30 - 走查修复一复审修复
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplatePageController.cpp`、`TestTemplateExtrasUi.cpp`、`TestTemplateEval.cpp`、`TestTemplateStatus.cpp`、`TestAsmUi.cpp`、`TestSourceRules.cpp`
 - **修改类型**: 修改

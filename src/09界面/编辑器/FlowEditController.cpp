@@ -990,6 +990,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         rekey(m_mapLastScalars);  // 20261031 ZJH 试跑值表换前缀
         rekey(m_mapFullScalars);  // 20261111 ZJH S4 评审 I3：整组那一份也换
         rekey(m_mapLastImages);   // 20261031 ZJH 试跑图表换前缀
+        if (m_setTrialStale.remove(strOld)) m_setTrialStale.insert(strNew);   // 20261112 ZJH 复审 N3：「来历不新鲜」记号跟着换名
         // 20261112 ZJH 走查修复二评审建议 2（名字复用）：工位「最近一次」检查项里属于旧名的项也跟着换名——名字只是标签，值不变；
         // 不换的话 A→B 后再把 C 改叫 A，旧 A 的项（现在属于 B）会被算到新 A 头上。新名下原有的项（同名被删掉的旧节点留下的）先清掉，免得「复活」
         m_vecTrialItems.erase(std::remove_if(m_vecTrialItems.begin(), m_vecTrialItems.end(), [&strNew](const abi::CheckItem& ci) { return ci.strNode == strNew; }), m_vecTrialItems.end());
@@ -1014,6 +1015,15 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         m_pCanvas->rewriteCopiedRefs(strOld, strNew);   // 20260926 ZJH D1-A2：「复制参数」剪贴内容里的引用跟着换名
         refreshResultView();  // 20261031 ZJH 结果页按新名字重摆
         applyImageView();     // 20261031 ZJH 画面切换器按新名字重摆
+    });
+    // 20261112 ZJH 走查修复二复审 N4：节点删掉（含撤销添加、重做删除）时，工位「最近一次」检查项、缺值记号、结果来历里按这个名字存的东西一并去掉——
+    // 再拖一个同名新节点不会「复活」旧项（代价：撤销删除后这一项要等下一次运行才回来）
+    m_model.setRemoveHook([this](const QString& strName) {
+        m_vecTrialItems.erase(std::remove_if(m_vecTrialItems.begin(), m_vecTrialItems.end(), [&strName](const abi::CheckItem& ci) { return ci.strNode == strName; }), m_vecTrialItems.end());   // 20261112 ZJH 它的检查项
+        m_setTrialNoValue.remove(strName);   // 20261112 ZJH 缺值记号
+        m_setTrialStale.remove(strName);     // 20261112 ZJH 「来历不新鲜」记号
+        m_mapRunSig.remove(strName);         // 20261112 ZJH 结果来历（同名新节点没有来历 = 不新鲜）
+        m_mapPartialSig.remove(strName);     // 20261112 ZJH 部分结果来历
     });
     // 20260926 ZJH D1-A1：模型要知道**当前工位的方案流程**才算得出有效值（草稿对已有节点是装载时的旧值）。
     // 每次现取：换工位、换型之后 m_strStation / 方案都变了，拿指针存着会指错
@@ -3910,22 +3920,33 @@ void FlowEditController::updateTrialItems(const LocalRunResult& result) {
     const std::shared_ptr<const vision::DisplayPack>& pFresh = result.view.pDisplay;   // 20261112 ZJH 这一轮的显示包（调用处已确认非空）
     QSet<QString> setRan;   // 20261112 ZJH 这一轮真跑了的节点（草稿名）
     for (const vision::NodeReport& nr : result.report.nodes) {
-        // 20261112 ZJH 「本轮只跑别的」「逐个检测没有这个个」的跳过 = 这一轮没轮到它；停用 / 不适用 / 失败 / 正常 = 这一轮对它有了结论
-        const bool bNotTurn = nr.status == abi::ToolStatus::Skipped && (nr.skipReason == vision::SkipReason::OnlyOther || nr.skipReason == vision::SkipReason::NoInstance);
+        // 20261112 ZJH 「本轮只跑别的」的跳过 = 这一轮没轮到它；停用 / 不适用 / 没有可测（NoInstance：这一轮源一个都没找到 / 穴位全空）/ 失败 / 正常 = 这一轮对它有了结论
+        // （复审 N1：NoInstance 原来也被当成没轮到，整条跑时 bWhole 假、沿用上一轮的旧真值，与卡片「没有可测」矛盾）
+        const bool bNotTurn = nr.status == abi::ToolStatus::Skipped && nr.skipReason == vision::SkipReason::OnlyOther;
         if (!bNotTurn) setRan.insert(nr.strName);   // 20261112 ZJH 收下
     }
     if (!result.strRanOnly.isEmpty()) setRan.insert(result.strRanOnly);   // 20261112 ZJH 保险：点名单跑的节点一定算跑了
     // 20261112 ZJH 这一轮真跑了却没成功的节点（失败 / 超时……）：单跑从上一轮的结果表接着用，失败的节点没写新值、表里还留着它上一次的项，显示包照读不误——
     // 那是旧值冒充新结果，不能当它的新项（按缺值处理：行留着、值作废）
-    QSet<QString> setFailed;
+    // 20261112 复审 N2：NotFound = 跑成了、判 NG（全项目口径），它写了自己的检查项（「个数 0 · NG」），不算失败；
+    // 复审 N1：Skipped(NoInstance) 这一轮没有可测的个——表里残留的是上一轮的项，同样不能当新项；
+    // 复审建议 1：Skipped(Disabled / Branch) 的节点（停用 / 不适用）整行丢掉，与整条跑时一致，不留永远补不出值的「需重跑」行
+    QSet<QString> setFailed;    // 20261112 ZJH 这一轮没有可信新项的节点（行留着、值作废）
+    QSet<QString> setDropped;   // 20261112 ZJH 这一轮被停用 / 不适用的节点（整行丢掉）
     for (const vision::NodeReport& nr : result.report.nodes) {
-        if (nr.status != abi::ToolStatus::Ok && nr.status != abi::ToolStatus::Skipped) setFailed.insert(nr.strName);
+        if (nr.status == abi::ToolStatus::Skipped) {
+            if (nr.skipReason == vision::SkipReason::NoInstance) setFailed.insert(nr.strName);
+            else if (nr.skipReason == vision::SkipReason::Disabled || nr.skipReason == vision::SkipReason::Branch) setDropped.insert(nr.strName);
+        } else if (nr.status != abi::ToolStatus::Ok && nr.status != abi::ToolStatus::NotFound) {
+            setFailed.insert(nr.strName);
+        }
     }
     bool bWhole = result.strRanOnly.isEmpty();   // 20261112 ZJH 整条跑：不是单跑、且草稿里每个节点都在这一轮真跑了
     for (const vision::FlowNode& node : m_model.flow().nodes) bWhole = bWhole && setRan.contains(node.strName);
     if (bWhole || !m_pTrialDisplay || m_strTrialStation != m_strStation) {   // 20261112 ZJH 整条跑 / 没有上一份（或上一份是别的工位的）：整份换
         m_vecTrialItems = pFresh->items;   // 20261112 ZJH 这一轮的检查项
         m_setTrialNoValue.clear();         // 20261112 ZJH 没有缺值的
+        m_setTrialStale.clear();           // 20261112 ZJH 没有「来历不新鲜」的
         return;                            // 20261112 ZJH 做完
     }
     const QHash<QString, QString> mapNow = currentRunSigs();   // 20261112 ZJH 此刻各节点的来历（没钉调机图 = 空：沿用的旧项一律当旧）
@@ -3940,8 +3961,10 @@ void FlowEditController::updateTrialItems(const LocalRunResult& result) {
     for (const abi::CheckItem& ci : pFresh->items) if (!lstOrder.contains(ci.strNode)) lstOrder << ci.strNode;
     QVector<abi::CheckItem> vecOut;   // 20261112 ZJH 合并后的检查项
     QSet<QString> setNoValue;         // 20261112 ZJH 其中缺值的节点
+    QSet<QString> setStale;           // 20261112 ZJH 其中因来历不新鲜而作废的节点（复审 N3：据它排自动补跑）
     for (const QString& strNode : lstOrder) {
         if (!m_model.flow().node(strNode)) continue;   // 20261112 ZJH 草稿里已经没有这个节点（删了 / 改过名）：不留
+        if (setDropped.contains(strNode)) continue;    // 20261112 ZJH 复审建议 1：这一轮被停用 / 不适用：整行丢掉
         const bool bRan = setRan.contains(strNode);    // 20261112 ZJH 这一轮跑了它
         if (bRan && mapFresh.contains(strNode)) { vecOut += mapFresh.value(strNode); continue; }   // 20261112 ZJH 跑了且有新项：换成新项
         // 20261112 ZJH 没有新项：没跑到的看来历新不新鲜；跑了却没出项（失败 / 没量到 / 停用）一律缺值
@@ -3952,7 +3975,12 @@ void FlowEditController::updateTrialItems(const LocalRunResult& result) {
             ci.bOk = false;                                          // 20261112 ZJH NaN 照例判不合格（判定列按「缺值」认，不当没过）
             vecOut.push_back(ci);
         }
-        if (mapOld.contains(strNode)) setNoValue.insert(strNode);   // 20261112 ZJH 记下（只有旧项可变缺值；纯新节点没有旧项）
+        if (mapOld.contains(strNode)) {   // 20261112 ZJH 记下（只有旧项可变缺值；纯新节点没有旧项）
+            setNoValue.insert(strNode);
+            // 20261112 ZJH 复审 N3：缺值的原因——没跑到且来历不新鲜（上游改过 / 换过图）才记「不新鲜」（补跑能补出值）；这一轮跑了却没出项 / 失败不记（补跑也没用，不触发）。
+            // 上一轮就已是「不新鲜」的缺值，原因沿用
+            if (!bRan || m_setTrialStale.contains(strNode)) setStale.insert(strNode);
+        }
     }
     // 20261112 ZJH 建议 3：按草稿流程的拓扑序稳定排序（新加 / 改名节点的项不排表尾；拓扑序算不出来（成环）就保持现序）
     QString strTopoErr;   // 20261112 ZJH 拓扑序失败的原因（不用）
@@ -3966,6 +3994,7 @@ void FlowEditController::updateTrialItems(const LocalRunResult& result) {
     }
     m_vecTrialItems = vecOut;         // 20261112 ZJH 换上合并后的
     m_setTrialNoValue = setNoValue;   // 20261112 ZJH 缺值的节点
+    m_setTrialStale = setStale;       // 20261112 ZJH 其中「来历不新鲜」的
 }
 
 // 20261102 ZJH 钉图 P2：自动重算这一轮该用红字说的那句——第一个真跑了、却失败或留了原因的工具（「卡尺：量不到边（threshold=255）」）；
@@ -4072,6 +4101,8 @@ void FlowEditController::loadStation(const QString& strStation) {
     m_pTrialDisplay.reset();      // 20261102 ZJH P3-4：上一个工位的试跑检查项作废（上下限总表不拿它代替）
     m_vecTrialItems.clear();      // 20261112 ZJH 走查修复二评审：合并后的那份与缺值集合一并作废（重载 / 换工位后的单节点重跑不能合并上一份）
     m_setTrialNoValue.clear();    // 20261112 ZJH 同上
+    m_setTrialStale.clear();      // 20261112 ZJH 复审 N3：同上
+    m_bStaleFillInFlight = false; // 20261112 ZJH 复审 N3：换工位 / 重载：补跑记号作废
     m_strTrialStation.clear();    // 20261102 ZJH 不再属于任何工位
     m_bBriefsFromTrial = false;   // 20261104 ZJH P1 评审第 2 条：简报上面刚清空，不再是试跑的
     refreshFlowList();                      // 20261031 ZJH 流程清单按新草稿重排
@@ -6112,6 +6143,17 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 20261112 ZJH 走查修复二 项 1 / 评审 B1 I1 I2：不是整条跑的结果（只运行本节点 / 写限值触发的自动重跑 / 运行到此 / 执行器退化）的显示包只含真跑了的那几个节点的检查项，
     // 整体替换会让判定总表缩成那几行。检查项另存一份合并的（updateTrialItems：只换真跑了的节点、沿用的旧项过来历新鲜度）；m_pTrialDisplay 仍是这一轮的原包（预览 / 叠加 / 简报 / bOk 都按这一轮）
     updateTrialItems(result);                  // 20261112 ZJH 先更新检查项（要读上一次的 m_pTrialDisplay / 工位，所以排在下面赋值之前）
+    // 20261112 ZJH 走查修复二复审 N3（方案甲）：单跑 / 运行到此落地后，若有下游行因「来历不新鲜」而作废，且「改参自动重跑」开着——排一次整组补旧重算
+    // （runAutoNow 的 Full 分支按旧了几个节点决定单跑还是整条跑），被改的工具先有反馈，下游约 300 ms 后自动补齐，不用再点一次整条跑。
+    // 防循环：只对「来历不新鲜」触发（失败 / 没出项的缺值补跑也没用）；整条跑落地后 m_setTrialStale 为空；补跑那一轮（m_bStaleFillInFlight）落地后不再触发，补跑失败也不重试
+    // 20261112 ZJH 只跟在自动重算（bWasQuiet：改参 / 写限值触发的那一轮）后面补；用户手点的「运行到此」「只运行本节点」不补——
+    // 他点的就是跑到这个节点为止，悄悄把后面的重算子（形状匹配、大图卡尺）也跑一遍违背 onRunToNode 的约定，下游行照旧显示「需重跑」
+    if (m_bStaleFillInFlight) {
+        m_bStaleFillInFlight = false;   // 20261112 ZJH 这一轮就是补跑（或之后的任一轮）：落地了，不再触发
+    } else if (bWasQuiet && !m_setTrialStale.isEmpty() && AppSettings::autoRunOnChange() && autoRunReady()) {
+        m_bStaleFillInFlight = true;                // 20261112 ZJH 记下已排过一次
+        queueAutoRun(AutoRunKind::Full, QString());   // 20261112 ZJH 排上（去抖 / 忙时补跑的既有机制）
+    }
     m_pTrialDisplay = result.view.pDisplay;    // 20261102 ZJH 显示包（隐式共享，不拷检查项）
     m_strTrialStation = m_strStation;          // 20261102 ZJH 跑的是这个工位（世代对上了：派工后没换过工位）
     // 20261104 ZJH P1 评审第 2 条：下面 refreshFlowList 把工具流程的简报换成这一轮的——排在它前面置真：

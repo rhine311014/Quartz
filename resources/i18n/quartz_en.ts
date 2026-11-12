@@ -26415,8 +26415,8 @@ Connection status appears here after starting</translation>
             <translation>Rerun needed</translation>
         </message>
         <message>
-            <source>上游改过（或这个工具这次没量出值），旧值已作废：重跑一遍（点「试跑一帧」）后才有值、才能定公差</source>
-            <translation>Upstream changed (or this tool measured nothing this time) and the old value is void: rerun (click "Trial Run") to get a value and set a tolerance</translation>
+            <source>上游改过、这次没跑到它或没量出值，旧值已作废：重跑一遍（点「试跑一帧」）后才有值、才能定公差</source>
+            <translation>Upstream changed, this run did not reach it, or it measured nothing: the old value is void. Rerun (click "Trial Run") to get a value and set a tolerance</translation>
         </message></context>
     <context>
         <name>quartz::ui::LimitSheetPanel</name>
@@ -26760,8 +26760,8 @@ Min %3  Max %4  Mean %5%6</translation>
 Out-of-limit is judged against the current limits; the verdict column was judged against the limits of the last run and updates after a rerun</translation>
         </message>
         <message>
-            <source>需重跑：上游改过（或这个工具这次没量出值），旧值已作废——重跑一遍（点「试跑一帧」）后才有值</source>
-            <translation>Rerun needed: upstream changed (or this tool measured nothing this time) and the old value is void - rerun (click "Trial Run") to get a value</translation>
+            <source>需重跑：上游改过、这次没跑到它或没量出值，旧值已作废——重跑一遍（点「试跑一帧」）后才有值</source>
+            <translation>Rerun needed: upstream changed, this run did not reach it, or it measured nothing - the old value is void. Rerun (click "Trial Run") to get a value</translation>
         </message></context>
     <context>
         <name>quartz::ui::LineStateView</name>

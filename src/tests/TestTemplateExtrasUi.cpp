@@ -3299,11 +3299,11 @@ int scenarioHintMode(const QString& strRoot) {
     const int nIdxD = pRig->undoIndex();
     pRig->pCtl->onRoiDrawn(shrunkRoi(pRig->roiShape, 8.0));   // 20261112 ZJH 草稿里改一步（只进草稿，不碰方案）
     pRig->settle();
-    if (pRig->undoIndex() > nIdxD) {
-        expect(pRig->pUndo->undo(&strWhy), "undo of the draft step works", strWhy);
-        pRig->settle();
-        expect(!pRig->pPage->touchActive() || pRig->pPage->hintShown().contains(QStringLiteral("把鼠标停在件上")), "6: the draft-only undo path also keeps the mode's explanation", pRig->pPage->hintShown());
-    }
+    // 20261112 复审建议 3：草稿步登记是延迟的——先等登记完成，且必须登记上（原来 if 不成立就静默跳过整段断言）
+    expect(waitFor([&] { return pRig->undoIndex() > nIdxD; }, 5000), "fixture: the draft step is registered on the undo stack", QString::number(pRig->undoIndex() - nIdxD));
+    expect(pRig->pUndo->undo(&strWhy), "undo of the draft step works", strWhy);
+    pRig->settle();
+    expect(pRig->pPage->touchActive() && pRig->pPage->hintShown().contains(QStringLiteral("把鼠标停在件上")), "6: the draft-only undo path also keeps the mode's explanation (touch mode still on)", pRig->pPage->hintShown());
     return g_nFails == 0 ? 0 : 1;
 }
 

@@ -768,6 +768,7 @@ TEST_CASE("walkfix2 review 总表: 来源是产线最近一件时实测列写「
     CHECK(voided[0].seen == LimitSheetRow::Seen::None);
     CHECK(seenCellText(voided[0]) == QStringLiteral("需重跑"));
     CHECK(toleranceUnavailableWhy(voided[0]).contains(QStringLiteral("上游改过")));
+    CHECK(toleranceUnavailableWhy(voided[0]).contains(QStringLiteral("没跑到它")));   // 20261112 复审建议 2：原因里补「这次没跑到它」
     // 20261112 ZJH 没点名的缺值（单纯没量出来）：仍是「未运行」、公差说没有实测值
     const QVector<LimitSheetRow> plainMiss = buildLimitSheet(makeFlow(), reg(), {ciVoid}, {}, {});
     REQUIRE(plainMiss.size() == 1);
