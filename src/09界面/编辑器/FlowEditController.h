@@ -724,6 +724,9 @@ private:
     void noteUnitChanged(const QString& strStation, const QString& strNode);
     void applyRouteBase(HalconView* pView);      // 20261111 ZJH 大图看「底图」时的摆法：选中节点在第 2 路起时换成这一路的图（applyImageView 与画框前共用）
     void prepareRoiBase();                       // 20261111 ZJH 画 ROI / 搜索框之前：选中节点在第 2 路起时大图摆成这一路的图，并让视图开始画框时不撤它
+    // 20261112 ZJH 评审 B4：strDraftNode（草稿名）所属那一路是相机路（多相机工位第 2 路起的相机来源）、且这一路没有钉住的图（重载后离线、没有资产、产线也没出过图）
+    bool cameraRouteWithoutImage(const QString& strDraftNode) const;
+    QString m_strEmptyRouteHinted;               // 20261112 ZJH 评审 B4：「这一路还没有图」的顶栏提示已经对哪个「工位|节点」说过（同一个节点只说一次；离开那一路清掉）
     QString setupChipText(const PinnedImage& pin, const vision::StationDef* pDef, const QString& strRoute = QString()) const;   // 20261102 ZJH 芯片上那句；20261111 ZJH strRoute 非空 = 第 2 路起那一路（点名它）
     QString pinName(const PinnedImage& pin) const;   // 20261102 ZJH 调机图的叫法：盘上的图 = 文件名；相机帧 = 「相机 时刻」
     void showPinOnPreview(const PinnedImage& pin);   // 20261102 ZJH 调机图摆上大图（没有图 / 图上正在编辑 / 宿主钉着图时不动）

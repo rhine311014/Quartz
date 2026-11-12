@@ -264,4 +264,24 @@ TEST_CASE("displayFrameFor disk peers: the main frame keeps the camera pixels an
         CHECK(p == pCam1);                                            // 20261111 ZJH 相机来源且图像源没交文件图：原帧原样返回
         CHECK(p->vecPeers.size() == 1);
     }
+    // 20261112 ZJH 评审 B6：读盘外壳不继承相机帧的保活——读盘图的像素归 HALCON 自己管，存图的令牌键是「工位|路标签」、不受相机在途令牌约束；
+    // 继承了就会在盘慢时多钉相机池块。相机同组帧与主帧外壳的保活照旧
+    SUBCASE("disk route shells do not inherit the camera frame's keep-alive; the main shell and the camera peers keep theirs") {
+        auto pPoolMain = std::make_shared<int>(1);                    // 20261112 ZJH 假的「相机池」保活（主帧）
+        auto pPoolPeer = std::make_shared<int>(2);                    // 20261112 ZJH 假的「相机池」保活（同组 Cam2）
+        pCam1->pKeepAlive = pPoolMain;                                // 20261112 ZJH 主帧带保活
+        pCam2->pKeepAlive = pPoolPeer;                                // 20261112 ZJH 同组帧带保活
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z盘"), 64, 48);
+        putRoute(table, QStringLiteral("A盘"), 96, 72);
+        const FramePtr p = displayFrameFor(table, {}, pCam1, {}, lstDisk);
+        REQUIRE(p);
+        REQUIRE(p->vecPeers.size() == 3);                             // 20261112 ZJH 相机同组帧 1 + 读盘外壳 2
+        CHECK(p->pKeepAlive == pPoolMain);                            // 20261112 ZJH 主帧外壳的保活还在（像素是相机池里的）
+        CHECK(p->vecPeers.at(0)->pKeepAlive == pPoolPeer);            // 20261112 ZJH 相机同组帧的保活还在
+        CHECK_FALSE(p->vecPeers.at(1)->pKeepAlive);                   // 20261112 ZJH 读盘外壳不钉相机池块
+        CHECK_FALSE(p->vecPeers.at(2)->pKeepAlive);
+        CHECK(pPoolMain.use_count() == 3);                            // 20261112 ZJH 本地一份 + pCam1 一份 + 主帧外壳一份；读盘外壳没有再多拿一份
+        CHECK(widthOf(p->vecPeers.at(1)) == 64);                      // 20261112 ZJH 外壳的像素仍在（HALCON 自己引用计数）
+    }
 }

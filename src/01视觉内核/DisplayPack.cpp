@@ -91,8 +91,11 @@ abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& 
             if (lstFile.isEmpty() || lstFile.first().toString().isEmpty()) continue;   // 20261111 ZJH 来源文件为空：不是读盘输出，不挂
             const QString strImgKey = abi::ResultTable::keyOf(strNode, QStringLiteral("image"));   // 20261111 ZJH 这一路交出的图的键
             if (!table.hasImage(strImgKey)) continue;   // 20261111 ZJH 表里没有这张图：不挂
-            auto pShell = std::make_shared<abi::Frame>(*pCamera);   // 20261111 ZJH 读盘路外壳：继承元数据与 pKeepAlive（只拷句柄）
+            auto pShell = std::make_shared<abi::Frame>(*pCamera);   // 20261111 ZJH 读盘路外壳：继承元数据（只拷句柄）
             pShell->hoImage = table.image(strImgKey);               // 20261111 ZJH 只换像素（HALCON 句柄引用计数，不拷像素）
+            // 20261112 ZJH 评审 B6：读盘图的像素归 HALCON 自己管（hoImage 自带引用计数、不引用相机池块），外壳不该继承相机帧的 pKeepAlive——
+            // 存图时读盘路的令牌键是「工位|路标签」、不受相机在途令牌约束，盘慢、读盘图大时继承了会多钉相机池块、可能掉帧
+            pShell->pKeepAlive.reset();                             // 20261112 ZJH 外壳不钉相机池
             pShell->strCamera = routeFrameTag(strNode);             // 20261111 ZJH 这一帧是哪一路的（与相机名不会撞）
             pShell->vecPeers.clear();                               // 20261111 ZJH 外壳不套娃（不带相机同组帧）
             pMainShell->vecPeers.push_back(std::move(pShell));      // 20261111 ZJH 挂进主帧的同组帧（排在相机同组帧之后）

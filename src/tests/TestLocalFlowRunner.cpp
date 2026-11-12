@@ -1087,6 +1087,38 @@ TEST_CASE("pin camera route: attaching a route's own frame to an unnamed main fr
     CHECK(pinPixel(pinOut(res, QStringLiteral("图像源 2"))) == 250);    // 20261111 ZJH 第 2 路吃自己那张
 }
 
+// 20261112 ZJH 评审 B3：「来源不明的主帧挂上同组帧后清相机名」只许清第一路。三相机、第一路读 CamB、主钉帧是盘上读出的无名老资产、第 2 路有自己那张、第 3 路（CamC）没钉到图：
+// 第 3 路不许被清成吃主帧（静默拿到 CamB 的像素冒充 CamC），要报「没有相机 CamC 的图」
+TEST_CASE("pin camera route B3: only the first source clears its camera to eat an unnamed main frame; a third camera source without its own frame fails by name instead of eating it") {
+    Flow f;                                               // 20261112 ZJH 图像源（第一路，CamB）+ 图像源 2（CamA，有自己那张）+ 图像源 3（CamC，没钉到）
+    FlowNode a; a.strName = QStringLiteral("图像源"); a.strType = QStringLiteral("ImageSource");
+    a.params.set(QStringLiteral("camera"), QStringLiteral("CamB"));
+    FlowNode b; b.strName = QStringLiteral("图像源 2"); b.strType = QStringLiteral("ImageSource");
+    b.params.set(QStringLiteral("camera"), QStringLiteral("CamA"));
+    FlowNode c; c.strName = QStringLiteral("图像源 3"); c.strType = QStringLiteral("ImageSource");
+    c.params.set(QStringLiteral("camera"), QStringLiteral("CamC"));
+    f.nodes = {a, b, c};
+    LocalFlowRunner r(reg());                             // 20261112 ZJH 执行器
+    LocalRunRequest q;
+    q.flow = f;
+    q.strStation = QStringLiteral("工位1");
+    q.bPinFrame = true;
+    q.pFrame = pinFrame(pinGray(100));                    // 20261112 ZJH 主钉帧：来源不明（无相机名、无同组帧），像素 100
+    auto pOwn = std::make_shared<abi::Frame>();           // 20261112 ZJH 第 2 路自己那张：CamA 灰 250
+    pOwn->hoImage = pinGray(250);
+    pOwn->strCamera = QStringLiteral("CamA");
+    q.mapPinFrames.insert(QStringLiteral("图像源 2"), pOwn);
+    const LocalRunResult res = r.runSync(q);
+    CHECK(pinPixel(pinOut(res, QStringLiteral("图像源"))) == 100);      // 20261112 ZJH 第一路照旧吃主帧
+    CHECK(pinPixel(pinOut(res, QStringLiteral("图像源 2"))) == 250);    // 20261112 ZJH 第 2 路吃自己那张
+    CHECK_FALSE(pinOut(res, QStringLiteral("图像源 3")).IsInitialized());   // 20261112 ZJH 第 3 路没出图（不是主帧那张）
+    bool bFailed = false;                                                 // 20261112 ZJH 第 3 路失败且原因点名 CamC
+    for (const NodeReport& nr : res.report.nodes) {
+        if (nr.strName == QStringLiteral("图像源 3")) bFailed = nr.status != abi::ToolStatus::Ok && nr.strErr.contains(QStringLiteral("CamC"));
+    }
+    CHECK(bFailed);
+}
+
 // 20261110 ZJH 多相机：第二个起的文件夹来源图像源路径无效（没钉到自己的图）时，不许静默吃第一路的主钉帧——节点自己读盘、明确报错
 TEST_CASE("pin multi-source: a second folder source with an invalid path fails with its own error instead of eating the first source's pinned frame") {
     QTemporaryDir tmp;                                    // 20261110 ZJH 临时目录

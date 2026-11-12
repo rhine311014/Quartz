@@ -51,6 +51,7 @@ QString imageRelPath(const QString& strTree, qint64 nMsEpoch, const QString& str
 // 20261111 ZJH 由某一路的相对路径推同一件第 nRoute 路的相对路径（已带 _C<n> 的先去掉再按 nRoute 重加，0 不加；目录与扩展名原样）。
 // 界面 / 追溯按它找同组帧的文件；认不出路径形状（空串、别人的文件）交回空串。
 // 20261111 ZJH 评审：只按命名约定拼路径，扩展名沿用主路；16 位图改存 png 时同组帧的实际扩展名可能与主路不同，调用方需核对文件存在
+// 20261112 ZJH 评审 B9：混合工位（相机来源 + 读盘图像源）的读盘路存在 images_replay 目录、按自己的路标签落盘，不是相机主路的「_C<n>」同组帧——不适用本函数
 QString peerImageRelPath(const QString& strMainRel, int nRoute);
 
 // 20260927 ZJH 清盘认不认：文件名是不是本出口写的（<OK|NG>_HHmmss_zzz[_P<n>]_S<n>[_C<n>].<bmp|png|tif|tiff|jpg|jpeg>，扩展名不分大小写）

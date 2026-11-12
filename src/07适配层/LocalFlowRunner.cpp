@@ -96,6 +96,9 @@ bool pinFlowAndFrame(const LocalRunRequest& req, vision::Flow* pFlow, abi::Frame
         const QString strTagPrefix = pinCameraTag(QString());      // 20261111 ZJH 打了标签的（吃自己那张的）相机名前缀
         for (vision::FlowNode& n : pFlow->nodes) {                 // 20261111 ZJH 逐个节点
             if (n.strType != QLatin1String("ImageSource")) continue;   // 20261111 ZJH 只看图像源
+            // 20261112 ZJH 评审 B3：只清第一路（它吃主帧）。其余相机来源保持 camera 不动：没钉到自己的图就报「没有相机 X 的图」，
+            // 不许被清成吃主帧——三相机工位第一路读 CamB、主帧是无名老资产时，第 3 路（CamC）原来也被清成空、静默拿到 CamB 的像素
+            if (n.strName != strFirstSource) continue;
             const QString strKind = n.params.value(QStringLiteral("source")).toString();   // 20261111 ZJH 来源键（上面改过的已是 camera）
             if (strKind == QLatin1String("file") || strKind == QLatin1String("folder")) continue;   // 20261111 ZJH 仍读盘的（没钉到自己的图）：自己读盘，不碰
             const QString strCam = n.params.value(QStringLiteral("camera")).toString();    // 20261111 ZJH 它读哪台相机

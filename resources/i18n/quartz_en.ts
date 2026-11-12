@@ -24344,6 +24344,18 @@ Rename anyway?</translation>
             <translation>The stored setup image is missing: %1</translation>
         </message>
         <message>
+            <source>记下的调机图读不出：%1</source>
+            <translation>The stored setup image cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>这一路还没有图（用最新一帧，或从文件打开）</source>
+            <translation>This route has no picture yet (use the latest frame, or open one from a file)</translation>
+        </message>
+        <message>
+            <source>这一路还没有图</source>
+            <translation>No picture on this route yet</translation>
+        </message>
+        <message>
             <source>记下的调机图不在当前图像源的文件夹里：%1</source>
             <translation>The stored setup image is not in the image source's current folder: %1</translation>
         </message>
