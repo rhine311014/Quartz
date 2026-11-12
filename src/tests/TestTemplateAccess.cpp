@@ -14,6 +14,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
 #include <QUuid>
@@ -304,4 +305,35 @@ TEST_CASE("Q2c-T8 多模板增删：新增一份停用的空模板（单份先�
     // 20261011 ZJH 只剩一份：拒绝
     CHECK_FALSE(removeTemplateItem(&sol, accessReg(), accessEntry(QStringLiteral("多模板"), 0, QStringLiteral("模板")), &strErr));
     CHECK_FALSE(strErr.isEmpty());
+}
+
+// 20261112 ZJH 用户走查现象 C：模板页「新增模板」得到的是停用、没参考图（没训练过）的一份；右栏「产线启用」原来能直接勾上，
+// 之后整站装参数失败（「模板「X」训练失败：refImage 为空，无法训练」）。访问层拒绝「启用没训练过的一份」：方案不变、说原因；训过的份启停照旧；停用任何份都不拦
+TEST_CASE("fix C setTemplateEnabled refuses to enable a template that was never trained (no reference image): solution unchanged, reason given; trained ones and disabling still work") {
+    Solution sol = accessSolution();
+    QString strErr;
+    REQUIRE(addTemplateItem(&sol, accessReg(), QStringLiteral("工位1"), QStringLiteral("单份"), &strErr) == 1);   // 20261112 ZJH 新增一份停用的空模板（下标 1）
+    const auto node = [&sol](const char* sz) { return sol.station(QStringLiteral("工位1"))->flow.node(QString::fromUtf8(sz)); };
+    QVector<TemplateItem> vec = parseTemplates(node("单份")->params.value(keyTemplates()).toString());
+    REQUIRE(vec.size() == 2);
+    REQUIRE(vec[1].strRefImage.isEmpty());   // 20261112 ZJH 夹具自检：新增的这份没训练过
+    REQUIRE_FALSE(vec[1].bOn);
+    const TemplateEntry eNew = accessEntry(QStringLiteral("单份"), 1, vec[1].strName);   // 20261112 ZJH 没训练过的那一份
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson(QJsonDocument::Compact);   // 20261112 ZJH 拒绝前的方案
+    // ---- 启用没训练过的一份：拒，说原因，方案一个字不动 ----
+    CHECK_FALSE(setTemplateEnabled(&sol, accessReg(), eNew, true, &strErr));
+    CHECK(strErr.contains(QStringLiteral("还没训练")));
+    const bool bSolutionSame = QJsonDocument(sol.toJson()).toJson(QJsonDocument::Compact) == baBefore;   // 20261112 ZJH 方案一个字没动（不把整份 JSON 打进失败输出）
+    CHECK(bSolutionSame);
+    // ---- 停用它（本来就停用）不拦；训过的一份（第一份）启停照旧 ----
+    strErr.clear();
+    CHECK(setTemplateEnabled(&sol, accessReg(), eNew, false, &strErr));
+    CHECK(setTemplateEnabled(&sol, accessReg(), accessEntry(QStringLiteral("单份"), 0, vec[0].strName), false, &strErr));
+    CHECK_FALSE(parseTemplates(node("单份")->params.value(keyTemplates()).toString())[0].bOn);
+    CHECK(setTemplateEnabled(&sol, accessReg(), accessEntry(QStringLiteral("单份"), 0, vec[0].strName), true, &strErr));
+    CHECK(parseTemplates(node("单份")->params.value(keyTemplates()).toString())[0].bOn);
+    // ---- 训练通过（写了参考图）之后同一份就能启用了 ----
+    REQUIRE(writeEntryModel(&sol, accessReg(), eNew, QVariantMap{{QStringLiteral("refImage"), QStringLiteral("assets/工位1/单份.模板2.v1-x.ref.png")}}, QString(), &strErr));
+    CHECK(setTemplateEnabled(&sol, accessReg(), eNew, false, &strErr));
+    CHECK(setTemplateEnabled(&sol, accessReg(), eNew, true, &strErr));
 }

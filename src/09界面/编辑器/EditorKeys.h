@@ -12,7 +12,7 @@
 // 生产态编辑器顶栏被藏起来，这些键自然失效，不用另写判断。
 //
 // 明确不做的键（记下来免得将来有人加回去）：
-//   · Enter —— 会抢走属性面板数值框的回车提交；双击卡片已经能打开节点设置
+//   · Enter —— 会抢走属性面板数值框的回车提交；双击卡片已经能进模板页 / 选中工具（20261111 ZJH S5：节点设置窗口已撤，原来写的「打开节点设置」不成立）
 //   · F1    —— 没有帮助系统可接
 //   · 启动/停止、生产/调机切换、应用到运行、退出 —— 会停线或改产线状态，不给单键
 //
@@ -46,10 +46,6 @@ inline QKeySequence ungroup()   { return QKeySequence(Qt::CTRL | Qt::Key_U); }  
 inline QKeySequence trialRun()  { return QKeySequence(Qt::Key_F5); }                    // 试跑一帧
 inline QKeySequence save()      { return QKeySequence(Qt::CTRL | Qt::Key_S); }          // 保存
 
-// ---- 节点设置窗口：挂在它底栏的按钮上 ----
-inline QKeySequence setupRunAll() { return QKeySequence(Qt::Key_F5); }   // 试跑（与编辑器的 F5 同义，手感一致）
-inline QKeySequence setupRunTo()  { return QKeySequence(Qt::Key_F6); }   // 运行到此（同上）
-
 // ---- 运行画面：单帧态「下一帧」，只在单帧态由 RunWindow 打开 ----
 inline QKeySequence nextFrame()    { return QKeySequence(Qt::Key_N); }
 inline QKeySequence nextFrameAlt() { return QKeySequence(Qt::Key_Right); }  // 20261031 ZJH 下一帧的另一个键：右方向键
@@ -70,7 +66,8 @@ inline QString tipText(const QString& strTip, const QKeySequence& key) {
 }
 
 // 20260925 ZJH 生效范围。**同一范围内不许撞键**；Editor 与 RunScreen 同在主窗口里，也要合起来查
-enum class Scope { Editor, NodeSetup, RunScreen };
+// 20261111 ZJH S5：节点设置窗口撤了，原来的 NodeSetup 范围（窗口底栏 F5 / F6）一并删掉
+enum class Scope { Editor, RunScreen };
 
 // 20261031 ZJH 一条快捷键登记：生效范围、动作名、按键
 struct Binding {
@@ -97,8 +94,6 @@ inline QVector<Binding> allBindings() {
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "取消组合"), ungroup()},
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "试跑一帧"), trialRun()},
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "保存"), save()},
-        {Scope::NodeSetup, QCoreApplication::translate("quartz::ui::EditorKeys", "试跑"), setupRunAll()},
-        {Scope::NodeSetup, QCoreApplication::translate("quartz::ui::EditorKeys", "运行到此"), setupRunTo()},
         {Scope::RunScreen, QCoreApplication::translate("quartz::ui::EditorKeys", "下一帧"), nextFrame()},
         {Scope::RunScreen, QCoreApplication::translate("quartz::ui::EditorKeys", "下一帧（另一键）"), nextFrameAlt()},
     };

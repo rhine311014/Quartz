@@ -137,7 +137,8 @@ signals:
     void runOnlyNodeRequested(const QString& strNode);
     // 20260918 ZJH 用户 09-18 节点勾选：某张卡片的勾选框被点了，请求把它设成 bEnabled
     void nodeEnableToggled(const QString& strNode, bool bEnabled);
-    // 20260919 ZJH 用户 09-19：双击了某张卡片的体。宿主据此打开节点设置窗口（不带动作 = 落在「建模」页）
+    // 20260919 ZJH 用户 09-19：双击了某张卡片的体。宿主据此在主界面就地做（FlowEditController::onNodeCardActivated：选中、没建过模就直接拖模型框）。
+    // 20261111 ZJH S5：原来写「宿主据此打开节点设置窗口」，窗口已撤；信号名沿用不改（少动共享文件）
     void nodeSetupRequested(const QString& strNode);
 
 protected:

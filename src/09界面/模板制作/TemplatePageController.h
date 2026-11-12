@@ -27,6 +27,7 @@
 #include "TemplateEffect.h"     // 20261026 ZJH P2-t2：图下沿效果条
 #include "TemplateAuto.h"       // 20261026 ZJH P2-t3：查找期自动按实拍定、告警
 #include "TemplateVersions.h"   // vision::TemplateVersion
+#include "TrialComm.h"          // 20261111 ZJH S2：穴位会话试跑的通信安排（TrialDryRunFn）
 
 #include <HalconCpp.h>
 #include <QHash>
@@ -42,6 +43,7 @@
 namespace quartz::vision {
 class Solution;  // 20261031 ZJH 前置声明：方案（控制器读写它的节点参数）
 class ToolRegistry;  // 20261031 ZJH 前置声明：工具注册表（查参数规格）
+class Flow;          // 20261111 ZJH S2 修：钩子 fnPinFrames 的参数（工位的流程）
 }
 
 namespace quartz::ui {
@@ -49,13 +51,17 @@ namespace quartz::ui {
 class UndoSession;   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 class ITemplateEvaluator;  // 20261031 ZJH 前置声明：评估器接口（作业线程上跑）
 class TemplateBacktestJob;  // 20261031 ZJH 前置声明：回测作业
+class CavitySession;         // 20261111 ZJH S2：模板页的穴位会话（模板制作/CavitySession.h；示教 / 补新穴 / 归位 / 核对 / 增删改写回）
+struct BundleContent;         // 20261111 ZJH S3 修：模板包读进内存的内容（节点设置/TemplateBundle.h）
+class TemplateExtras;        // 20261111 ZJH S3：模板页的「更多」会话（模板制作/TemplateExtras.h；模板包 / 标准形状 / 体检 / 自动建议 / 金字塔层）
 struct BacktestInputs;      // 20261031 ZJH 前置声明：一次回测回来的输入与结果
 struct BacktestRequest;     // 20261031 ZJH 前置声明：一次回测请求
 struct EvalTarget;          // 20261031 ZJH 前置声明：一次评估目标
 
 // 20261011 ZJH 图像来源
 // 20261101 ZJH P1-2：加「本地文件」（「从文件打开…」选的、或「上一张 / 下一张」翻到的那张）；值 = 页面图像来源下拉的下标，只往后加
-enum class TplImageSource { Train, Current, LatestNg, LocalFile };
+// 20261111 ZJH S3：加「标准形状图」（标准形状建模合成的那张，只存在内存里、不落盘，训练时才连同参考图一起写）；仍只往后加
+enum class TplImageSource { Train, Current, LatestNg, LocalFile, Generated };
 // 20261011 ZJH 图上工具 TplTool 在 TrainKinds.h（Q2c-T10 挪过去：训练统一入口的路由判定也要用）
 
 // 20261011 ZJH 组合根注入的服务（任一为空：对应功能如实说做不了，不崩）
@@ -87,6 +93,15 @@ struct TemplatePageHooks {
     // **不钉成调机图、不动平台**；在界面线程上经 fnDone 交回（拍不到交空帧、strMsg 说原因）。交回假 = 拍不了（*pErr 说原因：读盘来源 / 没相机 / 相机占着），
     // 页上退回用眼前这张图找。没给（老用例 / 无头）同拍不了
     std::function<bool(const QString& strStation, std::function<void(const abi::FramePtr& pFrame, const QString& strMsg)> fnDone, QString* pErr)> fnGrabFrame;
+    // 20261111 ZJH S2（节点设置窗口退役：穴位搬进模板页）：穴位示教 / 核对那一轮本地试跑的通信安排——写 / 发按产线口径校验后一律拦下（同窗口 m_fnTrialDryRun）。
+    // 没给（老用例 / 无头）：不注入通信（流程里没有通信节点时与原来一样）
+    TrialDryRunFn fnTrialDryRun;
+    // 20261111 ZJH S2 修（评审重要 2）：这个工位的流程里「第二个起的文件 / 文件夹来源图像源」各自钉住的帧（节点名 → 帧；同编辑器试跑的 secondaryPinFrames）。
+    // 穴位示教 / 补新穴 / 归位按它填 LocalRunRequest::mapPinFrames：多图像源工位上，第二路上的匹配吃它自己那一路的图，不冒用第一路的调机图。没给 = 空表
+    std::function<QHash<QString, abi::FramePtr>(const QString& strStation, const vision::Flow& flow)> fnPinFrames;
+    // 20261111 ZJH S3（节点设置窗口退役：存 / 装模板包搬进模板页）：选模板包的目录——bSave 真 = 存（选 / 建一个目标文件夹），假 = 装（选一个已有的模板文件夹）；
+    // strStartDir = 文件框起始目录。交回绝对路径，取消交回空。组合根弹系统文件框，用例注入不弹框。没给 = 做不了（如实说）
+    std::function<QString(bool bSave, const QString& strStartDir)> fnPickBundleDir;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -96,6 +111,8 @@ struct TplVersionRow {
     QString strNote;           // 说明
     QString strUser;           // 谁
     bool    bOnline = false;   // 是不是线上那一版
+    QString strEra;            // 20261112 ZJH 走查 D：时期小标（「单模板时期」；空 = 同一时期不标）
+    QString strNoRevertWhy;    // 20261112 ZJH 走查 D：不能撤回到这一版的原因（空 = 能）：页面灰掉按钮、悬停写它
 };
 
 // 20261031 ZJH 模板制作页的控制器：清单与选中、取图评估、草稿、训练回测、版本撤回，全部决策在这里
@@ -104,6 +121,57 @@ class TemplatePageController : public QObject {
 public:
     TemplatePageController(vision::Solution& solution, const vision::ToolRegistry& registry, TemplatePageHooks hooks, QObject* pParent = nullptr);  // 20261031 ZJH 构造：绑定方案与注册表，接上注入的服务
     ~TemplatePageController() override;              // 20261031 ZJH 析构：作废在写的候选、停 IO 线程与回测作业，删掉没生效的候选文件
+    // 20261111 ZJH S2：穴位会话（模板页的「穴位」区：示教 / 补新穴 / 归位 / 核对 / 增删改 / 重新编号 / 容差；写参数走本控制器的撤销登记）
+    CavitySession* cavity() const { return m_pCavity.get(); }
+    // 20261111 ZJH S3：「更多」会话（存 / 装模板包、标准形状、体检、自动建议、金字塔层）；构造里建、随控制器销毁
+    TemplateExtras* extras() const { return m_pExtras.get(); }
+    // 20261111 ZJH S3 修（评审 B1 / I1 / I2 / I4，裁定 1「R1」）：装模板包 = 把包里的内容放进这一条的**草稿**并换图，之后由调用方走页面自己的训练（候选 → 回测 → 版本；
+    // 资产按带版本号的新名落盘，不覆盖任何现有文件）。草稿整个换成包的内容（旧草稿作废，这一步记成一步可撤销的草稿步）：模型框；掩模 / 负区域（包里有就进草稿，没有而线上有就记成清空）；
+    // 单份：包里其余建模参数（原点偏移、层数、对比度……）进草稿的建模键，这个工具不认的进 *plstNotApplied；多模板的某一份：只收模型框 / 掩模 / 负区域 / 原点
+    //（原点由偏移换回参考图坐标），节点级建模参数不动。包里的参考图成为眼前的图（来源「合成 / 装入的图」，strLabel 是图的来历、strNote 是版本说明里的中文说法）。
+    // 不是模板类 / 在途 / 现场改模板（只用当前帧）/ 包里没有可用的参考图交回假并说原因；权限由调用方先查（TemplateExtras::importBundle 的 permitEntry），这里不查；不起训练。
+    // 20261111 ZJH S3c：草稿记下「来自模板包」（bFromGenerated，眼前的图不是包图时训练被拒）；定位点偏移非零时（单份 / 多模板）换算成图像坐标进草稿的原点——不被首训自动居中盖掉；
+    // 多模板那一份偏移为零（包里没设原点）时记成「撤掉原点」；多模板那一份用不上的节点级建模参数（与节点现值不同的）进 *plstNotApplied
+    bool installBundle(const BundleContent& content, const QString& strLabel, const QString& strNote, QStringList* plstNotApplied);
+    // 20261111 ZJH S3 修（评审 I3）：文件框开着之前先停掉改了马上重训的防抖（到点开训练会被后来装入的草稿 / 图盖掉）；返回停掉时它是不是排着；框关了再 resumeRetrain 补上
+    // 20261112 ZJH S3d（评审建议 2）：选中条目起一份**新的**草稿并记成「按合成图做的」（标准形状：合成图换成眼前的图之后调）——旧草稿（装包带进来的掩模 / 负区域 / 原点在包图的坐标系里）整个作废，
+    // 这一步记成一步可撤销的草稿步（说法 strStep）。装模板包同样是起新草稿（installBundle）
+    void beginGeneratedDraft(const QString& strStep);
+    bool suspendRetrain();
+    void resumeRetrain(bool bWasScheduled);   // 20261111 ZJH S3 修：框关了（取消 / 失败）：停掉时排着、条目没换、草稿还有改动、眼前还是能重训的图——重新排上
+    // 20261111 ZJH S3 修（评审 I9）：「工作台此刻选的是哪个工位」的查询（就地做时是编辑区的工位，其余交空）。点训练 / 标准形状 / 装包自动训练时选中条目不在这个工位上就不训并说原因——
+    // 换了工位模板页没跟上时，不至于把上一个工位的模板改掉。闸在控制器的训练入口（页面按钮与这几条路统一走）；改了马上重训的自动重训不过这道闸（同改前）
+    void setContextStationFn(std::function<QString()> fn) { m_fnContextStation = std::move(fn); }
+    QString contextMismatchWhy() const;   // 20261111 ZJH S3 修：选中条目与工作台工位对不上时的说法（对得上 / 没接查询交回空）；调用方在动图 / 草稿之前先问
+    // 20261111 ZJH S3：把一张合成的图（标准形状）换成眼前的图并评估：来源变「标准形状图」；训练时它就是训练图。不是模板类 / 现场改模板（只用当前帧）/ 图没初始化交回假并说原因
+    bool useGeneratedImage(const HalconCpp::HImage& hoImage, const QString& strLabel);
+    quint64 imageSerial() const { return m_nImageSerial; }   // 20261111 ZJH S3：眼前这张图的换代号（每取一次图加一；体检缓存认它）
+    QString modelStem() const { return currentStem(); }      // 20261111 ZJH S3：线上这份模型的资产主干名（没有空串；金字塔层读 <stem>.gshm）
+    // 20261111 ZJH S3：多模板里选中的这一份改名 / 启用 / 停用（节点设置窗口里模板清单的改名与勾选搬来）。过权限、一步撤销、审计。
+    // 20261111 ZJH S3 修（评审 I6 / I7，裁定 3）：改名把版本库从旧文件键迁到新文件键（清单里记的条目键一起改），连同方案改动登记成**一步撤销**（撤销把版本库迁回）；
+    // 草稿、回测未过标记、防抖重训目标键、涂抹会话键、选中随改名 / 撤销 / 重做双向迁移。新名字下若还留着别人的版本清单（删掉模板遗留的）先收成 .orphan，不被当成自己的。
+    // 名字查重 / 保留词 / 空名走 renameTemplateItem（同 validateList）。成了交回真；不合规 / 没权限 / 在忙交回假、*pErr 说原因（也发提示）
+    bool renameTemplate(const QString& strNewName, QString* pErr = nullptr);
+    // 20261112 ZJH S3e：按条目键改名（改的不一定是此刻选中的那一份）。名字框里打了字没回车、直接点别处时，失焦那一刻对着的是原来那一份、选中随后才换走——
+    // 提交要落在打字时对着的那一份上。其余规则同 renameTemplate（它就是对选中那份调本函数）；键不在清单里 / 不是多模板的一份按「选中的不是多模板里的一份」拒
+    bool renameTemplateOf(const QString& strKey, const QString& strNewName, QString* pErr = nullptr);
+    bool setTemplateOn(bool bOn, QString* pErr = nullptr);
+    // ---- 20261111 ZJH S2 修（评审建议 6）：穴位会话借用的窄口（原来是 friend，会话替控制器发信号，耦合太宽）----
+    const vision::Solution& solution() const { return m_solution; }          // 20261111 ZJH 只读方案
+    const vision::ToolRegistry& registry() const { return m_registry; }      // 20261111 ZJH 只读注册表
+    const TemplatePageHooks& hooks() const { return m_hooks; }               // 20261111 ZJH 组合根注入的服务（调机图帧、通信校验件、多图像源钉图）
+    bool permitEntry(const TemplateEntry& e) { return permitFor(e); }        // 20261111 ZJH 改这一条的权限（可能弹登录框；框后核这一条还在清单里）
+    QString entryTitleOf(const TemplateEntry& e) const { return entryTitle(e); }   // 20261111 ZJH 撤销栈上的「工位/节点[·模板]」
+    bool evaluatorReady() const { return m_pJob != nullptr; }                // 20261111 ZJH 接了评估器
+    bool evalInFlight() const;                                               // 20261111 ZJH 评估在跑或欠着（核对结论「核对中…」用）
+    void reevaluate() { startEvalCurrent(); }                                // 20261111 ZJH 用线上那份在眼前这张图上重评一次（「核对」按钮；写完参数时本控制器自己也会评）
+    // 20261111 ZJH 节点此刻的穴位签名（穴位 + 容差 + 查找个数；没有穴位 = 空）：评估结果带的是发出那一刻的签名，对不上说明结论过期了
+    QString cavitySigOf(const TemplateEntry& e) const;
+    QString lastEvalCavitySig() const { return m_strLastEvalCavSig; }        // 20261111 ZJH 眼前这份评估结果按哪一版穴位评的
+    // 20261111 ZJH 一次写一个节点的几个键并登记撤销：strMergeKey 空 = 一整步（示教 / 补 / 归位 / 表格改写）；非空 = 同键 1 s 内合并（容差箭头连点，照 setLive）。
+    // 调用方先过 permitEntry；写完发 paramsWritten、重读线上参数、重评当前图、发 changed。键写不进（越界等）时交回假、*pErr 说原因、*pFailKey 说是哪个键（已写进去的键照实留着并登记）
+    bool writeNodeParams(const TemplateEntry& e, const QVector<QPair<QString, QVariant>>& vecPlan, const QString& strUndoText, const QString& strMergeKey,
+                         QString* pErr, QString* pFailKey = nullptr);
 
     // ---- 清单与选中 ----
     void refresh();                                  // 重列清单（方案变了 / 换型后调）；选中按键保留
@@ -304,7 +372,9 @@ signals:
     void solutionReset();                            // 20261011 ZJH Q2c 评审 F1：换了方案（reset）——页面收掉图上编辑、清图
     void paramsWritten(const QString& strStation, const QString& strNode);   // 20261011 ZJH Q2c 评审 F17：写了这个节点的参数（别的参数视图跟上）
     void restoredByUndo();                           // 20261025 ZJH P2-b4b：撤 / 重做换回了方案（模板状态重算、页面手柄重挂）
+    void undoRestoring();                            // 20261112 ZJH 走查修复二项 4c：撤 / 重做换回方案**之前**发（页面清掉提示行里已经不成立的话；排在重列、重取图之前，那些过程里新发的提示不被误清）
     void draftRestoredByUndo();                      // 20261025 ZJH P2-b4b2：撤 / 重做换回了某条草稿（方案没动：只模板页跟上——手柄重挂、掩模 / 原点重画）
+    void entrySwitched();                            // 20261111 ZJH S3c：选中的条目换了（「更多」区装包留下的警告据此清掉）
 
 private:
     // 20261015 ZJH Q12c-T5 一次写候选（界面线程与 IO 线程共用，定义在 .cpp）：谁后到谁删候选文件
@@ -331,6 +401,12 @@ private:
         bool           bLive = false;    // 20261026 ZJH P2-t4 评审 I6：改了马上重训触发的（撤销时不把草稿放回）
         bool           bGateWorse = true;   // 20261026 ZJH P2-t3 评审：点训练那一刻门开没开（中途换生产 / 调机不改判法）
         bool           bDraftMoved = false;  // 20261104 ZJH P5-6 训练开始后这一条的草稿又改过（边训边涂）：回来的结果作废、按最新的再训
+        bool           bFromGenerated = false;   // 20261111 ZJH S3c（评审建议 1）：点训练那一刻用的是「合成 / 装入的图」——训练生效后来源切回训练图，之后改框能马上重训
+    };
+    // 20261111 ZJH S3c（评审 N2）：改名 / 删除的撤销与重做里，被挤走的版本清单（收成 .orphan 的路径）要跟着搬回——两头各记一份
+    struct ManifestTrace {
+        QString strArchivedNew;   // 20261111 ZJH 新位置上被挤走的清单（撤销时放回新位置）
+        QString strArchivedOld;   // 20261111 ZJH 旧位置上被挤走的清单（重做时放回旧位置）
     };
     // 20261011 ZJH 一次在途的撤回
     struct PendingRevert {
@@ -358,6 +434,12 @@ private:
     bool permitFor(const TemplateEntry& e);
     bool isTrained(const QVariantMap& model) const;   // 线上有没有模型（参考图非空，或指定的模型文件读得到）
     QVariantMap withOriginCleared(const TemplateEntry& e, QVariantMap model) const;   // 20261011 ZJH Q2c 评审 F4：多模板快照缺原点补空
+    // 20261111 ZJH S3c（评审 N1 / N2）：版本清单位置的腾空与对调
+    bool isLiveEntryKey(const QString& strKey) const;   // 这个条目键是不是清单里现在的某个活条目
+    // 把 eAt 版本清单位置腾空：那里有清单且不属于任何活条目就收成 .orphan（路径写进 *pArchivedTo，没收 = 空）；属于活条目拒绝、*pWhy 说原因
+    bool clearManifestSlot(const TemplateEntry& eAt, QString* pArchivedTo, QString* pWhy);
+    // 版本清单从 eFrom 搬到 eTo（先腾空 eTo；搬完把 *pRestoreAtFrom 那份之前被挤走的清单放回 eFrom 的位置并清空它）；失败交回假、*pWhy 说原因、已做的收走原样放回
+    bool swapManifest(const TemplateEntry& eFrom, const TemplateEntry& eTo, QString* pArchivedAtTo, QString* pRestoreAtFrom, QString* pWhy);
     QString entryTitle(const TemplateEntry& e) const;  // 审计里的「工位/节点[·模板]」
     QString assetPrefix() const;                      // 资产前缀
     // 20261026 ZJH P2-f2a 评审次要 5：版本库跟条目的资产前缀走（方案级工位用共享 assets：版本历史、撤回、回测参照不按配方分开）
@@ -367,11 +449,34 @@ private:
     QByteArray undoBegin();
     void undoCommit(const QString& strText, const QByteArray& baBefore);  // 20261031 ZJH 写完登记一步：strText 是撤销栈上的说法，baBefore 是改前快照
     // 20261025 ZJH P2-b4b：训练生效这一步——撤销 = 方案对齐回训练前、训练用掉的草稿放回；重做 = 对齐到训练后、草稿清掉
-    void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed);
+    // 20261112 ZJH 现象 B / P1c S5：bDraftFromGenerated 真 = 这次训练用掉的那份草稿**本身**是按合成 / 装入图做的（草稿带 bFromGenerated；不是看图来源）。
+    // 那份草稿的框 / 掩模 / 原点在合成图的坐标系里，撤销训练时**不放回**（放回就是「已改，还没训练」、训练图上训不了）；放回的是起草稿之前的草稿
+    //（见 GenDefer，起草稿之前那份本身也是合成图草稿时不放回）。假（手拖框、掩模，在训练图 / 调机图上做的）= 原行为：把 draftUsed（训练用掉的那份）放回
+    void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed, bool bDraftFromGenerated = false);
+    // 20261112 ZJH P1b 现象 B（「标准形状」「装模板包」训练生效后撤销一次要整步回去）——延迟登记：这两条路上「起草稿（合成 / 装入图）+ 放框」当时**不压**撤销步，
+    // 只记住「起草稿之前的草稿」（可能没有）；训练生效只压训练这一步（撤销它：线上回前一版、草稿回起草稿之前那份；重做：新版本、草稿干净）；
+    // 训练没生效（被拒 / 没开训 / 被停 / 没通过 / 训练期间草稿又动过 / 写版本失败）当场补压**一条**草稿步（起草稿之前 → 此刻的草稿），之后行为同原来「草稿步留着」。
+    // 每条出口要么压了训练步（undoCommitTrain 消化）、要么补压了草稿步（flushGenDefer），不会两样都没有或都有：出口只有 train() 提前返回（作用域守卫）、
+    // 写候选没成、回测发不出、onBacktestFinished 的各个分支；换方案 / 换撤销会话直接丢弃（栈跟着清）。不按栈下标 / 命令地址认命令，不拨栈
+    struct GenDefer {
+        bool          bValid = false;       // 20261112 ZJH 有一段起草稿还没收尾（训练在途或刚起草稿）
+        QString       strKey;               // 20261112 ZJH 条目键
+        bool          bHadBefore = false;   // 20261112 ZJH 起草稿之前这条有没有草稿
+        TemplateDraft before;               // 20261112 ZJH 起草稿之前那份草稿
+        QString       strText;              // 20261112 ZJH 补压草稿步时的说法
+    };
+    GenDefer m_gen;                          // 20261112 ZJH 见 GenDefer
+    int      m_nGenSerial = 0;               // 20261112 ZJH 合成 / 装入图的换代号（每放一张新的加一）：带 bFromGenerated 的草稿只能放回它那张图
+    void beginGenDefer(const QString& strKey, bool bHadBefore, const TemplateDraft& before, const QString& strText);   // 20261112 ZJH 起草稿时调：开始延迟登记（先把上一段没收尾的补压掉）
+    void flushGenDefer();                    // 20261112 ZJH 训练没生效：补压一条草稿步（起草稿之前 → 此刻），结束延迟登记；没有延迟中的什么都不做
+    void dropGenDefer() { m_gen = GenDefer(); }   // 20261112 ZJH 换方案 / 换撤销会话：直接丢弃（栈跟着清了，不补压）
     UndoSession*          m_pUndoSession = nullptr;   // 20261025 ZJH P2-b4b：方案会话的撤销栈（没接 = 不登记）
     UndoSession*          m_pHookedSession = nullptr;  // 20261025 ZJH P2-b4b：闸与还原监听挂在哪个会话上了（只挂一次）
     // 20261025 ZJH P2-b4b2：草稿改了一下——登记成不碰方案的反向命令（撤销把这一条的草稿换回改之前；strMergeKey 非空：同键 1 s 内合成一步）
     void recordDraftStep(const QString& strText, const QString& strKey, bool bHadBefore, const TemplateDraft& before, const QString& strMergeKey = QString());
+    // 20261112 ZJH P1c R2：草稿在眼前这张「合成 / 装入图」上被改了（拖框、涂掩模、设原点、改建模键……）——把它记成「按这张合成图做的」（bFromGenerated + 当前换代号）。
+    // 所有改草稿的入口都过这里；眼前不是合成图时什么都不做（训练图上拖的框不带标记，撤销放回照旧）
+    void markDraftPicture(TemplateDraft& d) const;
     std::function<bool()> m_fnUndoRecording;          // 20261025 ZJH P2-b4b：此刻要不要登记
     void onBacktestFinished(const BacktestInputs& in);   // 作业回来：判、生效 / 丢弃
     void onCandidateWritten(const std::shared_ptr<CandidateWrite>& pWrite);   // 20261015 ZJH Q12c-T5 写候选回来（界面线程）：开始 / 排着回测，或按没生效收尾
@@ -397,9 +502,22 @@ private:
     int locatorBaseState(HalconCpp::HHomMat2D* pOut) const;
     // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上模型框是训练图上的坐标；眼前这张图上件挪了位置，框还摆在老地方、
     // 匹配结果在别处（这时点「训练」训的是框下面随便什么东西）。线上那份在这张图上找到了，就把框与定位点平移到找到的地方（只平移、不转）。
-    // 交回要不要挪与挪多少（行、列）；草稿里拖过框 / 没找到 / 多模板 / 挪不到半个像素（就是训练图）= 不挪
+    // 交回要不要挪与挪多少（行、列）；草稿里拖过框 / 没找到 / 多模板 / 挪不到半个像素（就是训练图）= 不挪。
+    // 20261112 ZJH 用户走查现象 E（最重）：另有三种情况也不挪——眼前就是训练图（来源 = 训练图）、节点示教过穴位、这次评估找到不止一个实例（含多找那一次发现别处还有一件）：
+    // 这时「第一个结果」可能是别的件，框平移过去后拖框 / 直接点训练会静默把模型换成另一个件。不挪时红框画在线上模型区原位，train 也不会采用平移后的框（只有草稿里拖过的框才用）
     bool matchShift(double* pRow, double* pCol) const;
     bool evalShift(const EvalOutcome& o, double* pRow, double* pCol) const;   // 同上，只看评估结果与线上摘要（不看草稿）
+    // 20261112 ZJH P1b B3：此刻红框该不该平移。多找（看别处有没有同款件）还没回来时 evalShift 交回假——别处那件要靠多找才发现，窗口里点训练 / 拖框会用平移后的坐标；
+    // 改参数重评时沿用上一次已确认的结论（m_confirmedShift），直到新结论（多找回来 / 不用多找）到手，框不先跳走再跳回来；多找发不出（bMultiFailed）按「不知道」不平移
+    struct ShiftState {
+        bool   bShift = false;   // 要不要平移
+        double dRow = 0.0;       // 平移多少（行）
+        double dCol = 0.0;       // 平移多少（列）
+    };
+    ShiftState currentShiftState() const;               // 20261112 ZJH 此刻该显示的挪法
+    void settleShift(const ShiftState& before);         // 20261112 ZJH 评估结果刚变完：挪法变了就换代（页面重挂手柄），结论到手就记成「已确认」
+    ShiftState m_confirmedShift;                        // 20261112 ZJH 上一次已确认的挪法（多找回来 / 不用多找时记）
+    bool       m_bShiftConfirmed = false;               // 20261112 ZJH m_confirmedShift 有效（换图 / 换条目 / 换方案 / 训练生效清掉）
     QString                              m_strLocatorRoi;   // 20261105 ZJH P6-2 几何定位正在改的框键（空 = 第一个）
     QString                              m_strStationFilter;   // 20261011 ZJH Q3-T6 只列这个工位（空 = 全部）
     bool                                 m_bCurrentFrameOnly = false;   // 20261011 ZJH Q3-T6 图像只用当前帧
@@ -420,6 +538,8 @@ private:
     QString                              m_strBrowseFile;
     QString                              m_strLocalFile;  // 20261101 ZJH P1-2：「本地文件」来源指的那张（「从文件打开…」选的 / 翻到的；绝对路径）
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
+    QString                              m_strLastEvalCavSig;   // 20261111 ZJH S2 修：眼前这份结果（m_lastEval）按哪一版穴位评的（cavitySigOf；换图 / 换条目清空）
+    QString                              m_strEvalCavSig;       // 20261111 ZJH S2 修：最新发出的那次评估带的穴位签名（回来时它就是结果的签名）
     bool                                 m_bGateWorse = true;  // 20261026 ZJH P2-t3：变差不生效（缺省 = 门；页面调机态关掉）
     bool                                 m_bLiveRetrain = false;   // 20261026 ZJH P2-t4：改了马上重训（页面调机态开）
     bool                                 m_bPreferSetup = false;   // 20261103 ZJH U4：选中时先看调机图
@@ -491,6 +611,20 @@ private:
     int                                  m_nTestWriteDelayMs = 0;   // 20261015 ZJH 用例：写的那一段多睡
     bool                                 m_bTestWriteDelayIgnoresCancel = false;   // 20261015 ZJH 用例：多睡时不看取消
     TestWriteFault                       m_eTestWriteFault = TestWriteFault::None;  // 20261015 ZJH 用例：写候选失败 / 抛异常
+    std::unique_ptr<CavitySession>       m_pCavity;              // 20261111 ZJH S2：穴位会话（构造里建；析构时执行器等工作线程收尾）
+    std::unique_ptr<TemplateExtras>      m_pExtras;              // 20261111 ZJH S3：「更多」会话（构造里建）
+    std::function<QString()>             m_fnContextStation;     // 20261111 ZJH S3 修：工作台此刻的工位（空 = 不限），训练前比对（见 setContextStationFn）
+    QString                              m_strGeneratedNote;     // 20261111 ZJH S3 修：合成 / 装入的图在版本说明里的中文说法（标准形状图 / 模板包参考图）
+    // 20261111 ZJH S3 修（评审 S7③）：灰度 / 形变匹配的训练摘要（参考点方言）的缓存——效果条信息行补「模型区 W×H · 参考点」用
+    mutable QString                      m_strOtherJsonKey;
+    mutable QJsonObject                  m_jsonOtherCache;
+    // 20261111 ZJH S3 修（评审 I6）：改名 / 撤销 / 重做把一条的键 strFrom 换成 strTo：草稿、回测未过标记、防抖重训目标、涂抹会话键、选中、清单状态字缓存各自迁过去
+    void migrateEntryKey(const QString& strFrom, const QString& strTo);
+    // 20261111 ZJH S3 修：改名对应的版本库迁移（旧文件键 → 新文件键，条目键一起改）；撤销 / 重做时两头对调再调一次。失败交回假并说原因
+    bool migrateVersions(const TemplateEntry& eFrom, const TemplateEntry& eTo, QString* pErr);
+    HalconCpp::HImage                    m_hoGenerated;          // 20261111 ZJH S3：标准形状合成的那张图（来源「标准形状图」读它；换条目 / 换方案清掉）
+    QString                              m_strGeneratedLabel;    // 20261111 ZJH S3：那张图的说法
+    quint64                              m_nImageSerial = 0;     // 20261111 ZJH S3：图换代号（loadImage / 测试拍回 / reset 各加一）
     BackgroundIo                         m_io;                   // 20261015 ZJH Q12c-T5 写候选 / 存图的 IO 线程（最后声明 = 最先析构；析构里也先显式停）
 };
 

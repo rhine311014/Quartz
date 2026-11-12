@@ -157,7 +157,8 @@ public:
     const QVector<abi::OverlayItem>& touchPreviewItems() const { return m_vecTouchPreview; }   // 20261012 ZJH Q5-T5 用例读（离屏截图按它画示意）
     HalconCpp::HImage shownImage() const { return displayedImage(); }                       // 取样用：画面上此刻那张（句柄拷贝）
     HalconCpp::HImage baseImage() const;   // 20261012 ZJH Q5-T5：底图（静态图或当前帧，不看「输入 / 输出」替身；句柄拷贝，可能未初始化）
-    bool hasDisplayOverride() const { return m_hoOverride.IsInitialized(); }                // 20261031 ZJH 此刻是否有显示替身
+    HalconCpp::HImage displayOverrideImage() const { return m_hoOverride; }   // 20261111 ZJH S4b 用例读：此刻的显示替身图（句柄拷贝；没有 = 未初始化）
+    bool hasDisplayOverride() const { return m_hoOverride.IsInitialized(); }               // 20261031 ZJH 此刻是否有显示替身
 
 signals:
     void roiEdited(const QVariantMap& roi);   // 20260904 ZJH 确定：携带按形状约定组好的 JSON（设计 §2.4）

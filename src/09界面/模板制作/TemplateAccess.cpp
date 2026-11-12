@@ -1,9 +1,11 @@
 // 20261011 ZJH Q2c-T3：模板制作页条目读写。三种存法与各自的不变式见 TemplateAccess.h
 #include "TemplateAccess.h"
 
+#include "InstanceRegions.h"  // 20261112 ZJH 走查三：cavityFingerprintMatches / cavityModelFingerprint（改模板清单时顺带把存着的穴位指纹换成现行算法的值）
 #include "PathExpand.h"       // 20261011 ZJH Q3-T2：abi::expandEnv（模型文件路径里的环境变量）
 #include "RecipeDoc.h"        // 20261102 ZJH 第 1 刀 A10：loadSolutionFile / flowDirOf（按路径读目标配方）
 #include "Solution.h"         // vision::Solution / StationDef / FlowNode
+#include "TemplateConvert.h"  // 20261112 ZJH 走查 D：versionRevertRefusal 认时期标记
 #include "TemplateList.h"     // parseTemplates / serializeTemplates / flatOwnerIndex / validateList
 #include "ToolRegistry.h"     // 参数规格
 
@@ -76,6 +78,24 @@ QVariantMap itemModelOf(const TemplateItem& it) {
     if (it.bHasOrigin) m.insert(QStringLiteral("origin"), QVariantMap{{QStringLiteral("row"), it.dOriginRow}, {QStringLiteral("col"), it.dOriginCol}});
     return m;  // 20261031 ZJH 交回快照
 }
+// 20261112 ZJH 走查三：写模板清单（新增 / 删除 / 改名 / 启停 / 训练某一份）的同一批里，顺带把节点存着的穴位指纹换成现行算法的值。
+// 现行算法只算每份已训练模板的参考图 / 模型框 / 原点，名字、启停、单模板与清单写法都不算（见 InstanceRegions.h）；但老算法（整串 templates 进指纹）存下的指纹
+// 在这些操作之后一定对不上，穴位页与开线前检查就报「模型改过」。条件三个同时成立才换，真改了模型的照旧留着让体检报：
+//   ① 存了指纹，且改之前三代算法之一对得上（本来就过期的不碰）；② 改之后现行算法算出的值与改之前相同（改的不是决定件位置的内容）；③ 存的串与那个值不同（老算法存的）。
+// 换的值进同一批 setParams，所以和这次操作同一个撤销步
+void carryCavityFp(const vision::FlowNode& node, const vision::ToolRegistry& registry, QVariantMap* pBatch) {
+    if (!vision::isInstanceSourceType(node.strType)) return;   // 20261112 ZJH 不是三个匹配：没有穴位指纹
+    const QString strStored = node.params.value(QStringLiteral("cavityFp")).toString().trimmed();   // 20261112 ZJH 示教时存的指纹
+    if (strStored.isEmpty()) return;   // 20261112 ZJH 没存（手填的穴位 / 没示教）：不碰
+    if (!vision::cavityFingerprintMatches(strStored, node.strType, node.params, &registry)) return;   // 20261112 ZJH 改之前就对不上：真过期，不碰
+    abi::ParamSet after = node.params;   // 20261112 ZJH 这一批写完之后的参数（先在副本上算）
+    for (auto it = pBatch->cbegin(); it != pBatch->cend(); ++it) after.set(it.key(), it.value());   // 20261112 ZJH 套上这一批
+    const QString strBefore = vision::cavityModelFingerprint(node.strType, node.params, &registry);   // 20261112 ZJH 改之前现行算法的值
+    const QString strAfter = vision::cavityModelFingerprint(node.strType, after, &registry);         // 20261112 ZJH 改之后现行算法的值
+    if (strBefore != strAfter) return;   // 20261112 ZJH 改到了决定件位置的内容：照旧留着，让体检报「模型改过」
+    if (strStored == strAfter) return;   // 20261112 ZJH 存的就是现行算法的值：不用换
+    pBatch->insert(QStringLiteral("cavityFp"), strAfter);   // 20261112 ZJH 老算法存的：换成现行算法的值
+}
 
 }   // namespace
 
@@ -140,6 +160,40 @@ QHash<QString, bool> trainedNodeMap(const vision::Solution& sol, const vision::T
 // 20261106 ZJH trainedNodeMap 的键
 QString trainedNodeKey(const QString& strStation, const QString& strNode) {
     return strStation + QLatin1Char('|') + strNode;   // 20261106 ZJH 「工位|节点」（同调机页 m_mapTrained 的拼法）
+}
+
+// 20261112 ZJH P1c S1：多模板节点里「启用着却没有参考图」的份（见头文件）
+QStringList enabledUntrainedTemplates(const vision::Solution& sol, const vision::ToolRegistry& registry) {
+    const TemplateEntryList lst = templateEntries(sol, registry);   // 20261112 ZJH 全方案模板清单（多模板逐份一条）
+    QStringList lstOrder;                    // 20261112 ZJH 有问题的「工位/节点」（清单顺序、不重复）
+    QHash<QString, QStringList> mapBad;      // 20261112 ZJH 「工位/节点」→ 启用着却没有参考图的模板名
+    for (const TemplateEntry& e : lst.vecEntries) {   // 20261112 ZJH 逐条
+        if (e.eKind != TrainKind::Template || e.nTemplate < 0) continue;   // 20261112 ZJH 只看多模板里的某一份（单份没有「启用」这回事）
+        const vision::FlowNode* pNode = entryNodeOf(sol, e);               // 20261112 ZJH 条目的节点
+        if (!pNode || !pNode->bEnabled) continue;                          // 20261112 ZJH 节点没了 / 停用了：引擎跳过它，不会装参数
+        if (!e.bTemplateOn) continue;                                      // 20261112 ZJH 这一份停用了：引擎不训它
+        if (!readEntryModel(sol, registry, e).value(QStringLiteral("refImage")).toString().isEmpty()) continue;   // 20261112 ZJH 有参考图：训过了
+        const QString strKey = e.strStation + QLatin1Char('/') + e.strNode;   // 20261112 ZJH 「工位/节点」
+        if (!lstOrder.contains(strKey)) lstOrder << strKey;                   // 20261112 ZJH 第一次见：记下顺序
+        mapBad[strKey] << e.strTemplate;                                      // 20261112 ZJH 记下是哪一份
+    }
+    QStringList lstOut;                            // 20261112 ZJH 交回的
+    for (const QString& strKey : lstOrder) {       // 20261112 ZJH 按清单顺序
+        // 20261112 ZJH 写成「工位/节点（模板「X」启用着，但没训练）」，几份用顿号连起来
+        lstOut << QCoreApplication::translate("quartz::ui::TemplateAccess", "%1（模板「%2」启用着，但没训练）")
+                      .arg(strKey, mapBad.value(strKey).join(QCoreApplication::translate("quartz::ui::TemplateAccess", "、")));
+    }
+    return lstOut;   // 20261112 ZJH 交回
+}
+
+// 20261112 ZJH P1c S1：按路径读目标配方、列启用着却没训练的模板（见头文件）
+QStringList enabledUntrainedTemplatesInRecipe(const QString& strRecipePath, const vision::ToolRegistry& registry, const QString& strRecipesDir, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261112 ZJH 调用方常复用同一个串：先清
+    vision::Solution sol;      // 20261112 ZJH 目标配方读进这一份临时方案（不碰当前方案）
+    // 20261112 ZJH 同 untrainedTemplateNodesInRecipe：直接用 loadSolutionFile（不走换型注入的装载器，免得记审计 / 报连线警告）
+    if (!vision::loadSolutionFile(strRecipePath, vision::flowDirOf(strRecipesDir), registry, &sol, pErr, nullptr, nullptr, nullptr))
+        return QStringList();   // 20261112 ZJH 读不进：空表（原因已写进 pErr）
+    return enabledUntrainedTemplates(sol, registry);   // 20261112 ZJH 与开线前同一判法
 }
 
 // 20261102 ZJH P4-6：方案里还没训练的模板类工具（见头文件）
@@ -252,6 +306,7 @@ bool writeEntryModel(vision::Solution* pSol, const vision::ToolRegistry& registr
             batch.insert(QStringLiteral("maskFile"), item.strMaskFile);     // 20261031 ZJH 掩模文件
             batch.insert(QStringLiteral("clutterFile"), item.strClutterFile);  // 20261031 ZJH 负区域文件
         }
+        carryCavityFp(*pNode, registry, &batch);   // 20261112 ZJH 走查三：没动到决定件位置的内容（比如只改了启停）时，存着的穴位指纹顺带换成现行算法的值
         // 20261031 ZJH 整批写进方案，审计说法非空时记一条
         return pSol->setParams(e.strStation, e.strNode, batch, registry, pErr, QString(), strAuditTo);
     }
@@ -371,13 +426,15 @@ bool removeTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& regi
         batch.insert(QStringLiteral("maskFile"), vec.first().strMaskFile);  // 20261031 ZJH 掩模文件
         batch.insert(QStringLiteral("clutterFile"), vec.first().strClutterFile);  // 20261031 ZJH 负区域文件
     }
+    carryCavityFp(*pNode, registry, &batch);   // 20261112 ZJH 走查三：删的是没训练的空模板（决定件位置的内容没变）时，存着的穴位指纹顺带换成现行算法的值；删掉训练过的一份照旧报
     // 20261031 ZJH 整批写进方案，审计记「删掉模板」
     return pSol->setParams(e.strStation, e.strNode, batch, registry, pErr, QString(),
                            QStringLiteral("删掉模板「%1」").arg(e.strTemplate));   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
 }
 
 // 20261031 ZJH 形状匹配新增一份停用的空模板，交回新那一份的下标（失败交回 -1）
-int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr) {
+int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr,
+                    const std::function<bool(const QString&)>& fnNameTaken, QVector<TemplateItem>* pvecPlan, bool bPlanOnly) {
     vision::StationDef* pSt = pSol ? pSol->station(strStation) : nullptr;  // 20261031 ZJH 工位
     vision::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;     // 20261031 ZJH 节点
     if (!pNode) {  // 20261031 ZJH 节点没了
@@ -411,17 +468,121 @@ int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry
     // 20261011 ZJH 用 TemplateList::addTemplate：单份时先把平键收成第一份；新的一份不带参考图。再把新的那份停用——产线不训它、不受影响
     const TemplateItem flat = flatItemOf(*pNode, specs);
     // 20261031 ZJH 新增一份（单份时先把平键收成第一份），模型框取规格缺省
-    QVector<TemplateItem> vec = addTemplate(vecOld, flat, specDefaultOf(specs, QStringLiteral("modelRoi")).toMap());
+    QVector<TemplateItem> vec = addTemplate(vecOld, flat, specDefaultOf(specs, QStringLiteral("modelRoi")).toMap(), fnNameTaken);
     vec.last().bOn = false;  // 20261031 ZJH 新的那份停用
     // 20261011 ZJH 单份节点本来就没训练（没有参考图）：收进来的第一份也停用——启用一份没有参考图的模板会让产线整个节点训练失败，
     // 停用则与「未训练」同一个结局（run 报未训练），不比原来更坏
     if (vecOld.isEmpty() && flat.strRefImage.isEmpty()) vec.first().bOn = false;
-    // 20261031 ZJH 写进方案，审计记「新增模板」
-    if (!pSol->setParams(strStation, strNode, QVariantMap{{keyTemplates(), serializeTemplates(vec)}}, registry, pErr, QString(),
-                         QStringLiteral("新增模板「%1」（停用，训练通过时启用）").arg(vec.last().strName))) {   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
-        return -1;  // 20261031 ZJH 写失败
-    }
+    if (pvecPlan) *pvecPlan = vec;   // 20261112 ZJH 把算好的清单交给调用方（转换前先迁版本清单要知道第 0 份叫什么）
+    if (bPlanOnly) return static_cast<int>(vec.size()) - 1;   // 20261112 ZJH 只算不写：方案一个字不动
+    if (!commitTemplateList(pSol, registry, strStation, strNode, vec, pErr)) return -1;   // 20261031 ZJH 写失败
     return static_cast<int>(vec.size()) - 1;   // 20261011 ZJH 新那一份的下标
+}
+
+// 20261112 ZJH 把 addTemplateItem 算好的清单写进方案（见头文件）
+bool commitTemplateList(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode,
+                        const QVector<TemplateItem>& vec, QString* pErr) {
+    vision::StationDef* pSt = pSol ? pSol->station(strStation) : nullptr;  // 20261112 ZJH 工位
+    vision::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;     // 20261112 ZJH 节点
+    if (!pNode || vec.isEmpty()) return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "工位 %1 没有节点 %2").arg(strStation, strNode));
+    // 20261112 ZJH 走查三：单模板收成第 0 份 + 加一份没训练的空模板，不改变决定件位置的内容——存着的穴位指纹（老算法存的）同一批换成现行算法的值，转换之后不误报「模型改过」
+    QVariantMap batch{{keyTemplates(), serializeTemplates(vec)}};   // 20261112 ZJH 这一批：新清单
+    carryCavityFp(*pNode, registry, &batch);
+    // 20261031 ZJH 写进方案，审计记「新增模板」
+    return pSol->setParams(strStation, strNode, batch, registry, pErr, QString(),
+                           QStringLiteral("新增模板「%1」（停用，训练通过时启用）").arg(vec.last().strName));   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
+}
+
+// 20261112 ZJH 一份模板的建模键快照（见头文件）
+QVariantMap templateItemModel(const TemplateItem& item) { return itemModelOf(item); }
+
+// 20261111 ZJH S3：多模板的某一份在 templates 清单里的位置——节点在、清单解析得出、份号没越界、名字还对得上（对不上 = 清单刚变过，不往别的份上写）。
+// 找不到交回空指针并把原因写进 *pErr；找到交回清单（*pvec）与份号
+static vision::FlowNode* templateSlotOf(vision::Solution* pSol, const TemplateEntry& e, QVector<TemplateItem>* pvec, QString* pErr) {
+    vision::StationDef* pSt = pSol ? pSol->station(e.strStation) : nullptr;  // 20261111 ZJH 条目所在工位
+    vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;     // 20261111 ZJH 条目的节点
+    if (!pNode) {   // 20261111 ZJH 节点没了：报工位与节点名
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "工位 %1 没有节点 %2").arg(e.strStation, e.strNode));
+        return nullptr;
+    }
+    if (e.nTemplate < 0) {   // 20261111 ZJH 单份条目：没有改名 / 启停可言
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "选中的不是多模板里的一份"));
+        return nullptr;
+    }
+    QString strParse;   // 20261111 ZJH 清单解析错误
+    *pvec = parseTemplates(pNode->params.value(keyTemplates()).toString(), &strParse);   // 20261111 ZJH 解析多模板清单
+    if (!strParse.isEmpty()) {   // 20261111 ZJH 清单坏了：照原因失败
+        failAccess(pErr, strParse);
+        return nullptr;
+    }
+    if (e.nTemplate >= pvec->size()) {   // 20261111 ZJH 份号越界
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "节点 %1 没有第 %2 份模板").arg(e.strNode).arg(e.nTemplate + 1));
+        return nullptr;
+    }
+    if (pvec->at(e.nTemplate).strName != e.strTemplate) {   // 20261111 ZJH 这一份已经不叫这个名字了：条目是过期的
+        failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "这一份已经不叫「%1」了（清单刚变过）：重新选一条再做").arg(e.strTemplate));
+        return nullptr;
+    }
+    return pNode;   // 20261111 ZJH 找到了
+}
+
+// 20261111 ZJH S3：多模板里这一份改名（见头文件）
+bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QString& strNewName, QString* pErr) {
+    QVector<TemplateItem> vec;   // 20261111 ZJH 多模板清单
+    vision::FlowNode* pNode = templateSlotOf(pSol, e, &vec, pErr);   // 20261112 ZJH 走查三：节点（顺带换穴位指纹要用）
+    if (!pNode) return false;   // 20261111 ZJH 找不到这一份：原因已写
+    const QString strName = strNewName.trimmed();   // 20261111 ZJH 去掉首尾空白
+    if (strName.isEmpty()) return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "模板名不能为空"));
+    const QString strOld = vec.at(e.nTemplate).strName;   // 20261111 ZJH 改名前的名字（审计用）
+    vec[e.nTemplate].strName = strName;                   // 20261111 ZJH 只改名字：参考图 / 模型框 / 掩模 / 负区域 / 启用状态一概不碰
+    QString strInvalid;   // 20261111 ZJH 校验没过的原因
+    // 20261111 ZJH 同 validateList 的既有规则：名字两两不同、不是 HALCON 保留词（all / best）、参考图主干名两两不同——坏名字不写进方案
+    if (!validateList(vec, &strInvalid)) return failAccess(pErr, strInvalid);
+    // 20261111 ZJH S3c（评审 N1）：版本文件按「净化后的文件键」命名、Windows 上不分大小写——「A B」与「A_B」、「Mark」与「mark」落在同一个版本文件，
+    // 与别的份碰撞就拒绝（改自己的大小写不算碰撞：那是同一份）
+    const QString strFileKeyNew = templateFileSafe(strName).toLower();   // 20261111 ZJH 新名字的文件键
+    for (int i = 0; i < vec.size(); ++i) {   // 20261111 ZJH 逐份看别的份
+        if (i == e.nTemplate) continue;      // 20261111 ZJH 自己不算
+        if (templateFileSafe(vec.at(i).strName).toLower() == strFileKeyNew) {   // 20261112 ZJH 别的份的文件键与新名字的一样：落在同一个版本文件
+            return failAccess(pErr, QCoreApplication::translate("quartz::ui::TemplateAccess", "名字与「%1」落在同一个版本文件（名字里的空格 / 符号按下划线算、大小写不分），换一个名字").arg(vec.at(i).strName));
+        }
+    }
+    // 20261111 ZJH 整串写回，审计记「模板改名」。改名不触发重训（标识串不进建模摘要）
+    QVariantMap batch{{keyTemplates(), serializeTemplates(vec)}};   // 20261112 ZJH 这一批：新清单
+    carryCavityFp(*pNode, registry, &batch);   // 20261112 ZJH 走查三：改名不改变决定件位置的内容——存着的穴位指纹同一批换成现行算法的值（老算法存的名字在里面）
+    return pSol->setParams(e.strStation, e.strNode, batch, registry, pErr, QString(),
+                           QStringLiteral("模板改名「%1」→「%2」").arg(strOld, strName));   // i18n: skip（审计照旧中文）
+}
+
+// 20261112 ZJH 没训练过的一份不能启用时说的原因（见头文件）
+QString untrainedEnableWhy() {
+    return QCoreApplication::translate("quartz::ui::TemplateAccess", "这一份还没训练：训练通过时自动启用");
+}
+
+// 20261112 ZJH 走查 D：这一版能不能撤回到（见头文件）
+QString versionRevertRefusal(const vision::TemplateVersion& version) {
+    if (version.strEra == eraSingleTag()) {   // 20261112 ZJH 单模板时期的版本：建模键是单模板整套，现在这一份是清单里的一份（只有 5 个键）
+        return QCoreApplication::translate("quartz::ui::TemplateAccess", "这是单模板时期的版本（转成多模板之前）：现在的写法不同，撤回不回去。要回到它，请撤销「新增模板」那一步");
+    }
+    if (version.strEra == eraMultiTag()) {    // 20261112 ZJH 多模板时期的版本：转换被撤销、节点回到单模板之后留下的
+        return QCoreApplication::translate("quartz::ui::TemplateAccess", "这是多模板时期的版本（转成多模板之后做的）：现在节点是单模板，撤回不回去。要回到它，请重做「新增模板」那一步");
+    }
+    return QString();   // 20261112 ZJH 同一时期：能撤回
+}
+
+// 20261111 ZJH S3：多模板里这一份启用 / 停用（见头文件）
+bool setTemplateEnabled(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, bool bOn, QString* pErr) {
+    QVector<TemplateItem> vec;   // 20261111 ZJH 多模板清单
+    vision::FlowNode* pNode = templateSlotOf(pSol, e, &vec, pErr);   // 20261112 ZJH 走查三：节点（顺带换穴位指纹要用）
+    if (!pNode) return false;   // 20261111 ZJH 找不到这一份：原因已写
+    // 20261112 ZJH 现象 C：要启用、这一份却没有参考图（没训练过）：拒绝——方案一个字不动、不登记撤销（调用方据返回值不压撤销步）
+    if (bOn && vec.at(e.nTemplate).strRefImage.isEmpty()) return failAccess(pErr, untrainedEnableWhy());
+    vec[e.nTemplate].bOn = bOn;   // 20261111 ZJH 只改开关
+    // 20261111 ZJH 整串写回，审计记「模板启用 / 停用」
+    QVariantMap batch{{keyTemplates(), serializeTemplates(vec)}};   // 20261112 ZJH 这一批：新清单
+    carryCavityFp(*pNode, registry, &batch);   // 20261112 ZJH 走查三：启停不改变决定件位置的内容——存着的穴位指纹同一批换成现行算法的值
+    return pSol->setParams(e.strStation, e.strNode, batch, registry, pErr, QString(),
+                           QStringLiteral("模板「%1」%2").arg(e.strTemplate, bOn ? QStringLiteral("启用") : QStringLiteral("停用")));   // i18n: skip（审计照旧中文）
 }
 
 }   // namespace quartz::ui

@@ -29,10 +29,7 @@ namespace quartz::ui {
 // 判"是不是模板类节点"用的是 refImage **在不在规格里**，不是类型名——将来新加的模板类算子自动就认
 QString keyRefImage();    // "refImage"：参考图路径。有它 = 这个算子要建模
 QString keyModelRoi();    // "modelRoi"：模型区（从参考图的这一块建模）
-QString keySearchRoi();   // "searchRoi"：搜索区（只形状匹配有，另两个是全图找）
-QString keySearchMode();  // "searchMode"：full = 全图找，roi = 只在搜索区里找
-
-// 20260919 ZJH 规格里有没有某个键。三处判断（要不要建模、有没有搜索区、有没有掩模）共用
+// 20260919 ZJH 规格里有没有某个键。（20261111 ZJH S5：原三处共用——要不要建模、有没有搜索区、有没有掩模；现在剩要不要建模与穴位键两处）
 bool hasSpec(const QVector<abi::ParamSpec>& vecSpecs, const QString& strKey);
 // 取某个键的规格缺省值；键不在规格里返回空 QVariant
 QVariant specDefault(const QVector<abi::ParamSpec>& vecSpecs, const QString& strKey);
@@ -40,60 +37,8 @@ QVariant specDefault(const QVector<abi::ParamSpec>& vecSpecs, const QString& str
 // 20260919 ZJH 这个算子需不需要建模 = 规格里有 refImage
 bool needsModeling(const QVector<abi::ParamSpec>& vecSpecs);
 
-// ---- P2：默认框跟着图走 ----
-// 20260919 ZJH 现状是规格缺省写死 (0,0)-(100,100)：在 2000 万像素的图上那是左上角一个看不见的点，
-// 用户第一次打开建模页看到的是"框在哪？"。这两个函数按**当前工作图的图幅**现算一个能看见的框。
-//
-// 居中 dFrac 比例的矩形（dFrac=1/3 → 正中约三分之一）。图幅非正时返回空 map（调用方保持原值）
-QVariantMap centeredRoi(int nWidth, int nHeight, double dFrac);
-// 整幅图。搜索区的默认——"先全图找得到，再谈缩小范围提速"，反过来会让人第一次就搜不到
-QVariantMap fullRoi(int nWidth, int nHeight);
-
-// 20260919 ZJH 这个 roi 是不是还停在规格缺省上（= 用户从没画过）。
-// 只在"没画过"时才替用户塞新默认值——画过的一律不动，否则换一张图幅不同的工作图会把人家画好的框冲掉。
-// 四个角逐个比，容差 1e-6（JSON 往返后 double 不保证逐位相同）
-bool roiIsUntouched(const QVariantMap& roi, const QVariantMap& roiSpecDefault);
-
-// ---- 建模主线（对标康耐视的应用步骤栏）----
-// 20260919 ZJH 不叫 StepState：`09界面/设置导航/SetupSteps.h` 里已经有一个同名枚举，
-// 那是**整个方案**的五步向导（方案→取图→流程→判定→输出），这里是**一个节点**的建模主线，
-// 两者作用域不同、状态集也不同（它有 Blocked，我们有 Optional 与 NotApply），不该合并。
-// 词汇沿用它的 Todo/Done，读代码的人一眼知道是同一套东西的两个尺度
-enum class ModelStepState {
-    Todo,       // 还没做，且是往下走的拦路虎
-    Done,       // 做过了
-    Optional,   // 可选，不做也能完成建模（掩模/负区域）
-    NotApply    // 这个算子没有这一步（灰度/形变匹配没有搜索区）
-};
-
-// 20261031 ZJH 建模主线里的一步：键、显示文字、状态与一句原因，界面按它摆一行
-struct ModelStep {
-    QString   strKey;     // "image" / "model" / "search" / "mask" / "commit"
-    QString   strLabel;   // 「② 框模型区」
-    ModelStepState state = ModelStepState::Todo;  // 20261031 ZJH 这一步的状态，缺省按「待做」算
-    QString   strWhy;     // 一句话说明：没做的原因，或做过之后的摘要
-};
-
-// 20260919 ZJH 算主线要的全部事实。之所以把它们收成一个入参结构而不是让本层去读 Solution：
-// 本层要能在只有 QCoreApplication 的测试进程里跑，而 Solution 会拖进插件宿主与算子注册表
-struct ModelFacts {
-    QVector<abi::ParamSpec> vecSpecs;         // 这个算子的规格
-    bool        bHasWorkImage = false;        // 窗口里此刻有没有一张工作图
-    QVariantMap roiModel;                     // modelRoi 的当前值
-    QVariantMap roiSearch;                    // searchRoi 的当前值（算子没有这个键时为空）
-    QString     strSearchMode;                // searchMode 的当前值
-    QString     strRefImage;                  // refImage 的当前值（路径）
-    bool        bRefImageExists = false;      // 那个路径的文件在不在（调用方查盘，本层不碰文件系统）
-    bool        bHasMask = false;             // 掩模文件在不在
-    bool        bHasClutter = false;          // 负区域文件在不在
-};
-
-// 20260919 ZJH 五步主线。顺序固定，每一步带一句"为什么还没完成"——
-// 康耐视那条步骤栏的价值不在于好看，而在于**任何时刻都答得出"我接下来该点哪儿"**
-QVector<ModelStep> modelSteps(const ModelFacts& facts);
-
-// 20260919 ZJH 整条主线能不能收尾（「完成建模」按钮亮不亮）：所有非可选、非不适用的步骤都已完成。
-// 注意 commit 那一步自己不算在内——它问的就是"能不能按"，把它算进去会变成"按过才能按"
-bool canCommitModel(const QVector<ModelStep>& vecSteps);
+// 20261111 ZJH S5 评审 S1：原来这里还有两大块——「默认框跟着图走」（centeredRoi / fullRoi / roiIsUntouched）与「建模五步主线」（ModelStepState / ModelStep /
+// ModelFacts / modelSteps / canCommitModel，加 keySearchRoi / keySearchMode 两个键名）。它们只服务于节点设置窗口的建模页（ModelPage），窗口整窗退役后
+// 全仓只剩 TestModelSetup 在调，连同用例一并删除；主界面的建模主线在模板页里做（先拖框、训练出版本，自动建议见 ModelSuggest）。
 
 }   // namespace quartz::ui

@@ -93,6 +93,10 @@ public:
     // 否则「选…」的值列、结果页、预览切换器都按新名字查不到（或查到占了旧名的另一个节点的值）
     using RenameHook = std::function<void(const QString& strOld, const QString& strNew)>;
     void setRenameHook(RenameHook fn) { m_fnRenamed = std::move(fn); }  // 20261031 ZJH 宿主注入改名回调
+    // 20261112 ZJH 走查修复二复审 N4：节点从草稿里删掉（含撤销添加 / 重做删除）后回调宿主，宿主把按这个名字存的试跑检查项、来历等清掉——
+    // 否则关着「改参自动重跑」时，再拖一个同名节点，旧节点的项会「复活」到它头上
+    using RemoveHook = std::function<void(const QString& strName)>;
+    void setRemoveHook(RemoveHook fn) { m_fnRemoved = std::move(fn); }  // 20261112 ZJH 宿主注入删节点回调
     bool dirty() const;                 // 草稿是否偏离基线：m_flow.toJson() != m_baseline（含坐标，Flow::toJson 已核实序列化 pos）
     // 20260907 ZJH 终审 I2：dirty() 的"只看结构"版本——比较时把每个节点的 "pos" 子对象抠掉再比。坐标不参与
     // 运行（Flow 的执行只看 nodes/edges/params），只挪了几个卡片位置的草稿不该触发一次停机重装。调用方
@@ -223,6 +227,7 @@ private:
     QSet<QString>           m_setBaseNames;
     int                     m_nAppliedGen = 0;   // 20260926 ZJH P3 复查 R13：load() / markApplied() 各 ++（见 appliedGen）
     RenameHook              m_fnRenamed;         // 20260926 ZJH P3 复查 R13：见 setRenameHook
+    RemoveHook              m_fnRemoved;         // 20261112 ZJH 走查修复二复审 N4：见 setRemoveHook
     LiveFlowFn              m_fnLiveFlow;        // 20260926 ZJH D1-A1：见 setLiveFlowProvider
     QSet<QString>           m_setImagePending;   // 20260926 ZJH D1-A1：输入图键登记为「画布待应用」的草稿节点名（load / markApplied 清空）
     QHash<QString, int>     m_mapImageDropSeq;   // 20260926 ZJH D1-A1/R1：**方案名** → 被方案侧撤销登记的次数（只增不清）

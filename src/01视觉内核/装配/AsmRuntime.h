@@ -64,7 +64,7 @@ public:
     AsmAction actionOf(quint64 nRunSeq) const;
     void noteNodeStart(quint64 nRunSeq, const QString& strNode);                   // 运行器「节点开始」钩子
     // 20261010 ZJH 评审 C1：这一次调用是不是装配工位的运行器跑的（运行器的「节点开始」钩子刚在本线程上为这个节点、这一轮登记过）。
-    // 编辑区试跑 / 单跑、节点设置窗口都不挂这个钩子——工步据此拒绝执行（不拍照、不下发、不写引擎变量）
+    // 编辑区试跑 / 单跑都不挂这个钩子——工步据此拒绝执行（不拍照、不下发、不写引擎变量）（20261111 ZJH S5：原来这句还点了节点设置窗口，窗口已撤）
     bool isProductionCall(quint64 nRunSeq, const QString& strNode) const;
     // 20261011 ZJH Q2a-T8 卡片逐段亮起（Q1 M5）：最新一轮还没收尾时已开跑的节点（开跑顺序）；没有在跑的轮次 = 空。界面线程上轮询
     QStringList liveNodes() const;

@@ -493,9 +493,6 @@ add_executable(quartz_tests
     TestJudgeMath.cpp
     # 20260929 ZJH P5e-2：计算节点规则页的纯逻辑——表格装不下的原文不拆（不交半张表）、逐行检查与计算节点同一份解析、试算栏按名对
     TestCalcRulesTable.cpp
-    # 20260914 ZJH M1-T6：「区域」页的形状枚举识别与可见 Roi 行——segMode 之类的枚举若被误认成形状，
-    # 用户在「区域」页改的就是分割方式
-    TestRegionRows.cpp
     # 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线与默认框。核心判据是
     # 「只有从没画过才替用户塞默认框」——错了的表现是用户换一张图幅不同的工作图，
     # 画好的模型框被悄悄冲掉且毫无提示，属于替用户改画面上的东西、最难发现的那一类
@@ -538,6 +535,8 @@ add_executable(quartz_tests
     TestPerInstanceEngine.cpp
     # 20260928 ZJH ⑤b P5b：固定穴位的共用几何（解析、容差、归位、对齐、两项检查、叠加）与跟随基准的多条登记
     TestCavityAssign.cpp
+    # 20261112 ZJH 走查三：穴位模型指纹只算决定件位置的内容（名字 / 启停 / 单模板与清单写法不算；真改了模型照报；老指纹仍认）
+    TestCavityFingerprint.cpp
     # 20260929 ZJH 规范审查 P2-a：并进 06检测工具/00公共 的公共件（资产锁、PLC 字编解码、dbl()）与 kUnlimited 常量
     TestToolCommon.cpp
     # 20260928 ZJH ⑤b P6a：「穴位」页的纯逻辑（编号按行带聚类与起点角、增删拒重合、按输入基准反投影、JSON）
@@ -590,8 +589,6 @@ add_executable(quartz_tests
     # 20260909 ZJH U1-d Task 4：NodeSetupController（训练链/掩模-负区域会话/检视/ROI 收放）——视图依赖走
     # ISetupView 假实现，控制器不碰任何部件，本测试进程只有 QCoreApplication 也能跑
     TestNodeSetupController.cpp
-    # 20260925 ZJH P1 复查 R3：节点设置窗口的逐节点快照——换过节点再「取消」，不能把 A 的值写进 B
-    TestParamSnapshots.cpp
     # 20260925 ZJH A6：本节点胶囊 / 流程清单底部合计的措辞与口径（单跑不写「到此」、停用不写 OK）
     TestRunSummary.cpp
     # 20260925 ZJH A8：底栏已运行 / 内存 / 停用 N 的文字
@@ -875,6 +872,14 @@ add_executable(quartz_tests
     TestToolConnect.cpp
     # 20261011 ZJH Q2b 检测工位两栏编辑的界面子进程用例（--toolflow-ui-child：编辑器写入口、工具流程、工作区、版面）
     TestToolFlowUi.cpp
+    # 20261111 ZJH S1 计算（Calc）工具的规则表搬进主界面工作区（子进程 --calcrules-ui-child：露 / 藏、写回可撤销、写错不写、插入字段、试算栏、原文、外部改、各场合）
+    TestCalcRulesPanelUi.cpp
+    # 20261111 ZJH S2 分穴（穴位）搬进主界面模板页（子进程 --cavity-ui-child：三种匹配露 / 其余藏、示教两路、补新穴、归位、核对、表格增删改、重新编号、容差、外部改与换条目）
+    TestCavityTemplateUi.cpp
+    # 20261111 ZJH S3 模板页补齐（子进程 --tplextras-ui-child：存 / 装模板包、标准形状、体检、金字塔层、多模板改名与启停、自动建议、五步主线对照、没权限与精简态）
+    TestTemplateExtrasUi.cpp
+    # 20261111 ZJH S4b 逐个检测「看第几个」搬进主界面调机图条（子进程 --instview-ui-child：下拉露 / 藏、个数与缺省、选第 k 个、改参 / 只运行只重跑选中的、试跑全跑、越界、换工具、各排法）
+    TestInstanceViewUi.cpp
     # 20261019 ZJH Q14a 操作员界面设计器的界面子进程用例（--uidesign-ui-child）：生产态自由摆放、设计页
     TestUiDesignerUi.cpp
     # 20261011 ZJH Q2b-T5 工具工作区显示模型（参数 / 结果页签、前后卡片、触发卡片）
@@ -900,6 +905,8 @@ add_executable(quartz_tests
     TestAsmTargetRef.cpp
     # 20261011 ZJH Q2c-T3 条目读写
     TestTemplateAccess.cpp
+    # 20261112 ZJH 走查 D：单模板转清单写法时版本记录跟着走（时期标记、自动登记一版、撤销还原、版本库迁移的整步性、撤回拒绝）
+    TestTemplateConvert.cpp
     # 20261011 ZJH Q2c-T4 模板版本库
     TestTemplateVersions.cpp
     # 20261011 ZJH Q2c-T5 候选

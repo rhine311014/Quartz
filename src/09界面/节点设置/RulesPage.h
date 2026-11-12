@@ -1,6 +1,6 @@
 #pragma once
 // 20260929 ZJH P5e-3（设计 docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md §1 P5e、裁定 P5-p / P5-q / P5-s）：
-// 节点设置窗口的「规则」页——计算节点的规则表编辑器。只计算节点显示。
+// 「规则」页——计算节点的规则表编辑器。只计算节点显示。（20261111 ZJH S5：原节点设置窗口的页，S1 搬进了主界面工作区；下面的「窗口」指宿主。）
 //   表格：名称 / 表达式 / 下限 / 上限 / 级别 / 单位 / 试算值 / 试算判定；表下一行表达式编辑框 +「插入字段…」（光标处插 {节点.字段}）
 //   逐行检查与计算节点同一份解析（CalcRulesTable::checkRows）：有毛病的格标红、消息行说是哪一条哪一栏，表达式语法错把光标放到出错处
 //   整张表写对了才写回（裁定 P5-p：节点设置窗口是热更新进运行中方案的，写一半的表达式写回去产线这一件就是配置错 NG）
@@ -25,7 +25,7 @@ class QTableWidget;    // 20261031 ZJH 前向声明：规则表格
 
 namespace quartz::ui {
 
-// 20261031 ZJH 节点设置窗口的「规则」页：计算节点的规则表编辑器，整张表写对了才写回方案
+// 20261031 ZJH 「规则」页（20261111 ZJH S5：原节点设置窗口的页，现在工作区用）：计算节点的规则表编辑器，整张表写对了才写回方案
 class RulesPage : public QWidget {
     Q_OBJECT
 public:
@@ -46,10 +46,13 @@ public:
     QString currentJson() const;
     bool isRawMode() const;       // 20260929 ZJH 是不是在原文编辑
     bool hasPending() const { return m_bDirty; }   // 20260929 ZJH 有没写回的改动（有毛病没写进去）
+    // 20261111 ZJH S1：只读态（主界面里没「改参数」权限 / 参数锁定 / 生产态时）——表格、按钮、编辑框都不让改，消息行说原因；窗口不调它 = 原行为
+    void setReadOnly(bool bReadOnly, const QString& strWhy);
+    bool isReadOnly() const { return m_bReadOnly; }   // 20261111 ZJH S1：此刻是不是只读（用例看）
+    QString messageText() const;   // 20261111 ZJH S1：消息行此刻的字（用例看写回被拒的原因）
+    // 20261111 ZJH S5 评审 S1：原来这里有 setRunWordingTrial（宿主说法：主界面「试跑」/ 窗口「运行到此」二选一），窗口撤了，只剩试跑说法，开关删除
 
-signals:
-    // 20260929 ZJH 写回成功：窗口据此自动运行到此（试算），并发 paramCommitted 让编辑器 / 运行画面刷新
-    void rulesCommitted(const QString& strJson);
+    // 20261111 ZJH S5 评审 S1：原来有 signals: rulesCommitted(strJson)（写回成功，窗口据此自动运行到此），无人连接，删除
 
 private:
     void rebuildTable();                        // 按 m_vecRows 重摆表格（灌表时挡住 itemChanged）
@@ -66,6 +69,8 @@ private:
     void onToggleRaw();  // 20261031 ZJH 「原文… / 表格」：两种模式来回切
     void onRawCommit();                         // 原文框「写回」：原文要拆得开才写（写不进去的原文不写回，同 P5-p）
     void setMessage(const QString& strText, bool bError);  // 20261031 ZJH 写消息行，bError 为真用错误色
+    QString idleHint() const;                   // 20261111 ZJH S1：没有毛病、没有写回消息时摆的那句（只读态说原因，否则缺省说明）
+    void applyReadOnly();                       // 20261111 ZJH S1：按只读态刷新各控件的可用性
 
     QStackedWidget* m_pStack = nullptr;         // 表格页 / 原文页
     QTableWidget*   m_pTable = nullptr;         // 20261031 ZJH 规则表格（名称到试算判定共八列）
@@ -88,6 +93,8 @@ private:
     PickFn           m_fnPick;                  // 20261031 ZJH 注入的选字段函数，没注入时「插入字段…」不可用
     bool             m_bLoading = false;        // 灌表时挡住 itemChanged，免得灌一半就写回
     bool             m_bDirty = false;          // 有没写回的改动
+    bool             m_bReadOnly = false;       // 20261111 ZJH S1：只读态
+    QString          m_strReadOnlyWhy;          // 20261111 ZJH S1：只读的原因（消息行说）
 };
 
 }

@@ -18,72 +18,8 @@ QString singleRunNote(const LocalRunResult& result, const vision::NodeBrief* pTa
 }
 }
 
-// 20261031 ZJH 节点设置窗口里本节点那个胶囊：状态词、耗时与本次是整条还是到此
-NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const QString& strStopAt, bool bNodeEnabled) {
-    NodePill pill;  // 20261031 ZJH 缺省胶囊：文字为空（界面显示「--」）、次要色
-    // 20261031 ZJH 整次没跑成
-    if (!result.bOk) {
-        // 20260925 ZJH 整次没跑成（没工作图、实例化失败含训练失败、引擎异常）：没有任何节点摘要可取，
-        // 原因只在 result.strError 里（它已经点了节点名）
-        pill.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本节点 出错");
-        pill.strTip  = result.strError;  // 20261031 ZJH 原因只在整次的错误里
-        pill.tone    = ResultTone::Ng;   // 20261031 ZJH 红色
-        return pill;                     // 20261031 ZJH 不再看节点简报
-    }
-    // 20261031 ZJH 本节点停用
-    if (!bNodeEnabled) {
-        // 20260925 ZJH 停用：引擎整个跳过它，简报里是 Skipped 且 bOk 为真——只看 bOk 会显示成绿色 OK。
-        // 不写耗时：它一次都没跑，摆一个「0.0 ms」等于说"跑了，快得很"
-        pill.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本节点 已停用");
-        // 20261031 ZJH 悬停说明怎么让它重新参与
-        pill.strTip  = QCoreApplication::translate("quartz::ui::RunSummary", "已停用：试跑时整个跳过——到流程里把它勾上才会跑");
-        return pill;   // tone 缺省 Dim
-    }
-    if (!result.view.pDisplay) return pill;   // 20260925 ZJH 没有显示包就没有结论可言：保持「--」
-    const vision::NodeBrief* pMine = nullptr;  // 20261031 ZJH 本节点在这一轮简报里的那条记录
-    // 20261031 ZJH 在节点简报里按名字找本节点
-    for (const vision::NodeBrief& b : result.view.pDisplay->nodes) {
-        if (b.strNode == strNode) { pMine = &b; break; }  // 20261031 ZJH 找到就记下并停止查找
-    }
-    // 20261031 ZJH 这一轮没有本节点的记录
-    if (!pMine) {
-        // 20260925 ZJH 这一轮没有本节点的记录（正常路径下不会：整条与「到此」都跑到它，单跑就是它）
-        pill.strText = QCoreApplication::translate("quartz::ui::RunSummary", "本节点 未运行");
-        return pill;  // 20261031 ZJH 只写未运行，次要色
-    }
-    // 20260925 ZJH 状态与耗时出自这同一条记录；用词交给 FlowListRows，与清单、卡片逐字一致
-    FlowListRow row;
-    row.bHasResult = true;  // 20261031 ZJH 有结论，交给清单那套文字规则
-    row.bOk        = pMine->bOk;  // 20261031 ZJH 合格与否
-    row.status     = pMine->status;  // 20261031 ZJH 执行状态
-    row.nUs        = pMine->nUs;     // 20261031 ZJH 耗时（微秒）
-    row.strError   = pMine->strError;  // 20261031 ZJH 失败原因
-    row.bEnabled   = true;   // 停用那一支上面已经走掉了
-    // 20260928 ZJH ⑤b P4：逐个的带个数与第一个不合格（「NG（#3） · 6 个 · 72.0 ms」，与清单、卡片逐字一致）；
-    // 只跑了第 k 个时不带——括号里已经说「只跑了 #k」，再写「1 个」「NG（#k）」是重复
-    const bool bOnlyOne = !result.strRanOnly.isEmpty() && result.report.nOnlyInstance >= 0;
-    row.nInstances = bOnlyOne ? -1 : pMine->nInstances;  // 20261031 ZJH 只跑了第 k 个时不带个数
-    row.nFirstNg   = bOnlyOne ? -1 : pMine->nFirstNg;    // 20261031 ZJH 只跑了第 k 个时不带第一个不合格
-    row.bCavity    = pMine->bCavity;   // 20260928 ZJH ⑤b P5a：「NG（3 号穴）」
-    pill.tone = flowRowResultTone(row);                  // 20261031 ZJH 颜色档与流程清单同一套规则
-    QString strText = QCoreApplication::translate("quartz::ui::RunSummary", "本节点 ") + flowRowResultText(row);  // 20261031 ZJH 「本节点」加状态词
-    // 20260925 ZJH Skipped（「未重跑」）不写耗时，理由同上
-    if (pMine->status != abi::ToolStatus::Skipped) strText += QStringLiteral(" · ") + flowRowTimeText(row);
-    // 20261031 ZJH 单跑：后面补一句上游的情况
-    if (!result.strRanOnly.isEmpty()) {
-        // 20260925 ZJH 单跑：上游沿用上一轮的结果表，总耗时≈本节点耗时，不能写成「到此」
-        strText += singleRunNote(result, pMine);   // 20260928 ZJH ⑤b P4：逐个检测区里另有两种说法
-    } else if (!strStopAt.isEmpty()) {             // 20261031 ZJH 运行到此：补到此的总耗时
-        strText += QCoreApplication::translate("quartz::ui::RunSummary", " ｜ 到此 ") + msText(result.nTotalUs);  // 20261031 ZJH 「到此」加总耗时
-    } else {  // 20261031 ZJH 整条：补整条的总耗时
-        strText += QCoreApplication::translate("quartz::ui::RunSummary", " ｜ 整条 ") + msText(result.nTotalUs);  // 20261031 ZJH 「整条」加总耗时
-    }
-    pill.strText = strText;  // 20261031 ZJH 胶囊上显示的文字
-    // 20260925 ZJH 悬停提示：全文（胶囊限宽会省略）+ 本节点自己的原因。原因只取本节点的，
-    // 不用 firstAbnormalText——那是整条第一个异常节点，可能是上游，挂在「本节点」胶囊上会指错人
-    pill.strTip = pMine->strError.isEmpty() ? strText : strText + QCoreApplication::translate("quartz::ui::RunSummary", "\n原因：") + pMine->strError;
-    return pill;  // 20261031 ZJH 返回拼好的胶囊
-}
+// 20261111 ZJH S5 评审 S1：原来这里是 nodeRunPill（节点设置窗口左下角「本节点」胶囊的内容）——胶囊随窗口撤了，函数与 NodePill 无调用者，删除。
+// 主界面里对应的是调机图条 / 流程清单 / 工作区各自的结论显示（用词同样复用 FlowListRows）。
 
 namespace {
 // 20260928 ZJH ⑤b P5a：lstFilled（源的 cavityFilled，穴位模式才有）里为假的那一穴是空穴；无效值与引擎同口径算空（InstanceRun::cavityModeOf），缺位按有料

@@ -361,7 +361,5 @@ TEST_CASE("⑤b 结果页 / 输出页: 区内节点按区外读者看，源与�
     CHECK(outsideViewFields(f, pickerRegistry(), QStringLiteral("没有这个"), &strRegion).isEmpty());
     CHECK(strRegion.isEmpty());
     CHECK(find(outsideViewFields(f, pickerRegistry(), QStringLiteral("卡尺")), "oks") != nullptr);
-    // 输出页置灰时那句话：说清为什么不发、在哪个区
-    CHECK(instanceOutputNote(QStringLiteral("形状匹配")).startsWith(QStringLiteral("逐个结果不对外发")));
-    CHECK(instanceOutputNote(QStringLiteral("形状匹配")).contains(QStringLiteral("「形状匹配」")));
+    // 20261111 ZJH S5 评审 I3：原来这里还钉输出页置灰那句话（instanceOutputNote），输出页撤了，函数与这两条一并删除
 }

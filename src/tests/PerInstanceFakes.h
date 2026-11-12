@@ -195,7 +195,8 @@ public:
         static const QVector<ParamSpec> s_vec = {
             piSpec("failTx", ParamType::Double, -1.0), piSpec("failTx2", ParamType::Double, -1.0), piSpec("noOkTx", ParamType::Double, -1.0),
             piSpec("stopTx", ParamType::Double, -1.0), piSpec("sleepMs", ParamType::Int, 0), piSpec("srcNode", ParamType::Text, QString()),
-            piSpec("emitBase", ParamType::Bool, false), piSpec("maxValue", ParamType::Double, 1e9), piSpec("shortTx", ParamType::Double, -1.0)};
+            piSpec("emitBase", ParamType::Bool, false), piSpec("maxValue", ParamType::Double, 1e9), piSpec("shortTx", ParamType::Double, -1.0),
+            piSpec("notFound", ParamType::Bool, false)};   // 20261112 ZJH 走查修复二复审 N2：真写完检查项后报 NotFound（跑成了、判 NG 的那种状态）
         return s_vec;
     }
     QVector<FieldDesc> outputFields() const override {
@@ -217,6 +218,7 @@ public:
         m_bEmitBase = checked.value("emitBase").toBool();
         m_dMaxValue = checked.value("maxValue").toDouble();
         m_dShortTx = checked.value("shortTx").toDouble();
+        m_bNotFound = checked.value("notFound").toBool();   // 20261112 ZJH 走查修复二复审 N2
         return true;
     }
     ToolStatus run(ToolContext& ctx) override {
@@ -265,7 +267,7 @@ public:
         box.color = OverlayColor::Ok;
         box.pts = {QPointF(20.0, dTx), QPointF(40.0, dTx), QPointF(40.0, dTx + 10.0), QPointF(20.0, dTx + 10.0)};   // x = 列、y = 行
         t.setScalar(n, "overlay", overlaysToList({box}));
-        return ToolStatus::Ok;
+        return m_bNotFound ? ToolStatus::NotFound : ToolStatus::Ok;   // 20261112 ZJH 走查修复二复审 N2：notFound 时检查项照写、状态报 NotFound
     }
     void save(QJsonObject&) const override {}
     void load(const QJsonObject&) override {}
@@ -279,6 +281,7 @@ private:
     bool    m_bEmitBase = false;
     double  m_dMaxValue = 1e9;
     double  m_dShortTx = -1.0;
+    bool    m_bNotFound = false;   // 20261112 ZJH 走查修复二复审 N2
 };
 
 // 20260928 ZJH 不认的类型（没登记可不可以逐个跑）：不进区、只跑一次；把看到的基准行平移记下来（区后面主表上的基准接力）

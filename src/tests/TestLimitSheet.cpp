@@ -58,8 +58,9 @@ TEST_CASE("B8 总表: 只列判定档的键，现值读方案、缺键按规格�
     CHECK(abi::CheckItem::unlimited(r.dMin));                           // 没写 → 规格缺省（不限）
     CHECK(limitCellText(r.dMin, true, r.nDecimals) == QStringLiteral("不限"));
     CHECK(limitCellText(r.dMax, true, r.nDecimals) == QStringLiteral("3"));
-    CHECK(r.seen == LimitSheetRow::Seen::None);
-    CHECK(seenCellText(r) == QStringLiteral("未运行"));
+    // 20261112 ZJH 走查修复二项 2：最近一次里有这一项的实测（item() 缺省值 0）、没有图集和产线：实测列写试跑值（不再写「未运行」）；「未运行」见下面新用例
+    CHECK(r.seen == LimitSheetRow::Seen::Trial);
+    CHECK(seenCellText(r).contains(QStringLiteral("试跑")));
 }
 
 TEST_CASE("B8 总表: 实测图集优先，其次产线；越限判断") {
@@ -478,4 +479,299 @@ TEST_CASE("P3fix recent piece count: same number as recentLineStats, counted onc
     const QVector<LimitSheetRow> rowsC = buildLimitSheet(makeFlow(), reg(), {item("斑点.count", "个数")}, {}, {});   // 20261104 ZJH 没有产线数据：0 件
     REQUIRE(rowsC.size() == 1);
     CHECK(rowsC[0].nRecentPieces == 0);
+}
+
+// 20261111 ZJH S4a（节点设置窗口退役：判定页每行「±」搬进总表）：基准 = 最近一次该项有限实测的中位数（单个 = 那个值、逐个检测奇数取正中偶数取中间两个平均、没有 = NaN）；
+// 按 ±公差 换算与窗口同一个 toleranceRange（缺省 ±2%、绝对值、负公差取绝对值、小数位跟该项 nDecimals、计算规则项 4 位）；单边限保留另一边；定不了的行说原因
+TEST_CASE("S4a tolerance: the base is the median of the latest finite values; limits equal toleranceRange (percent, absolute, negative, decimals, rule item 4 digits); one-sided rows keep the other side; unavailable rows say why") {
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();   // 20261111 ZJH 没量到
+    // 20261111 ZJH 基准：单个值
+    abi::CheckItem ciOne = item("斑点.count", "个数");   // 20261111 ZJH 单个检查项
+    ciOne.dValue = 80.3;
+    QVector<LimitSheetRow> rows = buildLimitSheet(makeFlow(), reg(), {ciOne}, {}, {});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].dTolBase == doctest::Approx(80.3));
+    // 20261111 ZJH 基准：这一项没有有限实测（NaN）→ NaN，入口不可用并说原因
+    abi::CheckItem ciNan = ciOne;
+    ciNan.dValue = dNaN;
+    rows = buildLimitSheet(makeFlow(), reg(), {ciNan}, {}, {});
+    REQUIRE(rows.size() == 1);
+    CHECK(std::isnan(rows[0].dTolBase));
+    CHECK(toleranceUnavailableWhy(rows[0]).contains(QStringLiteral("没有实测值")));
+    double dMin = 0.0, dMax = 0.0;   // 20261111 ZJH 换算结果
+    CHECK_FALSE(toleranceLimitsFor(rows[0], 2.0, true, &dMin, &dMax));
+    // 20261111 ZJH 基准：只有图集统计、最近一次里没有这一项 → 也是 NaN
+    rows = buildLimitSheet(makeFlow(), reg(), {}, {stats("斑点.count", 20, 2.0, 4.0)}, {});
+    REQUIRE(rows.size() == 1);
+    CHECK(std::isnan(rows[0].dTolBase));
+    // 20261111 ZJH 基准：逐个检测 N 个值取中位数（奇数：正中；NaN 不算）
+    auto fnInst = [&](std::initializer_list<double> lstVals) {
+        QVector<abi::CheckItem> vecItems;   // 20261111 ZJH 同名同源的几条（逐个检测）
+        int nIdx = 0;                       // 20261111 ZJH 第几个
+        for (double d : lstVals) {          // 20261111 ZJH 逐值造一条
+            abi::CheckItem ci = ciOne;
+            ci.dValue = d;
+            ci.nInstance = nIdx++;
+            vecItems << ci;
+        }
+        return buildLimitSheet(makeFlow(), reg(), vecItems, {}, {});
+    };
+    rows = fnInst({20.0, 10.0, dNaN, 12.0});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].dTolBase == doctest::Approx(12.0));   // 20261111 ZJH 10 12 20 的中位数
+    rows = fnInst({14.0, 10.0});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].dTolBase == doctest::Approx(12.0));   // 20261111 ZJH 偶数个：中间两个的平均
+    // 20261111 ZJH 换算：缺省 ±2% 与 toleranceRange 逐位相等（小数位 = 该项 nDecimals）
+    LimitSheetRow r;
+    r.keys.strMinKey = QStringLiteral("min");
+    r.keys.strMaxKey = QStringLiteral("max");
+    r.nDecimals = 1;
+    r.dTolBase = 80.3;
+    REQUIRE(toleranceLimitsFor(r, 2.0, true, &dMin, &dMax));
+    const ToleranceRange want = toleranceRange(80.3, 2.0, true, 1);
+    CHECK(dMin == want.dMin);
+    CHECK(dMax == want.dMax);
+    CHECK(dMin == doctest::Approx(78.7));
+    CHECK(dMax == doctest::Approx(81.9));
+    // 20261111 ZJH 绝对模式
+    r.nDecimals = 2;
+    r.dTolBase = 100.0;
+    REQUIRE(toleranceLimitsFor(r, 0.5, false, &dMin, &dMax));
+    CHECK(dMin == doctest::Approx(99.5));
+    CHECK(dMax == doctest::Approx(100.5));
+    // 20261111 ZJH 负公差取绝对值
+    REQUIRE(toleranceLimitsFor(r, -2.0, false, &dMin, &dMax));
+    CHECK(dMin == doctest::Approx(98.0));
+    CHECK(dMax == doctest::Approx(102.0));
+    // 20261111 ZJH 小数位：0 位取整、3 位保留
+    r.nDecimals = 0;
+    r.dTolBase = 10.4;
+    REQUIRE(toleranceLimitsFor(r, 0.3, false, &dMin, &dMax));
+    CHECK(dMin == doctest::Approx(10.0));
+    CHECK(dMax == doctest::Approx(11.0));
+    r.nDecimals = 3;
+    REQUIRE(toleranceLimitsFor(r, 1.0 / 3.0, false, &dMin, &dMax));
+    CHECK(dMin == doctest::Approx(10.067));
+    CHECK(dMax == doctest::Approx(10.733));
+    // 20261111 ZJH 单边限：只有上限键的行，下限保留行里的现值（不写）
+    LimitSheetRow rOne;
+    rOne.keys.strMaxKey = QStringLiteral("max");
+    rOne.dMin = -1e9;
+    rOne.dMax = 9.0;
+    rOne.nDecimals = 2;
+    rOne.dTolBase = 5.0;
+    REQUIRE(toleranceLimitsFor(rOne, 10.0, true, &dMin, &dMax));
+    CHECK(dMin == -1e9);
+    CHECK(dMax == doctest::Approx(5.5));
+    // 20261111 ZJH 说明行 / 没有键：说「没有可改的判定限参数」
+    LimitSheetRow rSelf;
+    rSelf.bSelfJudged = true;
+    rSelf.dTolBase = 5.0;
+    CHECK(toleranceUnavailableWhy(rSelf).contains(QStringLiteral("没有可改的判定限参数")));
+    LimitSheetRow rNoKey;
+    rNoKey.dTolBase = 5.0;
+    CHECK(toleranceUnavailableWhy(rNoKey).contains(QStringLiteral("没有可改的判定限参数")));
+    CHECK_FALSE(toleranceLimitsFor(rNoKey, 2.0, true, &dMin, &dMax));
+    // 20261111 ZJH 计算规则项：4 位小数、两边都有键（rules）、基准取这一条规则的实测
+    Flow f;
+    FlowNode calc;
+    calc.strName = QStringLiteral("计算");
+    calc.strType = QStringLiteral("Calc");
+    calc.params.set(QStringLiteral("rules"), QString::fromUtf8(R"js([{"name": "间距", "expr": "1", "min": 0.5, "max": 4.5}])js"));
+    f.nodes = {calc};
+    abi::CheckItem ciCalc;
+    ciCalc.strNode = QStringLiteral("计算");
+    ciCalc.strName = QStringLiteral("间距");
+    ciCalc.strSource = QStringLiteral("计算.value1");
+    ciCalc.dValue = 3.0;
+    ciCalc.bOk = true;
+    rows = buildLimitSheet(f, reg(), {ciCalc}, {}, {});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].keys.isRule());
+    CHECK(rows[0].dTolBase == doctest::Approx(3.0));
+    REQUIRE(toleranceLimitsFor(rows[0], 2.0, true, &dMin, &dMax));
+    const ToleranceRange wantCalc = toleranceRange(3.0, 2.0, true, 4);
+    CHECK(dMin == wantCalc.dMin);
+    CHECK(dMax == wantCalc.dMax);
+    CHECK(dMin == doctest::Approx(2.94));
+    CHECK(dMax == doctest::Approx(3.06));
+}
+
+// 20261111 ZJH S4 评审修复 S6：百分比且基准≈0 → 上下限都落在 0（点公差）：拒绝并提示改用绝对值；小数位把带宽压没（上下限取整后相等而公差 > 0）：拒绝并说明；
+// 公差为 0（用户就要点公差）与绝对模式照常
+TEST_CASE("S4fix S6 tolerance: a percent tolerance on a base near zero, and a band squashed to nothing by the decimals, are refused with a reason; zero tolerance and absolute mode still work") {
+    LimitSheetRow r;   // 20261111 ZJH 两边都有键的一行
+    r.keys.strMinKey = QStringLiteral("min");
+    r.keys.strMaxKey = QStringLiteral("max");
+    r.nDecimals = 2;
+    r.dTolBase = 0.0;   // 20261111 ZJH 基准 0
+    double dMin = 0.0, dMax = 0.0;
+    QString strWhy;
+    CHECK_FALSE(toleranceLimitsFor(r, 2.0, true, &dMin, &dMax, &strWhy));   // 20261111 ZJH 百分比 × 0 = 0 带宽
+    CHECK(strWhy.contains(QStringLiteral("绝对值")));
+    CHECK(strWhy.contains(QStringLiteral("接近 0")));   // 20261111 ZJH 说的是基准≈0（不是带宽被小数位压没那一句）
+    r.dTolBase = 1e-12;   // 20261111 ZJH 接近 0 也算
+    strWhy.clear();
+    CHECK_FALSE(toleranceLimitsFor(r, 2.0, true, &dMin, &dMax, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("绝对值")));
+    r.dTolBase = 0.0;
+    CHECK(toleranceLimitsFor(r, 0.5, false, &dMin, &dMax, &strWhy));   // 20261111 ZJH 绝对模式基准 0 没问题
+    CHECK(dMin == doctest::Approx(-0.5));
+    CHECK(dMax == doctest::Approx(0.5));
+    r.nDecimals = 0;   // 20261111 ZJH 0 位小数：10 的 ±1% = 9.9 / 10.1 取整后都是 10
+    r.dTolBase = 10.0;
+    strWhy.clear();
+    CHECK_FALSE(toleranceLimitsFor(r, 1.0, true, &dMin, &dMax, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("位小数")));
+    CHECK(toleranceLimitsFor(r, 0.0, false, &dMin, &dMax, &strWhy));   // 20261111 ZJH 公差 0：用户要的就是点公差，放行
+    CHECK(dMin == doctest::Approx(10.0));
+    CHECK(dMax == doctest::Approx(10.0));
+    CHECK(toleranceLimitsFor(r, 5.0, true, &dMin, &dMax, &strWhy));   // 20261111 ZJH 5% = 9.5 / 10.5 → 10 / 11（取整后不等）：放行
+}
+
+// 20261111 ZJH S4 评审修复 S2 / 第 12 条：基准取自几个值（逐个检测的项对话框写「N 个的中位数」）；latestVerdictOf 的中位数排除无穷值
+TEST_CASE("S4fix S2 / 12: the base counts the finite latest values it came from; infinite values are excluded from the median") {
+    const double dInf = std::numeric_limits<double>::infinity();   // 20261111 ZJH 无穷（没量出来的另一种写法）
+    QVector<abi::CheckItem> vecItems;   // 20261111 ZJH 同名同源三条：inf、4、6
+    for (double d : {dInf, 4.0, 6.0}) {
+        abi::CheckItem ci = item("斑点.count", "个数");
+        ci.dValue = d;
+        vecItems << ci;
+    }
+    double dMedian = 0.0;
+    latestVerdictOf(QStringLiteral("斑点"), QStringLiteral("斑点.count"), QStringLiteral("个数"), vecItems, nullptr, &dMedian);
+    CHECK(dMedian == doctest::Approx(5.0));   // 20261111 ZJH 无穷不算：4 和 6 的中位数
+    QVector<LimitSheetRow> rows = buildLimitSheet(makeFlow(), reg(), vecItems, {}, {});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].dTolBase == doctest::Approx(5.0));
+    CHECK(rows[0].nTolCount == 2);   // 20261111 ZJH 基准取自 2 个有限值
+    abi::CheckItem ciInf = item("斑点.count", "个数");
+    ciInf.dValue = dInf;
+    rows = buildLimitSheet(makeFlow(), reg(), {ciInf}, {}, {});
+    REQUIRE(rows.size() == 1);
+    CHECK(std::isnan(rows[0].dTolBase));   // 20261111 ZJH 只有无穷：没有基准
+    CHECK(rows[0].nTolCount == 0);
+}
+
+// 20261112 ZJH 走查修复二项 2：实测列三种来源的优先级与文字——图集 > 产线近期 > 最近一次试跑值 > 未运行
+TEST_CASE("walkfix2 总表: 没有图集也没有产线时实测列写最近一次试跑的值（与判定列同一个数），带「试跑」字样；有图集 / 产线时不变；试跑也没有才写未运行") {
+    abi::CheckItem ciTrial = item("斑点.count", "个数");   // 20261112 ZJH 试跑量到了 2（上限 3：合格）
+    ciTrial.dValue = 2.0;
+    ciTrial.bOk = true;
+    // 20261112 ZJH ① 只有试跑值：Trial、文字带「试跑」与那个数、没越限
+    const QVector<LimitSheetRow> trial = buildLimitSheet(makeFlow(), reg(), {ciTrial}, {}, {});
+    REQUIRE(trial.size() == 1);
+    CHECK(trial[0].seen == LimitSheetRow::Seen::Trial);
+    CHECK(trial[0].n == 1);
+    CHECK(trial[0].dSeenMin == doctest::Approx(2.0));
+    CHECK(trial[0].dSeenMax == doctest::Approx(2.0));
+    CHECK(trial[0].dLatest == doctest::Approx(2.0));       // 判定列 / 悬停用的数
+    CHECK(trial[0].dTolBase == doctest::Approx(2.0));      // ± 公差对话框「当前值」用的数
+    CHECK(seenCellText(trial[0]) == QStringLiteral("2 · 试跑"));
+    CHECK_FALSE(trial[0].bOutside);
+    // 20261112 ZJH ② 试跑值越出现限值（上限 3）：标越限，文字补一句
+    abi::CheckItem ciBad = ciTrial;
+    ciBad.dValue = 5.0;
+    ciBad.bOk = false;
+    const QVector<LimitSheetRow> bad = buildLimitSheet(makeFlow(), reg(), {ciBad}, {}, {});
+    REQUIRE(bad.size() == 1);
+    CHECK(bad[0].seen == LimitSheetRow::Seen::Trial);
+    CHECK(bad[0].bOutside);
+    CHECK(seenCellText(bad[0]).contains(QStringLiteral("试跑")));
+    CHECK(seenCellText(bad[0]).contains(QStringLiteral("越限")));
+    // 20261112 ZJH ③ 改了限值之后重算：试跑值 2 收紧到上限 1 → 越限（recomputeSeen 保持 Trial）
+    LimitSheetRow rTight = trial[0];
+    rTight.dMax = 1.0;
+    recomputeSeen(rTight);
+    CHECK(rTight.seen == LimitSheetRow::Seen::Trial);
+    CHECK(rTight.bOutside);
+    // 20261112 ZJH ④ 有图集：照旧写图集，不出现「试跑」
+    const QVector<LimitSheetRow> withSet = buildLimitSheet(makeFlow(), reg(), {ciTrial}, {stats("斑点.count", 20, 1.0, 2.0)}, {});
+    REQUIRE(withSet.size() == 1);
+    CHECK(withSet[0].seen == LimitSheetRow::Seen::ImageSet);
+    CHECK_FALSE(seenCellText(withSet[0]).contains(QStringLiteral("试跑")));
+    // 20261112 ZJH ⑤ 有产线：照旧写产线
+    const LineValuesFn fnLine = [](const QString&, const QString&) { return QVector<double>{1.0, 2.0}; };
+    const QVector<LimitSheetRow> withLine = buildLimitSheet(makeFlow(), reg(), {ciTrial}, {}, fnLine);
+    REQUIRE(withLine.size() == 1);
+    CHECK(withLine[0].seen == LimitSheetRow::Seen::Line);
+    CHECK_FALSE(seenCellText(withLine[0]).contains(QStringLiteral("试跑")));
+    // 20261112 ZJH ⑥ 试跑没量出来（NaN）：没有试跑值 → 未运行
+    abi::CheckItem ciMiss = ciTrial;
+    ciMiss.dValue = std::numeric_limits<double>::quiet_NaN();
+    ciMiss.bOk = false;
+    const QVector<LimitSheetRow> miss = buildLimitSheet(makeFlow(), reg(), {ciMiss}, {}, {});
+    REQUIRE(miss.size() == 1);
+    CHECK(miss[0].seen == LimitSheetRow::Seen::None);
+    CHECK(seenCellText(miss[0]) == QStringLiteral("未运行"));
+    // 20261112 ZJH ⑦ 什么数据都没有（只靠图集建出来的行去掉图集不可能；用手拼的行）：未运行
+    LimitSheetRow rEmpty;
+    recomputeSeen(rEmpty);
+    CHECK(rEmpty.seen == LimitSheetRow::Seen::None);
+    CHECK(seenCellText(rEmpty) == QStringLiteral("未运行"));
+}
+
+// 20261112 ZJH 走查修复二评审 I3：逐个检测的多值项（一件几个值）——判定列是「任一个不合格就 NG」，实测列也要按区间判越限（不能只看中位数）
+TEST_CASE("walkfix2 review 总表: 逐个检测的试跑值写成最小~最大区间并按区间判越限（3 个值 1 / 2 / 5，上限 3：实测标越限，与判定列 NG 一致），悬停数据是真的") {
+    QVector<abi::CheckItem> vecItems;   // 20261112 ZJH 同一项的 3 个值（第 k 个：nInstance = k）
+    const double arrV[3] = {1.0, 2.0, 5.0};
+    for (int k = 0; k < 3; ++k) {
+        abi::CheckItem ci = item("斑点.count", "个数");
+        ci.dValue = arrV[k];
+        ci.nInstance = k;
+        ci.bOk = abi::CheckItem::inRange(ci.dValue, -1e9, 3.0);
+        vecItems << ci;
+    }
+    const QVector<LimitSheetRow> rows = buildLimitSheet(makeFlow(), reg(), vecItems, {}, {});
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].latest == LatestVerdict::Ng);   // 20261112 ZJH 判定列：任一个不合格 = NG
+    CHECK(rows[0].seen == LimitSheetRow::Seen::Trial);
+    CHECK(rows[0].dSeenMin == doctest::Approx(1.0));   // 20261112 ZJH 悬停用：真实最小
+    CHECK(rows[0].dSeenMax == doctest::Approx(5.0));   // 20261112 ZJH 悬停用：真实最大
+    CHECK(rows[0].bOutside);                           // 20261112 ZJH 区间越出上限 3：标越限（与判定列一致）
+    CHECK(seenCellText(rows[0]).startsWith(QStringLiteral("1~5")));
+    CHECK(seenCellText(rows[0]).contains(QStringLiteral("试跑")));
+    CHECK(seenCellText(rows[0]).contains(QStringLiteral("3")));   // 20261112 ZJH 说明是本件 3 个
+    CHECK(seenCellText(rows[0]).contains(QStringLiteral("越限")));
+}
+
+// 20261112 ZJH 走查修复二评审 I4 / B1：「最近一次」检查项的来源（试跑 / 产线最近一件）决定实测列的字样；缺值节点（旧值作废）行写「需重跑」、「± 公差」置灰并说原因
+TEST_CASE("walkfix2 review 总表: 来源是产线最近一件时实测列写「产线最近一件」不写「试跑」；缺值节点的行判定「缺值」、实测写「需重跑」、公差说上游改过") {
+    abi::CheckItem ci = item("斑点.count", "个数");
+    ci.dValue = 2.0;
+    ci.bOk = true;
+    LatestMeta metaLine;   // 20261112 ZJH 来源：产线最近一件
+    metaLine.eSource = LimitSheetRow::LatestSrc::Line;
+    const QVector<LimitSheetRow> line = buildLimitSheet(makeFlow(), reg(), {ci}, {}, {}, metaLine);
+    REQUIRE(line.size() == 1);
+    CHECK(line[0].seen == LimitSheetRow::Seen::LastPiece);
+    CHECK(seenCellText(line[0]).contains(QStringLiteral("产线最近一件")));
+    CHECK_FALSE(seenCellText(line[0]).contains(QStringLiteral("试跑")));
+    LatestMeta metaTrial;   // 20261112 ZJH 来源：试跑
+    metaTrial.eSource = LimitSheetRow::LatestSrc::Trial;
+    const QVector<LimitSheetRow> trial = buildLimitSheet(makeFlow(), reg(), {ci}, {}, {}, metaTrial);
+    REQUIRE(trial.size() == 1);
+    CHECK(trial[0].seen == LimitSheetRow::Seen::Trial);
+    CHECK(seenCellText(trial[0]).contains(QStringLiteral("试跑")));
+    // 20261112 ZJH 缺值节点：值是 NaN（FlowEditController 合并时作废的旧值），meta 里点名
+    abi::CheckItem ciVoid = ci;
+    ciVoid.dValue = std::numeric_limits<double>::quiet_NaN();
+    ciVoid.bOk = false;
+    LatestMeta metaVoid;
+    metaVoid.eSource = LimitSheetRow::LatestSrc::Trial;
+    metaVoid.setNoValueNodes.insert(QStringLiteral("斑点"));
+    const QVector<LimitSheetRow> voided = buildLimitSheet(makeFlow(), reg(), {ciVoid}, {}, {}, metaVoid);
+    REQUIRE(voided.size() == 1);
+    CHECK(voided[0].bNoValue);
+    CHECK(voided[0].latest == LatestVerdict::Missing);
+    CHECK(voided[0].seen == LimitSheetRow::Seen::None);
+    CHECK(seenCellText(voided[0]) == QStringLiteral("需重跑"));
+    CHECK(toleranceUnavailableWhy(voided[0]).contains(QStringLiteral("上游改过")));
+    CHECK(toleranceUnavailableWhy(voided[0]).contains(QStringLiteral("没跑到它")));   // 20261112 复审建议 2：原因里补「这次没跑到它」
+    // 20261112 ZJH 没点名的缺值（单纯没量出来）：仍是「未运行」、公差说没有实测值
+    const QVector<LimitSheetRow> plainMiss = buildLimitSheet(makeFlow(), reg(), {ciVoid}, {}, {});
+    REQUIRE(plainMiss.size() == 1);
+    CHECK_FALSE(plainMiss[0].bNoValue);
+    CHECK(seenCellText(plainMiss[0]) == QStringLiteral("未运行"));
 }

@@ -228,13 +228,13 @@ int cavityCountOf(const QString& strJson) {
 }
 
 namespace {
-// 20261029 ZJH 全仓审核 A2-8：指纹里一个键的取值文字。bLegacy = 10-29 之前的算法（一律 effectiveRefValue 的 toString）——
-// 它对 QVariantMap / QVariantList 得空串，模型区域（P::Roi）那一段恒为「modelRoi=」；只留着认老指纹（见 cavityFingerprintMatches）。
-// 新算法：有效值（写了取写的、没写取规格缺省，与 effectiveRefValue 同口径）是复合值时转紧凑 JSON（对象按键名排序，键序稳定；
-// 整数与小数同值写法相同——方案 JSON 往返后 10 变 10.0 不算改过）；标量照旧 toString，与老算法逐字相同
-QString fingerprintValueText(const QString& strType, const abi::ParamSet& params, const QString& strKey, const ToolRegistry* pRegistry, bool bLegacy) {
-    if (bLegacy) return effectiveRefValue(strType, params, strKey, pRegistry);   // 20261029 ZJH 老算法：原样
-    QVariant var;   // 20261029 ZJH 有效值
+// 20261112 ZJH 走查三：穴位指纹的三代算法。Legacy = 10-29 之前；V1 = 10-29 起（整串 templates 参数进指纹——名字、启停、单模板 / 清单写法都在里面，
+// 所以单模板加第二份 / 改名 / 启停之后已示教的穴位被误报「模型改过」）；V2 = 现行（形状匹配只算每份模板的参考图、模型区、原点，见 shapeLocatingLines）
+enum class FpAlgo { Legacy, V1, V2 };
+
+// 20261112 ZJH 一个键的有效值：写了取写的、没写取规格缺省（与 effectiveRefValue 同口径；没给注册表时没写的键是无效值）
+QVariant effectiveVariantOf(const QString& strType, const abi::ParamSet& params, const QString& strKey, const ToolRegistry* pRegistry) {
+    QVariant var;   // 20261112 ZJH 有效值
     if (params.contains(strKey)) {   // 20261029 ZJH 写了：取写的
         var = params.value(strKey);  // 20261031 ZJH 显式写了：取写的值
     } else if (pRegistry) {          // 20261029 ZJH 没写：规格缺省（与算子缺键时的回退同一口径）
@@ -243,6 +243,62 @@ QString fingerprintValueText(const QString& strType, const abi::ParamSet& params
             if (spec.strKey == strKey) { var = spec.varDefault; break; }   // 20261029 ZJH 找到：取缺省
         }
     }
+    return var;   // 20261112 ZJH 交回有效值
+}
+
+// 20261112 ZJH 走查三：模型框的规整写法（与模板清单、平键两种存法无关）——五键（rect2）与老四键各写各的形态，数一律按 17 位有效数字写（10 与 10.0 同字）。
+// 键不齐的缺键按 0（同 abi::modelBoxOf 的口径；本文件不引 HALCON 头，所以不直接调它）
+QString canonicalRoiText(const QVariantMap& roi) {
+    const auto fnNum = [&roi](const char* szKey) { return QString::number(roi.value(QLatin1String(szKey)).toDouble(), 'g', 17); };   // 20261112 ZJH 一个键的数字文字
+    const bool bRect2 = roi.contains(QStringLiteral("row")) && roi.contains(QStringLiteral("col")) && roi.contains(QStringLiteral("phi"))
+                        && roi.contains(QStringLiteral("len1")) && roi.contains(QStringLiteral("len2"));   // 20261112 ZJH 五键齐：旋转框
+    if (bRect2) return QStringLiteral("rect2:") + fnNum("row") + QLatin1Char(',') + fnNum("col") + QLatin1Char(',') + fnNum("phi") + QLatin1Char(',') + fnNum("len1") + QLatin1Char(',') + fnNum("len2");
+    return QStringLiteral("rect1:") + fnNum("r1") + QLatin1Char(',') + fnNum("c1") + QLatin1Char(',') + fnNum("r2") + QLatin1Char(',') + fnNum("c2");   // 20261112 ZJH 老四键
+}
+
+// 20261112 ZJH 走查三：形状匹配「决定件位置的内容」按模板逐份写成行——每份 = 参考图 + 模型框 + 原点，**不含**名字、启停；
+// 没训练的份（没有参考图）不参与（单模板加一份停用的空模板不该改指纹）。清单为空 = 单模板：节点自己的平键就是第 0 份（与「只有第 0 份且内容相同的清单」同一个结果）。
+// 原点分两种、不混：这一份自己设了原点（参考图上的绝对位置）写 abs，没设的用节点级偏移（相对训练域重心的量，originRow / originCol）写 off
+QStringList shapeLocatingLines(const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    const QString strType = QStringLiteral("ShapeMatch");   // 20261112 ZJH 取有效值要按的类型
+    const auto fnEff = [&](const char* szKey) { return effectiveVariantOf(strType, params, QLatin1String(szKey), pRegistry); };   // 20261112 ZJH 有效值
+    const QString strOffset = QStringLiteral("off:") + fnEff("originRow").toString() + QLatin1Char(',') + fnEff("originCol").toString();   // 20261112 ZJH 节点级原点偏移
+    QStringList lstLines;   // 20261112 ZJH 交回的行
+    const QString strTemplates = fnEff("templates").toString().trimmed();   // 20261112 ZJH 多模板清单原文（空 = 单模板）
+    bool bList = false;     // 20261112 ZJH 清单里有至少一份
+    if (!strTemplates.isEmpty()) {
+        QJsonParseError err{};   // 20261112 ZJH 解析错误
+        const QJsonDocument doc = QJsonDocument::fromJson(strTemplates.toUtf8(), &err);   // 20261112 ZJH 解析清单
+        if (err.error != QJsonParseError::NoError || !doc.isArray()) {   // 20261112 ZJH 坏清单（手敲坏了）：读不出内容，退回整串原文（至少「清单变了」查得出）
+            lstLines << QStringLiteral("templatesRaw=") + strTemplates;
+            return lstLines;
+        }
+        for (const QJsonValue& v : doc.array()) {   // 20261112 ZJH 逐份
+            bList = true;                           // 20261112 ZJH 清单非空
+            const QJsonObject o = v.toObject();     // 20261112 ZJH 这一份
+            const QString strRef = o.value(QStringLiteral("refImage")).toString();   // 20261112 ZJH 参考图
+            if (strRef.isEmpty()) continue;         // 20261112 ZJH 没训练的份：不参与
+            const QString strOrigin = o.contains(QStringLiteral("origin"))
+                                          ? QStringLiteral("abs:") + QString::number(o.value(QStringLiteral("origin")).toObject().value(QStringLiteral("row")).toDouble(), 'g', 17) + QLatin1Char(',')
+                                                + QString::number(o.value(QStringLiteral("origin")).toObject().value(QStringLiteral("col")).toDouble(), 'g', 17)
+                                          : strOffset;   // 20261112 ZJH 这一份自己的原点，没设用节点级偏移
+            lstLines << QStringLiteral("slot=") + strRef + QLatin1Char('|') + canonicalRoiText(o.value(QStringLiteral("modelRoi")).toObject().toVariantMap()) + QLatin1Char('|') + strOrigin;
+        }
+    }
+    if (!bList) {   // 20261112 ZJH 单模板（或空数组）：平键就是唯一的一份
+        const QString strRef = fnEff("refImage").toString();   // 20261112 ZJH 平键的参考图
+        if (!strRef.isEmpty()) lstLines << QStringLiteral("slot=") + strRef + QLatin1Char('|') + canonicalRoiText(fnEff("modelRoi").toMap()) + QLatin1Char('|') + strOffset;
+    }
+    return lstLines;   // 20261112 ZJH 交回
+}
+
+// 20261029 ZJH 全仓审核 A2-8：指纹里一个键的取值文字。Legacy = 10-29 之前的算法（一律 effectiveRefValue 的 toString）——
+// 它对 QVariantMap / QVariantList 得空串，模型区域（P::Roi）那一段恒为「modelRoi=」；只留着认老指纹（见 cavityFingerprintMatches）。
+// 新算法：有效值（写了取写的、没写取规格缺省，与 effectiveRefValue 同口径）是复合值时转紧凑 JSON（对象按键名排序，键序稳定；
+// 整数与小数同值写法相同——方案 JSON 往返后 10 变 10.0 不算改过）；标量照旧 toString，与老算法逐字相同
+QString fingerprintValueText(const QString& strType, const abi::ParamSet& params, const QString& strKey, const ToolRegistry* pRegistry, bool bLegacy) {
+    if (bLegacy) return effectiveRefValue(strType, params, strKey, pRegistry);   // 20261029 ZJH 老算法：原样
+    const QVariant var = effectiveVariantOf(strType, params, strKey, pRegistry);   // 20261029 ZJH 有效值
     const int nType = var.typeId();   // 20261029 ZJH 按实际装的类型分
     // 20261029 ZJH 复合值（模型区域、多边形……）：紧凑 JSON；QJsonDocument 的对象按键名排序输出
     if (nType == QMetaType::QVariantMap || nType == QMetaType::QVariantList || nType == QMetaType::QVariantHash) {
@@ -251,17 +307,22 @@ QString fingerprintValueText(const QString& strType, const abi::ParamSet& params
     return var.toString();   // 20261029 ZJH 标量：与老算法（effectiveRefValue）同一个文字
 }
 
-// 20261029 ZJH 全仓审核 A2-8：指纹本体（新老两种算法共用，只差取值文字）
-QString cavityFingerprintOf(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, bool bLegacy) {
+// 20261029 ZJH 全仓审核 A2-8：指纹本体（三代算法共用，只差取值文字与形状匹配那一段）
+QString cavityFingerprintOf(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, FpAlgo eAlgo) {
+    const bool bLegacy = eAlgo == FpAlgo::Legacy;   // 20261112 ZJH 取值文字是不是老写法
+    // 20261112 ZJH 走查三：形状匹配的 V2 另走「按模板逐份」的写法（模型来源、重训计数照旧；参考图 / 模型框 / 原点 / 模板列表由 shapeLocatingLines 规整）
+    const bool bShapeV2 = eAlgo == FpAlgo::V2 && strType == QLatin1String("ShapeMatch");
     // 20261031 ZJH 决定件位置的公共建模键
-    QStringList lstKeys = {QStringLiteral("refImage"), QStringLiteral("modelFile"), QStringLiteral("modelRoi"), QStringLiteral("trainRequest")};
-    // 20261031 ZJH 形状匹配另加模板列表与原点偏移
-    if (strType == QLatin1String("ShapeMatch")) lstKeys << QStringLiteral("templates") << QStringLiteral("originRow") << QStringLiteral("originCol");
+    QStringList lstKeys = bShapeV2 ? QStringList{QStringLiteral("modelFile"), QStringLiteral("trainRequest")}   // 20261112 ZJH V2：平键的参考图 / 模型框由逐份那一段管
+                                   : QStringList{QStringLiteral("refImage"), QStringLiteral("modelFile"), QStringLiteral("modelRoi"), QStringLiteral("trainRequest")};
+    // 20261031 ZJH 形状匹配另加模板列表与原点偏移（V2 不加：它们已规整进逐份那一段）
+    if (strType == QLatin1String("ShapeMatch")) { if (!bShapeV2) lstKeys << QStringLiteral("templates") << QStringLiteral("originRow") << QStringLiteral("originCol"); }
     else if (strType == QLatin1String("DeformableMatch")) lstKeys << QStringLiteral("mode");  // 20261031 ZJH 形变匹配另加模式
     else if (strType != QLatin1String("NccMatch")) return QString();   // 不是三个匹配：没有穴位
     QStringList lstVals;   // 键 = 有效值（规格缺省补齐），按上面的固定顺序
     // 20261029 ZJH 全仓审核 A2-8：取值改走 fingerprintValueText（复合值序列化；老算法照旧）
     for (const QString& strKey : lstKeys) lstVals << strKey + QLatin1Char('=') + fingerprintValueText(strType, params, strKey, pRegistry, bLegacy);
+    if (bShapeV2) lstVals << shapeLocatingLines(params, pRegistry);   // 20261112 ZJH 走查三：每份模板的参考图 / 模型框 / 原点（不含名字、启停）
     // 摘要只为「同不同」，不是安全边界：MD5 取前 16 位，短到能躺在参数里给人看
     return QString::fromLatin1(QCryptographicHash::hash(lstVals.join(QLatin1Char('\x1f')).toUtf8(), QCryptographicHash::Md5).toHex().left(16));
 }
@@ -269,15 +330,17 @@ QString cavityFingerprintOf(const QString& strType, const abi::ParamSet& params,
 
 // 20261031 ZJH 按新算法算模型指纹
 QString cavityModelFingerprint(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
-    return cavityFingerprintOf(strType, params, pRegistry, /*bLegacy*/false);   // 20261029 ZJH 全仓审核 A2-8：新算法（模型区域进指纹）
+    return cavityFingerprintOf(strType, params, pRegistry, FpAlgo::V2);   // 20261112 ZJH 走查三：现行算法（形状匹配只算每份模板的参考图 / 模型框 / 原点）
 }
 
 // 20261031 ZJH 存的指纹与现值对不对得上
 bool cavityFingerprintMatches(const QString& strStored, const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
     if (strStored == cavityModelFingerprint(strType, params, pRegistry)) return true;   // 20261029 ZJH 新算法对得上：没过期
+    // 20261112 ZJH 走查三：10-29 起存的（V1：整串 templates 进指纹）对得上 = 示教之后什么都没变（连名字、启停都没动），不算过期；装载时会换成现行算法的
+    if (strStored == cavityFingerprintOf(strType, params, pRegistry, FpAlgo::V1)) return true;
     // 20261029 ZJH 老算法（10-29 之前示教时存的）对得上：除模型区域外都没变——模型区域那一段老指纹里本来就是空的，查不了，
     // 不当过期（否则升级后已示教的穴位一次性全部报「模型改过」）。装载时 upgradeLegacyCavityFingerprints 会把它换成新算法的
-    return strStored == cavityFingerprintOf(strType, params, pRegistry, /*bLegacy*/true);
+    return strStored == cavityFingerprintOf(strType, params, pRegistry, FpAlgo::Legacy);
 }
 
 // 20261031 ZJH 把老算法存的穴位指纹换成新算法的，返回换了几个
@@ -290,8 +353,9 @@ int upgradeLegacyCavityFingerprints(Flow& flow, const ToolRegistry* pRegistry) {
         if (strStored.isEmpty()) continue;   // 20261029 ZJH 没存（手填的穴位 / 没示教）：不碰
         const QString strNew = cavityModelFingerprint(node.strType, node.params, pRegistry);   // 20261029 ZJH 新算法的现值
         if (strStored == strNew) continue;   // 20261029 ZJH 已是新算法的（或两种算法本来一样）：不碰
-        // 20261029 ZJH 老算法对不上 = 示教之后别的建模键改过，真过期：留着让体检报
-        if (strStored != cavityFingerprintOf(node.strType, node.params, pRegistry, /*bLegacy*/true)) continue;
+        // 20261029 ZJH 老算法对不上 = 示教之后别的建模键改过，真过期：留着让体检报（20261112 ZJH 走查三：V1 与 Legacy 两代老算法都认）
+        if (strStored != cavityFingerprintOf(node.strType, node.params, pRegistry, FpAlgo::V1)
+            && strStored != cavityFingerprintOf(node.strType, node.params, pRegistry, FpAlgo::Legacy)) continue;
         node.params.set(QStringLiteral("cavityFp"), strNew);   // 20261029 ZJH 换成新算法：以此刻的模型区域为准，之后拖区域就查得出
         ++nUpgraded;   // 20261029 ZJH 记一个
     }

@@ -37,6 +37,10 @@
 #include "PendingEdit.h"   // 20260925 ZJH P1 复查 R4：快捷键试跑前先提交输入框
 #include "RunSummary.h"    // 20260925 ZJH A6：流程清单底部的本地试跑合计
 #include "FieldPicker.h"   // 20260925 ZJH B2：scalarPreview
+#include "FieldPickerDialog.h"   // 20261111 ZJH S1：规则表「插入字段…」的选字段窗（pickNodeRef）
+#include "RulesPage.h"           // 20261111 ZJH S1：计算工具的规则表（节点设置窗口退役，搬进工作区）
+#include <QScrollArea>          // 20261111 ZJH S1：规则表放在滚动区里（窄 / 矮工作区里内部滚动，不撑窗口）
+#include <QScopedValueRollback>   // 20261111 ZJH S1：写回守卫标志的作用域还原
 #include "NodeResultView.h"   // 20260925 ZJH B2：右栏「结果」页
 #include "NodeRefs.h"         // 20260926 ZJH P3 复查 R14：改名钩子换试跑表前缀用 renamedResultKey
 #include <QTabWidget>
@@ -88,13 +92,14 @@
 // 20260909 ZJH U1-d Task 5：本地试跑提示区的三段文案逻辑（isNodeAbnormal / firstAbnormalText / localRunHint）
 // 原本是本文件匿名命名空间里的文件静态函数，现整段搬到 07适配层/LocalRunHint.h/.cpp——Task 5 的独立节点设置
 // 窗口要在自己的提示行里报同一件事，简报要求"与编辑器同口径"，靠复制维持同口径迟早分叉成两句话。
+// （20261111 ZJH S5：节点设置窗口已撤，这份文案现在只有编辑器 / 图集批跑等主界面一侧在用，搬到适配层的分层照旧）
 // 搬运逐字，本文件下面 onLocalRunFinished 里的调用点一个字都没改
 #include "LocalRunHint.h"
 #include "Logger.h"
 // 20260909 ZJH U1-d Task 6：原本这里 include "NodeSetupController.h" 与 "PreviewStripSetupView.h"——Task 4 把
 // 训练链/掩模-负区域会话/检视/ROI 收放搬进控制器之后，编辑器仍是它的宿主。本任务把宿主换成独立的
 // NodeSetupWindow，编辑器改成只 emit nodeSetupRequested（设计 §5.3），两个头文件在本文件里再无使用点，删除。
-// 两个类本身没有被删，只是不再由本窗口构造
+// 两个类本身没有被删，只是不再由本窗口构造（20261111 ZJH S5 评审 S3：说的是 09-09 的过渡状态——09-30 起本类又持有它们，窗口已于 S5 整窗撤除；FlowEditController.h 里有现行说明）
 // 20260930 ZJH 用户 09-30「在图上编辑不再弹出这个框」：ROI 框选回到本类的预览条上，两个头文件加回来（只用 ROI 这一条链）
 #include "NodeSetupController.h"
 #include "PreviewStripSetupView.h"
@@ -103,7 +108,7 @@
 #include "EditorStationList.h"  // 20261007 ZJH P1-收尾 B7：工位下拉随方案刷新的纯逻辑
 #include "TemplateList.h"       // 20260930 ZJH 主界面改模板：多模板认目标 + 镜像回清单
 #include "RegionEditSession.h"  // 20260930 ZJH 主界面掩模 / 负区域会话的种类
-#include "PropertyModel.h"   // 20260930 ZJH 框选条要列出节点的 Roi 参数（面板不对外借模型，现建一份，同 NodeSetupWindow::runAction）
+#include "PropertyModel.h"   // 20260930 ZJH 框选条要列出节点的 Roi 参数（面板不对外借模型，现建一份；原同 NodeSetupWindow::runAction，S5 窗口已撤）
 #include "Paths.h"
 #include "PreviewStrip.h"
 #include "PropertyPanel.h"
@@ -404,6 +409,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         scheduleSync();                          // 20261004 ZJH 改了就生效：排一次同步进方案（原来是刷「应用到运行」的高亮）
         refreshFlowList();                       // 20260914 ZJH M1-T7c：列表跟着模型
         m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-R1：连线绑定 / 删节点回绑生效后撤掉「尚未设定」（有效 extra），角标跟上
+        // 20261111 ZJH S5 评审 S2：正选中的那个工具被删了——画布删节点不发「取消选中」，预览 / 面板 / 工作区 / 「看第几个」下拉还按已经没有的节点摆着（悬空）。
+        // 草稿里查不到它了就按「没选中」重摆一次（与点空白处取消选中同一条路）
+        if (!m_strPreviewNode.isEmpty() && !m_model.flow().node(m_strPreviewNode)) onNodeSelected(QString());
     });
     // 20261031 ZJH 画布拒绝了一个动作：顶栏红字说原因
     connect(m_pCanvas, &FlowCanvas::rejected,     this, [this](const QString& strReason) { m_pToolBar->setHint(strReason, true); });
@@ -417,7 +425,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pCanvas, &FlowCanvas::runToNodeRequested, this, &FlowEditController::onRunToNode);
     // 20260918 ZJH 用户 09-18「单个节点运行」：卡片 ▶ 与右键「只运行本节点」都走这条
     connect(m_pCanvas, &FlowCanvas::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
-    // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置窗口。
+    // 20260919 ZJH 用户 09-19：双击卡片体 → 打开节点设置窗口（20261111 ZJH S5 评审 S3：窗口已撤，下面一行 09-30 起早已改成就地做）。
     // 20260930 ZJH 用户 09-30「后面都用这种模式」：不再开窗口，改在主界面就地做（选中 + 没建过模就直接拖模型框），见 onNodeCardActivated
     connect(m_pCanvas, &FlowCanvas::nodeSetupRequested, this, &FlowEditController::onNodeCardActivated);
     // 20260918 ZJH 用户 09-18 节点勾选：勾掉/勾回一个节点之后，向导视图那一列要跟着变（下一次试跑才有新结论，
@@ -632,6 +640,52 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pWorkspace->hide();   // 20261011 ZJH 独立窗口老排法不摆它；运行画面接管时摆
     // 20261104 ZJH P3a：图像源的专用卡片交给工作区（换父进面板这一次；选中图像源、按检测排法摆时代替通用卡片行，别的时候藏着）
     m_pWorkspace->setTypeCards(QStringLiteral("ImageSource"), m_pSourceCams);
+    // 20261111 ZJH S1（节点设置窗口退役）：计算工具的规则表交给工作区（选中计算工具时占图像位，别的时候藏着）。
+    // 表是节点设置窗口那同一个部件（RulesPage），写回 / 选字段 / 试算全靠注入——这里注入的与窗口等价：写回走 setParamValue（可撤销、写完自动重跑）、
+    // 选字段同一份候选与弹框、试算值喂最近一次试跑的标量表
+    m_pRulesPage = new RulesPage();   // 20261111 ZJH S1：规则表（下面装进滚动区）
+    m_pRulesPage->setMinimumHeight(300);   // 20261111 ZJH S1：够摆 4～5 行规则 + 表达式编辑行 + 消息行；更矮时由外面的滚动区滚
+    // 20261111 ZJH S1：写回 = 整张表写对了才调到这里（RulesPage::checkAndCommit）。走 setParamValue：权限 / 锁 / 引用闸 / 撤销 / 热更新 / 审计 / 自动重跑都在里面
+    m_pRulesPage->setSaveFn([this](const QString& strJson, QString* pErr) {
+        QString strWhy;               // 20261111 ZJH S1：被拒的原因
+        // 20261111 ZJH S1 评审 建议 8：只在调机态写（生产态切过来时开着的编辑器失焦提交也走到这里，不许在生产态写进方案）
+        if (AppMode::instance().mode() != AppMode::Mode::Setup) {
+            if (pErr) *pErr = tr("改参数只在调机态");   // 20261111 ZJH S1：原因交给表的消息行
+            return false;             // 20261111 ZJH S1：不写
+        }
+        QScopedValueRollback<bool> savingGuard(m_bRulesSaving, true);   // 20261111 ZJH S1：写方案途中 refreshWorkspace 不重喂表（我们就在表自己的信号里，重喂会删掉正在触发信号的控件）；出作用域（含异常）自动还原
+        const bool bOk = setParamValue(m_strRulesNode, QStringLiteral("rules"), strJson, &strWhy);   // 20261111 ZJH S1：可撤销地写 rules
+        if (bOk) m_strRulesPlan = strJson;                 // 20261111 ZJH S1：方案里的规则现在就是这一份（下次刷新判「方案没变」用）
+        else if (pErr) *pErr = strWhy;                     // 20261111 ZJH S1：被拒：原因交给表的消息行
+        return bOk;                   // 20261111 ZJH S1：成不成
+    });
+    // 20261111 ZJH S1：「插入字段…」= 窗口同一口径：候选按计算规则的需求收（数 / 文字 / 真假或它们的列表），值列是上一次试跑的
+    m_pRulesPage->setPickFn([this](QWidget* pParent, QString* pstrNode, QString* pstrField) {
+        const vision::Flow flowEff = m_model.effectiveFlow();   // 20261111 ZJH S1：草稿拓扑加方案参数的合并视图
+        const QVector<FieldCand> vecFields = rulesPickCandidates();   // 20261111 ZJH S1：候选字段
+        QString strPicked;   // 20261111 ZJH S1：用户选中的「节点.字段」
+        // 20261111 ZJH S1：弹选字段窗，值列显示上一次试跑的结果，取消就不插入
+        if (!pickNodeRef(pParent, tr("插入字段"), static_cast<int>(vision::NodeRefFormat::FieldRef), upstreamNodes(flowEff, m_strRulesNode), vecFields,
+                         [this](const QString& strKey) { return scalarPreview(m_mapLastScalars.value(strKey)); }, QString(), &strPicked)) return false;
+        const int nDot = static_cast<int>(strPicked.lastIndexOf(QLatin1Char('.')));   // 20261111 ZJH S1：切在最后一个点（节点名可含点，全仓口径）
+        if (nDot <= 0) return false;       // 20261111 ZJH S1：没有点或点在最前面：不是合法的字段引用
+        *pstrNode = strPicked.left(nDot);  // 20261111 ZJH S1：点前是节点名
+        *pstrField = strPicked.mid(nDot + 1);   // 20261111 ZJH S1：点后是字段名
+        return true;                       // 20261111 ZJH S1：选好了
+    });
+    auto* pRulesScroll = new QScrollArea();   // 20261111 ZJH S1：规则表的滚动区（矮 / 窄的工作区里内部滚动，不把整个窗口撑大）
+    pRulesScroll->setObjectName(QStringLiteral("wsRulesPanel"));   // 20261111 ZJH S1：用例 / 样式按名字找
+    pRulesScroll->setWidgetResizable(true);                        // 20261111 ZJH S1：内容随滚动区宽度伸缩
+    pRulesScroll->setFrameShape(QFrame::NoFrame);                  // 20261111 ZJH S1：不画边框
+    pRulesScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);   // 20261111 ZJH S1：窄了出横向滚动条
+    pRulesScroll->setWidget(m_pRulesPage);                         // 20261111 ZJH S1：表装进滚动区
+    pRulesScroll->viewport()->setAutoFillBackground(false);        // 20261111 ZJH S1：透明：底色跟着工作区面板走
+    m_pRulesPage->setAutoFillBackground(false);                    // 20261111 ZJH S1：同上
+    m_pRulesHost = pRulesScroll;                                   // 20261111 ZJH S1：记下
+    m_pWorkspace->setTypePanel(QStringLiteral("Calc"), pRulesScroll);   // 20261111 ZJH S1：计算工具的专用面板
+    // 20261111 ZJH S1 评审 建议 2：调机 / 生产态切换、换人登录：规则表的只读态跟上
+    connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { refreshWorkspace(); });
+    connect(&PermGuard::instance(), &PermGuard::userChanged, this, [this] { refreshWorkspace(); });
     m_pWsResult = new NodeResultView();   // 20261021 ZJH Q17-P2：说明栏第二页「全部结果」（含多值；与右栏「结果」页同源）
     m_pWsResult->setObjectName(QStringLiteral("wsAllResults"));  // 20261031 ZJH 对象名，用例与样式按它找
     m_pWorkspace->addSidePage(m_pWsResult, tr("全部结果"));          // 20261031 ZJH 挂到工作区说明栏
@@ -679,11 +733,6 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         const QString strNode = sampleNodeNow(nullptr);  // 20261031 ZJH 样本页对着的工具
         // 20261031 ZJH 有工具才打开它的样本目录
         if (!strNode.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(sampleDirFor(m_strStation, strNode)));
-    });
-    // 20261027 ZJH P2-h4：「更多设置…」——按当前工具交宿主（宿主过闸后开节点设置窗口）
-    connect(m_pWorkspace, &ToolWorkspace::moreRequested, this, [this] {
-        const QString strNode = currentNode();  // 20261031 ZJH 当前选中的工具
-        if (!strNode.isEmpty()) emit advancedSetupRequested(m_strStation, strNode);  // 20261031 ZJH 有选中才交宿主
     });
     // 20261031 ZJH 工作区「连接自…」：把参数连到上游字段
     connect(m_pWorkspace, &ToolWorkspace::connectRequested, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField) {
@@ -925,7 +974,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
 
     // 20260909 ZJH U1-d Task 6：Task 4 在这里 new 出 PreviewStripSetupView + NodeSetupController 并给三个钩子
     // （锁界面 / ROI 提交打到属性面板 / 写提示区）的那一整段整体删除——两个对象的宿主换成了独立的
-    // NodeSetupWindow（设计 §5.3）。编辑器一次图上交互都不发起，也就不需要控制器、不需要视图适配器、
+    // NodeSetupWindow（设计 §5.3；20261111 ZJH S5 评审 S3：09-09 当时的状态，09-30 起 m_pSetupView / m_pSetup 又回到本类，窗口已撤）。编辑器一次图上交互都不发起，也就不需要控制器、不需要视图适配器、
     // 不需要那三个钩子，连带 loadStation/showNodeIfApplied 里"控制器目标与面板同步"的三处 setTarget 一并消失
 
     // 20260909 ZJH U1-d Task 6：预览条在编辑器里是纯"看一眼"的——ROI 的确定/取消按钮显式藏起来。
@@ -950,7 +999,19 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
             for (const auto& mv : vecMoves) map.insert(mv.second, map.take(mv.first));
         };
         rekey(m_mapLastScalars);  // 20261031 ZJH 试跑值表换前缀
+        rekey(m_mapFullScalars);  // 20261111 ZJH S4 评审 I3：整组那一份也换
         rekey(m_mapLastImages);   // 20261031 ZJH 试跑图表换前缀
+        if (m_setTrialStale.remove(strOld)) m_setTrialStale.insert(strNew);   // 20261112 ZJH 复审 N3：「来历不新鲜」记号跟着换名
+        // 20261112 ZJH 走查修复二评审建议 2（名字复用）：工位「最近一次」检查项里属于旧名的项也跟着换名——名字只是标签，值不变；
+        // 不换的话 A→B 后再把 C 改叫 A，旧 A 的项（现在属于 B）会被算到新 A 头上。新名下原有的项（同名被删掉的旧节点留下的）先清掉，免得「复活」
+        m_vecTrialItems.erase(std::remove_if(m_vecTrialItems.begin(), m_vecTrialItems.end(), [&strNew](const abi::CheckItem& ci) { return ci.strNode == strNew; }), m_vecTrialItems.end());
+        m_setTrialNoValue.remove(strNew);   // 20261112 ZJH 新名下的缺值记号一并清
+        for (abi::CheckItem& ci : m_vecTrialItems) {
+            if (ci.strNode == strOld) ci.strNode = strNew;                                      // 20261112 ZJH 节点名换成新名
+            const QString strNewSource = vision::renamedResultKey(ci.strSource, strOld, strNew);   // 20261112 ZJH 来源「节点.字段」按结果键口径换名（不属于旧名为空）
+            if (!strNewSource.isEmpty()) ci.strSource = strNewSource;
+        }
+        if (m_setTrialNoValue.remove(strOld)) m_setTrialNoValue.insert(strNew);   // 20261112 ZJH 缺值记号跟着换
         // 20260926 ZJH P3 复查 R15：跑的途中改名——这次运行是按派工那一刻的旧名组装的，结果回来会把刚换好前缀的两张表
         // 整份盖回旧名键（改名后的节点查不到值，旧名若被新拖入的节点占了，还会把旧节点的值算到它头上）。作废在途结果
         // （与换工位 / 应用同一个世代机制），并记下是改名作废的，结果回来时提示区说一句（见 onLocalRunFinished）。
@@ -965,6 +1026,15 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         m_pCanvas->rewriteCopiedRefs(strOld, strNew);   // 20260926 ZJH D1-A2：「复制参数」剪贴内容里的引用跟着换名
         refreshResultView();  // 20261031 ZJH 结果页按新名字重摆
         applyImageView();     // 20261031 ZJH 画面切换器按新名字重摆
+    });
+    // 20261112 ZJH 走查修复二复审 N4：节点删掉（含撤销添加、重做删除）时，工位「最近一次」检查项、缺值记号、结果来历里按这个名字存的东西一并去掉——
+    // 再拖一个同名新节点不会「复活」旧项（代价：撤销删除后这一项要等下一次运行才回来）
+    m_model.setRemoveHook([this](const QString& strName) {
+        m_vecTrialItems.erase(std::remove_if(m_vecTrialItems.begin(), m_vecTrialItems.end(), [&strName](const abi::CheckItem& ci) { return ci.strNode == strName; }), m_vecTrialItems.end());   // 20261112 ZJH 它的检查项
+        m_setTrialNoValue.remove(strName);   // 20261112 ZJH 缺值记号
+        m_setTrialStale.remove(strName);     // 20261112 ZJH 「来历不新鲜」记号
+        m_mapRunSig.remove(strName);         // 20261112 ZJH 结果来历（同名新节点没有来历 = 不新鲜）
+        m_mapPartialSig.remove(strName);     // 20261112 ZJH 部分结果来历
     });
     // 20260926 ZJH D1-A1：模型要知道**当前工位的方案流程**才算得出有效值（草稿对已有节点是装载时的旧值）。
     // 每次现取：换工位、换型之后 m_strStation / 方案都变了，拿指针存着会指错
@@ -986,7 +1056,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
 
     // 20260907 ZJH 属性面板三条信号：ROI 在图编辑、Button 参数（训练）、参数提交转发
     // 20260909 ZJH U1-d Task 6：第一条改为转交——「在图上编辑」不再由编辑器的预览条承接（那需要一整套图上
-    // 会话），而是请设置窗口用它那张静态工作图去编辑。形状与当前值两个参数在这里**丢掉**是有意的：设置窗口
+    // 会话），而是请设置窗口用它那张静态工作图去编辑（S5：窗口已撤，下面 09-30 的说法才是现状）。形状与当前值两个参数在这里**丢掉**是有意的：设置窗口
     // 自己会用同一份 PropertyModel 现查一遍（NodeSetupWindow::runAction 的 "roi" 分支），信号里带着一份可能
     // 已经过期的快照跨窗口传反而多一处会分叉的事实来源
     // 20260930 ZJH 用户 09-30：「在图上编辑不再弹出这个框」——改回在本类的预览条（调机态中央那张大图）上直接框，
@@ -1059,13 +1129,13 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         // 提示区：控制器的每句人话都落在编辑区顶栏
         [this](const QString& strText, bool bError) { m_pToolBar->setHint(strText, bError); });
     // 控制器弹框（极少：画模型区即训练时参考图写盘失败之类）的父窗口：预览条所在的顶层窗口，弹框跟着它在同一块屏
-    m_pSetup->setParentWidgetFn([this]() -> QWidget* { return m_pPreview->isVisible() ? m_pPreview->window() : nullptr; });
+    m_pSetup->setParentWidgetFn([this]() -> QWidget* { QWidget* pScreen = setupScreenWidget(); return pScreen ? pScreen->window() : nullptr; });   // 20261111 ZJH S1 评审 I1：选中计算工具时预览条藏着，父窗口取规则面板所在的
     // 20261031 ZJH 会话开始或结束：互斥取样、锁按钮、收尾摆画面
     connect(m_pSetup, &NodeSetupController::sessionStateChanged, this, &FlowEditController::onRoiSessionStateChanged);
     // 20261031 ZJH 控制器改过参数：面板重读
     connect(m_pSetup, &NodeSetupController::paramsChanged, m_pProps, &PropertyPanel::refresh);
     // 20260930 ZJH 主界面就地编辑掩模 / 负区域（用户 09-30「后面都用这种模式」）：预览条自带的编辑条（新图形 / 加入 / 擦除 /
-    // 还原 / 撤销 / 清空 / 完成 / 取消）接到控制器——与模板设置窗口那份逐条相同的接法（NodeSetupWindow 构造函数）
+    // 还原 / 撤销 / 清空 / 完成 / 取消）接到控制器——与当时模板设置窗口那份逐条相同的接法（NodeSetupWindow 构造函数；S5 窗口已撤）
     connect(m_pPreview, &PreviewStrip::regionNewShape, m_pSetup, &NodeSetupController::onRegionNewShape);
     // 20261031 ZJH 编辑条「加入」：接下来的笔并进区域
     connect(m_pPreview, &PreviewStrip::regionAdd,      m_pSetup, &NodeSetupController::onRegionAdd);
@@ -1152,6 +1222,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pPreview, &PreviewStrip::roiToolClicked, this, &FlowEditController::onRoiToolClicked);
     // 20261102 ZJH 钉图 P1：调机图条常驻（芯片 +「‹ 上一张」「下一张 ›」「从文件打开…」「用最新一帧」）；做不成的原因各自写在顶栏
     m_pPreview->setSetupBarEnabled(true);
+    // 20261111 ZJH S4b：「看第几个」（同条上、芯片右边）：用户选了第 k 个 → 记下并只重跑那一个
+    connect(m_pPreview, &PreviewStrip::instanceChosen, this, &FlowEditController::onInstanceChosen);
     // 20261102 ZJH 上一张 / 下一张
     connect(m_pPreview, &PreviewStrip::setupStepRequested, this, [this](int nDelta) {
         QString strWhy;                      // 20261102 ZJH 换不了的原因（顶栏已写）
@@ -1234,7 +1306,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         scheduleAutoRun(m_strPreviewNode.isEmpty() ? m_pProps->node() : m_strPreviewNode);
         refreshWorkspace();   // 20261011 ZJH Q2b-T5：面板改了参数，工作区的页签值跟上
     });
-    // 20260925 ZJH A8：改参自动重跑的去抖。300 ms 与节点设置窗口同一个数（总体计划 M1-T4）：
+    // 20260925 ZJH A8：改参自动重跑的去抖。300 ms（总体计划 M1-T4；原与节点设置窗口同一个数，S5 窗口已撤）：
     // 拖一个数字框会连发几十次提交，停手 0.3 秒才跑，手感上就是"松手即刷新"
     // 20261004 ZJH 改了就生效：画布同步（0 ms，合并同一轮事件里的几次改动）与运行跟上（产线在跑时停手 1.5 s）两个单发计时器
     m_pSyncTimer = new QTimer(this);
@@ -1287,7 +1359,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     //   ① roiAccept / roiCancel（确定/取消按钮 → endRoiEdit）——按钮已藏，本窗口也不再有 ROI 编辑可结束；
     //   ② HalconView::roiEdited / roiEditCancelled → 控制器两个槽——编辑器不再发起 ROI 编辑，这两条永不触发；
     //   ③ 区域编辑条六个动作按钮 → 控制器六个槽——区域条在编辑器里保持隐藏，同样永不触发。
-    // 三组的落点全部转移到 NodeSetupWindow（那边逐条重新接了同样的信号），编辑器留着只会是死连接
+    // 三组的落点当时全部转移到 NodeSetupWindow（那边逐条重新接了同样的信号），编辑器留着只会是死连接（20261111 ZJH S5 评审 S3：窗口已撤；09-30 起这几组连接又接回了本类，见上面 beginInlineRegion 一带）
 
     // 20260907 ZJH 工位表只装本地执行的工位（strExecutor=="local"）：从机工位不在本机跑，编辑它的拓扑之后
     // 本机既无法应用也无法试跑（同 RunWindow 给 RailBar 喂工位表的既有口径）。空方案时表为空，
@@ -1466,7 +1538,8 @@ QVector<abi::CheckItem> FlowEditController::trialCheckItems(const QString& strSt
     if (!m_pTrialDisplay || strStation.isEmpty() || strStation != m_strTrialStation || strStation != m_strStation) return {};
     QVector<abi::CheckItem> vecOut;   // 20261102 ZJH 交回的检查项
     // 20261102 ZJH 逐项换名
-    for (abi::CheckItem ci : m_pTrialDisplay->items) {
+    for (abi::CheckItem ci : m_vecTrialItems) {   // 20261112 ZJH 走查修复二评审：读合并后的那份（不读 m_pTrialDisplay->items：那是最近一轮的原包）
+        if (!m_model.flow().node(ci.strNode)) continue;           // 20261112 ZJH 走查修复二项 1：草稿里已经没有这个节点（删掉了 / 改过名）：不交（并入单节点重跑的新项之后，旧整组里留着的这一项不能把已删节点的旧行带回总表）
         const QString strLive = m_model.liveNameOf(ci.strNode);   // 20261102 ZJH 草稿名 → 方案名（没改过名就是它自己）
         if (strLive.isEmpty()) continue;                          // 20261102 ZJH 方案里还没有它（刚插、还没同步）：总表认不出，不交
         if (strLive != ci.strNode) {                              // 20261102 ZJH 改过名：来源「节点.字段」的节点部分跟着换
@@ -1477,6 +1550,18 @@ QVector<abi::CheckItem> FlowEditController::trialCheckItems(const QString& strSt
         vecOut.push_back(ci);   // 20261102 ZJH 收下
     }
     return vecOut;   // 20261102 ZJH 交回
+}
+
+// 20261112 ZJH 走查修复二评审 B1：上面那份检查项里「没有这一轮的值」的节点，换成方案名（见头文件）
+QSet<QString> FlowEditController::trialNoValueNodes(const QString& strStation) const {
+    if (!m_pTrialDisplay || strStation.isEmpty() || strStation != m_strTrialStation || strStation != m_strStation) return {};   // 20261112 ZJH 条件同 trialCheckItems
+    QSet<QString> setOut;   // 20261112 ZJH 交回的方案名集合
+    for (const QString& strNode : m_setTrialNoValue) {
+        if (!m_model.flow().node(strNode)) continue;           // 20261112 ZJH 草稿里已经没有它：不交
+        const QString strLive = m_model.liveNameOf(strNode);   // 20261112 ZJH 草稿名 → 方案名
+        if (!strLive.isEmpty()) setOut.insert(strLive);        // 20261112 ZJH 方案里有它才交
+    }
+    return setOut;   // 20261112 ZJH 交回
 }
 
 // 20261104 ZJH P1 评审第 2 条：工具流程此刻的简报是不是这个工位那一次试跑的（见头文件）
@@ -1494,12 +1579,12 @@ std::shared_ptr<const vision::DisplayPack> FlowEditController::trialDisplay(cons
 
 // 20261031 ZJH 别处改过参数之后：面板、框选条、图像源页、工作区标定提示重读
 void FlowEditController::refreshParams() {
-    // 20260909 ZJH U1-d Task 6：设置窗口改过参数（面板提交 / 训练两连击 / 区域会话写盘）之后，main.cpp 把
+    // 20260909 ZJH U1-d Task 6：别处（原来是设置窗口，S5 起是模板页 / 判定总表 / 运行画面）改过参数（面板提交 / 训练两连击 / 区域会话写盘）之后，main.cpp 把
     // paramCommitted 接到这里。右栏面板是同一份方案的另一个视图，PropertyModel 不会自己感知外部写入，
     // 重读一遍即可——不比对"改的是不是我正显示的这个节点"：PropertyPanel::refresh() 自己认它 showNode() 定住
     // 的是哪一个，重读一份没变的值代价可忽略，比对反而多一处可能漏判的分支（与 RunWindow::refreshParams 同款）
     m_pProps->refresh();
-    refreshRoiTools();   // 20260930 ZJH 设置窗口若切了形状枚举，框选条的那组按钮跟着变
+    refreshRoiTools();   // 20260930 ZJH 别处若切了形状枚举，框选条的那组按钮跟着变（S5：原写「设置窗口」）
     refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：设备窗口改了相机参数 / 标定换了像素当量：「图像源」页跟上
     refreshWorkspaceCalib();   // 20261102 ZJH P3-2：标定向导写完方案后组合根调这里——工作区「未标定」提示跟上
 }
@@ -1535,6 +1620,9 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
     }
     refreshParams();      // 20261031 ZJH 面板等重读一遍
     refreshWorkspace();   // 20261011 ZJH Q2b-T5：别处改了参数，工作区页签值跟上
+    // 20261111 ZJH S4 评审 I4（窗口 JudgePage::limitChanged → scheduleAutoRun 的主界面等价物）：判定总表（格子直改 / ± 公差 / 按图集）写完限值后，
+    // 当前工位、调机态、「改了就跑」开着时对该节点排一次自动重算（走既有的去抖与门槛：autoRunReady；生产态不跑），判定列等才会按新限值重判。开关关着 = 照旧不跑
+    if (strStation == m_strStation && AppMode::instance().mode() == AppMode::Mode::Setup) scheduleAutoRun(m_model.curNameOf(strNode));
 }
 
 // ============================================================================
@@ -1666,7 +1754,7 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
             return;  // 20261031 ZJH 不开始
         }
         m_pProps->refresh();                                               // 面板上的形状下拉跟着变
-        emit paramCommitted(strStation, strNode, rowRoi.strDependKey);    // 运行画面 / 设置窗口的面板跟着刷新
+        emit paramCommitted(strStation, strNode, rowRoi.strDependKey);    // 运行画面的面板跟着刷新
         refreshRoiTools();                                                 // 表里的「在用 / 换形状」跟着变
         if (m_pUndoSession) m_pUndoSession->acknowledge();                 // 20261025 ZJH P2-b4a 评审 6：这一步自己的写入：认下来
     }
@@ -2104,11 +2192,11 @@ void FlowEditController::onRoiCancelClicked() {
 // ============================================================================
 // 20260930 ZJH 训练 / 编辑掩模 / 编辑负区域 / 双击卡片在主界面就地做
 // （用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」）。链条仍是 NodeSetupController 那几条
-// （与模板设置窗口共用一份实现），本类只当宿主：定目标、拦会互相顶掉的操作、做完自动运行到此把结果摆到大图上
+// （原与模板设置窗口共用一份实现，S5 窗口已撤），本类只当宿主：定目标、拦会互相顶掉的操作、做完自动运行到此把结果摆到大图上
 // ============================================================================
 
 namespace {
-// 节点参数的有效值：方案里写过就用写的，没写过是规格缺省（与 NodeSetupWindow::effParamOf 同一口径——
+// 节点参数的有效值：方案里写过就用写的，没写过是规格缺省（原与 NodeSetupWindow::effParamOf 同一口径，S5 窗口已撤——
 // 直接读 params 会把「没写过」当成空，而算子按缺省在跑）
 QVariant effectiveParam(const vision::Solution& solution, const vision::ToolRegistry& registry,
                         const QString& strStation, const QString& strNode, const QString& strKey) {
@@ -2119,7 +2207,7 @@ QVariant effectiveParam(const vision::Solution& solution, const vision::ToolRegi
     return specDefault(registry.paramSpecs(pNode->strType), strKey);           // 没写过：规格缺省
 }
 
-// 此刻的「平键」——多模板时它只是编辑缓冲，四个字段与 TemplateItem 一一对应（同 NodeSetupWindow::tplFlatNow）
+// 此刻的「平键」——多模板时它只是编辑缓冲，四个字段与 TemplateItem 一一对应（原同 NodeSetupWindow::tplFlatNow，S5 窗口已撤）
 TemplateItem flatTemplateOf(const vision::Solution& solution, const vision::ToolRegistry& registry,
                             const QString& strStation, const QString& strNode) {
     TemplateItem flat;   // 名字与勾选不在平键里，留缺省（镜像也不碰它们）
@@ -2190,7 +2278,7 @@ void FlowEditController::syncTemplateList(const QString& strStation, const QStri
         return;  // 20261031 ZJH 不往下通知
     }
     m_pProps->refresh();                                        // 面板上的清单那一行跟上
-    emit paramCommitted(strStation, strNode, keyTemplates());   // 运行画面 / 设置窗口跟上
+    emit paramCommitted(strStation, strNode, keyTemplates());   // 运行画面跟上
 }
 
 // 20261031 ZJH 主界面就地训练：存大图这一帧为参考图并提交重训，做成一步撤销，再自动运行到此看结果
@@ -2227,7 +2315,7 @@ void FlowEditController::trainInline() {
     QZ_LOGI("FlowEditController", QStringLiteral("主界面训练 %1/%2：参考图 %3").arg(strStation, strNode, strRefPath));  // 20261031 ZJH 日志记下训练与参考图
     syncTemplateList(strStation, strNode, nTpl);    // 多模板：新参考图镜像回那一份（算子只读清单）
     m_pCanvas->refreshNodeBadges();                 // 「尚未设定 / 没训练」角标跟上
-    emit paramCommitted(strStation, strNode, QString());   // 运行画面 / 设置窗口重读（训练一次写多个键，键给空）
+    emit paramCommitted(strStation, strNode, QString());   // 运行画面重读（训练一次写多个键，键给空）
     closeUndoBracket(UndoBracketKind::Train);   // 20261025 ZJH P2-b4a：写的都做完了：登记（本地试跑不写方案）
     // 自动运行到此：本地实例当场按新参考图建模，匹配结果画在大图上（冻在训练用的那一帧）。
     // 本地试跑跑的是草稿，要草稿里的名字；预览节点就是它（同 scheduleAutoRun），没有才退回面板上的方案名
@@ -2276,7 +2364,7 @@ void FlowEditController::onRegionSessionFinished(const QString& strKindLabel) {
     if (target.strNode.isEmpty()) return;          // 不是本类开的会话（兜底）
     syncTemplateList(target.strStation, target.strNode, target.nTplIndex);   // 多模板：新掩模镜像回那一份
     m_pCanvas->refreshNodeBadges();                // 20261031 ZJH 「尚未设定 / 没训练」角标跟上
-    emit paramCommitted(target.strStation, target.strNode, QString());       // 运行画面 / 设置窗口重读
+    emit paramCommitted(target.strStation, target.strNode, QString());       // 运行画面重读
     // 20261025 ZJH P2-b4a：这一步在接在控制器「完成」之后的那个槽里登记（镜像已在上面写完；所有路径都走那里）
     if (target.strStation != m_strStation) return;   // 会话期间工位下拉锁着，理论上不会；换过就不跑别的工位
     // 自动运行到此：本地实例按新掩模重训，结果画在大图上（控制器已把画面弹回会话前那张）
@@ -3433,6 +3521,12 @@ void FlowEditController::leaveLocalResult() {
     ++m_nLocalEpoch;       // 20261031 ZJH 世代号加一：在途的试跑结果作废
     refreshExposePage();   // 20261015 ZJH Q13c-T4：退出本地结果态：开放结果的值回到产线最近一轮
     dropLastImages();   // 20260926 ZJH B5 后半：实况帧要回来了，画面上不能挂着一张旧输出图
+    // 20261111 ZJH S4b：本地结果态退出：「看第几个」收起、各个的结论与图扔掉（实况记录来了不再有逐个的试跑结果可看）。
+    // 20261111 ZJH S4 评审 S1：用户亲手选的那一个（m_nInstViewed / m_bInstPicked）不清——翻调机图 / 换图会走到这里，窗口换工作图也不清，越界才退回缺省
+    m_lstInstOks.clear();     // 20261111 ZJH 各个的结论清空
+    m_vecInstImages.clear();  // 20261111 ZJH 各个的图扔掉
+    m_bInstHasImages = false; // 20261111 ZJH S4 评审 I5
+    m_pPreview->setInstanceChoices({}, -1);   // 20261111 ZJH 下拉收起
     m_pCanvas->clearBriefs();  // 20261031 ZJH 画布卡片的结论色全部回灰
     m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：本地结果态退出，底部那句合计一并收掉
     if (m_pToolFlow) m_pToolFlow->setRunFooter(QString(), QColor());   // 20261021 ZJH Q17 评审 B-F9：工具流程区那份同步收掉
@@ -3594,7 +3688,7 @@ void FlowEditController::scheduleAutoRun(const QString& strNode) {
     // 20261102 ZJH 钉图 P2（用户 11-02「还是不对每次都要运行」）：上面那道「先试跑过」的门槛去掉——调机画面露着、有调机图，
     // 改参数 / 拖框松手 / 训练写回 / 粘贴 / 取样调优一律排一次去抖重算（像 VisionPro 工具编辑器的闪电模式）；老的本地结果态照旧算数
     if (strNode.isEmpty()) return;                 // 20261102 ZJH 没有节点：无从跑起
-    if (!AppSettings::autoRunOnChange()) return;   // 与节点设置窗口同一个开关（系统设置里「改参自动运行」）
+    if (!AppSettings::autoRunOnChange()) return;   // 系统设置里「改参自动运行」开关（原与节点设置窗口共用，S5 窗口已撤）
     if (!autoRunReady()) return;                   // 20261102 ZJH 没有调机图 / 不在调机画面 / 装配主干：不跑（照旧手点）
     queueAutoRun(AutoRunKind::Node, strNode);      // 20261102 ZJH 排上：停手 300 ms 后跑（连改几次只跑最后一次）
 }
@@ -3604,7 +3698,7 @@ bool FlowEditController::autoRunReady() {
     if (m_strStation.isEmpty() || !isLocalStation(m_strStation)) return false;   // 20261102 ZJH 没有工位 / 不是本机执行
     if (!m_strStructLock.isEmpty()) return false;                                // 20261102 ZJH 装配主干：编辑区不跑（runLocal 也会拒，这里不让它每改一下都红一次）
     if (m_bLocalResult) return true;                                             // 20261102 ZJH 已经在看本地结果（老口径：先试跑过）
-    if (!m_pPreview->isVisible()) return false;                                  // 20261102 ZJH 调机画面没露着（生产态 / 无头）：不白占一个核
+    if (!setupScreenWidget()) return false;                                      // 20261102 ZJH 调机画面没露着（生产态 / 无头）：不白占一个核（20261111 ZJH S1 评审 I1：预览条或规则面板任一露着算露着）
     return hasAnyPin(m_strStation);                                              // 20261102 ZJH 有调机图才有东西可跑（相机来源还没出图时为空）；20261111 ZJH 第一路钉不到图、别的路各自钉了的也算
 }
 
@@ -3635,7 +3729,9 @@ void FlowEditController::runAutoNow() {
     m_eAutoRunKind = AutoRunKind::None;                              // 20261102 ZJH 做掉了
     m_bAutoRunAgain = false;                                         // 20261102 ZJH 不再补
     // 20261102 ZJH 进工位 / 选中触发的只在调机画面露着时跑（改参那一种照老口径：本地结果态下画面收着也跑）
-    if (eKind != AutoRunKind::Node && !m_pPreview->isVisible()) return;
+    // 20261112 ZJH 真界面复走：写限值后补齐下游的那一次（m_bStaleFillInFlight）是改参那一种的后半截，同样不看画面——
+    // 限值就是在「判定」页的总表里写的，那一页预览条藏着；按「进工位」一类拦掉的话下游行永远停在「需重跑」
+    if (eKind != AutoRunKind::Node && !m_bStaleFillInFlight && !setupScreenWidget()) return;   // 20261111 ZJH S1 评审 I1：同 autoRunReady，选中计算工具时预览条藏着
     // 20261102 ZJH 进工位 / 撤销重做：补大图上结果旧了的那部分（不换选中、通信只拦截、安静）
     if (eKind == AutoRunKind::Full) {
         const QHash<QString, QString> mapAll = currentRunSigs();     // 20261102 ZJH 此刻各节点的来历
@@ -3650,7 +3746,7 @@ void FlowEditController::runAutoNow() {
             bool bPredsOk = true;                                    // 20261102 ZJH 前驱都新
             for (const QString& strPred : m_model.flow().predecessors(lstStale.first())) bPredsOk = bPredsOk && nodeResultFresh(strPred, mapAll);   // 20261102 ZJH 逐个核
             if (bPredsOk) {                                          // 20261102 ZJH 能单跑
-                runLocal(lstStale.first(), lstStale.first(), false, TrialOrigin::Auto, QString(), true);
+                runLocal(lstStale.first(), lstStale.first(), false, TrialOrigin::Auto, QString(), true, true);   // 20261111 ZJH S4 评审 I3：补旧要整组（逐个检测的工具各个都重跑）
                 return;                                              // 20261102 ZJH 派了
             }
         }
@@ -3670,7 +3766,8 @@ void FlowEditController::runAutoNow() {
     bool bPredsFresh = true;                                         // 20261102 ZJH 前驱都新
     for (const QString& strPred : m_model.flow().predecessors(strNode)) bPredsFresh = bPredsFresh && nodeResultFresh(strPred, mapNow);   // 20261102 ZJH 逐个核
     // 20260927 ZJH ③ P3：来源 Auto——自动重跑永远只拦截，哪怕「试跑真发」开着；20261102 ZJH 安静：不出忙态提示、没错不说话
-    runLocal(strNode, bPredsFresh ? strNode : QString(), false, TrialOrigin::Auto, QString(), true);
+    // 20261111 ZJH S4 评审 I3：选中触发的（这个工具这一轮没有结果）要整组结果；改参那一种照旧只重跑正看的那一个
+    runLocal(strNode, bPredsFresh ? strNode : QString(), false, TrialOrigin::Auto, QString(), true, eKind == AutoRunKind::Select);
 }
 
 // 20261102 ZJH 钉图 P2：选中的工具在这张调机图上没有这一轮的结果（没跑到它，或之后改过它或它的上游）——排一次跑到它（不换选中，R14）
@@ -3678,7 +3775,7 @@ void FlowEditController::maybeRunSelected() {
     const QString strSel = m_pCanvas->selectedNode();                         // 20261102 ZJH 此刻单选的工具（草稿名）
     if (strSel.isEmpty() || !m_model.flow().node(strSel)) return;            // 20261102 ZJH 没选 / 多选 / 不在草稿里
     if (!AppSettings::autoRunOnChange() || !autoRunReady()) return;          // 20261102 ZJH 开关关着 / 没有调机图：照旧手点
-    if (!m_pPreview->isVisible() || !hasAnyPin(m_strStation)) return;        // 20261102 ZJH 调机画面收着 / 没有调机图（老的本地结果态也要有）：不跑；20261111 ZJH 别的路有各自钉的也算
+    if (!setupScreenWidget() || !hasAnyPin(m_strStation)) return;        // 20261102 ZJH 调机画面收着 / 没有调机图（老的本地结果态也要有）：不跑（20261111 ZJH S1 评审 I1：同 autoRunReady；多图像源：别的路有各自钉的也算）
     if (m_bOverrideShown) return;                                            // 20261102 ZJH 大图上摆着图集那张的结果：点别的工具不自动换回调机图（改参照旧重算）
     if (m_eAutoRunKind != AutoRunKind::None || m_bAutoRunAgain || m_pendingRun.bActive) {
         // 20261102 ZJH 已经排着别的（改了的节点 / 整条 / 忙时手点的那次）：交给它，跑完回来再看（onLocalRunFinished 会再叫本函数）
@@ -3687,6 +3784,8 @@ void FlowEditController::maybeRunSelected() {
     }
     const QHash<QString, QString> mapNow = currentRunSigs();                 // 20261102 ZJH 此刻各节点的来历
     if (nodeResultFresh(strSel, mapNow)) return;                             // 20261102 ZJH 已经有这一轮的结果：不重跑
+    // 20261111 ZJH S4 评审 I3：这一份来历下只跑过第 k 个（部分结果）：别在选中时兜圈重跑——整组的补算由试跑一帧 / 撤销重做 / 选别的工具再回来触发
+    if (!mapNow.value(strSel).isEmpty() && m_mapPartialSig.value(strSel) == mapNow.value(strSel)) return;
     if (m_strSelectTried == strSel + QChar(0x1F) + mapNow.value(strSel)) return;   // 20261102 ZJH 同一份来历试过了（上次没跑到它）：不兜圈
     queueAutoRun(AutoRunKind::Select, strSel);                               // 20261102 ZJH 排上（去抖：连点几个只跑最后选的）
 }
@@ -3770,7 +3869,7 @@ void FlowEditController::refreshProfileChart() {
     // 20261102 ZJH 每条剖面多长（拟合直线 N 条叠画；卡尺没有这个字段 = 一条）
     const QVariantList lstLen = m_mapLastScalars.value(strNode + QStringLiteral(".profileLen"));
     const int nLen = lstLen.isEmpty() ? 0 : lstLen.first().toInt();   // 20261102 ZJH 没有按一条
-    // 20261102 ZJH 逐个检测里留的是第几个（同节点设置窗口；固定穴位的叫法那里另有来源，这里一律按「第 k 个」）
+    // 20261102 ZJH 逐个检测里留的是第几个（原同节点设置窗口，S5 窗口已撤；固定穴位的叫法在模板页穴位区另有来源，这里一律按「第 k 个」）
     const QVariantList lstInst = m_mapLastScalars.value(strNode + QLatin1Char('.') + QLatin1String(abi::kFieldPayloadInst));
     const int nInst = lstInst.isEmpty() ? -1 : lstInst.first().toInt();   // 20261102 ZJH -1 = 不是逐个的
     // 20261102 ZJH 阈值线摆在工具此刻的阈值上：草稿拓扑 + 方案参数的合并视图（与试跑同一份），没写取规格缺省
@@ -3789,7 +3888,8 @@ void FlowEditController::refreshProfileChart() {
     }
     // 20261102 ZJH 喂数据、露出来
     m_pPreview->showProfile(fnDoubles(lstProfile), fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgePos"))),
-                            fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgeAmp"))), nLen, dThreshold, nInst, false);
+                            fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgeAmp"))), nLen, dThreshold, nInst,
+                            m_bInstCavity);   // 20261111 ZJH S4b：固定穴位模式写「k 号穴」，与「看第几个」下拉同一种叫法（原来一律「#k」）
 }
 
 // 20261104 ZJH P3c：卡尺波形顶上那一行（见头文件）
@@ -3915,6 +4015,94 @@ bool FlowEditController::nodeResultFresh(const QString& strNode, const QHash<QSt
     return !strNow.isEmpty() && m_mapRunSig.value(strNode) == strNow;        // 20261102 ZJH 有、且与记下的一样
 }
 
+// 20261112 ZJH 走查修复二评审 B1 / I1 / I2 / 建议 1、3：一轮（非部分）结果回来后更新工位「最近一次」检查项。
+//   · 整条跑（草稿里每个节点都在这一轮真跑了）、或没有上一份可并 = 整份换成这一轮的；
+//   · 否则（只运行本节点、运行到此、执行器退化成运行到此……按结果里实际跑了哪些节点判，不按请求）：真跑了的节点换成这一轮的新项（没出项的节点：旧项改成缺值，行留着）；
+//     没跑的节点沿用上一份，但沿用的旧项过一道来历新鲜度——节点此刻的来历（上游链 + 调机图身份）与它上次结果记下的不一样、或没有可比的来历（没钉调机图 / 图集那张）、
+//     或它上次就已是缺值：旧值不再可信，改成缺值（dValue = NaN、bOk = false），行留着，节点名进 m_setTrialNoValue；
+//   · 合并完按草稿流程的拓扑序稳定排序（新加 / 改名节点的项不排表尾）。
+// 缺值走既有的口径：总表判定列「缺值」、「± 公差」没有基准而置灰、步骤条没过数不算它（缺值另计）
+void FlowEditController::updateTrialItems(const LocalRunResult& result) {
+    const std::shared_ptr<const vision::DisplayPack>& pFresh = result.view.pDisplay;   // 20261112 ZJH 这一轮的显示包（调用处已确认非空）
+    QSet<QString> setRan;   // 20261112 ZJH 这一轮真跑了的节点（草稿名）
+    for (const vision::NodeReport& nr : result.report.nodes) {
+        // 20261112 ZJH 「本轮只跑别的」的跳过 = 这一轮没轮到它；停用 / 不适用 / 没有可测（NoInstance：这一轮源一个都没找到 / 穴位全空）/ 失败 / 正常 = 这一轮对它有了结论
+        // （复审 N1：NoInstance 原来也被当成没轮到，整条跑时 bWhole 假、沿用上一轮的旧真值，与卡片「没有可测」矛盾）
+        const bool bNotTurn = nr.status == abi::ToolStatus::Skipped && nr.skipReason == vision::SkipReason::OnlyOther;
+        if (!bNotTurn) setRan.insert(nr.strName);   // 20261112 ZJH 收下
+    }
+    if (!result.strRanOnly.isEmpty()) setRan.insert(result.strRanOnly);   // 20261112 ZJH 保险：点名单跑的节点一定算跑了
+    // 20261112 ZJH 这一轮真跑了却没成功的节点（失败 / 超时……）：单跑从上一轮的结果表接着用，失败的节点没写新值、表里还留着它上一次的项，显示包照读不误——
+    // 那是旧值冒充新结果，不能当它的新项（按缺值处理：行留着、值作废）
+    // 20261112 复审 N2：NotFound = 跑成了、判 NG（全项目口径），它写了自己的检查项（「个数 0 · NG」），不算失败；
+    // 复审 N1：Skipped(NoInstance) 这一轮没有可测的个——表里残留的是上一轮的项，同样不能当新项；
+    // 复审建议 1：Skipped(Disabled / Branch) 的节点（停用 / 不适用）整行丢掉，与整条跑时一致，不留永远补不出值的「需重跑」行
+    QSet<QString> setFailed;    // 20261112 ZJH 这一轮没有可信新项的节点（行留着、值作废）
+    QSet<QString> setDropped;   // 20261112 ZJH 这一轮被停用 / 不适用的节点（整行丢掉）
+    for (const vision::NodeReport& nr : result.report.nodes) {
+        if (nr.status == abi::ToolStatus::Skipped) {
+            if (nr.skipReason == vision::SkipReason::NoInstance) setFailed.insert(nr.strName);
+            else if (nr.skipReason == vision::SkipReason::Disabled || nr.skipReason == vision::SkipReason::Branch) setDropped.insert(nr.strName);
+        } else if (nr.status != abi::ToolStatus::Ok && nr.status != abi::ToolStatus::NotFound) {
+            setFailed.insert(nr.strName);
+        }
+    }
+    bool bWhole = result.strRanOnly.isEmpty();   // 20261112 ZJH 整条跑：不是单跑、且草稿里每个节点都在这一轮真跑了
+    for (const vision::FlowNode& node : m_model.flow().nodes) bWhole = bWhole && setRan.contains(node.strName);
+    if (bWhole || !m_pTrialDisplay || m_strTrialStation != m_strStation) {   // 20261112 ZJH 整条跑 / 没有上一份（或上一份是别的工位的）：整份换
+        m_vecTrialItems = pFresh->items;   // 20261112 ZJH 这一轮的检查项
+        m_setTrialNoValue.clear();         // 20261112 ZJH 没有缺值的
+        m_setTrialStale.clear();           // 20261112 ZJH 没有「来历不新鲜」的
+        return;                            // 20261112 ZJH 做完
+    }
+    const QHash<QString, QString> mapNow = currentRunSigs();   // 20261112 ZJH 此刻各节点的来历（没钉调机图 = 空：沿用的旧项一律当旧）
+    QHash<QString, QVector<abi::CheckItem>> mapFresh;   // 20261112 ZJH 节点 → 这一轮的新项
+    for (const abi::CheckItem& ci : pFresh->items) if (!setFailed.contains(ci.strNode)) mapFresh[ci.strNode].push_back(ci);   // 20261112 ZJH 失败节点的项不算新项（见上）
+    QHash<QString, QVector<abi::CheckItem>> mapOld;     // 20261112 ZJH 节点 → 上一份的旧项
+    QStringList lstOrder;                               // 20261112 ZJH 节点顺序：先上一份的、再这一轮新冒出来的
+    for (const abi::CheckItem& ci : m_vecTrialItems) {
+        if (!mapOld.contains(ci.strNode)) lstOrder << ci.strNode;
+        mapOld[ci.strNode].push_back(ci);
+    }
+    for (const abi::CheckItem& ci : pFresh->items) if (!lstOrder.contains(ci.strNode)) lstOrder << ci.strNode;
+    QVector<abi::CheckItem> vecOut;   // 20261112 ZJH 合并后的检查项
+    QSet<QString> setNoValue;         // 20261112 ZJH 其中缺值的节点
+    QSet<QString> setStale;           // 20261112 ZJH 其中因来历不新鲜而作废的节点（复审 N3：据它排自动补跑）
+    for (const QString& strNode : lstOrder) {
+        if (!m_model.flow().node(strNode)) continue;   // 20261112 ZJH 草稿里已经没有这个节点（删了 / 改过名）：不留
+        if (setDropped.contains(strNode)) continue;    // 20261112 ZJH 复审建议 1：这一轮被停用 / 不适用：整行丢掉
+        const bool bRan = setRan.contains(strNode);    // 20261112 ZJH 这一轮跑了它
+        if (bRan && mapFresh.contains(strNode)) { vecOut += mapFresh.value(strNode); continue; }   // 20261112 ZJH 跑了且有新项：换成新项
+        // 20261112 ZJH 没有新项：没跑到的看来历新不新鲜；跑了却没出项（失败 / 没量到 / 停用）一律缺值
+        const bool bTrusted = !bRan && !m_setTrialNoValue.contains(strNode) && nodeResultFresh(strNode, mapNow);
+        if (bTrusted) { vecOut += mapOld.value(strNode); continue; }   // 20261112 ZJH 来历没变：旧项仍是这份来历的值，沿用
+        for (abi::CheckItem ci : mapOld.value(strNode)) {   // 20261112 ZJH 行留着、值作废
+            ci.dValue = std::numeric_limits<double>::quiet_NaN();   // 20261112 ZJH 没有值
+            ci.bOk = false;                                          // 20261112 ZJH NaN 照例判不合格（判定列按「缺值」认，不当没过）
+            vecOut.push_back(ci);
+        }
+        if (mapOld.contains(strNode)) {   // 20261112 ZJH 记下（只有旧项可变缺值；纯新节点没有旧项）
+            setNoValue.insert(strNode);
+            // 20261112 ZJH 复审 N3：缺值的原因——没跑到且来历不新鲜（上游改过 / 换过图）才记「不新鲜」（补跑能补出值）；这一轮跑了却没出项 / 失败不记（补跑也没用，不触发）。
+            // 上一轮就已是「不新鲜」的缺值，原因沿用
+            if (!bRan || m_setTrialStale.contains(strNode)) setStale.insert(strNode);
+        }
+    }
+    // 20261112 ZJH 建议 3：按草稿流程的拓扑序稳定排序（新加 / 改名节点的项不排表尾；拓扑序算不出来（成环）就保持现序）
+    QString strTopoErr;   // 20261112 ZJH 拓扑序失败的原因（不用）
+    const QStringList lstTopo = vision::Flow::topoOrder(m_model.flow(), &strTopoErr);   // 20261112 ZJH 拓扑序
+    if (!lstTopo.isEmpty()) {
+        QHash<QString, int> mapRank;   // 20261112 ZJH 节点 → 拓扑名次
+        for (int i = 0; i < lstTopo.size(); ++i) mapRank.insert(lstTopo.at(i), i);
+        std::stable_sort(vecOut.begin(), vecOut.end(), [&mapRank](const abi::CheckItem& a, const abi::CheckItem& b) {
+            return mapRank.value(a.strNode, 1 << 20) < mapRank.value(b.strNode, 1 << 20);   // 20261112 ZJH 没有名次的排最后
+        });
+    }
+    m_vecTrialItems = vecOut;         // 20261112 ZJH 换上合并后的
+    m_setTrialNoValue = setNoValue;   // 20261112 ZJH 缺值的节点
+    m_setTrialStale = setStale;       // 20261112 ZJH 其中「来历不新鲜」的
+}
+
 // 20261102 ZJH 钉图 P2：自动重算这一轮该用红字说的那句——第一个真跑了、却失败或留了原因的工具（「卡尺：量不到边（threshold=255）」）；
 // 判定不通过不算错（那是结论，不是故障），没跑的（单跑时的上游）不看
 QString FlowEditController::quietRunError(const LocalRunResult& result) const {
@@ -3953,6 +4141,18 @@ void FlowEditController::loadStation(const QString& strStation) {
     // 20260927 ZJH ③ P3：真的换了工位才复位「试跑真发」（同工位重载——点「编辑流程」、丢弃草稿——不算，免得每次都记一条审计）
     if (!m_strStation.isEmpty() && strStation != m_strStation) resetTrialSend(QStringLiteral("切工位"), tr("切工位"));   // 第一个进审计（i18n: skip）
     m_mapLastScalars.clear();   // 20260925 ZJH B2：上一站的试跑值不属于这一站（「选…」与「结果」页都不该再显示它）
+    m_mapFullScalars.clear();   // 20261111 ZJH S4 评审 I3：整组那一份、部分来历一并清
+    m_mapPartialSig.clear();
+    // 20261111 ZJH S4b：「看第几个」的状态与各个的图也是上一站的：清掉、下拉收起（同窗口换工位 / 目标时清）
+    m_strInstSource.clear();    // 20261111 ZJH 不在逐个区里
+    m_strInstNode.clear();      // 20261111 ZJH 状态不属于任何工具
+    m_nInstViewed = -1;         // 20261111 ZJH 没有正看的
+    m_bInstPicked = false;      // 20261111 ZJH 用户还没选过
+    m_lstInstOks.clear();       // 20261111 ZJH 各个的结论清空
+    m_bInstCavity = false;      // 20261111 ZJH 不是穴位模式
+    m_vecInstImages.clear();    // 20261111 ZJH 各个的图扔掉
+    m_bInstHasImages = false;   // 20261111 ZJH S4 评审 I5
+    m_pPreview->setInstanceChoices({}, -1);   // 20261111 ZJH 下拉收起
     m_pPreview->hideProfile();  // 20261102 ZJH 钉图 P4b：上一站的幅值曲线一并收起
     m_vecLastOutputs.clear();   // 20260927 ZJH ③ P3：上一站的通信记录不属于这一站
     // 20261004 ZJH 原来这里在换工位前说一句「运行尚未重建」并清掉标志。改了就生效之后标志说的是**整个运行**还按旧流程装着
@@ -4005,13 +4205,17 @@ void FlowEditController::loadStation(const QString& strStation) {
     refreshSourcePage();          // 20261011 ZJH Q2b-T6：「图像源」页换成这个工位
     m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
     m_pTrialDisplay.reset();      // 20261102 ZJH P3-4：上一个工位的试跑检查项作废（上下限总表不拿它代替）
+    m_vecTrialItems.clear();      // 20261112 ZJH 走查修复二评审：合并后的那份与缺值集合一并作废（重载 / 换工位后的单节点重跑不能合并上一份）
+    m_setTrialNoValue.clear();    // 20261112 ZJH 同上
+    m_setTrialStale.clear();      // 20261112 ZJH 复审 N3：同上
+    m_bStaleFillInFlight = false; // 20261112 ZJH 复审 N3：换工位 / 重载：补跑记号作废
     m_strTrialStation.clear();    // 20261102 ZJH 不再属于任何工位
     m_bBriefsFromTrial = false;   // 20261104 ZJH P1 评审第 2 条：简报上面刚清空，不再是试跑的
     refreshFlowList();                      // 20261031 ZJH 流程清单按新草稿重排
     showPanelNode(strStation, QString());   // 20260930 ZJH 改走统一出口：框选条跟着清空
     // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
     // 控制器的作用目标跟着清掉，顺带 cancelAll 收掉跨工位的会话）。控制器已不归编辑器持有，这一句删除——
-    // 设置窗口是独立窗口，它此刻正在编辑哪个节点由用户自己决定，编辑器换工位不该替它把会话掐掉
+    // 设置窗口是独立窗口，它此刻正在编辑哪个节点由用户自己决定，编辑器换工位不该替它把会话掐掉（20261111 ZJH S5 评审 S3：窗口已撤，这是 09-09 的历史说明）
 
     // 20260907 ZJH 预览条清空，三步顺序有讲究：① 先解冻——HalconView::showRecord 冻结时第一句就 return，
     // 不解冻的话下面两步都写不进去，画面会一直停在上一个工位那一帧（同 Ruling 14「切工位解冻」的理由：
@@ -4075,7 +4279,7 @@ void FlowEditController::onStationChanged(const QString& strStation) {
     // 20260907 ZJH ROI 编辑期拒绝换工位。
     // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"下拉此刻本已被 enterRoiUi 经
     // EditorToolBar::setStationEnabled 禁用，走不到这里"——那是编辑器还自己进图上编辑时的事实，Task 6 之后
-    // 编辑器一次都不进（会话全在独立的设置窗口里，那边没有工位下拉可禁），下拉在本窗口里**从不**被禁用。
+    // 编辑器一次都不进（会话全在独立的设置窗口里，那边没有工位下拉可禁），下拉在本窗口里**从不**被禁用（20261111 ZJH S5 评审 S3：窗口已撤；09-30 起本类又有就地会话，这一支仍是纯兜底）。
     // 这一支现在是**纯兜底**：roiEditing() 是本窗口这个 HalconView 自己的事实，正常路径下恒为假；将来若有
     // 别的代码路径开了编辑态，真换了工位画布与面板都会重载，正在编辑的那个 ROI 就提交无门了，故留着
     if (m_pPreview->view()->roiEditing()) {
@@ -4167,9 +4371,110 @@ void FlowEditController::onNodeSelected(const QString& strNode) {
     if (m_pendingDraw.bActive && strNode != m_pendingDraw.strNode && m_model.liveNameOf(strNode) != m_pendingDraw.strNode) m_pendingDraw = PendingDraw();
     showNodeIfApplied(strNode);  // 20261031 ZJH 面板与预览按这个节点
     refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区换成这个工具（「样本」页在里面跟上）
+    ensureViewedInstanceImages();   // 20261111 ZJH S4b：逐个检测区里的工具、正看的那一个这一轮没有它的图（上一轮只单跑过别的个）：安静地只跑它补上
     // 20261102 ZJH 钉图 P2（用户 11-02「点进去就要有结果」）：这张调机图上还没有它这一轮的结果（没跑到它，或之后改过它或它的上游）——
     // 自动跑到它一次（去抖；不换选中、通信只拦截、安静）；已有结果的不重跑
     maybeRunSelected();
+}
+
+int FlowEditController::instanceImageCountForTest() const {
+    int nCount = 0;   // 20261111 ZJH 有图的个数
+    for (const QHash<QString, HalconCpp::HImage>& mapInst : m_vecInstImages) nCount += mapInst.isEmpty() ? 0 : 1;   // 20261111 ZJH 逐个数
+    return nCount;
+}
+
+// 20261111 ZJH S4b：选中的工具在不在逐个检测区里（见头文件）
+void FlowEditController::updateInstanceSource() {
+    QString strRegion;   // 20261111 ZJH 选中的工具所在区的源名（空 = 不在区里 / 没选中）
+    if (!m_strPreviewNode.isEmpty()) {   // 20261111 ZJH 有选中的工具才认
+        const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261111 ZJH 方案里的当前工位
+        const vision::Flow flow = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();   // 20261111 ZJH 试跑跑的那一份（草稿拓扑 + 方案参数）：区按它认，与引擎同一个口径
+        outsideViewFields(flow, m_registry, m_strPreviewNode, &strRegion);   // 20261111 ZJH 只认合法的区（区有错时引擎不展开，字段仍是单值）
+    }
+    // 20261111 ZJH 换了工具 / 区的源变了：「看第几个」重来（同窗口换目标时清）；同一个工具被重选不清（用户的选择留着）
+    if (m_strInstNode != m_strPreviewNode || m_strInstSource != strRegion) {
+        m_strInstNode = m_strPreviewNode;   // 20261111 ZJH 状态改为属于这个工具
+        m_nInstViewed = -1;                 // 20261111 ZJH 还没有正看的
+        m_bInstPicked = false;              // 20261111 ZJH 用户还没在这个工具上亲手选过
+        m_lstInstOks.clear();               // 20261111 ZJH 各个的结论清空
+        m_bInstCavity = false;              // 20261111 ZJH 穴位模式重判
+    }
+    m_strInstSource = strRegion;   // 20261111 ZJH 记下区的源
+}
+
+// 20261111 ZJH S4b：按留着 / 刚回来的一轮摆「看第几个」下拉（见头文件；口径同窗口 refreshInstanceChoices）
+void FlowEditController::refreshInstanceChoices(const LocalRunResult* pResult) {
+    // 20261111 ZJH 不在区里、或换选中时没有可看的本地结果：收起
+    if (m_strInstSource.isEmpty() || (!pResult && !m_bLocalResult)) {
+        m_nInstViewed = -1;   // 20261111 ZJH 没有正看的
+        m_lstInstOks.clear();   // 20261111 ZJH 结论清空
+        m_bInstCavity = false;  // 20261111 ZJH 不是穴位模式
+        m_pPreview->setInstanceChoices({}, -1);   // 20261111 ZJH 下拉收起
+        return;   // 20261111 ZJH 到此为止
+    }
+    // 20261111 ZJH 源这一轮找到几个 = 源的 rows 长度（与引擎展开同一判据）；单跑时源沿用上一轮，表里仍是那一轮的
+    const int nCount = static_cast<int>(m_mapLastScalars.value(m_strInstSource + QStringLiteral(".rows")).size());
+    // 20261111 ZJH 本工具各个的结论（只跑第 k 个的那一轮里，除第 k 位外都是无效占位）
+    const QVariantList lstOks = m_mapLastScalars.value(m_strPreviewNode + QLatin1Char('.') + QLatin1String(abi::kFieldOks));
+    // 20261111 ZJH 源出了 cavityFilled = 固定穴位模式——选项写「看 3 号穴」、空穴标「· 空」、缺省不落在空穴上
+    const QVariantList lstFilled = m_mapLastScalars.value(m_strInstSource + QLatin1Char('.') + QLatin1String(abi::kFieldCavityFilled));
+    m_bInstCavity = !lstFilled.isEmpty();   // 20261111 ZJH 固定穴位模式
+    const int nOnly = pResult ? pResult->report.nOnlyInstance : -1;   // 20261111 ZJH 这一轮只跑了第几个（-1 = 整条跑 / 没有这一轮）
+    if (pResult && nOnly < 0) {
+        // 20261111 ZJH 整条跑回来：整份结论换成这一轮的，缺省看第一个不合格的（用户亲手选的还在就照旧；个数变少越界了退回缺省）
+        m_lstInstOks = lstOks;   // 20261111 ZJH 整份换
+        m_nInstViewed = instanceChoiceDefault(nCount, lstOks, m_bInstPicked ? m_nInstViewed : -1, lstFilled);   // 20261111 ZJH 缺省 = 第一个不合格的
+    } else {
+        // 20261111 ZJH S4 评审 I1 / I2 / S10：只跑了一个、或换选中后没有新结果——不用「只跑一个」那一轮的无效占位冲掉各个的结论，也不改用户此刻选的那个：
+        //   · 只跑了第 k 个、且就是选中的这个工具：只更新第 k 位的结论（别的位沿用）；在途期间用户又选了别的个，正看的保持用户后选的（补跑跑的也是它）
+        //   · 只跑的是别的工具（在途期间换了选中）：这个工具的状态不动
+        //   · 同一个工具重选：结论与正看的保留，只做越界检查；刚换工具（状态是空的）才按表里的重算缺省
+        if (m_lstInstOks.size() != nCount) m_lstInstOks = lstOks;   // 20261111 ZJH 个数对不上（刚换工具 / 换了图）：旧的不能用，按表里的
+        if (pResult && nOnly >= 0 && nOnly < nCount && pResult->strRanOnly == m_strPreviewNode && nOnly < lstOks.size()) m_lstInstOks[nOnly] = lstOks.at(nOnly);   // 20261111 ZJH 只改这一位的结论
+        if (m_nInstViewed < 0 || m_nInstViewed >= nCount) m_nInstViewed = instanceChoiceDefault(nCount, m_lstInstOks, -1, lstFilled);   // 20261111 ZJH 没有 / 越界：退回缺省
+    }
+    m_pPreview->setInstanceChoices(instanceChoiceLabels(nCount, m_lstInstOks, m_bInstCavity, lstFilled), m_nInstViewed);   // 20261111 ZJH 下拉按这一轮重摆并选中正看的那个
+}
+
+// 20261111 ZJH S4 评审 I5：各个的图只留正看的那一个（20 MP × 24 穴的整组图常驻要 ~480 MB）；别的个换到它时由 ensureViewedInstanceImages / 选一下下拉补跑
+void FlowEditController::trimInstanceImages() {
+    m_bInstHasImages = false;   // 20261111 ZJH 先记这一轮有没有出图
+    for (const QHash<QString, HalconCpp::HImage>& mapInst : m_vecInstImages) m_bInstHasImages = m_bInstHasImages || !mapInst.isEmpty();
+    for (int i = 0; i < m_vecInstImages.size(); ++i) {   // 20261111 ZJH 只留正看的那一个
+        if (i != m_nInstViewed) m_vecInstImages[i].clear();   // 20261111 ZJH 别的个的图扔掉（只拷句柄，释放引用计数）
+    }
+}
+
+// 20261111 ZJH S4b：把正看那一个的逐个图叠进 m_mapLastImages
+void FlowEditController::applyViewedInstanceImages() {
+    // 20261111 ZJH 先摘掉各个共有的图键：上一个的图不能留着（换了正看的那一个、或这一个没出某张图）
+    for (const QHash<QString, HalconCpp::HImage>& mapInst : m_vecInstImages) {
+        for (auto it = mapInst.cbegin(); it != mapInst.cend(); ++it) m_mapLastImages.remove(it.key());   // 20261111 ZJH 摘掉这个键
+    }
+    // 20261111 ZJH 不在区里 / 没有正看的 / 正看的越出这一轮的个数：不叠
+    if (m_strInstSource.isEmpty() || m_nInstViewed < 0 || m_nInstViewed >= m_vecInstImages.size()) return;
+    const QHash<QString, HalconCpp::HImage>& mapViewed = m_vecInstImages[m_nInstViewed];   // 20261111 ZJH 正看那一个的全部图
+    for (auto it = mapViewed.cbegin(); it != mapViewed.cend(); ++it) m_mapLastImages.insert(it.key(), it.value());   // 20261111 ZJH 只拷句柄
+}
+
+// 20261111 ZJH S4b：换选中后正看的那一个没有图——「改了就跑」开着就安静地只跑它补上
+void FlowEditController::ensureViewedInstanceImages() {
+    if (m_strInstSource.isEmpty() || m_nInstViewed < 0 || !m_bLocalResult) return;   // 20261111 ZJH 不在区里 / 没有正看的 / 没有本地结果
+    // 20261111 ZJH 正看的那一个已经有图：够了
+    if (m_nInstViewed < m_vecInstImages.size() && !m_vecInstImages[m_nInstViewed].isEmpty()) return;
+    if (!m_bInstHasImages) return;   // 20261111 ZJH S4 评审 I5：这一轮谁都没出图（说明这个工具不出图）：不为它白跑
+    if (m_bOverrideShown || !setupScreenWidget()) return;   // 20261111 ZJH S4 评审 S9：大图上摆着图集那张的结果 / 调机画面没露着：不自动换图重算（同 maybeRunSelected）
+    if (!AppSettings::autoRunOnChange() || !autoRunReady() || m_pLocalRunner->busy()) return;   // 20261111 ZJH 开关关着 / 没有调机图 / 正忙：照旧手点（选一下下拉也会跑）
+    runLocal(m_strPreviewNode, m_strPreviewNode, false, TrialOrigin::Auto, QString(), true);   // 20261111 ZJH 安静地只跑选中的这个工具（nOnlyInstance = 正看的那一个）
+}
+
+// 20261111 ZJH S4b：用户在「看第几个」里选了一个——记下并只跑那一个（窗口 onInstanceChosen）
+void FlowEditController::onInstanceChosen(int nInst) {
+    if (m_strInstSource.isEmpty() || nInst < 0 || m_strPreviewNode.isEmpty()) return;   // 20261111 ZJH 不在区里 / 没选：什么都不做
+    m_nInstViewed = nInst;   // 20261111 ZJH 记下正看第几个
+    m_bInstPicked = true;    // 20261111 ZJH 用户的意图：之后整条跑回来也还看它（instanceChoiceDefault 照旧）
+    // 20261111 ZJH 只跑这一个看它。上游没结果 / 拓扑变了时执行器自己退回运行到此（全跑），回来照样停在它上面；结论前接「看 #3；」
+    runLocal(m_strPreviewNode, m_strPreviewNode, false, TrialOrigin::Auto, tr("看 %1；").arg(abi::instanceTagText(nInst, m_bInstCavity)));
 }
 
 // 20261031 ZJH 选中节点：预览与结果页跟上；节点已在方案里就让面板显示它，刚拖进来的先同步再找
@@ -4183,6 +4488,10 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 窗口哪个节点"的唯一来源（onPropButton 与 roiEditRequested 两处 emit 都从它取）
     m_strPreviewNode = strNode;
     refreshSetupBar();     // 20261111 ZJH 多图像源：调机图小签与换图动作跟着选中节点所属那一路走（第一路 / 单图像源照旧）
+    // 20261111 ZJH S4b：换了选中的工具：「看第几个」重来（在不在逐个检测区里、个数与结论按留着的那一轮重算、缺省看第一个不合格的、把那一个的图叠上）
+    updateInstanceSource();            // 20261111 ZJH 换了工具就清状态、重认区
+    refreshInstanceChoices(nullptr);   // 20261111 ZJH 下拉按留着的那一轮重摆
+    applyViewedInstanceImages();       // 20261111 ZJH 正看的那一个的图叠上（输入 / 输出切换看的就是它）
     refreshResultView();   // 20260925 ZJH B2：「结果」页跟着选中走（草稿里刚拖进来的节点也列得出它会产出什么）
     refreshProfileChart(); // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线跟着选中走（上一轮有它的剖面就露，没有就收）
     // 20260926 ZJH B5 后半：换了节点从底图看起——「输出」对不同节点是不同的东西；图留着（同一轮试跑，不必重跑）
@@ -4200,7 +4509,7 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 20260925 ZJH P3 复查 R7：草稿名先换成**方案名**再去方案里找。按草稿名找，「卡尺」改名「左卡尺」之后新拖进来的
     // 那个「卡尺」会打开并改写方案里的老卡尺；选中「左卡尺」反倒提示「尚未应用」。空串 = 方案里没有它（新节点）
     // 20260926 ZJH D1-P2：改走 liveTargetOf，多核一道类型——同名删掉重拖成别的算子时，方案里那个是旧类型的另一个节点，
-    // 原先面板会打开它（显示、改写旧类型的参数）。与双击打开设置窗口同一口径
+    // 原先面板会打开它（显示、改写旧类型的参数）。与双击卡片就地做模板（原为打开设置窗口，S5 窗口已撤）同一口径
     QString strLive = pDef ? m_model.liveTargetOf(strNode, pDef->flow, nullptr) : QString();
     // 20261031 ZJH 草稿里有、方案里还没有：刚拖进来的
     if (strLive.isEmpty() && m_model.flow().node(strNode)) {
@@ -4764,12 +5073,6 @@ void FlowEditController::onRemoveSourceCamera(const QString& strStation, const Q
     editStationCameras(lstCams, QString(), QString(), tr("工位「%1」移除相机 %2").arg(strStation, strCamera));   // 20261103 ZJH 一步
 }
 
-// 20261031 ZJH 宿主有没有节点设置窗口：决定工作区露不露「更多设置」
-void FlowEditController::setAdvancedSetupAvailable(bool bOn) {
-    m_bAdvancedSetup = bOn;  // 20261031 ZJH 记下
-    refreshWorkspace();      // 20261031 ZJH 工作区按新开关重摆
-}
-
 // 20261031 ZJH 图集里双击一张图：用这张图试跑到这个工具，并先摆上预览。起不来返回假并带原因
 bool FlowEditController::trialOnImage(const QString& strStation, const QString& strNode, const QString& strImagePath, QString* pWhy) {
     // 20261031 ZJH 失败出口：写原因并返回假
@@ -4829,6 +5132,7 @@ bool FlowEditController::trialOnImage(const QString& strStation, const QString& 
 
 // 20261031 ZJH 工作区重摆：顺带核图像源页、开放项页、样本页，再按选中的工具或群组交模型、结论与更多设置按钮
 void FlowEditController::refreshWorkspace() {
+    commitRulesEditor();   // 20261111 ZJH S1 评审 I2：换选中之前先让规则面板里开着的编辑器提交到旧节点（任何重建之前）
     ++m_nWsRefreshDepth;   // 20261104 ZJH P3a：进来一层（图像源页在这里面刷新时不另排工作区刷新）
     const auto depthGuard = qScopeGuard([this] { --m_nWsRefreshDepth; });   // 20261104 ZJH 出去一层（各个提前返回都走它）
     refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：「图像源」页同一时机核一次（签名没变不动、不碰相机）
@@ -4851,7 +5155,8 @@ void FlowEditController::refreshWorkspace() {
     // 20261104 ZJH P2b：图下读数「没过标红」——这个工位最近一次本地试跑判不合格的检查项来源（草稿名「工具.字段」；读数的值也出自那一次试跑）
     QSet<QString> setNgSources;
     if (m_pTrialDisplay && m_strTrialStation == m_strStation) {   // 20261104 ZJH 试跑过、是这个工位那一次
-        for (const abi::CheckItem& ci : m_pTrialDisplay->items) {
+        for (const abi::CheckItem& ci : m_vecTrialItems) {   // 20261112 ZJH 走查修复二评审：读合并后的那份
+            if (m_setTrialNoValue.contains(ci.strNode)) continue;   // 20261112 ZJH 缺值（没有这一轮的值）不是不合格，不标红
             if (!ci.bOk) setNgSources.insert(ci.strSource);       // 20261104 ZJH 没过的来源（逐个检测的任一个没过也算）
         }
     }
@@ -4885,7 +5190,7 @@ void FlowEditController::refreshWorkspace() {
         fnShowModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue, eLayout));  // 20261031 ZJH 按群组建工作区模型
         fnShowSide(buildSideGroupParams(strShown, lstMembers));   // 20261104 ZJH P2a：右栏写「群组没有参数」
         m_pWorkspace->setLastRun(nullptr);    // 20261031 ZJH 群组不显示上一轮结论
-        m_pWorkspace->setMoreButton(false);   // 20261027 ZJH P2-h4 评审：群组没有节点设置
+        refreshRulesPanel(flowEff, QString());   // 20261111 ZJH S1：群组（工作区按群组出，规则表藏着）：规则表不对着任何节点
         return;  // 20261031 ZJH 群组到此为止
     }
     // 20261031 ZJH 按选中的单个工具建工作区模型
@@ -4903,12 +5208,7 @@ void FlowEditController::refreshWorkspace() {
     if (eLayout == WsLayout::Field) addSourceSideRows(wsModel, &side);
     fnShowModel(wsModel);   // 20261104 ZJH 交工作区
     fnShowSide(side);       // 20261104 ZJH 交右栏
-    // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」——宿主有节点设置窗口、选中了一个工具、不是装配主干（主干没有节点设置）
-    {
-        const vision::FlowNode* pNodeMore = flowEff.node(strNode);  // 20261031 ZJH 选中的工具
-        // 20261031 ZJH 有节点设置窗口、选中了工具、不是装配主干、不是图像源才露
-        m_pWorkspace->setMoreButton(m_bAdvancedSetup && pNodeMore && m_strStructLock.isEmpty() && pNodeMore->strType != QLatin1String("ImageSource"));
-    }
+    refreshRulesPanel(flowEff, strNode);   // 20261111 ZJH S1：计算工具的规则表跟上（换选中、撤销 / 重做、别处改了 rules、限值总表改限都经这里）
     const vision::NodeBrief* pBrief = nullptr;   // 20261011 ZJH 上次在这个工具上的结果
     // 20261031 ZJH 在上一轮结论里找这个工具
     for (const vision::NodeBrief& b : m_vecLastBriefs) {
@@ -5124,7 +5424,7 @@ void FlowEditController::refreshExposePage() {
 // 20261015 ZJH Q13c-T4：本地试跑的开放结果值——把试跑记下的标量拼回结果表，再用工位线程同一个抄法抄
 QVector<vision::ExposedValue> FlowEditController::localExposedValues() const {
     // 20261015 ZJH Q13c 变异 C16：按草稿名抄、交回方案名（原来交回的是草稿名：草稿里改了名还没进方案时，页面按方案名认不出这一项）
-    return localExposedValuesOf(vision::stationResultExposes(m_solution, m_strStation), m_mapLastScalars,
+    return localExposedValuesOf(vision::stationResultExposes(m_solution, m_strStation), m_mapFullScalars,   // 20261111 ZJH S4 评审 I3：整组那一份（只跑第 k 个的不当整组结论）
                                 [this](const QString& strLive) { return m_model.curNameOf(strLive); });   // 20261015 ZJH 方案名 → 草稿名
 }
 
@@ -5521,27 +5821,8 @@ std::function<bool()> FlowEditController::stillReadsFn(const QString& strNode, c
     };
 }
 
-// 20260919 ZJH 用户 09-19：节点设置窗口撞上「该节点尚未应用到运行」时，要能一键替用户把草稿应用掉，
-// 而不是把人赶回编辑器自己找按钮。只应用**本窗口当前载入的那个工位**——工位对不上就拒绝并说清楚，
-// 替用户去应用另一个工位的草稿会把他根本没在看的改动一并生效，那是不能替他做的决定
-// 20261004 ZJH 改了就生效之后这条路只在「画布的改动没能写进方案」时才走得到（校验不过 / 身份不够），
-// 做的事就是再同步一次
-bool FlowEditController::applyDraftForStation(const QString& strStation, QString* pErr) {
-    // 20261031 ZJH 编辑器不在这个工位：拒绝替它写
-    if (strStation != m_strStation) {
-        // 20261031 ZJH 说编辑器此刻在哪个工位，请先切过去
-        if (pErr) *pErr = tr("编辑器此刻在「%1」，无法替「%2」写入画布上的改动——请先在编辑器切到那个工位")
-                              .arg(m_strStation, strStation);
-        return false;  // 20261031 ZJH 写不了
-    }
-    // 20261031 ZJH 同步一次，写不进方案就失败
-    if (!applyTopology()) {
-        // 失败原因 applyTopology 已经写在编辑区顶栏的提示行上，把人指过去比在这里复述一遍更准
-        if (pErr) *pErr = tr("画布上的改动没能写进方案，具体原因看编辑区顶栏的提示行");
-        return false;  // 20261031 ZJH 写不进
-    }
-    return true;       // 20261031 ZJH 写进去了
-}
+// 20261111 ZJH S5：原来这里是 applyDraftForStation（节点设置窗口撞上「该节点尚未应用到运行」时一键替用户应用当前工位的草稿）——
+// 只有那个窗口调它，窗口撤了、编辑器自己的「应用到运行」就是唯一入口，函数随之删除
 
 // 20261031 ZJH 画布同步进方案：只挪位置写坐标，结构变了整份替换并安排运行跟上、面板跟上、点名新引入的问题。写不进返回假
 bool FlowEditController::applyTopology() {
@@ -5666,8 +5947,12 @@ bool FlowEditController::rebuildRuntime(bool bWarnOnFail, QString* pErr) {
         // 20261031 ZJH 产线因重装失败停了：弹框提醒
         if (bWarnOnFail) {
             // 唯一保留的弹框：产线原本在跑、自动重装失败，产线因此停了——这件事必须让人看到，顶栏一行字不够
-            QMessageBox::warning(m_pPreview->isVisible() ? m_pPreview->window() : nullptr, QStringLiteral("Quartz"),
-                                 strMsg + QStringLiteral("\n\n") + tr("产线已停下。修好原因后点「启动」，会再按新流程重装一次。"));
+            // 20261112 ZJH 走查修复二项 4b：QMessageBox::warning 的标准按钮在没装 Qt 译文的进程里是英文 OK——改成自己的「确定」
+            QMessageBox box(QMessageBox::Warning, QStringLiteral("Quartz"),
+                            strMsg + QStringLiteral("\n\n") + tr("产线已停下。修好原因后点「启动」，会再按新流程重装一次。"),
+                            QMessageBox::Ok, setupScreenWidget() ? setupScreenWidget()->window() : nullptr);   // 20261111 ZJH S1 评审 I1：父窗口取露着的调机画面部件
+            box.button(QMessageBox::Ok)->setText(tr("确定"));   // 20261112 ZJH 确定键文字（setButtonText 已弃用：改取按钮设字）
+            box.exec();   // 20261112 ZJH 等用户点确定（模态）
         }
         return false;   // 仍欠着：下次「启动」再试
     }
@@ -5738,7 +6023,7 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
 
 // 20261031 ZJH 本地试跑的统一入口：过装配、校验、忙三道闸，组好请求（草稿拓扑加方案参数、当前帧、通信安排），摆忙态后派工
 void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget, TrialOrigin origin,
-                                  const QString& strHintPrefix, bool bQuiet) {
+                                  const QString& strHintPrefix, bool bQuiet, bool bAllInstances) {
     // 20261010 ZJH 评审 C1：装配工位不在编辑区跑（试跑 / 跑到这里 / 单跑 / 自动重跑同一个入口）。
     // 装配工步会真拍照、真下发轴位、改引擎变量，编辑区这条路不经动作握手也不进工步追踪——一律交给阶段板的动作按钮
     if (!m_strStructLock.isEmpty()) {
@@ -5791,6 +6076,10 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     req.strStation   = m_strStation;  // 20261031 ZJH 哪个工位
     req.strStopAfter = strStopAfter;  // 20261031 ZJH 跑到哪个节点为止，空为整条
     req.strOnly      = strOnly;   // 20260918 ZJH 用户 09-18「单个节点运行」：执行器按上一轮的表决定能不能真的只跑这一个
+    // 20261111 ZJH S4b（同窗口 req.nOnlyInstance）：单跑的就是选中的工具、它在逐个检测区里、已经在看某一个——只跑那一个（改参自动重跑 / 「只运行本节点」都走这里）；
+    // 别的工具单跑（含右键点了没选中的那个）、整条 / 运行到此 = -1 全跑。执行器退化成运行到此时引擎不看它，照样全跑
+    // 20261111 ZJH S4 评审 I3：bAllInstances（选中触发 / 撤销重做补旧的重算）要的是整组结果——不只跑正看的那一个
+    if (!bAllInstances && !strOnly.isEmpty() && strOnly == m_strPreviewNode && !m_strInstSource.isEmpty() && m_nInstViewed >= 0) req.nOnlyInstance = m_nInstViewed;
     // 20260909 ZJH 帧取预览条当前那一帧（可空）：相机来源必须有帧（执行器会先查、没有就报人话错误不执行），
     // 文件/文件夹来源自己从盘上读、这一帧只当节拍。用户看着哪一帧就用哪一帧跑，所见即所跑
     // 20261102 ZJH 钉图 P1（用户 11-02「一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）：上面那条作废——
@@ -5869,6 +6158,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
         m_pToolBar->setHint(strHintPrefix + strRunningHint, false, true);   // 20260930 ZJH 前缀（「已保存参考图 …；」）跑的期间也挂着
     }
     m_bInFlightLive = req.comm.pLive != nullptr;   // 20260929 ZJH ③ 修复（TRIAL-LC-1）：复位时只有在途真发才说「剩下的通信改为拦截」
+    if (m_fnRunSeen) m_fnRunSeen(req);             // 20261111 ZJH S4b 用例口：让用例看一眼发出去的请求
     m_pLocalRunner->start(req);                    // 20261031 ZJH 异步派工，结果回到「onLocalRunFinished」
 }
 
@@ -5961,30 +6251,64 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 20261102 ZJH 钉图 P2：记下大图上各节点结果的来历——单跑只换它自己（别的节点的结果原样留在表里）；整条 / 运行到此按报告整份换
     // （没跑到的节点结果被这一轮的表冲掉了，算「没结果」）；图集那张 / 没在调机图上跑的：调机图上谁都没结果
     m_bOverrideShown = bWasOverride;                                           // 20261102 ZJH 大图上摆的是不是图集那张的结果
+    // 20261111 ZJH S4 评审 I3：这一轮只跑了第 k 个（逐个检测区里的单跑）——只是这个工具的一部分结果：不当整站 / 整组结论（来历记「部分」，不进 m_mapRunSig）
+    const bool bPartial = result.report.nOnlyInstance >= 0 && !result.strRanOnly.isEmpty();
     if (bWasOverride || m_mapPendingSig.isEmpty()) {
         m_mapRunSig.clear();                                                   // 20261102 ZJH 不是调机图上的结果
+        m_mapPartialSig.clear();                                               // 20261111 ZJH 部分来历一并作废
+    } else if (bPartial) {
+        m_mapPartialSig.insert(result.strRanOnly, m_mapPendingSig.value(result.strRanOnly));   // 20261111 ZJH 部分结果：只记「这份来历下只跑过第 k 个」，让既有的「旧」判据仍判它旧
     } else if (!result.strRanOnly.isEmpty()) {
         m_mapRunSig.insert(result.strRanOnly, m_mapPendingSig.value(result.strRanOnly));   // 20261102 ZJH 单跑：只换它
+        m_mapPartialSig.remove(result.strRanOnly);                             // 20261111 ZJH 它有整组结果了
     } else {
         m_mapRunSig.clear();                                                   // 20261102 ZJH 整份换
+        m_mapPartialSig.clear();                                               // 20261111 ZJH 部分来历一并作废
         // 20261102 ZJH 报告里的节点（含跳过的：不适用 / 停用 / 上游失败也是这一轮的结论）
         for (const vision::NodeReport& nr : result.report.nodes) {
             if (m_mapPendingSig.contains(nr.strName)) m_mapRunSig.insert(nr.strName, m_mapPendingSig.value(nr.strName));   // 20261102 ZJH 收下
         }
     }
-    m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列（读数 / 曲线 / 下拉看的就是这一份，含只跑第 k 个的新值）
+    if (!bPartial) m_mapFullScalars = result.scalars;   // 20261111 ZJH S4 评审 I3：整组那一份——开放结果页只认它（只跑第 k 个的不当整组结论）
+    // 20261111 ZJH S4b：逐个检测区里的工具——先记下各个的图，再按这一轮定「看第几个」的选项与正看哪一个（单跑只跑了一个时别的个的结论沿用）。
+    // 排在预览 / 曲线 / 图切换之前：下面几处都按正看的那一个（含穴位叫法）来摆
+    m_vecInstImages = result.instImages;     // 20261111 ZJH 每个的图（下标 = 第几个）
+    updateInstanceSource();                  // 20261111 ZJH 区被改了 / 选中的工具换了（源变了）就清状态
+    refreshInstanceChoices(&result);         // 20261111 ZJH 下拉按这一轮重摆
+    trimInstanceImages();                    // 20261111 ZJH S4 评审 I5：只留正看的那一个的图
+    // 20261111 ZJH S1 评审 建议 6：这一行刷试算栏用的是刚收到的标量表，但「谁是这一轮来历」要等 m_mapRunSig 与下面的刷新跟上才对得上；
+    // 真正的显示由随后 refreshFlowList → refreshWorkspace → refreshRulesPanel（freshTrialScalars）按来历定，这里先不写，免得先画一遍旧来历的值
     // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「刚试跑一帧，上下限页还说没有可改的判定项」）：留下这一轮的检查项，
     // 运行画面的上下限总表在工位没有产线记录时用它代替；发一声让开着的总表刷新（宿主那边按 1 秒节流）
-    m_pTrialDisplay = result.view.pDisplay;   // 20261102 ZJH 显示包（隐式共享，不拷检查项）
+    // 20261111 ZJH S4 评审 I3：只跑第 k 个的这一轮不更新「整组最近一次」：判定总表的判定列 / ± 基准、步骤条没过数、卡片颜色、开放结果页继续显示上一次整组的结果
+    // （预览、读数、曲线、「看第几个」下拉照常显示第 k 个的新结果）
+    if (!bPartial) {
+    // 20261112 ZJH 走查修复二 项 1 / 评审 B1 I1 I2：不是整条跑的结果（只运行本节点 / 写限值触发的自动重跑 / 运行到此 / 执行器退化）的显示包只含真跑了的那几个节点的检查项，
+    // 整体替换会让判定总表缩成那几行。检查项另存一份合并的（updateTrialItems：只换真跑了的节点、沿用的旧项过来历新鲜度）；m_pTrialDisplay 仍是这一轮的原包（预览 / 叠加 / 简报 / bOk 都按这一轮）
+    updateTrialItems(result);                  // 20261112 ZJH 先更新检查项（要读上一次的 m_pTrialDisplay / 工位，所以排在下面赋值之前）
+    // 20261112 ZJH 走查修复二复审 N3（方案甲）：单跑 / 运行到此落地后，若有下游行因「来历不新鲜」而作废，且「改参自动重跑」开着——排一次整组补旧重算
+    // （runAutoNow 的 Full 分支按旧了几个节点决定单跑还是整条跑），被改的工具先有反馈，下游约 300 ms 后自动补齐，不用再点一次整条跑。
+    // 防循环：只对「来历不新鲜」触发（失败 / 没出项的缺值补跑也没用）；整条跑落地后 m_setTrialStale 为空；补跑那一轮（m_bStaleFillInFlight）落地后不再触发，补跑失败也不重试
+    // 20261112 ZJH 只跟在自动重算（bWasQuiet：改参 / 写限值触发的那一轮）后面补；用户手点的「运行到此」「只运行本节点」不补——
+    // 他点的就是跑到这个节点为止，悄悄把后面的重算子（形状匹配、大图卡尺）也跑一遍违背 onRunToNode 的约定，下游行照旧显示「需重跑」
+    if (m_bStaleFillInFlight) {
+        m_bStaleFillInFlight = false;   // 20261112 ZJH 这一轮就是补跑（或之后的任一轮）：落地了，不再触发
+    } else if (bWasQuiet && !m_setTrialStale.isEmpty() && AppSettings::autoRunOnChange() && autoRunReady()) {
+        m_bStaleFillInFlight = true;                // 20261112 ZJH 记下已排过一次
+        queueAutoRun(AutoRunKind::Full, QString());   // 20261112 ZJH 排上（去抖 / 忙时补跑的既有机制）
+    }
+    m_pTrialDisplay = result.view.pDisplay;    // 20261102 ZJH 显示包（隐式共享，不拷检查项）
     m_strTrialStation = m_strStation;          // 20261102 ZJH 跑的是这个工位（世代对上了：派工后没换过工位）
     // 20261104 ZJH P1 评审第 2 条：下面 refreshFlowList 把工具流程的简报换成这一轮的——排在它前面置真：
     // 换简报会经 runStateChanged 当场重算步骤条，判定那一步要在那一刻就认这一轮的检查项（与定位、测量同源）
     m_bBriefsFromTrial = true;
     emit trialFinished(m_strStation);          // 20261102 ZJH 宿主只排一次刷新，不当场重建
     m_vecLastOutputs = result.outputs;   // 20260927 ZJH ③ P3：「结果」页按节点列这一轮的通信记录
+    }
     refreshResultView();                 // 20260925 ZJH B2：「结果」页换上这次的值
-    m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子
-    refreshFlowList(&vecNodes);         // 20260914 ZJH M1-T7c：向导视图的结果/耗时列跟着这次试跑
+    if (!bPartial) m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子（20261111 ZJH I3：只跑第 k 个的不换卡片颜色）
+    refreshFlowList(bPartial ? nullptr : &vecNodes);   // 20260914 ZJH M1-T7c：向导视图的结果/耗时列跟着这次试跑（20261111 ZJH I3：只跑第 k 个的沿用上一次整组的简报）
     // 20260925 ZJH A6：清单底部常驻这次的整条合计。顶栏那句 5 秒后就清空，逐节点结果清单与卡片上一直都有，
     // 唯独「整条过没过、总共多久」没有常驻的地方——阿丘把它放在流程栏底部，这里同位置
     {
@@ -6031,7 +6355,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 挡住实时记录才留得住（否则下一条记录一到就被冲掉，提示里"画布已上色"就成了空话）。
     // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"退出这个态的出口对编辑态同样有效——三条
     // 编辑路径收尾都经 finishRoiUi → unfreezeAfterRoi，那里已经接上 leaveLocalResult（I3）"。那三条编辑路径
-    // 随控制器一起搬去设置窗口了，本窗口再没有 finishRoiUi 这条出口。现在**退出本地结果态只剩两个出口**：
+    // 随控制器一起搬去设置窗口了（20261111 ZJH S5 评审 S3：09-30 起又回到本类，窗口已撤），本窗口再没有 finishRoiUi 这条出口。现在**退出本地结果态只剩两个出口**：
     // ① 换工位（loadStation）；② 「应用到运行」/ 重建。20260916 冻结键已删，原来的"按冻结键取消"出口不再有。bPreviewLocked 为真（本窗口的
     // 视图仍在 ROI 编辑，正常路径下不会发生，见上面那道兜底闸）时预览没被刷新、冻结键也没被按下去，此时
     // 唯一能退出的是换工位——这条边角情形在提示里已经点明"画布已上色"，用户按冻结键同样能回实时
@@ -6040,6 +6364,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 20260926 ZJH B5 后半：这一轮各节点写出的图连同 view.pFrame 一起留下，按用户想看的那张摆画面。
     // 排在 m_bLocalResult 置真之后：applyImageView 只在本地结果态铺替身
     m_mapLastImages = result.images;
+    applyViewedInstanceImages();                  // 20261111 ZJH S4b：逐个检测区里的工具：把正看那一个的图叠进来（输入 / 输出切换看的就是它）
     m_pLastImagesKeep = result.view.pFrame;       // 20261031 ZJH 留住结果帧，结果表里的图才有效
     m_strLastSourceFile = result.strSourceFile;   // 20261027 ZJH A3-a3b：当前图入库时记来源
     m_lastInputBases = result.report.inputBases;   // 20261012 ZJH Q5 评审 A-5：取样 / 调优跟随基准的工具要用（执行器试跑时记）
@@ -6190,7 +6515,7 @@ void FlowEditController::onPropButton(const QString& strKey) {
     // 20260907 ZJH SM Task 8：形状匹配又加了两个 Button——「编辑掩模」「编辑负区域」，进各自一种 Kind 的区域会话；
     // 「检视」交给 Task 9 的 beginInspect
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：四个动作（训练 / 编辑掩模 / 编辑负区域 / 检视）不再在编辑器里
-    // 执行，一律 emit nodeSetupRequested 交给独立的节点设置窗口——那边有一张静态工作图，可以反复训练、反复
+    // 执行（20261111 ZJH S5 评审 S3：这一整段是 09-09 的做法，09-30 起已改成就地做、窗口已撤，现行说法见下面 09-30 一段），一律 emit nodeSetupRequested 交给独立的节点设置窗口——那边有一张静态工作图，可以反复训练、反复
     // 画区域、反复试跑，而编辑器的预览条画的是产线实时帧，图随时会换，本就不是做模板的地方。
     // 随之删除的是 Task 4 那两道重入闸（regionOrInspectActive / roiEditing 各挡一批键）：闸门要挡的"会话
     // 撞会话"发生在**控制器那一侧**，宿主换到设置窗口之后由那边的 open()/onPropButton 各自把关（open 里
@@ -6200,7 +6525,7 @@ void FlowEditController::onPropButton(const QString& strKey) {
     // 点击是同步的，中间没有机会切换选中）。未应用的草稿节点在方案里查不到，设置窗口 open() 的第一道闸会
     // 明说一句「先点应用到运行」并且不开窗，这一层不重复判断
     // 20260930 ZJH 用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」：上面 09-09 那段的做法到此为止——
-    // 三个动作都在调机态主界面的大图上就地做（链条仍是 NodeSetupController 那几条，与模板设置窗口共用）。
+    // 三个动作都在调机态主界面的大图上就地做（链条仍是 NodeSetupController 那几条；原与模板设置窗口共用，S5 窗口已撤）。
     // 未应用的草稿节点面板本来就不显示（showNodeIfApplied），按钮点不到，不另判
     if (strKey == QStringLiteral("train")) {          // 训练：存当前画面为参考图 + 提交重训 → 自动运行到此
         trainInline();  // 20261031 ZJH 就地训练
@@ -6213,7 +6538,7 @@ void FlowEditController::onPropButton(const QString& strKey) {
     // 20260918 ZJH P2（用户 09-18 对照 XXVision）：原 pickImage 分支已删——图像源的「图片路径」现在是
     // File/Folder 型参数，属性表自带「浏览…」并按 source 切文件框/目录框，不必再在宿主里按键名做特例
     // 20260909 ZJH U1-d Task 6：原来这里是训练那一路的收尾（trainCurrentNode + 失败/成功两个弹框）。训练
-    // 已经在上面随四个动作一起转交给设置窗口，那边训练成功后还会自动做一次本地「运行到此」把结果当场摆出来
+    // 已经在上面随四个动作一起转交给设置窗口（S5：窗口已撤，下一行起是现状），那边训练成功后还会自动做一次本地「运行到此」把结果当场摆出来
     // （设计 §5.1，比这里那句"建模在下一轮由工位线程执行"更接近用户真正想知道的事）。
     // 20260930 ZJH 训练回到本类（trainInline），「成功后自动运行到此」这一条原样保留，失败不再弹框、只在顶栏说。
     // 走到这里 = 收到一个本类不认识的键名：什么都不做，不猜测语义（同本方法开头的既有约定）
@@ -6302,7 +6627,7 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
 // 返回：真 = 可以走了；假 = 用户按了取消、或应用失败，**调用方必须中止关闭**
 bool FlowEditController::requestClose() {
     // 20260909 ZJH U1-d Task 6：原来这里第一句是 m_pSetup->cancelAll()（关窗收掉进行中的一切图上交互）。
-    // 控制器已不归本窗口持有，那句删除——设置窗口有自己的 closeEvent，同样第一句就 cancelAll()，收的是它
+    // 控制器已不归本窗口持有，那句删除——设置窗口有自己的 closeEvent，同样第一句就 cancelAll()，收的是它（20261111 ZJH S5 评审 S3：09-30 起 m_pSetup 又由本类持有，窗口已撤，现状见下面 cancelAll 调用）
     // 自己那份会话；编辑器替它收既做不到也不该做（两个窗口各自独立开关）
     // 20260907 ZJH ROI 编辑中直接关窗：先按"取消"把 drawing object 收掉。窗口只是隐藏不是销毁，下次打开
     // 必须是干净的，不能留一个挂在 HALCON 窗口上的孤儿手柄。
@@ -6446,7 +6771,7 @@ void FlowEditController::onLiveToggleRequested(bool bWant) {
     const auto answer = QMessageBox::question(
         pParent, QStringLiteral("Quartz"),
         tr("打开「试跑真发」后，你手点的试跑（试跑一帧 / 运行到此 / 只运行本节点）会真的写 PLC、发报文，每一条都记审计。\n\n"
-                       "· 改参后自动重跑、节点设置窗口、图集批跑仍然只拦截，不发送；\n"
+                       "· 改参后自动重跑、图集批跑仍然只拦截，不发送；\n"
                        "· 只走能主动去连的主站通道，从站与监听型主站不开监听；\n"
                        "· 「运行到此」只真发所点节点及其上游，「只运行本节点」只真发这一个；同一轮顺带跑到的并行支路照跑、只拦截；\n"
                        "· 发送结果里的 {seq} 是试跑自己的序号、{partNo} 一律为 0，都不是产线值；\n"   // 20260929 ZJH ③ 修复（SEND-PARTNO）
@@ -6556,6 +6881,10 @@ FlowEditController::~FlowEditController() {
     if (m_pProps) {                                                                                 // 20261007 ZJH 属性面板还在
         m_pProps->setDraftNameProbe({});                                                            // 20261007 ZJH 名字探针（捕获 this → m_model）
         m_pProps->setFieldValueProvider({});                                                        // 20261007 ZJH 试跑值（捕获 this → m_mapLastScalars）
+    }
+    if (m_pRulesPage) {   // 20261111 ZJH S1：规则表还在：写回 / 选字段钩子捕获 this，子部件析构途中（失焦提交）再回调就是释放后使用——先清
+        m_pRulesPage->setSaveFn({});   // 20261111 ZJH S1：写回钩子
+        m_pRulesPage->setPickFn({});   // 20261111 ZJH S1：选字段钩子
     }
 }
 
@@ -7146,9 +7475,9 @@ bool FlowEditController::trainSettingsAllowed(QString* pWhy) const {
     return true;   // 20261027 ZJH 能改
 }
 
-// 20261031 ZJH 模型参数写进方案之后的善后：面板、运行窗口、节点设置窗口跟上，再做写参后的善后
+// 20261031 ZJH 模型参数写进方案之后的善后：面板、运行窗口跟上（S5：原来还有节点设置窗口），再做写参后的善后
 void FlowEditController::commitModelParams(const QString& strNode) {
-    // 20261027 ZJH 评审 I1：同别处写参数的尾巴——右栏面板、运行窗口、节点设置窗口跟上，再善后
+    // 20261027 ZJH 评审 I1：同别处写参数的尾巴——右栏面板、运行窗口跟上（S5：原来还有节点设置窗口），再善后
     m_pProps->refresh();  // 20261031 ZJH 右栏面板刷新
     // 20261031 ZJH 两个模型键各发一次参数已提交
     for (const QString& strKey : {QStringLiteral("modelDir"), QStringLiteral("prevModelDir")}) emit paramCommitted(m_strStation, strNode, strKey);
@@ -7386,7 +7715,90 @@ QString FlowEditController::nodeTypeOf(const QString& strNode) const {
 ToolFlowView* FlowEditController::toolFlowView() const { return m_pToolFlow.data(); }   // 20261011 ZJH 工具流程视图（宿主先没了 = 空）
 SourceCameraPanel* FlowEditController::sourceCameraPanel() const { return m_pSourceCams.data(); }   // 20261026 ZJH 图像源的相机卡片（宿主先没了 = 空）
 ToolWorkspace* FlowEditController::toolWorkspace() const { return m_pWorkspace.data(); }            // 20261104 ZJH P3 评审第 5 条：工具工作区（宿主先没了 = 空）
-ToolWorkspace* FlowEditController::workspaceForTest() const { return m_pWorkspace.data(); }         // 20261104 ZJH P3 评审第 5 条：同上（用例点「更多设置…」）
+RulesPage* FlowEditController::rulesPage() const { return m_pRulesPage.data(); }                   // 20261111 ZJH S1：工作区里计算工具的规则表（宿主先没了 = 空）
+
+// 20261111 ZJH S1：规则表此刻对着的计算节点「插入字段…」的候选——按计算规则的需求收（数 / 文字 / 真假或它们的列表，与引用体检同一判据），
+// 与规则表的「插入字段…」同一口径（S5：原写「节点设置窗口的」，窗口已撤）
+QVector<FieldCand> FlowEditController::rulesPickCandidates() const {
+    if (m_strRulesNode.isEmpty()) return QVector<FieldCand>();   // 20261111 ZJH S1：没对着计算节点：没有候选
+    return fieldCandidates(m_model.effectiveFlow(), m_registry, m_strRulesNode, vision::RefNeed::ScalarOrIndexed);   // 20261111 ZJH S1：上游节点产出的标量或可按下标取的列表
+}
+
+// 20261111 ZJH S1 评审 I2：换选中之前，焦点还在规则面板里就先让它失焦提交（FocusOut → 单元格编辑器 / 表达式框同步提交 → 表的写回钩子 → 写到规则表此刻对着的旧节点）。
+// 必须在 refreshWorkspace 最开头、任何模型重建之前调；写回途中（m_bRulesSaving）不重入
+void FlowEditController::commitRulesEditor() {
+    if (!m_pRulesHost || !m_pRulesPage || m_bRulesSaving || m_strRulesNode.isEmpty()) return;   // 20261111 ZJH S1：没建 / 在写回途中 / 表没对着节点：不用提交
+    if (currentNode() == m_strRulesNode) return;   // 20261111 ZJH S1：选中没变（同节点刷新）：编辑器留着，不打断输入
+    QWidget* pFocus = QApplication::focusWidget();   // 20261111 ZJH S1：此刻有焦点的控件
+    if (!pFocus || !m_pRulesHost->isAncestorOf(pFocus)) return;   // 20261111 ZJH S1：焦点不在规则面板里：没有开着的编辑器
+    pFocus->clearFocus();   // 20261111 ZJH S1：失焦触发提交（写对写回旧节点；写错按「没写对的行」处理）
+}
+
+// 20261111 ZJH S1 评审 建议 2：规则表的只读态与原因——生产态、没「改参数」权限、规则参数被锁定都只读
+void FlowEditController::syncRulesReadOnly(const vision::FlowNode* pNode) {
+    if (!m_pRulesPage) return;   // 20261111 ZJH S1：没建
+    QString strWhy;              // 20261111 ZJH S1：只读的原因（空 = 可改）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) strWhy = tr("改参数只在调机态");   // 20261111 ZJH S1：生产态
+    else if (!PermGuard::instance().can(Capability::EditParams)) strWhy = tr("当前身份不能改参数");   // 20261111 ZJH S1：没权限
+    else if (pNode && pNode->paramLocked(QStringLiteral("rules"))) strWhy = tr("规则参数已锁定，不能改");   // 20261111 ZJH S1：参数锁定
+    m_pRulesPage->setReadOnly(!strWhy.isEmpty(), strWhy);   // 20261111 ZJH S1：交给规则表
+}
+
+// 20261111 ZJH S1：预览条或规则面板任一露着 = 调机画面露着（见头文件）
+QWidget* FlowEditController::setupScreenWidget() const {
+    if (m_pPreview && m_pPreview->isVisible()) return m_pPreview;   // 20261111 ZJH S1：预览条露着
+    if (m_pRulesHost && m_pRulesHost->isVisible()) return m_pRulesHost.data();   // 20261111 ZJH S1：选中计算工具时预览条让位，规则面板露着
+    return nullptr;   // 20261111 ZJH S1：都没露（生产态 / 无头）
+}
+
+// 20261111 ZJH S1：规则表按此刻选中的节点重喂。strNode 空 / 不是计算节点 = 表不对着任何节点（工作区自己把它藏起来）
+void FlowEditController::refreshRulesPanel(const vision::Flow& flowEff, const QString& strNode) {
+    if (!m_pRulesPage) return;   // 20261111 ZJH S1：构造早期还没建
+    const vision::FlowNode* pNode = strNode.isEmpty() ? nullptr : flowEff.node(strNode);   // 20261111 ZJH S1：选中的节点（有效流程里）
+    // 20261111 ZJH S1 评审 建议 4：表里还有没写对的行（上一轮提交不了的）就要被丢掉——顶栏说一句，不静默丢
+    // pNewRules：即将喂给表的方案规则（空指针 = 离开计算节点）；表里没写对的行写进方案后（「仍然写入」）与它一致时不算丢
+    const auto fnWarnDiscard = [this](const QString* pNewRules) {
+        if (m_strRulesNode.isEmpty() || !m_pRulesPage->hasPending() || m_bRulesSaving) return;   // 20261111 ZJH S1：没有要丢的
+        if (pNewRules) {   // 20261111 ZJH S1：方案那份与表里的内容一样（比如「仍然写入」刚把它写进去）：不算丢
+            QVector<RuleRow> vecA, vecB;   // 20261111 ZJH S1：两份拆出的行
+            QString strErr;                // 20261111 ZJH S1：拆不开的原因（不用）
+            if (rowsFromJson(*pNewRules, &vecA, &strErr) && rowsFromJson(m_pRulesPage->currentJson(), &vecB, &strErr) && rowsToJson(vecA) == rowsToJson(vecB)) return;
+        }
+        {
+            m_pToolBar->setHint(tr("计算「%1」的规则有没写对的行，已作废（方案里仍是上一份写对的）").arg(m_strRulesNode), true);   // 20261111 ZJH S1：点名说
+        }
+    };
+    if (!pNode || pNode->strType != QLatin1String("Calc")) {   // 20261111 ZJH S1：没选 / 不是计算工具
+        fnWarnDiscard(nullptr);   // 20261111 ZJH S1：有没写对的行就说一句
+        m_strRulesNode.clear();   // 20261111 ZJH S1：不对着任何节点（写回钩子此后不会被误触发）
+        m_strRulesPlan.clear();   // 20261111 ZJH S1：旧的方案文本作废
+        return;                   // 20261111 ZJH S1：表由工作区按类型藏起
+    }
+    if (m_bRulesSaving) return;   // 20261111 ZJH S1：正在经表自己的写回写方案：别在它的信号里重喂（表自己知道现在的状态）
+    syncRulesReadOnly(pNode);     // 20261111 ZJH S1 评审 建议 2：只读态跟上
+    const QString strRules = pNode->params.value(QStringLiteral("rules")).toString();   // 20261111 ZJH S1：方案里这个节点的规则原文（没写 = 空 = 没有规则）
+    // 20261111 ZJH S1：同一个节点、方案里的规则没变、表里还有没写对的行 / 人正在原文模式里改：别重喂（重喂会按方案冲掉没写回的行与原文、把人踢回表格模式；
+    // 主界面的刷新比窗口频繁得多——改任何参数都会来一次）；方案被别处改了才以方案为准（同窗口）
+    const bool bSameNode = strNode == m_strRulesNode;   // 20261111 ZJH S1：是不是还是刚才那个节点
+    if (bSameNode && strRules == m_strRulesPlan && (m_pRulesPage->hasPending() || m_pRulesPage->isRawMode())) {
+        m_pRulesPage->setTrial(freshTrialScalars(strNode));   // 20261111 ZJH S1：只让试算栏跟上（脏表里它写「—」）
+        return;                                     // 20261111 ZJH S1：不动表
+    }
+    if (!bSameNode || strRules != m_strRulesPlan) fnWarnDiscard(&strRules);   // 20261111 ZJH S1 评审 建议 4：换节点 / 方案被别处改了：表里没写对的行被方案盖掉，说一句
+    m_strRulesNode = strNode;     // 20261111 ZJH S1：表对着这个节点
+    m_strRulesPlan = strRules;    // 20261111 ZJH S1：记下这一份方案里的规则
+    m_pRulesPage->setRules(strNode, strRules);      // 20261111 ZJH S1：按方案里的规则喂表（同一节点且没变时表自己不重摆）
+    m_pRulesPage->setTrial(freshTrialScalars(strNode));   // 20261111 ZJH S1：试算栏读最近一次试跑的标量表（旧来历的写「—」）
+}
+
+// 20261111 ZJH S1 评审 I1：喂给试算栏的标量表——本节点在大图上的结果不是此刻这份来历（改了规则 / 撤销了 / 上游变了、还没重跑）就给空表（试算栏写「—」），
+// 不把旧判定当成现在的显示。没有调机图（老的本地结果态，没有来历可比）时照旧给最近一次试跑的
+QHash<QString, QVariantList> FlowEditController::freshTrialScalars(const QString& strNode) {
+    const QHash<QString, QString> mapNow = currentRunSigs();   // 20261111 ZJH S1：此刻各节点的来历（没有调机图 = 空）
+    if (mapNow.isEmpty()) return m_mapLastScalars;             // 20261111 ZJH S1：没有来历可比：照旧
+    return nodeResultFresh(strNode, mapNow) ? m_mapLastScalars : QHash<QString, QVariantList>();   // 20261111 ZJH S1：新的给，旧的给空表
+}
+ToolWorkspace* FlowEditController::workspaceForTest() const { return m_pWorkspace.data(); }         // 20261104 ZJH P3 评审第 5 条：同上（用例取工作区）
 SideParamPanel* FlowEditController::sideParamPanel() const { return m_pSideParams.data(); }         // 20261104 ZJH P3 评审第 5 条：右栏参数面板（宿主先没了 = 空）
 ExposePage* FlowEditController::exposePage() const { return m_pExposePage.data(); }                // 20261104 ZJH P3 评审第 5 条：「配方参数和结果」页（宿主先没了 = 空）
 SamplePanel* FlowEditController::samplePanelForTest() const { return m_pSamplePanel.data(); }      // 20261104 ZJH P3 评审第 5 条：样本页（随工作区没了 = 空）

@@ -307,8 +307,8 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     setTextIcon(m_pBtnEditFlow, icons::kEdit);   // 20261028 ZJH P3-c
     connect(m_pBtnEditFlow, &QPushButton::clicked, this, &TopBar::editFlowClicked);  // 20261031 ZJH 点了报「编辑流程」
 
-    // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」——为当前选中的节点开独立设置窗口（改模板/ROI/掩模，
-    // 产线跑着也能改）。摆在「编辑流程」右边：两者是运行画面上仅有的两个"从看跳到改"的入口，挨着放才好找；
+    // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」——为当前选中的节点做模板（改模板/ROI/掩模，
+    // 产线跑着也能改；20261111 ZJH S5：原来开独立设置窗口，窗口已撤，现在进调机态并把节点摆到模板页 / 工作台）。摆在「编辑流程」右边：两者是运行画面上仅有的两个"从看跳到改"的入口，挨着放才好找；
     // 顺序按"粒度从大到小"（改整条流程 → 改一个节点）。
     // 缺省禁用：窗口刚起来还没有选中节点，此时按下去无从知道该设置哪一个。RunWindow 在切工位/换节点时用
     // setNodeSetupEnabled(!node.isEmpty()) 现算，本类自己不判断（不认识 RailBar，同本类其余按钮的既有分层）
@@ -850,7 +850,7 @@ void TopBar::setNextFrameEnabled(bool bEnabled) {
 // 20261031 ZJH 「模板设置」能不能按（只翻可用性，不藏）
 void TopBar::setNodeSetupEnabled(bool bEnabled) {
     // 20260909 ZJH U1-d Task 6：只翻可用性，不动可见性——理由见头文件声明处（"没选中节点"是暂时不能点，
-    // 不是这个动作不存在）。产线运行中同样可点：设置窗口用的是自己的静态工作图，与产线跑不跑无关（设计 §5.3）
+    // 不是这个动作不存在）。产线运行中同样可点：模板在调机图（静态工作图）上做，与产线跑不跑无关（设计 §5.3；20261111 ZJH S5：原来写的是设置窗口）
     m_pBtnNodeSetup->setEnabled(bEnabled);
 }
 
