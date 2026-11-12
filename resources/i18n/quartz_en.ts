@@ -13466,6 +13466,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <source>版本清单搬不回去（被占用？）：%1</source>
             <translation>The version manifest could not be moved back (in use?): %1</translation>
         </message>
+        <message>
+            <source>旧的版本清单删不掉（被占用？）：%1</source>
+            <translation>The old version manifest cannot be deleted (in use?): %1</translation>
+        </message>
     </context>
     <context>
         <name>TextChannel</name>
@@ -32618,6 +32622,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>名字与「%1」落在同一个版本文件（名字里的空格 / 符号按下划线算、大小写不分），换一个名字</source>
             <translation>The name lands in the same version file as "%1" (spaces / symbols count as underscores, case is ignored); pick another name</translation>
         </message>
+        <message>
+            <source>这是单模板时期的版本（转成多模板之前）：现在的写法不同，撤回不回去。要回到它，请撤销「新增模板」那一步</source>
+            <translation>This version is from the single-template era (before the node became multi-template): the layout is different now, so it cannot be reverted to. To get back to it, undo the "Add template" step</translation>
+        </message>
+        <message>
+            <source>这是多模板时期的版本（转成多模板之后做的）：现在节点是单模板，撤回不回去。要回到它，请重做「新增模板」那一步</source>
+            <translation>This version was made in the multi-template era (after the node became multi-template): the node is a single template now, so it cannot be reverted to. To get back to it, redo the "Add template" step</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateArtifacts</name>
@@ -32696,6 +32708,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>参考图 %1×%2 与当前工作图 %3×%4 图幅不同</source>
             <translation>Reference image %1×%2 differs in size from the current working image %3×%4</translation>
+        </message>
+        <message>
+            <source>这份模型的训练摘要里没有训练域重心（老版本训的）：层次轮廓摆不到参考图上，重训一次就能看</source>
+            <translation>This model's training summary has no domain centroid (trained by an older version): the level contours cannot be placed on the reference image - retrain once to see them</translation>
         </message>
     </context>
     <context>
@@ -34601,6 +34617,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>这个名字的版本清单没有记属主（老格式），不能确认它不是别的模板的，换一个名字</source>
             <translation>The version manifest of this name records no owner (old format): it cannot be confirmed not to belong to another template; pick another name</translation>
+        </message>
+        <message>
+            <source>加不了：这个模板的版本清单读不出来，转成多模板时搬不过去（%1）</source>
+            <translation>Cannot add: this template's version manifest cannot be read, so it cannot be moved when the node becomes multi-template (%1)</translation>
+        </message>
+        <message>
+            <source>加不了：版本记录搬不过去（%1）。方案没有改动</source>
+            <translation>Cannot add: the version records cannot be moved (%1). The solution was not changed</translation>
         </message>
     </context>
     <context>
@@ -39350,6 +39374,17 @@ Click → back to Live</translation>
         <message>
             <source>这个运行环境不能触发工位（没有宿主服务）</source>
             <translation>This runtime cannot trigger stations (no host service)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::TemplateConvert</name>
+        <message>
+            <source>单模板时期</source>
+            <translation>Single-template era</translation>
+        </message>
+        <message>
+            <source>多模板时期</source>
+            <translation>Multi-template era</translation>
         </message>
     </context>
 </TS>

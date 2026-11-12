@@ -531,6 +531,8 @@ add_executable(quartz_tests
     TestPerInstanceEngine.cpp
     # 20260928 ZJH ⑤b P5b：固定穴位的共用几何（解析、容差、归位、对齐、两项检查、叠加）与跟随基准的多条登记
     TestCavityAssign.cpp
+    # 20261112 ZJH 走查三：穴位模型指纹只算决定件位置的内容（名字 / 启停 / 单模板与清单写法不算；真改了模型照报；老指纹仍认）
+    TestCavityFingerprint.cpp
     # 20260929 ZJH 规范审查 P2-a：并进 06检测工具/00公共 的公共件（资产锁、PLC 字编解码、dbl()）与 kUnlimited 常量
     TestToolCommon.cpp
     # 20260928 ZJH ⑤b P6a：「穴位」页的纯逻辑（编号按行带聚类与起点角、增删拒重合、按输入基准反投影、JSON）
@@ -898,6 +900,8 @@ add_executable(quartz_tests
     TestAsmTargetRef.cpp
     # 20261011 ZJH Q2c-T3 条目读写
     TestTemplateAccess.cpp
+    # 20261112 ZJH 走查 D：单模板转清单写法时版本记录跟着走（时期标记、自动登记一版、撤销还原、版本库迁移的整步性、撤回拒绝）
+    TestTemplateConvert.cpp
     # 20261011 ZJH Q2c-T4 模板版本库
     TestTemplateVersions.cpp
     # 20261011 ZJH Q2c-T5 候选

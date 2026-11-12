@@ -12,6 +12,8 @@
 // 读一律取「有效值」：写过的用写的，没写过的用规格缺省——版本快照与「线上是哪一版」都靠它比，缺键不能当成另一个值。
 // ============================================================================
 #include "TemplateEntries.h"   // TemplateEntry
+#include "TemplateList.h"      // 20261112 ZJH 走查 D 回滚修：TemplateItem（commitTemplateList / templateItemModel）
+#include "TemplateVersions.h"  // 20261112 ZJH 走查 D：versionRevertRefusal 的参数类型
 #include "TrainKinds.h"        // TrainKeys
 
 #include <QHash>      // 20261106 ZJH 现场简化 P4：trainedNodeMap
@@ -77,8 +79,15 @@ QVariantMap evalOverrides(const vision::Solution& sol, const vision::ToolRegistr
 // 20261011 ZJH Q2c-T8：多模板删掉第 i 份（至少留一份；平键属于它时改认第一份）
 bool removeTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, QString* pErr);
 // 20261011 ZJH Q2c-T8：形状匹配新增一份停用的空模板（单份节点先把现有那份收成第一份），交回新那一份的下标；停用 = 产线不训它、不受影响
+// 20261112 ZJH 走查 D 回滚修：pvecPlan 非空时把算好的新清单交出来；bPlanOnly 真 = 只算不写（方案一个字不动，返回值同样是新那一份的下标）——
+// 单模板转清单要先迁版本清单、后写方案，写方案失败再把清单迁回，这样失败路径上方案从没被写过（不需要「回滚写」，撤销栈的基线不会被弄乱）
 int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode, QString* pErr,
-                    const std::function<bool(const QString&)>& fnNameTaken = nullptr);
+                    const std::function<bool(const QString&)>& fnNameTaken = nullptr, QVector<TemplateItem>* pvecPlan = nullptr, bool bPlanOnly = false);
+// 20261112 ZJH 把 addTemplateItem 算好的清单写进方案（一批 setParams，审计记「新增模板」，穴位指纹顺带换）。失败交回假、*pErr 说原因
+bool commitTemplateList(vision::Solution* pSol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode,
+                        const QVector<TemplateItem>& vec, QString* pErr);
+// 20261112 ZJH 一份模板的建模键快照（refImage / modelRoi / maskFile / clutterFile，设过原点才有 origin）——与 readEntryModel 读多模板那一份同一个结果
+QVariantMap templateItemModel(const TemplateItem& item);
 // 20261111 ZJH S3（节点设置窗口退役：多模板的改名 / 启停搬进模板页）：多模板里的这一份改名。名字非空、不与别的份重名、不是 HALCON 保留词（同 validateList 的既有规则，
 // 提前到这里拦、不让坏名字写进方案）；只改名字：参考图 / 模型框 / 掩模 / 负区域 / 启用状态一概不碰；审计记一条。不是多模板的一份 / 节点没了 / 名字不合规交回假、*pErr 说原因
 bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QString& strNewName, QString* pErr);
@@ -88,5 +97,8 @@ bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& regi
 bool setTemplateEnabled(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, bool bOn, QString* pErr);
 // 20261112 ZJH 上面拒绝的原因（页面灰掉启用勾时的悬停说明也用这一句，两处说法一致）
 QString untrainedEnableWhy();
+// 20261112 ZJH 走查 D：这一版能不能撤回到。空 = 能；非空 = 不能的原因。版本带着时期标记（单模板时期 / 多模板时期：转换前后建模键的写法不同、整套键 ↔ 一份 5 个键，
+// 撤回不回去）的拒绝。撤回的访问层入口（控制器的 revertTo）先问它，页面灰掉「撤回到这一版」按钮、悬停写原因也读它，两处说法一致、不能只靠按钮灰掉
+QString versionRevertRefusal(const vision::TemplateVersion& version);
 
 }   // namespace quartz::ui

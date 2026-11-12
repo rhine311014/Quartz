@@ -321,8 +321,11 @@ void TemplateExtras::ensureLevels() const {
     QString strErr;   // 20261111 ZJH 读不出的原因
     m_vecLevels = loadModelContoursByLevel(strStem, &strErr);   // 20261111 ZJH 读逐层轮廓
     if (m_vecLevels.isEmpty()) {   // 20261111 ZJH 读不出：按工具说人话（形状匹配才有 .gshm；训练完模型文件由算子跑过才写）
-        m_strLevelWhy = pE->strToolType == QLatin1String("ShapeMatch") ? tr("模型文件还没生成：训练通过后跑一次才有（%1）").arg(strErr)
-                                                                        : tr("这个工具没有金字塔层次可看（只有形状匹配有）");
+        // 20261112 ZJH 走查 A：模型文件在、只是摘要里没有重心（老模型）——原因就是 loadModelContoursByLevel 说的那句，别说成「模型文件还没生成」
+        const bool bModelFile = QFile::exists(strStem + QStringLiteral(".gshm"));   // 20261112 ZJH 模型文件在不在
+        if (pE->strToolType != QLatin1String("ShapeMatch")) m_strLevelWhy = tr("这个工具没有金字塔层次可看（只有形状匹配有）");
+        else if (bModelFile && !strErr.isEmpty()) m_strLevelWhy = strErr;   // 20261112 ZJH 模型在、读不出：用读的那一层说的原因（老模型没有重心等）
+        else m_strLevelWhy = tr("模型文件还没生成：训练通过后跑一次才有（%1）").arg(strErr);
     }
 }
 

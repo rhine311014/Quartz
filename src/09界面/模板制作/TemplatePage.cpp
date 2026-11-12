@@ -1635,13 +1635,21 @@ void TemplatePage::rebuildSide() {
             auto* pText = valueLabel(QStringLiteral("v%1 · %2 · %3").arg(r.nVersion).arg(r.strTime, r.strNote), m_pSide);  // 20261031 ZJH 「v号 · 时刻 · 说明」
             pText->setToolTip(r.strUser.isEmpty() ? r.strNote : tr("%1（%2）").arg(r.strNote, r.strUser));                   // 20261031 ZJH 悬停看说明与是谁训的
             pRow->addWidget(pText, 1);       // 20261031 ZJH 文字吃剩下的宽
+            if (!r.strEra.isEmpty()) {       // 20261112 ZJH 走查 D：单模板 / 多模板时期的版本：行尾先标时期（悬停说清为什么不能撤回）
+                auto* pEra = new QLabel(r.strEra, m_pSide);   // 20261112 ZJH 时期小标
+                pEra->setObjectName(QStringLiteral("tplVersionEra"));   // 20261112 ZJH 起对象名，便于用例按名找到
+                pEra->setProperty("level", 2);                          // 20261112 ZJH 按警示级别上色
+                pEra->setToolTip(r.strNoRevertWhy);                     // 20261112 ZJH 悬停说明
+                pRow->addWidget(pEra);                                  // 20261112 ZJH 摆在文字后
+            }
             if (r.bOnline) {                 // 20261031 ZJH 线上这一版
                 auto* pOnline = new QLabel(tr("线上"), m_pSide);  // 20261031 ZJH 只标「线上」
                 pOnline->setProperty("level", 1);               // 20261031 ZJH 按成功级别上色
                 pRow->addWidget(pOnline);                       // 20261031 ZJH 摆在行尾
             } else {  // 20261031 ZJH 不是线上那版：给撤回按钮
                 auto* pBtn = new QPushButton(tr("撤回到这一版"), m_pSide);  // 20261031 ZJH 撤回按钮
-                pBtn->setEnabled(!bBusy);                       // 20261031 ZJH 忙时灰
+                pBtn->setEnabled(!bBusy && r.strNoRevertWhy.isEmpty());   // 20261031 ZJH 忙时灰（20261112 ZJH 走查 D：单 / 多模板时期的版本也灰，访问层 revertTo 另有闸）
+                if (!r.strNoRevertWhy.isEmpty()) pBtn->setToolTip(r.strNoRevertWhy);   // 20261112 ZJH 走查 D：悬停说明为什么撤回不了
                 const int nVersion = r.nVersion;                // 20261031 ZJH 按值拷出版本号给闭包用
                 // 20261031 ZJH 点了就让控制器撤回到这一版
                 connect(pBtn, &QPushButton::clicked, this, [this, nVersion] { m_pCtl->revertTo(nVersion); });

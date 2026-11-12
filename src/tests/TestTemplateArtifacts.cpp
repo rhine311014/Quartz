@@ -22,6 +22,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>   // 20261112 ZJH 走查 A：改写摘要造「老模型」
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QVariantMap>
 #include <HalconCpp.h>
@@ -434,4 +436,88 @@ TEST_CASE("R1 模板窗格：转框训完，模型区框是四个斜角（轮廓
         }
         CHECK(nRect == 1);
     }
+}
+
+// 20261112 ZJH 走查 A（金字塔层轮廓画在图外）：loadModelContoursByLevel 原来原样交回 GetShapeModelContours(n)——模型坐标系（原点 = 参考点），
+// 画到参考图上就整体落在图的左上角外面。要钉的事实：① 第 1 层与 loadReferenceContours（训练时那份、已平移到参考位置）重合；
+// ② 每一层的外接框中心都落在参考位置附近、尺度与第 1 层一致（高层的坐标是不是要按 2^(n-1) 放大，用这条用例的实测钉住，不凭推断）；
+// ③ 摘要里没有重心键（老模型）时不画，并把原因说出来（不画到图外）
+namespace {
+// 20261112 ZJH 一组图元的外接框（折线点：x = 列、y = 行）；没有点时 bValid 为假
+struct LevelBox {
+    bool bValid = false;                                  // 有没有点
+    double dMinX = 0, dMaxX = 0, dMinY = 0, dMaxY = 0;    // 外接框四边
+    double cx() const { return (dMinX + dMaxX) / 2.0; }   // 中心列
+    double cy() const { return (dMinY + dMaxY) / 2.0; }   // 中心行
+    double w() const { return dMaxX - dMinX; }            // 宽
+    double h() const { return dMaxY - dMinY; }            // 高
+};
+LevelBox boxOfPolylines(const QVector<abi::OverlayItem>& vec) {
+    LevelBox b;   // 20261112 ZJH 结果
+    for (const abi::OverlayItem& it : vec) {
+        if (it.kind != abi::OverlayKind::Polyline) continue;   // 20261112 ZJH 只看折线
+        for (const QPointF& p : it.pts) {
+            if (!b.bValid) { b.bValid = true; b.dMinX = b.dMaxX = p.x(); b.dMinY = b.dMaxY = p.y(); continue; }
+            b.dMinX = qMin(b.dMinX, p.x()); b.dMaxX = qMax(b.dMaxX, p.x());
+            b.dMinY = qMin(b.dMinY, p.y()); b.dMaxY = qMax(b.dMaxY, p.y());
+        }
+    }
+    return b;
+}
+}   // namespace
+
+TEST_CASE("walkfix3 A 金字塔层轮廓摆在参考位置：第 1 层与参考轮廓重合，每层外接框中心在参考位置附近、尺度与第 1 层一致") {
+    RootGuard guard;
+    const QString strDir = s_tmpRootDir.path() + QStringLiteral("/levels_placed");
+    QString strRef, strModel;
+    REQUIRE(trainInto(strDir, &strRef, &strModel));
+    const QString strStem = strDir + QStringLiteral("/model");   // 20261112 ZJH 模型资产主干名
+    QString strErr;
+    const QVector<QVector<abi::OverlayItem>> levels = loadModelContoursByLevel(strStem, &strErr);
+    REQUIRE_MESSAGE(levels.size() >= 2, strErr.toStdString());   // 20261112 ZJH 夹具：合成零件训出至少两层
+    const QVector<abi::OverlayItem> ref = loadReferenceContours(strStem, abi::OverlayColor::Ok);   // 20261112 ZJH 参考位置上的轮廓（训练时那份）
+    const LevelBox bRef = boxOfPolylines(ref);
+    REQUIRE(bRef.bValid);
+    // ---- 第 1 层与参考轮廓重合 ----
+    const LevelBox b1 = boxOfPolylines(levels.first());
+    REQUIRE(b1.bValid);
+    INFO("参考轮廓 中心(" << bRef.cx() << "," << bRef.cy() << ") 宽高(" << bRef.w() << "," << bRef.h() << ")；第 1 层 中心(" << b1.cx() << "," << b1.cy() << ") 宽高(" << b1.w() << "," << b1.h() << ")");
+    CHECK(std::abs(b1.cx() - bRef.cx()) < 2.0);
+    CHECK(std::abs(b1.cy() - bRef.cy()) < 2.0);
+    CHECK(std::abs(b1.w() - bRef.w()) < 0.1 * bRef.w() + 2.0);
+    CHECK(std::abs(b1.h() - bRef.h()) < 0.1 * bRef.h() + 2.0);
+    // ---- 每一层：中心落在参考位置附近、尺度与第 1 层一致（高层轮廓点更稀，外接框可略小：留 25% 余量）----
+    for (int n = 2; n <= levels.size(); ++n) {
+        const LevelBox bn = boxOfPolylines(levels.at(n - 1));
+        REQUIRE(bn.bValid);
+        INFO("第 " << n << " 层 中心(" << bn.cx() << "," << bn.cy() << ") 宽高(" << bn.w() << "," << bn.h() << ")");
+        CHECK(std::abs(bn.cx() - bRef.cx()) < 0.15 * bRef.w() + 3.0);
+        CHECK(std::abs(bn.cy() - bRef.cy()) < 0.15 * bRef.h() + 3.0);
+        CHECK(bn.w() > 0.75 * bRef.w());
+        CHECK(bn.w() < 1.25 * bRef.w());
+        CHECK(bn.h() > 0.75 * bRef.h());
+        CHECK(bn.h() < 1.25 * bRef.h());
+    }
+}
+
+TEST_CASE("walkfix3 A 摘要里没有重心 / 参考点键（老模型）：层次轮廓不画，原因说出来，不画到图外") {
+    RootGuard guard;
+    const QString strDir = s_tmpRootDir.path() + QStringLiteral("/levels_old");
+    QString strRef, strModel;
+    REQUIRE(trainInto(strDir, &strRef, &strModel));
+    const QString strStem = strDir + QStringLiteral("/model");   // 20261112 ZJH 模型资产主干名
+    // 20261112 ZJH 把摘要改成「老模型」：去掉重心键（模型文件 .gshm 照旧在）
+    QFile f(strStem + QStringLiteral(".model.json"));
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    o.remove(QStringLiteral("domainCentroidRow"));
+    o.remove(QStringLiteral("domainCentroidCol"));
+    REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(QJsonDocument(o).toJson());
+    f.close();
+    QString strErr;
+    const QVector<QVector<abi::OverlayItem>> levels = loadModelContoursByLevel(strStem, &strErr);
+    CHECK(levels.isEmpty());                              // 20261112 ZJH 不画
+    CHECK(strErr.contains(QStringLiteral("重心")));        // 20261112 ZJH 并说原因
 }

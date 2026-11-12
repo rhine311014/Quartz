@@ -16,6 +16,7 @@
 #include <QStringList>
 #include <QVariantMap>
 #include <QVector>
+#include <functional>   // 20261112 ZJH 走查 D：moveEntryEdited 的版本表改动回调
 
 namespace quartz::vision {
 
@@ -35,6 +36,11 @@ struct TemplateVersion {
     QVariantMap              params;         // 建模键快照
     QVector<TemplateFileRef> files;          // 用到的文件
     QJsonObject              backtest;       // 回测摘要（没回测 = 空）
+    // 20261112 ZJH 走查 D：这一版是哪个「时期」做的。空 = 与条目现在的写法同一时期（可以撤回到）；
+    // "single" = 单模板时期（节点还是单模板写法时的版本：建模键是整套、现在这一份只有 5 个键，撤回不回去）；
+    // "multi" = 多模板时期（转成多模板之后做的版本，又撤销了转换、节点回到单模板：同样撤回不回去）。
+    // 只在「单模板 ↔ 清单写法」转换时由界面层写，清单里没有这个键的老版本都是空；不靠建模键的键集去猜
+    QString                  strEra;
     QJsonObject toJson() const;                                                        // 20261011 ZJH 写成清单里的一项
     static bool fromJson(const QJsonObject& o, TemplateVersion* pOut, QString* pErr);  // 20261011 ZJH 读；版本号缺 / 不是正数报错
 };
@@ -65,6 +71,13 @@ public:
     // 旧清单删掉（迁完旧名字下不再留文件）。旧清单不存在 = 本来就没有版本，什么都不做交回真；新清单已存在（别人的版本）拒绝、交回假（调用方先 archiveEntry）；
     // 旧新两个文件名只差大小写（Windows 上是同一个文件）：原地改条目键。撤销改名时把两个名字对调再调一次即可
     bool renameEntry(const QString& strStation, const QString& strOldFileKey, const QString& strNewFileKey, const QString& strNewEntryKey, QString* pErr);
+    // 20261112 ZJH 走查 D：迁移 + 改版本表——和 renameEntry 一样把 strOldFileKey 的清单搬到 strNewFileKey（条目键改成 strNewEntryKey、旧清单搬完才删、新位置已有清单拒绝），
+    // 区别是搬之前让 fnEdit 改一遍版本表与最近一次回测（单模板 ↔ 清单写法转换：给旧版本标时期、登记一版、改回测绑的版本号）。
+    // 旧清单不存在：bCreateIfMissing 假 = 什么都不做交回真；真 = 从空表起让 fnEdit 加东西，改完仍是空（没有版本、没有回测）就不造空清单。
+    // 整步要么成、要么不动：fnEdit 交回假 / 写新清单失败 / 旧清单删不掉（只读被占用）都交回假，新位置不留文件、旧清单原样。旧新只差大小写（同一个文件）：原地改写
+    using VersionEditFn = std::function<bool(QVector<TemplateVersion>* pVersions, QJsonObject* pLastBacktest, QString* pErr)>;
+    bool moveEntryEdited(const QString& strStation, const QString& strOldFileKey, const QString& strNewFileKey, const QString& strNewEntryKey,
+                         bool bCreateIfMissing, const VersionEditFn& fnEdit, QString* pErr);
     // 20261111 ZJH S3 修：把 strFileKey 的清单收成同目录下 <文件键>.orphan-<yyyyMMddTHHmmsszzz>.json（不删：用户数据）。目的：删掉模板遗留的版本文件不被同名的新模板「继承」。
     // 清单不存在交回真；*pArchivedTo 非空时写收到哪了
     bool archiveEntry(const QString& strStation, const QString& strFileKey, QString* pErr, QString* pArchivedTo = nullptr);

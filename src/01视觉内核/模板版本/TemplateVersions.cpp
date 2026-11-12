@@ -117,6 +117,7 @@ QJsonObject TemplateVersion::toJson() const {
     for (const TemplateFileRef& f : files) arr.push_back(QJsonObject{{QStringLiteral("path"), f.strPath}, {QStringLiteral("md5"), f.strMd5}});
     o.insert(QStringLiteral("files"), arr);  // 20261031 ZJH 写入文件表
     if (!backtest.isEmpty()) o.insert(QStringLiteral("backtest"), backtest);   // 20261011 ZJH 没回测不写键
+    if (!strEra.isEmpty()) o.insert(QStringLiteral("era"), strEra);            // 20261112 ZJH 走查 D：时期标记，空不写键（老清单逐字不变）
     return o;  // 20261031 ZJH 返回这一项
 }
 
@@ -139,6 +140,7 @@ bool TemplateVersion::fromJson(const QJsonObject& o, TemplateVersion* pOut, QStr
         v.files.push_back(TemplateFileRef{fo.value(QStringLiteral("path")).toString(), fo.value(QStringLiteral("md5")).toString()});
     }
     v.backtest = o.value(QStringLiteral("backtest")).toObject();  // 20261031 ZJH 回测结果，没有时为空对象
+    v.strEra = o.value(QStringLiteral("era")).toString();         // 20261112 ZJH 走查 D：时期标记，老清单没有这个键 = 空
     if (pOut) *pOut = v;  // 20261031 ZJH 调用方要才写出
     return true;          // 20261031 ZJH 成功
 }
@@ -294,6 +296,56 @@ bool TemplateVersionStore::renameEntry(const QString& strStation, const QString&
         pOld->nWrites.fetch_add(1);   // 20261111 ZJH 旧清单没了：缓存要重读
     }
     return true;   // 20261111 ZJH 完成
+}
+
+// 20261112 ZJH 走查 D：迁移 + 改版本表（见头文件）
+bool TemplateVersionStore::moveEntryEdited(const QString& strStation, const QString& strOldFileKey, const QString& strNewFileKey, const QString& strNewEntryKey,
+                                           bool bCreateIfMissing, const VersionEditFn& fnEdit, QString* pErr) {
+    const QString strOldPath = manifestPath(strStation, strOldFileKey);   // 20261112 ZJH 旧清单
+    const QString strNewPath = manifestPath(strStation, strNewFileKey);   // 20261112 ZJH 新清单
+    const bool bSameFile = manifestLockKey(strOldPath) == manifestLockKey(strNewPath);   // 20261112 ZJH 同一个文件（只差大小写）：原地改写
+    const std::shared_ptr<ManifestSlot> pOld = manifestSlotFor(strOldPath);   // 20261112 ZJH 旧清单的登记项
+    QVector<TemplateVersion> vecVersions;   // 20261112 ZJH 要搬的版本
+    QJsonObject jsLastBacktest;             // 20261112 ZJH 最近一次回测
+    bool bOldExists = false;                // 20261112 ZJH 旧清单在不在
+    {
+        const std::lock_guard<std::mutex> guard(pOld->mtx);   // 20261112 ZJH 读旧清单（不核条目键：转换前的键调用方不一定记得）
+        bOldExists = QFile::exists(strOldPath);               // 20261112 ZJH 在不在
+        if (bOldExists && !loadUnlocked(strOldPath, QString(), &vecVersions, &jsLastBacktest, pErr)) return false;   // 20261112 ZJH 旧清单坏了：拒绝（不丢它、什么都不动）
+    }
+    if (!bOldExists && !bCreateIfMissing) return true;   // 20261112 ZJH 本来就没有版本、也不要新造：什么都不做
+    if (fnEdit && !fnEdit(&vecVersions, &jsLastBacktest, pErr)) return false;   // 20261112 ZJH 改版本表：改不了就整步不做（盘上还没动）
+    if (!bOldExists && vecVersions.isEmpty() && jsLastBacktest.isEmpty()) return true;   // 20261112 ZJH 没有清单、改完也没有内容：不造空清单
+    if (bSameFile) {   // 20261112 ZJH 同一个文件：原地改写
+        const std::lock_guard<std::mutex> guard(pOld->mtx);   // 20261112 ZJH 锁这份清单
+        const bool bSaved = save(strOldPath, strNewEntryKey, vecVersions, jsLastBacktest, pErr);   // 20261112 ZJH 原子写
+        pOld->nWrites.fetch_add(1);   // 20261112 ZJH 这份清单写过一次：缓存要重读（成败都加）
+        return bSaved;
+    }
+    const std::shared_ptr<ManifestSlot> pNew = manifestSlotFor(strNewPath);   // 20261112 ZJH 新清单的登记项
+    {
+        const std::lock_guard<std::mutex> guard(pNew->mtx);   // 20261112 ZJH 锁新清单
+        if (QFile::exists(strNewPath)) {   // 20261112 ZJH 新位置上已经有清单（别人的版本）：不覆盖
+            if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "新名字下已经有一份版本清单：%1").arg(strNewPath);   // 20261112 ZJH 写原因
+            return false;
+        }
+        const bool bSaved = save(strNewPath, strNewEntryKey, vecVersions, jsLastBacktest, pErr);   // 20261112 ZJH 写到新位置
+        pNew->nWrites.fetch_add(1);   // 20261112 ZJH 新清单写过一次：缓存要重读
+        if (!bSaved) return false;    // 20261112 ZJH 写不成：旧清单还在，整步不生效
+    }
+    if (bOldExists) {   // 20261112 ZJH 新的写成了才删旧的
+        const std::lock_guard<std::mutex> guard(pOld->mtx);   // 20261112 ZJH 锁旧清单
+        const bool bRemoved = QFile::remove(strOldPath);      // 20261112 ZJH 删旧清单文件
+        pOld->nWrites.fetch_add(1);   // 20261112 ZJH 旧清单变了：缓存要重读
+        if (!bRemoved) {   // 20261112 ZJH 删不掉（只读 / 被占用）：新写的撤掉，整步不生效（不留两份）
+            const std::lock_guard<std::mutex> guardNew(pNew->mtx);   // 20261112 ZJH 锁新清单（先旧后新：本函数里别处不会反过来拿）
+            QFile::remove(strNewPath);       // 20261112 ZJH 撤掉刚写的新清单
+            pNew->nWrites.fetch_add(1);      // 20261112 ZJH 新清单没了：缓存要重读
+            if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "旧的版本清单删不掉（被占用？）：%1").arg(strOldPath);   // 20261112 ZJH 写原因
+            return false;
+        }
+    }
+    return true;   // 20261112 ZJH 完成
 }
 
 // 20261111 ZJH S3 修：把一份清单收成 .orphan（见头文件）

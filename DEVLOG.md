@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 19:42 - 走查修复三：层轮廓、版本迁移、指纹
+- **修改文件**: `src/09界面/节点设置/TemplateArtifacts.h/.cpp`、`src/09界面/模板制作/TemplateExtras.cpp`、`TemplateConvert.h/.cpp`（新增）、`TemplateAccess.h/.cpp`、`TemplatePage.cpp`、`TemplatePageController.h/.cpp`、`src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/01视觉内核/InstanceRegions.h/.cpp`、`src/09界面/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、`src/tests/CMakeLists.txt`、`TestTemplateConvert.cpp`（新增）、`TestCavityFingerprint.cpp`（新增）、`TestTemplateArtifacts.cpp`、`TestNodeRefCheck.cpp`、`TestTemplateExtrasUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 真界面走查的最后三项（都是 main 上原有的）。①金字塔层轮廓画在图外：实测高层轮廓按该层分辨率给，放大 2^(n-1) 后平移到参考位置（与参考轮廓同一摆法）；老模型缺重心键时不画并说明原因。②单模板节点「新增模板」后原模板的版本记录看不见：版本清单跟着迁到第 0 份（全有或全无，先迁清单后写方案，任一步失败方案与盘上都不变、撤销栈不受影响）；旧版本照样列出、标「单模板时期」、界面与访问层都不给撤回；转换当时登记一条 `convert` 版本作线上版本（原模板训练过才登记），回测结果跟着走；撤销「新增模板」把清单原样迁回，重做复用同一版本号。③穴位「模型改过」误报：指纹只算每份训练过的模板的参考图 / 模型区 / 原点，名字、启停、单模板与清单两种写法不改变指纹；两代老指纹内容没变时仍认；等价编辑时在同一批参数里把存的指纹换成新值；真改了模型照样报。已知遗留：多个配方共用 `assets` 目录时，在一个配方里转多模板后另一个配方的同名单模板看不到版本记录（数据仍在盘上）；旧清单损坏时「新增模板」直接拒绝、界面无自救入口。验证：全目标构建 0 警告；32 个相关用例文件全绿；翻译检查只剩原有 1 处；实现阶段 17 处手工变异均变红。未跑全量、未在真界面复走
+- **关联功能**: 节点设置窗口退役、模板页、版本库、穴位
+
 ### 19:10 - 走查修复二复审修复
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`、`FlowCanvasModel.h/.cpp`、`src/09界面/运行画面/LimitSheet.cpp`、`LimitSheetPanel.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/PerInstanceFakes.h`、`TestInstanceViewUi.cpp`、`TestLimitSheet.cpp`、`TestTemplateExtrasUi.cpp`、`TestUiDesignerUi.cpp`
 - **修改类型**: 修改

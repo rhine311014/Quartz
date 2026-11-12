@@ -113,6 +113,15 @@ QVector<QVector<abi::OverlayItem>> loadModelContoursByLevel(const QString& strSt
         if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "没有模型文件：%1").arg(strModel);
         return vecOut;               // 20261031 ZJH 交回空表
     }
+    // 20261112 ZJH 走查 A（金字塔层轮廓画在图外）：GetShapeModelContours 给的是模型坐标系（原点在参考点），要画到参考图上就得先知道参考位置——
+    // 训练摘要里的训练域重心 + 原点偏移（同 loadReferenceContours / loadTemplateArtifacts 的 dRefRow / dRefCol）。老模型的摘要没有重心键：不画，说原因（不画到图外）
+    const QJsonObject oSummary = readModelSummary(strStem);   // 20261112 ZJH 训练摘要（读完即关句柄）
+    if (!oSummary.contains(QLatin1String("domainCentroidRow")) || !oSummary.contains(QLatin1String("domainCentroidCol"))) {   // 20261112 ZJH 没有重心：摆不到参考位置
+        if (pErr) *pErr = QCoreApplication::translate("quartz::ui::TemplateArtifacts", "这份模型的训练摘要里没有训练域重心（老版本训的）：层次轮廓摆不到参考图上，重训一次就能看");
+        return vecOut;   // 20261112 ZJH 交回空表
+    }
+    const double dRefRow = oSummary.value("domainCentroidRow").toDouble() + oSummary.value("originRow").toDouble();   // 20261112 ZJH 模型原点落在参考图上的行
+    const double dRefCol = oSummary.value("domainCentroidCol").toDouble() + oSummary.value("originCol").toDouble();   // 20261112 ZJH 模型原点落在参考图上的列
     try {  // 20261031 ZJH 读模型、取轮廓的 HALCON 调用都可能抛异常
         // 20260919 ZJH 作用域括到最小：出了这一对花括号 HShapeModel 就析构、句柄立刻还回去。
         // 本文件顶部那条纪律（收尾波 C2）对 .model.json 是「读完 close()」，对 HALCON 对象就是「限定作用域」
@@ -133,8 +142,15 @@ QVector<QVector<abi::OverlayItem>> loadModelContoursByLevel(const QString& strSt
             }
         }
         // 20261031 ZJH 句柄已放掉，再把各层轮廓转成折线图元
-        for (const HalconCpp::HXLDCont& cont : vecCont) {
-            vecOut.push_back(contoursToOverlay(cont, abi::OverlayColor::Ok));  // 20261031 ZJH 每层一组折线，用 OK 色
+        // 20261112 ZJH 走查 A：每层先摆到参考位置再转图元。高层轮廓的坐标是按**那一层的分辨率**给的（每升一层缩小一半——TestTemplateArtifacts 用真模型实测：
+        // 第 2 层外接框宽是第 1 层的一半、第 3 层是四分之一），所以先绕原点放大 2^(n-1) 倍回到第 1 层的尺度，再平移到参考位置（与 loadReferenceContours 同一个摆法）
+        for (qsizetype i = 0; i < vecCont.size(); ++i) {
+            const double dScale = static_cast<double>(1LL << i);   // 20261112 ZJH 第 i+1 层要放大的倍数：2^i
+            HalconCpp::HHomMat2D t;   // 20261112 ZJH 摆位矩阵
+            t.HomMat2dIdentity();     // 20261112 ZJH 先置成单位阵
+            t = t.HomMat2dScale(dScale, dScale, 0.0, 0.0);   // 20261112 ZJH 绕模型原点放大回第 1 层的尺度
+            t = t.HomMat2dTranslate(dRefRow, dRefCol);        // 20261112 ZJH 平移到模型原点在参考图上的位置
+            vecOut.push_back(contoursToOverlay(vecCont.at(i).AffineTransContourXld(t), abi::OverlayColor::Ok));   // 20261112 ZJH 每层一组折线，用 OK 色
         }
         return vecOut;  // 20261031 ZJH 交回逐层轮廓
     } catch (HalconCpp::HException& e) {  // 20261031 ZJH 读模型或取轮廓失败

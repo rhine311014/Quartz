@@ -74,6 +74,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>   // 20261112 ZJH 走查 D：读版本清单里的时期标记
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -386,6 +387,21 @@ void polylineStats(TpxRig* pRig, int* pnItems, qsizetype* pnPts) {
         if (it.kind != quartz::abi::OverlayKind::Polyline) continue;   // 20261111 ZJH 只数折线
         ++*pnItems;
         *pnPts += it.pts.size();
+    }
+}
+
+// 20261112 ZJH 走查 A：大图此刻画的显示包里全部折线的外接框（x = 列、y = 行）；没有折线时 *pbValid 为假
+void drawnPolylineBox(TpxRig* pRig, bool* pbValid, double* pdMinX, double* pdMaxX, double* pdMinY, double* pdMaxY) {
+    *pbValid = false;
+    const auto pPack = pRig->pPage->strip()->view()->displayPack();   // 20261112 ZJH 此刻画的显示包
+    if (!pPack) return;
+    for (const quartz::abi::OverlayItem& it : pPack->overlays) {
+        if (it.kind != quartz::abi::OverlayKind::Polyline) continue;   // 20261112 ZJH 只看折线
+        for (const QPointF& p : it.pts) {
+            if (!*pbValid) { *pbValid = true; *pdMinX = *pdMaxX = p.x(); *pdMinY = *pdMaxY = p.y(); continue; }
+            *pdMinX = std::min(*pdMinX, p.x()); *pdMaxX = std::max(*pdMaxX, p.x());
+            *pdMinY = std::min(*pdMinY, p.y()); *pdMaxY = std::max(*pdMaxY, p.y());
+        }
     }
 }
 
@@ -1314,7 +1330,9 @@ int scenarioLevel(const QString& strRoot) {
     const QString strRef = pRig->param(QStringLiteral("乙"), QStringLiteral("refImage"));
     const QString strStem = stripLastExtension(absRef(pRig, strRef));   // 20261111 ZJH 模型资产主干名（按夹具的 recipes 目录，不走全局路径）
     QString strErr;
-    const QVector<QVector<quartz::abi::OverlayItem>> vecLevels = loadModelContoursByLevel(strStem, &strErr);   // 20261111 ZJH 期望：窗口里那份读法
+    // 20261111 ZJH 期望：逐层轮廓的读法（点数 / 折线数以它为准）。20261112 ZJH 走查 A：这份读法交回的已是摆在参考位置上的轮廓（不再是「与旧窗口逐字相同」的模型坐标系那份），
+    // 位置另在下面逐层核（外接框中心 ≈ 摘要里的参考位置）
+    const QVector<QVector<quartz::abi::OverlayItem>> vecLevels = loadModelContoursByLevel(strStem, &strErr);
     expect(vecLevels.size() >= 2, "fixture: the trained model has at least two pyramid levels", QStringLiteral("%1 %2").arg(vecLevels.size()).arg(strErr));
     pSlider = pRig->pPage->findChild<QSlider*>(QStringLiteral("tplLevelSlider"));
     pLabel = labelOf(pRig, "tplLevelLabel");
@@ -1334,6 +1352,25 @@ int scenarioLevel(const QString& strRoot) {
         levelStats(vecLevels.at(n - 1), &nWantItems, &nWantPts);
         expect(nItems == nWantItems && nPts == nWantPts, "4: the drawn contours are exactly that level's contours",
                QStringLiteral("level %1: %2/%3 items/points, want %4/%5").arg(n).arg(nItems).arg(nPts).arg(nWantItems).arg(nWantPts));
+        // 20261112 ZJH 走查 A：那一层的轮廓画在参考图上的参考位置（原来是模型坐标系：整体落在图外）——外接框中心 ≈ 训练摘要里的参考位置（重心 + 原点偏移），尺度与第 1 层同量级
+        {
+            QFile fSum(strStem + QStringLiteral(".model.json"));   // 20261112 ZJH 训练摘要
+            expect(fSum.open(QIODevice::ReadOnly), "A: the model summary is readable");
+            const QJsonObject oSum = QJsonDocument::fromJson(fSum.readAll()).object();
+            const double dRefRow = oSum.value(QStringLiteral("domainCentroidRow")).toDouble() + oSum.value(QStringLiteral("originRow")).toDouble();   // 20261112 ZJH 参考位置（行）
+            const double dRefCol = oSum.value(QStringLiteral("domainCentroidCol")).toDouble() + oSum.value(QStringLiteral("originCol")).toDouble();   // 20261112 ZJH 参考位置（列）
+            bool bBox = false;
+            double dMinX = 0, dMaxX = 0, dMinY = 0, dMaxY = 0;
+            drawnPolylineBox(pRig, &bBox, &dMinX, &dMaxX, &dMinY, &dMaxY);
+            expect(bBox, "A: the drawn level has polylines");
+            if (bBox) {
+                const QString strDetail = QStringLiteral("level %1: centre (row %2, col %3) vs reference (%4, %5), size %6 x %7")
+                                              .arg(n).arg((dMinY + dMaxY) / 2).arg((dMinX + dMaxX) / 2).arg(dRefRow).arg(dRefCol).arg(dMaxX - dMinX).arg(dMaxY - dMinY);
+                expect(std::abs((dMinY + dMaxY) / 2 - dRefRow) < 0.15 * 110.0 + 3.0 && std::abs((dMinX + dMaxX) / 2 - dRefCol) < 0.15 * 110.0 + 3.0,
+                       "A: the level's contours are drawn at the reference position (not at the model origin outside the image)", strDetail);
+                expect(dMaxX - dMinX > 0.75 * 110.0 && dMaxX - dMinX < 1.25 * 110.0, "A: and at the same scale as level 1 (the cross is 110 px wide)", strDetail);
+            }
+        }
         pLabel = labelOf(pRig, "tplLevelLabel");
         expect(pLabel && pLabel->text().contains(QStringLiteral("第 %1 层").arg(n)), "4: the label names the level", pLabel ? pLabel->text() : QString());
     }
@@ -3307,6 +3344,257 @@ int scenarioHintMode(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// ---------------------------------------------------------------------------- 20261112 ZJH 走查 D：单模板转多模板时版本记录跟着走
+// 文件里的一个集中位置：读文件字节、单模板节点「甲」的清单、场景 tpxconvert
+QByteArray fileBytesOf(const QString& strPath) {
+    QFile f(strPath);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+// 20261112 ZJH 单模板节点（Layout::Bundle 里的「甲」）转成清单写法后的各份
+QVector<TemplateItem> itemsOfNode(TpxRig* pRig, const QString& strNode) { return parseTemplates(pRig->param(strNode, keyTemplates())); }
+
+int scenarioConvert(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");   // 20261112 ZJH 甲：夹具里已有参考图与模型框、没有版本记录
+    expect(trainByClick(pRig), "甲 trained once");
+    expect(trainByClick(pRig), "甲 trained twice");
+    const int nVerBefore = static_cast<int>(pRig->pCtl->versionRows().size());
+    expect(nVerBefore >= 3, "fixture: 甲 has v1 (original) + two trained versions", QString::number(nVerBefore));
+    const TemplateEntry* pSel = pRig->pCtl->current();
+    const QString strPillBefore = pSel ? pRig->pCtl->pillOf(pSel->key()) : QString();
+    expect(strPillBefore.startsWith(QLatin1Char('v')), "fixture: 甲 shows a version before the add", strPillBefore);
+    const QString strOldManifest = manifestPathOf(pRig, QStringLiteral("甲"));
+    const QByteArray baManifestBefore = fileBytesOf(strOldManifest);
+    expect(!baManifestBefore.isEmpty(), "fixture: 甲 has a manifest on disk");
+    const int nIdx0 = pRig->undoIndex();
+    expect(clickAddTemplate(pRig), "a template was added to the single node");
+    const QVector<TemplateItem> vecItems = itemsOfNode(pRig, QStringLiteral("甲"));
+    expect(vecItems.size() == 2, "fixture: the node is now a list of two", QString::number(vecItems.size()));
+    if (vecItems.size() != 2) return 1;
+    const QString strName0 = vecItems[0].strName;   // 20261112 ZJH 原来那份收成的第 0 份
+    expect(pRig->selectEntry(QStringLiteral("甲"), strName0), "the original template (slot 0) selected");
+    expect(pRig->pCtl->versionRows().size() == nVerBefore + 1, "D: slot 0 lists the old versions plus one registered at the conversion", QString::number(pRig->pCtl->versionRows().size()));
+    const TemplateEntry* pSlot0 = pRig->pCtl->current();
+    const QString strPillSlot0 = pSlot0 ? pRig->pCtl->pillOf(pSlot0->key()) : QString();
+    expect(strPillSlot0 == QStringLiteral("v%1").arg(nVerBefore + 1), "D: slot 0 is on the version registered at the conversion, not 'unregistered'", strPillSlot0);
+    expect(!pRig->pCtl->lastBacktest().isEmpty(), "D: the last backtest moved along with the versions (not 'not backtested yet')");
+    expect(pRig->pCtl->lastBacktest().value(QStringLiteral("version")).toInt() == nVerBefore + 1, "D: and is bound to the version registered at the conversion (the model did not change)", QString::number(pRig->pCtl->lastBacktest().value(QStringLiteral("version")).toInt()));
+    expect(!QFile::exists(strOldManifest), "D: the old manifest is gone from the single node's key");
+    expect(QFile::exists(manifestPathOf(pRig, QStringLiteral("甲#") + strName0)), "D: the manifest is now at slot 0's key");
+    // ---- 旧版本标「单模板时期」、不给撤回（界面按钮灰 + 悬停写原因；访问层的回退接口也拒绝）；登记的这一版是线上、没有标 ----
+    {
+        const QVector<TplVersionRow> rows = pRig->pCtl->versionRows();   // 20261112 ZJH 新到旧
+        int nEra = 0, nOnline = 0;
+        for (const TplVersionRow& r : rows) {
+            if (r.nVersion <= nVerBefore) {
+                expect(r.strEra == QStringLiteral("单模板时期") && !r.strNoRevertWhy.isEmpty() && !r.bOnline, "D: an old version is marked single-era and not revertible", QString::number(r.nVersion));
+                ++nEra;
+            } else {
+                expect(r.bOnline && r.strEra.isEmpty() && r.strNoRevertWhy.isEmpty(), "D: the version registered at the conversion is the online one and carries no era mark", QString::number(r.nVersion));
+                ++nOnline;
+            }
+        }
+        expect(nEra == nVerBefore && nOnline == 1, "D: every old version is marked, exactly one is registered", QStringLiteral("%1 / %2").arg(nEra).arg(nOnline));
+        int nEraLabels = 0, nRevertButtons = 0, nRevertEnabled = 0;
+        for (QLabel* pLab : pRig->pPage->findChildren<QLabel*>(QStringLiteral("tplVersionEra"))) { if (shown(pRig, pLab)) ++nEraLabels; }
+        for (QPushButton* pBtn : pRig->pPage->findChildren<QPushButton*>()) {
+            if (pBtn->text() != QStringLiteral("撤回到这一版") || !shown(pRig, pBtn)) continue;
+            ++nRevertButtons;
+            if (pBtn->isEnabled()) ++nRevertEnabled;
+            expect(pBtn->toolTip().contains(QStringLiteral("单模板时期")), "D: the greyed revert button says why on hover", pBtn->toolTip());
+        }
+        expect(nEraLabels == nVerBefore, "D: each old version row carries the 'single-template era' tag", QString::number(nEraLabels));
+        expect(nRevertButtons == nVerBefore && nRevertEnabled == 0, "D: and its revert button is greyed", QStringLiteral("%1 buttons, %2 enabled").arg(nRevertButtons).arg(nRevertEnabled));
+        expect(!pRig->pCtl->revertTo(1), "D: the access layer refuses to revert to a single-era version too (not only a greyed button)");
+        expect(pRig->pPage->hintShown().contains(QStringLiteral("单模板时期")), "D: and says why", pRig->pPage->hintShown());
+        // ---- 盘上的版本清单里那几版带着明确的时期标记（不靠键集去猜）----
+        const QJsonObject oManifest = QJsonDocument::fromJson(fileBytesOf(manifestPathOf(pRig, QStringLiteral("甲#") + strName0))).object();
+        int nMarked = 0;
+        for (const QJsonValue& v : oManifest.value(QStringLiteral("versions")).toArray()) { if (v.toObject().value(QStringLiteral("era")).toString() == QStringLiteral("single")) ++nMarked; }
+        expect(nMarked == nVerBefore, "D: the manifest on disk marks the old versions with an explicit era", QString::number(nMarked));
+        expect(oManifest.value(QStringLiteral("entry")).toString() == pRig->pCtl->current()->key(), "D: and records slot 0's entry key", oManifest.value(QStringLiteral("entry")).toString());
+    }
+    // ---- 撤销新增模板：清单迁回原键、内容与转换前逐字一致 ----
+    const int nUndone = undoDownTo(pRig, nIdx0, 3);
+    expect(pRig->undoIndex() == nIdx0 && nUndone >= 1, "undo went back before the add", QStringLiteral("%1 steps, index %2 vs %3").arg(nUndone).arg(pRig->undoIndex()).arg(nIdx0));
+    expect(itemsOfNode(pRig, QStringLiteral("甲")).isEmpty(), "D: after the undo the node is a single template again");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "单 node selected again");
+    expect(pRig->pCtl->versionRows().size() == nVerBefore, "D: after the undo the version table is as before the add", QString::number(pRig->pCtl->versionRows().size()));
+    expect(pRig->pCtl->current() && pRig->pCtl->pillOf(pRig->pCtl->current()->key()) == strPillBefore, "D: and so is the status word", pRig->pCtl->current() ? pRig->pCtl->pillOf(pRig->pCtl->current()->key()) : QString());
+    expect(fileBytesOf(strOldManifest) == baManifestBefore, "D: the manifest is back at the original key, byte for byte");
+    expect(!QFile::exists(manifestPathOf(pRig, QStringLiteral("甲#") + strName0)), "D: nothing is left at the slot key");
+    // ---- 重做：再迁过去 ----
+    const int nRedone = redoAll(pRig, 3);
+    expect(nRedone >= 1, "redo went forward again", QString::number(nRedone));
+    expect(pRig->selectEntry(QStringLiteral("甲"), strName0), "slot 0 selected after redo");
+    expect(pRig->pCtl->versionRows().size() == nVerBefore + 1, "D: after the redo slot 0 has the old versions plus the registered one", QString::number(pRig->pCtl->versionRows().size()));
+    expect(!QFile::exists(strOldManifest) && QFile::exists(manifestPathOf(pRig, QStringLiteral("甲#") + strName0)), "D: after the redo the manifest is at slot 0's key again");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxconvertlater：转换之后又做了事——在多模板里训练、撤回到登记的那一版、连撤到转换之前（转换之后做的版本留着、标多模板时期）、再重做（标记换回来、号不变）
+int scenarioConvertLater(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    expect(trainByClick(pRig), "甲 trained once");
+    expect(trainByClick(pRig), "甲 trained twice");
+    const int nVerBefore = static_cast<int>(pRig->pCtl->versionRows().size());
+    const TemplateEntry* pSel = pRig->pCtl->current();
+    const QString strPillBefore = pSel ? pRig->pCtl->pillOf(pSel->key()) : QString();
+    const int nIdx0 = pRig->undoIndex();
+    expect(clickAddTemplate(pRig), "a template was added");
+    const QVector<TemplateItem> vecItems = itemsOfNode(pRig, QStringLiteral("甲"));
+    expect(vecItems.size() == 2, "fixture: the node is a list of two", QString::number(vecItems.size()));
+    if (vecItems.size() != 2) return 1;
+    const QString strName0 = vecItems[0].strName;
+    expect(pRig->selectEntry(QStringLiteral("甲"), strName0), "slot 0 selected");
+    // ---- 转换之后在多模板里训练：照样出新版本、成为线上 ----
+    expect(trainByClick(pRig), "slot 0 trained after the conversion");
+    expect(pRig->pCtl->versionRows().size() == nVerBefore + 2, "slot 0 has the old versions, the registered one and the new one", QString::number(pRig->pCtl->versionRows().size()));
+    expect(pRig->pCtl->versionRows().value(0).bOnline && pRig->pCtl->versionRows().value(0).nVersion == nVerBefore + 2, "the new version is the online one");
+    // ---- 撤回到转换时登记的那一版：它没有时期标记，能撤回 ----
+    const int nRevertDone0 = pRig->nRevertDone;
+    expect(pRig->pCtl->revertTo(nVerBefore + 1), "the version registered at the conversion can be reverted to");
+    expect(waitFor([&] { return pRig->nRevertDone > nRevertDone0; }, 90000), "the revert finished");
+    pRig->settle();
+    expect(pRig->pCtl->current() && pRig->pCtl->pillOf(pRig->pCtl->current()->key()) == QStringLiteral("v%1").arg(nVerBefore + 1), "after the revert the registered version is the online one", pRig->pCtl->current() ? pRig->pCtl->pillOf(pRig->pCtl->current()->key()) : QString());
+    // ---- 连撤到转换之前 ----
+    const int nUndone = undoDownTo(pRig, nIdx0, 8);
+    expect(pRig->undoIndex() == nIdx0, "undo went back before the add", QStringLiteral("%1 steps, index %2 vs %3").arg(nUndone).arg(pRig->undoIndex()).arg(nIdx0));
+    expect(itemsOfNode(pRig, QStringLiteral("甲")).isEmpty(), "the node is a single template again");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "单 node selected again");
+    {
+        const QVector<TplVersionRow> rows = pRig->pCtl->versionRows();
+        expect(rows.size() == nVerBefore + 1, "the old versions plus the one made after the conversion are listed", QString::number(rows.size()));
+        for (const TplVersionRow& r : rows) {
+            if (r.nVersion <= nVerBefore) expect(r.strEra.isEmpty() && r.strNoRevertWhy.isEmpty(), "an old version is revertible again", QString::number(r.nVersion));
+            else expect(r.strEra == QStringLiteral("多模板时期") && !r.strNoRevertWhy.isEmpty(), "the version made after the conversion is marked multi-era and not revertible", QString::number(r.nVersion));
+        }
+        expect(pRig->pCtl->current() && pRig->pCtl->pillOf(pRig->pCtl->current()->key()) == strPillBefore, "the status word is as before the add", pRig->pCtl->current() ? pRig->pCtl->pillOf(pRig->pCtl->current()->key()) : QString());
+        expect(!pRig->pCtl->revertTo(nVerBefore + 2), "and the access layer refuses to revert to it");
+    }
+    // ---- 重做到底：标记换回来、登记的那一版回到原来的号 ----
+    const int nRedone = redoAll(pRig, 8);
+    expect(nRedone >= 3, "redo went forward again", QString::number(nRedone));
+    expect(pRig->selectEntry(QStringLiteral("甲"), strName0), "slot 0 selected after redo");
+    {
+        const QVector<TplVersionRow> rows = pRig->pCtl->versionRows();
+        expect(rows.size() == nVerBefore + 2, "after the redo the table is as before the undo", QString::number(rows.size()));
+        for (const TplVersionRow& r : rows) {
+            if (r.nVersion <= nVerBefore) expect(r.strEra == QStringLiteral("单模板时期"), "an old version is single-era again", QString::number(r.nVersion));
+            else expect(r.strEra.isEmpty() && r.strNoRevertWhy.isEmpty(), "a version of the list era carries no mark", QString::number(r.nVersion));
+        }
+        expect(pRig->pCtl->current() && pRig->pCtl->pillOf(pRig->pCtl->current()->key()) == QStringLiteral("v%1").arg(nVerBefore + 1), "after the redo the registered version is online again", pRig->pCtl->current() ? pRig->pCtl->pillOf(pRig->pCtl->current()->key()) : QString());
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxconvertedge：边界——没训练过的原模板不造空清单（撤销 / 重做也不造）；目标名字的位置上躺着别人遗留的清单：新名字避开它、遗留清单一个字不动
+int scenarioConvertEdge(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    // ---- 乙：空白节点，没训练过、没有版本记录 ----
+    expect(pRig->selectEntry(QStringLiteral("乙")), "node 乙 (never trained) selected");
+    expect(manifestFiles(pRig->strRecipes, QStringLiteral("*")) == 0, "fixture: no manifest anywhere");
+    const int nIdx0 = pRig->undoIndex();
+    expect(clickAddTemplate(pRig), "a template was added to the never-trained node");
+    const QVector<TemplateItem> vecYi = itemsOfNode(pRig, QStringLiteral("乙"));
+    expect(vecYi.size() == 2, "fixture: 乙 is a list of two", QString::number(vecYi.size()));
+    expect(manifestFiles(pRig->strRecipes, QStringLiteral("*")) == 0, "D: nothing to move and nothing to register: no empty manifest was made");
+    if (vecYi.size() == 2) {
+        expect(pRig->selectEntry(QStringLiteral("乙"), vecYi[0].strName), "slot 0 of 乙 selected");
+        expect(pRig->pCtl->versionRows().isEmpty(), "D: the never-trained slot 0 has no versions (nothing registered)");
+        expect(pRig->pCtl->current() && pRig->pCtl->pillOf(pRig->pCtl->current()->key()) == QStringLiteral("未训练"), "and says 'not trained'", pRig->pCtl->current() ? pRig->pCtl->pillOf(pRig->pCtl->current()->key()) : QString());
+    }
+    undoDownTo(pRig, nIdx0, 3);
+    expect(itemsOfNode(pRig, QStringLiteral("乙")).isEmpty() && manifestFiles(pRig->strRecipes, QStringLiteral("*")) == 0, "D: undo of the add leaves no manifest either");
+    redoAll(pRig, 3);
+    expect(itemsOfNode(pRig, QStringLiteral("乙")).size() == 2 && manifestFiles(pRig->strRecipes, QStringLiteral("*")) == 0, "D: nor does redo");
+    // ---- 甲：训练过两次；它的清单名字「模板」的位置上躺着一份别的模板遗留的清单 ----
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    expect(trainByClick(pRig), "甲 trained once");
+    expect(trainByClick(pRig), "甲 trained twice");
+    const int nVerBefore = static_cast<int>(pRig->pCtl->versionRows().size());
+    TemplateEntry eGhost = *pRig->pCtl->current();
+    eGhost.nTemplate = 0;
+    eGhost.strTemplate = QStringLiteral("模板");
+    const qv::TemplateVersionStore store(pRig->strRecipes, QStringLiteral("assets"));
+    const QString strGhost = store.manifestPath(eGhost.strStation, eGhost.fileKey());   // 20261112 ZJH 遗留清单（甲#模板）
+    {
+        QFile f(strGhost);
+        expect(f.open(QIODevice::WriteOnly), "fixture: a leftover manifest of a template that no longer exists");
+        f.write(QStringLiteral("{\"entry\":\"%1\",\"versions\":[{\"v\":1,\"t\":0,\"user\":\"x\",\"note\":\"别人的\",\"kind\":\"train\",\"params\":{},\"files\":[]}]}").arg(eGhost.key()).toUtf8());
+    }
+    const QByteArray baGhost = fileBytesOf(strGhost);
+    expect(clickAddTemplate(pRig), "a template was added to 甲");
+    const QVector<TemplateItem> vecJia = itemsOfNode(pRig, QStringLiteral("甲"));
+    expect(vecJia.size() == 2 && vecJia[0].strName != QStringLiteral("模板"), "D: the converted slot 0 does not take the name whose manifest is left on disk", vecJia.isEmpty() ? QString() : vecJia[0].strName);
+    expect(fileBytesOf(strGhost) == baGhost, "D: the leftover manifest is untouched");
+    if (vecJia.size() == 2) {
+        expect(pRig->selectEntry(QStringLiteral("甲"), vecJia[0].strName), "slot 0 of 甲 selected");
+        expect(pRig->pCtl->versionRows().size() == nVerBefore + 1, "D: slot 0 still gets its own history", QString::number(pRig->pCtl->versionRows().size()));
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxconvertbad：迁移失败——旧清单坏了：加之前就拒（方案没动、没有撤销步）；旧清单删不掉（只读）：整步不生效、方案与盘上都回到转换前
+int scenarioConvertBad(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    // ---- 甲：旧清单坏了 ----
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    expect(trainByClick(pRig), "甲 trained");
+    const QString strManifestJia = manifestPathOf(pRig, QStringLiteral("甲"));
+    expect(QFile::exists(strManifestJia), "fixture: 甲 has a manifest");
+    {
+        QFile f(strManifestJia);
+        expect(f.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture: corrupt the manifest");
+        f.write("{ this is not json");
+    }
+    const QByteArray baBad = fileBytesOf(strManifestJia);
+    const int nIdx0 = pRig->undoIndex();
+    expect(clickAddTemplate(pRig), "the add was clicked");
+    expect(itemsOfNode(pRig, QStringLiteral("甲")).isEmpty(), "D: a corrupt manifest: the node is still a single template (the add did not take effect)");
+    expect(pRig->undoIndex() == nIdx0, "D: and no undo step was made", QStringLiteral("%1 vs %2").arg(pRig->undoIndex()).arg(nIdx0));
+    expect(fileBytesOf(strManifestJia) == baBad, "D: the corrupt manifest is untouched");
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("版本清单")), "D: and the reason is shown", pRig->pPage->hintShown());
+#ifdef Q_OS_WIN
+    // ---- 丙：旧清单在、只读（Windows 上删不掉）：新清单写成功之后删旧的失败 → 整步回滚 ----
+    expect(pRig->selectEntry(QStringLiteral("丙")), "node 丙 selected");
+    pRig->pCtl->onRoiDrawn(pRig->roiShape);   // 20261112 ZJH 钉住的调机图是十字：框按十字的框训练（丙原来的框是圆的）
+    expect(trainByClick(pRig), "丙 trained");
+    const QString strManifestBing = manifestPathOf(pRig, QStringLiteral("丙"));
+    expect(QFile::exists(strManifestBing), "fixture: 丙 has a manifest");
+    const QByteArray baBing = fileBytesOf(strManifestBing);
+    const QString strTemplatesBefore = pRig->param(QStringLiteral("丙"), keyTemplates());
+    const int nIdxBing = pRig->undoIndex();
+    expect(QFile::setPermissions(strManifestBing, QFileDevice::ReadOwner), "fixture: the manifest is read-only (can not be deleted)");
+    expect(clickAddTemplate(pRig), "the add was clicked on 丙");
+    QFile::setPermissions(strManifestBing, QFileDevice::ReadOwner | QFileDevice::WriteOwner);   // 20261112 ZJH 先还原权限（临时目录要能清掉）
+    expect(itemsOfNode(pRig, QStringLiteral("丙")).isEmpty() && pRig->param(QStringLiteral("丙"), keyTemplates()) == strTemplatesBefore, "D: the whole step did not take effect: the node is single again, the templates parameter as before");
+    expect(pRig->undoIndex() == nIdxBing, "D: no undo step was made", QStringLiteral("%1 vs %2").arg(pRig->undoIndex()).arg(nIdxBing));
+    expect(fileBytesOf(strManifestBing) == baBing, "D: the old manifest is intact");
+    expect(manifestFiles(pRig->strRecipes, QStringLiteral("*#*")) == 0, "D: no new manifest was left behind");
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("搬不过去")), "D: and the reason is shown", pRig->pPage->hintShown());
+    // 20261112 ZJH 走查 D 回滚修：失败那一次没有把方案写脏——权限还原后再加一次能成，而且撤销栈只多这一步、之前的步都还在
+    // （原来失败时用「回滚写」把方案改回去，快照与撤销基线对不上，下一步可撤销操作会被判成栈外写入、清空整个撤销栈：那样这里的下标会掉回 1）
+    expect(clickAddTemplate(pRig), "the add was clicked on 丙 again (manifest writable now)");
+    expect(itemsOfNode(pRig, QStringLiteral("丙")).size() == 2, "D: the second try takes effect: 丙 has two templates", QString::number(itemsOfNode(pRig, QStringLiteral("丙")).size()));
+    expect(pRig->undoIndex() == nIdxBing + 1, "D: the failed try left the undo stack intact (exactly one more step, earlier steps kept)", QStringLiteral("%1 vs %2").arg(pRig->undoIndex()).arg(nIdxBing + 1));
+    QString strWhyUndo;   // 20261112 ZJH 撤销失败的原因
+    expect(pRig->pUndo->undo(&strWhyUndo), "D: and that step can be undone", strWhyUndo);
+    pRig->settle();   // 20261112 ZJH 等撤销后的重列落地
+    expect(itemsOfNode(pRig, QStringLiteral("丙")).isEmpty() && fileBytesOf(strManifestBing) == baBing, "D: undo puts the single template and its manifest back byte for byte");
+#endif
+    return g_nFails == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 // 20261111 ZJH 子进程入口（TestMain 见到 --tplextras-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
@@ -3389,6 +3677,10 @@ int runTplExtrasUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tpxperm")) nRc = scenarioPerm(strRoot);
     else if (strScenario == QStringLiteral("tpxpermtpl")) nRc = scenarioPermTpl(strRoot);
     else if (strScenario == QStringLiteral("tpxshot")) nRc = scenarioShot(strRoot);
+    else if (strScenario == QStringLiteral("tpxconvert")) nRc = scenarioConvert(strRoot);   // 20261112 ZJH 走查 D：单模板转多模板时版本记录跟着走
+    else if (strScenario == QStringLiteral("tpxconvertlater")) nRc = scenarioConvertLater(strRoot);
+    else if (strScenario == QStringLiteral("tpxconvertedge")) nRc = scenarioConvertEdge(strRoot);
+    else if (strScenario == QStringLiteral("tpxconvertbad")) nRc = scenarioConvertBad(strRoot);
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261111 ZJH 打结论行、直接终止本进程
 }
@@ -3598,6 +3890,22 @@ TEST_CASE("S3-3 model box health in the template page: a good box shows the norm
 
 TEST_CASE("S3-4 pyramid level slider in the template page: grey without a model, top = the model's real level count, each level shows exactly that level's contours, reset on entry change") {
     checkScenario("tpxlevel");
+}
+
+TEST_CASE("walkfix3 D single template -> list: the old versions follow the template to its new key (slot 0 lists them plus one registered at the conversion), undo moves the manifest back byte for byte, redo moves it again") {
+    checkScenario("tpxconvert");
+}
+
+TEST_CASE("walkfix3 D single -> list then train / revert / undo everything / redo: the registered version can be reverted to, versions made after the conversion are marked multi-era after the undo, the table is identical after the redo") {
+    checkScenario("tpxconvertlater");
+}
+
+TEST_CASE("walkfix3 D single -> list edge cases: a never-trained original makes no empty manifest (also through undo / redo); a leftover manifest at the target name is skipped and left untouched") {
+    checkScenario("tpxconvertedge");
+}
+
+TEST_CASE("walkfix3 D single -> list failures: a corrupt old manifest refuses the add before anything changes; an old manifest that can not be removed rolls the whole step back (solution and disk as before)") {
+    checkScenario("tpxconvertbad");
 }
 
 TEST_CASE("P1b E real evaluator: numMatches=1 with a weaker part at the training position and an intact part elsewhere, the drawn box never follows the first result (not even before the multi check returns), nor with taught cavities and a single part; training without a drag trains the online area") {

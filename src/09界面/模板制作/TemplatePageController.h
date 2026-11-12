@@ -111,6 +111,8 @@ struct TplVersionRow {
     QString strNote;           // 说明
     QString strUser;           // 谁
     bool    bOnline = false;   // 是不是线上那一版
+    QString strEra;            // 20261112 ZJH 走查 D：时期小标（「单模板时期」；空 = 同一时期不标）
+    QString strNoRevertWhy;    // 20261112 ZJH 走查 D：不能撤回到这一版的原因（空 = 能）：页面灰掉按钮、悬停写它
 };
 
 // 20261031 ZJH 模板制作页的控制器：清单与选中、取图评估、草稿、训练回测、版本撤回，全部决策在这里

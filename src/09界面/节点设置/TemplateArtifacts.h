@@ -74,6 +74,8 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
 //     工位线程那边的重训就写不进去，用户会看到一句莫名其妙的「写训练摘要失败」。
 // 失败（没有模型 / 正在重训 / 版本不符）返回空表并把原因写进 pErr——调用方据此把滑块整个藏掉，
 // 不报错、不弹框：没有逐层轮廓看只是少一个诊断工具，不影响建模本身
+// 20261112 ZJH 走查 A：交回的每一层都已摆到**参考图坐标系**（模型原点 = 训练域重心 + 原点偏移，同 loadReferenceContours；高层轮廓按那一层的分辨率给，
+// 先放大 2^(n-1) 倍回到第 1 层的尺度）——原来原样交回模型坐标系，画到参考图上整体落在图外。训练摘要里没有重心键（老模型）时返回空表、pErr 说原因
 QVector<QVector<abi::OverlayItem>> loadModelContoursByLevel(const QString& strStem, QString* pErr);
 
 // 20260917 ZJH 「画区域即训练」（用户 09-17 对照基恩士：画完搜索对象就出轮廓，没有"先点训练"这一步）。提交模型区域前先问：

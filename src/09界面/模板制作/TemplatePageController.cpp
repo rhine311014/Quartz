@@ -16,6 +16,7 @@
 #include "RecipeDoc.h"        // vision::assetPrefixOf
 #include "Solution.h"
 #include "TemplateAccess.h"   // 条目读写、评估覆盖、多模板增删
+#include "TemplateConvert.h"  // 20261112 ZJH 走查 D：单模板转清单写法时版本清单跟着走（addTemplate）与版本行的时期小标
 #include "TemplateEval.h"     // TemplateBacktestJob / EvalTarget / BacktestRequest
 #include "TemplateList.h"     // parseTemplates / keyTemplates
 #include "ToolRegistry.h"
@@ -2316,6 +2317,12 @@ bool TemplatePageController::revertTo(int nVersion) {
         if (v.nVersion == nVersion) pV = &v;                  // 20261031 ZJH 找到就记下
     }
     if (!pV) return false;  // 20261031 ZJH 没有这一版
+    // 20261112 ZJH 走查 D：单模板 / 多模板时期的版本撤回不回去——访问层拒绝（页面上按钮灰掉只是一层，这里是真正的闸）
+    const QString strRefuse = versionRevertRefusal(*pV);
+    if (!strRefuse.isEmpty()) {
+        emit message(strRefuse, 2);   // 20261112 ZJH 警示级提示原因
+        return false;                 // 20261112 ZJH 不撤
+    }
     QString strWhy;         // 20261031 ZJH 文件核不过的原因
     if (!vision::verifyVersionFiles(*pV, m_hooks.strRecipesDir, &strWhy)) {   // 20261011 ZJH 文件不在 / 被改过：拒绝（撤回去会是「新图配旧参数」）
         emit message(strWhy, 3);  // 20261031 ZJH 错误级提示原因
@@ -2436,6 +2443,8 @@ QVector<TplVersionRow> TemplatePageController::versionRows() const {
         row.strNote = v.strNote;           // 20261031 ZJH 说明
         row.strUser = v.strUser;           // 20261031 ZJH 谁
         row.bOnline = v.nVersion == m_nOnline;  // 20261031 ZJH 是不是线上那一版
+        row.strEra = eraLabelOf(v.strEra);                    // 20261112 ZJH 走查 D：时期小标
+        row.strNoRevertWhy = versionRevertRefusal(v);         // 20261112 ZJH 走查 D：不能撤回的原因（页面灰按钮 + 悬停）
         out.push_back(row);                     // 20261031 ZJH 收进
     }
     return out;  // 20261031 ZJH 交回版本表
@@ -2681,13 +2690,135 @@ bool TemplatePageController::addTemplate() {
         eTry.strTemplate = strName;
         return QFile::exists(store(eTry).manifestPath(eTry.strStation, eTry.fileKey()));
     };
-    const int nNew = addTemplateItem(&m_solution, m_registry, strStation, strNode, &strErr, fnNameTaken);  // 20261031 ZJH 往节点的模板清单里加一份，交回它的序号，失败为负
-    if (nNew < 0) {                   // 20261031 ZJH 加失败
-        emit message(strErr, 3);      // 20261031 ZJH 错误级提示原因
-        return false;                 // 20261031 ZJH 没加成
+    // 20261112 ZJH 走查 D：节点此刻是单模板写法（templates 清单为空）吗？是的话加第二份会把它收成清单的第 0 份，条目键从「工位/节点」变成「工位/节点#模板名」，
+    // 版本清单文件按条目键定名——原来的版本记录要跟着迁到第 0 份名下，否则原模板显示「未登记 / 还没回测过 / 还没有版本」
+    const vision::StationDef* pStBefore = m_solution.station(strStation);   // 20261112 ZJH 加之前的工位
+    const vision::FlowNode* pNodeBefore = pStBefore ? pStBefore->flow.node(strNode) : nullptr;   // 20261112 ZJH 加之前的节点
+    const QString strTemplatesBefore = pNodeBefore ? pNodeBefore->params.value(keyTemplates()).toString() : QString();   // 20261112 ZJH 加之前的清单原文（回滚用）
+    const bool bConvert = e.nTemplate < 0 && parseTemplates(strTemplatesBefore).isEmpty();   // 20261112 ZJH 单模板写法：这次会转成清单
+    vision::TemplateVersionStore stConv = store(e);   // 20261112 ZJH 版本库（转换迁移用）
+    ConvertAuto convAuto;   // 20261112 ZJH 转换时自动登记一版的原料
+    if (bConvert) {   // 20261112 ZJH 迁移前置检查：旧清单读得出才加——读不出就搬不过去，动方案之前拒掉（整步不生效、不用回滚）
+        QVector<vision::TemplateVersion> vecOldVersions;   // 20261112 ZJH 旧清单里的版本（这里只为核对读得出）
+        QJsonObject jsOldLast;                             // 20261112 ZJH 旧清单里的最近一次回测
+        QString strLoadErr;                                // 20261112 ZJH 读不出的原因
+        if (!stConv.load(e.strStation, e.fileKey(), &vecOldVersions, &jsOldLast, &strLoadErr, e.key())) {
+            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "加不了：这个模板的版本清单读不出来，转成多模板时搬不过去（%1）").arg(strLoadErr), 3);
+            return false;   // 20261112 ZJH 没加成：方案没动
+        }
+        convAuto.paramsBefore = readEntryModel(m_solution, m_registry, e);   // 20261112 ZJH 转换前单模板的建模键现值（认转换前的线上版本）
+        convAuto.strNote = QStringLiteral("转为多模板时自动登记");   // 20261112 ZJH 版本说明是数据，照旧中文（i18n: skip）
+        convAuto.strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();   // 20261112 ZJH 此刻点「新增模板」的人
+        convAuto.nTimeMs = QDateTime::currentMSecsSinceEpoch();             // 20261112 ZJH 转换时刻
+    }
+    // 20261112 ZJH 走查 D 回滚修：转换时**先迁版本清单、后写方案**——迁不动，方案从没被写过（不需要「回滚写」：原来回滚用 setParams 写 templates=""，
+    // 节点原本没有 templates 键时键反而有了、删掉的 recipeUnset 标记回不来、多记一条审计、方案仍是脏的，快照与撤销基线对不上，下一次 undoBegin 判成栈外写入、清空整个撤销栈）；
+    // 方案写失败再把清单迁回。第 0 份叫什么要先算出来（addTemplateItem 只算不写：bPlanOnly），写的是同一份算好的清单
+    const auto pConvTrace = std::make_shared<ConvertTrace>();   // 20261112 ZJH 这次转换的记录（撤销 / 重做的回调持有）
+    TemplateEntry eSlot0 = e;   // 20261112 ZJH 转换后第 0 份的条目（原来那份收成的）
+    QString strSelAfterKey;     // 20261112 ZJH 新增的那一份（添加后选中它）的条目键
+    int nNew = -1;              // 20261112 ZJH 新那一份的序号
+    const auto fnClear = [this](const TemplateEntry& eAt, QString* pArchived, QString* pWhy) { return clearManifestSlot(eAt, pArchived, pWhy); };   // 20261112 ZJH 目标键位置腾空（非活条目遗留的收成 .orphan）
+    if (bConvert) {
+        QVector<TemplateItem> vecPlan;   // 20261112 ZJH 算好的新清单（还没写）
+        nNew = addTemplateItem(&m_solution, m_registry, strStation, strNode, &strErr, fnNameTaken, &vecPlan, true);   // 20261112 ZJH 只算不写
+        if (nNew < 0 || nNew >= vecPlan.size()) {   // 20261112 ZJH 算不出（指定了模型文件、清单坏了……）
+            emit message(strErr, 3);
+            return false;
+        }
+        TemplateEntry eNewSlot = e;   // 20261112 ZJH 新增那一份的条目键（工位/节点#名字）
+        eNewSlot.nTemplate = nNew;
+        eNewSlot.strTemplate = vecPlan.at(nNew).strName;
+        strSelAfterKey = eNewSlot.key();
+        eSlot0.nTemplate = 0;   // 20261112 ZJH 转换后第 0 份的名字与建模键快照
+        eSlot0.strTemplate = vecPlan.at(0).strName;
+        eSlot0.bTemplateOn = vecPlan.at(0).bOn;
+        convAuto.params = templateItemModel(vecPlan.at(0));   // 20261112 ZJH 自动登记那一版的参数（与写进方案后 readEntryModel 读到的逐键相同）
+        convAuto.bRegister = isModelTrained(convAuto.params, m_hooks.strRecipesDir);   // 20261112 ZJH 原模板训练过才登记（没训练过 = 没有东西可登记，不造版本）
+        convAuto.files = vision::templateFileRefs(modelFiles(eSlot0, convAuto.params), m_hooks.strRecipesDir);   // 20261112 ZJH 用到的文件与指纹（文件没动，只换了条目键）
+        QString strMoveWhy;   // 20261112 ZJH 迁不动的原因
+        if (!convertVersionsMove(stConv, e, eSlot0, true, convAuto, pConvTrace.get(), fnClear, &strMoveWhy)) {
+            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "加不了：版本记录搬不过去（%1）。方案没有改动").arg(strMoveWhy), 3);
+            return false;   // 20261112 ZJH 没加成：方案没被写过、盘上都回到转换前
+        }
+        if (!commitTemplateList(&m_solution, m_registry, strStation, strNode, vecPlan, &strErr)) {   // 20261112 ZJH 写方案
+            QString strBack;   // 20261112 ZJH 迁回去的原因（只在失败路径，不再往外说）
+            convertVersionsMove(stConv, eSlot0, e, false, convAuto, pConvTrace.get(), fnClear, &strBack);   // 20261112 ZJH 写失败：清单迁回原键
+            emit message(strErr, 3);
+            return false;
+        }
+        // 20261112 ZJH 注：转换前单模板条目的草稿按旧键记，转换后旧键不再有条目；草稿里是整套建模键，搬到清单里的第 0 份会被拒（那里只认 5 个键），所以不迁，照旧留在旧键下（同转换前的行为）
+    } else {   // 20261112 ZJH 本来就是清单写法：不涉及版本清单迁移，照旧一步写进方案
+        nNew = addTemplateItem(&m_solution, m_registry, strStation, strNode, &strErr, fnNameTaken);  // 20261031 ZJH 往节点的模板清单里加一份，交回它的序号，失败为负
+        if (nNew < 0) {                   // 20261031 ZJH 加失败
+            emit message(strErr, 3);      // 20261031 ZJH 错误级提示原因
+            return false;                 // 20261031 ZJH 没加成
+        }
+        const vision::StationDef* pStAfter = m_solution.station(strStation);   // 20261112 ZJH 加之后的工位
+        const vision::FlowNode* pNodeAfter = pStAfter ? pStAfter->flow.node(strNode) : nullptr;   // 20261112 ZJH 加之后的节点
+        const QVector<TemplateItem> vecAfter = pNodeAfter ? parseTemplates(pNodeAfter->params.value(keyTemplates()).toString()) : QVector<TemplateItem>();   // 20261112 ZJH 加之后的清单
+        if (nNew < vecAfter.size()) {   // 20261112 ZJH 新增那一份的条目键（工位/节点#名字）
+            TemplateEntry eNewSlot = e;
+            eNewSlot.nTemplate = nNew;
+            eNewSlot.strTemplate = vecAfter.at(nNew).strName;
+            strSelAfterKey = eNewSlot.key();
+        }
     }
     // 20261031 ZJH 登记一步撤销
-    undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "给「%1」加一份模板").arg(strNode), baUndo);
+    const QString strUndoText = QCoreApplication::translate("quartz::ui::TemplatePageController", "给「%1」加一份模板").arg(strNode);   // 20261031 ZJH 撤销栈上的说法
+    const QByteArray baAfterAdd = m_pUndoSession ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261112 ZJH 加之后的方案快照
+    if (bConvert && m_pUndoSession && !baUndo.isEmpty() && baAfterAdd != baUndo) {
+        // 20261112 ZJH 走查 D：转换步骤是一步「反向命令」——撤销：版本清单迁回原键（内容与转换前一致）、再换回方案；重做：方案再换成转换后、清单再迁过去。
+        // 顺序同改名的撤销：清单先迁、方案后换（applyStep 换完方案页面就按方案重列重读版本，那时清单必须已在对的键下）；迁不动这一步就失败、不换方案
+        UndoSession* pSession = m_pUndoSession;   // 20261112 ZJH 撤销栈
+        const QPointer<TemplatePageController> pSelf(this);   // 20261112 ZJH 控制器先没了：回调里只换方案
+        const QByteArray baBeforeAdd = baUndo;    // 20261112 ZJH 加之前的方案快照
+        const TemplateEntry eOld = e;             // 20261112 ZJH 转换前的单模板条目
+        const ConvertAuto autoCopy = convAuto;    // 20261112 ZJH 自动登记的原料（重做时再登记一遍用同一份）
+        pSession->recordAction(strUndoText,
+                               [pSelf, pSession, baBeforeAdd, baAfterAdd, eOld, eSlot0, autoCopy, pConvTrace](QString* pWhy) {   // 20261112 ZJH 撤销
+                                   if (pSelf) {
+                                       QString strWhy;   // 20261112 ZJH 迁不动的原因
+                                       vision::TemplateVersionStore st = pSelf->store(eOld);   // 20261112 ZJH 版本库
+                                       const auto fnClear = [pSelf](const TemplateEntry& eAt, QString* pArchived, QString* pWhy2) { return pSelf->clearManifestSlot(eAt, pArchived, pWhy2); };
+                                       if (!convertVersionsMove(st, eSlot0, eOld, false, autoCopy, pConvTrace.get(), fnClear, &strWhy)) { if (pWhy) *pWhy = strWhy; return false; }   // 20261112 ZJH 迁不动：不换方案
+                                       if (pSelf->m_strSelected.startsWith(eOld.key() + QLatin1Char('#'))) pSelf->m_strSelected = eOld.key();   // 20261112 ZJH 选中的是转换后的某一份：回到单模板条目
+                                   }
+                                   pSession->applyStep(baAfterAdd, baBeforeAdd);   // 20261112 ZJH 方案换回加之前
+                                   if (pSession->stepFailedSoFar()) {   // 20261112 ZJH 方案没换成：清单迁回转换后
+                                       if (pSelf) {
+                                           QString strBack;   // 20261112 ZJH 迁回去的原因（只在失败路径，不再往外说）
+                                           vision::TemplateVersionStore st = pSelf->store(eOld);
+                                           const auto fnClear = [pSelf](const TemplateEntry& eAt, QString* pArchived, QString* pWhy2) { return pSelf->clearManifestSlot(eAt, pArchived, pWhy2); };
+                                           convertVersionsMove(st, eOld, eSlot0, true, autoCopy, pConvTrace.get(), fnClear, &strBack);
+                                       }
+                                       return false;
+                                   }
+                                   return true;   // 20261112 ZJH 撤销成了
+                               },
+                               [pSelf, pSession, baBeforeAdd, baAfterAdd, eOld, eSlot0, autoCopy, pConvTrace, strSelAfterKey](QString* pWhy) {   // 20261112 ZJH 重做
+                                   if (pSelf) {
+                                       QString strWhy;   // 20261112 ZJH 迁不动的原因
+                                       vision::TemplateVersionStore st = pSelf->store(eOld);   // 20261112 ZJH 版本库
+                                       const auto fnClear = [pSelf](const TemplateEntry& eAt, QString* pArchived, QString* pWhy2) { return pSelf->clearManifestSlot(eAt, pArchived, pWhy2); };
+                                       if (!convertVersionsMove(st, eOld, eSlot0, true, autoCopy, pConvTrace.get(), fnClear, &strWhy)) { if (pWhy) *pWhy = strWhy; return false; }   // 20261112 ZJH 迁不动：不换方案
+                                       if (pSelf->m_strSelected == eOld.key() && !strSelAfterKey.isEmpty()) pSelf->m_strSelected = strSelAfterKey;   // 20261112 ZJH 选中的是单模板条目：改选新增的那一份（与第一次加完一样）
+                                   }
+                                   pSession->applyStep(baBeforeAdd, baAfterAdd);   // 20261112 ZJH 方案再换成加之后
+                                   if (pSession->stepFailedSoFar()) {   // 20261112 ZJH 方案没换成：清单迁回原键
+                                       if (pSelf) {
+                                           QString strBack;   // 20261112 ZJH 迁回去的原因
+                                           vision::TemplateVersionStore st = pSelf->store(eOld);
+                                           const auto fnClear = [pSelf](const TemplateEntry& eAt, QString* pArchived, QString* pWhy2) { return pSelf->clearManifestSlot(eAt, pArchived, pWhy2); };
+                                           convertVersionsMove(st, eSlot0, eOld, false, autoCopy, pConvTrace.get(), fnClear, &strBack);
+                                       }
+                                       return false;
+                                   }
+                                   return true;   // 20261112 ZJH 重做成了
+                               });
+    } else {
+        undoCommit(strUndoText, baUndo);   // 20261031 ZJH 登记一步撤销（本来就是清单写法 / 不登记撤销时）
+    }
     emit paramsWritten(strStation, strNode);   // 20261011 ZJH Q2c 评审 F17
     refresh();  // 20261031 ZJH 按方案重列清单
     for (const TemplateEntry& x : m_list.vecEntries) {  // 20261031 ZJH 找新加的那一份
