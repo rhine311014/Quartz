@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 10:57 - 走查修复一：模板页三项
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplatePage.cpp`、`src/09界面/编辑器/UndoSession.h/.cpp`、`src/07适配层/TemplateEval.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplateAccess.cpp`、`TestTemplateEval.cpp`、`TestTemplatePageController.cpp`、`TestTemplateExtrasUi.cpp`、`TestUndoSession.cpp`
+- **修改类型**: 修改
+- **修改内容**: 11-12 真界面走查（本分支 Debug 构建、缺省配方、HALCON 刹车盘例图）走出 8 个问题，本条修其中三项，均先红后绿。①有穴位 / 多实例时红色模型框跟到别的件上、直接点「训练」会按挪过的框建模（main 原有的 evalShift，本分支把穴位搬进模板页后容易撞上）：眼前是训练图、节点示教过穴位、或这次评估多于一个实例时不再平移；评估结果的位置与角度改取分数最高的那个实例（原来分数取最大、角度取第一个，来自不同的件）。②没训练过的模板能勾「产线启用」导致整站装参数失败（本分支 S3 加启停勾时没设防）：访问层拒绝并说「这一份还没训练：训练通过时自动启用」，页面上未训练的份勾灰掉带悬停说明。③「标准形状」「装模板包」训练生效后撤销一次留下合成图坐标的脏草稿（搬功能时没搬对）：生成图 + 放框 + 训练在撤销栈里收成一整步，撤销后草稿回到起草稿之前的样子；为此 `UndoSession` 新增 `rewindTo`。按新语义改了 5 处写死「两步」的旧断言。验证：全目标构建 0 警告，12 个相关用例文件全绿（TemplatePageController 84 例、TemplateExtrasUi 54 例、AsmUi 116 例等），各关键判断手工变异均有用例变红。未评审、未跑全量
+- **关联功能**: 节点设置窗口退役、模板页、撤销
+
 ### 03:25 - 清失效译文与收尾验证
 - **修改文件**: `resources/i18n/quartz_en.ts`
 - **修改类型**: 删除

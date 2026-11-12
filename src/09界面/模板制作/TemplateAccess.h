@@ -77,6 +77,10 @@ int addTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry
 // 提前到这里拦、不让坏名字写进方案）；只改名字：参考图 / 模型框 / 掩模 / 负区域 / 启用状态一概不碰；审计记一条。不是多模板的一份 / 节点没了 / 名字不合规交回假、*pErr 说原因
 bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, const QString& strNewName, QString* pErr);
 // 20261111 ZJH S3：多模板里的这一份启用 / 停用（停用 = 产线不训它、不查它；清单里照旧列着）。只改启用状态；审计记一条。失败条件同 renameTemplateItem
+// 20261112 ZJH 用户走查现象 C：**没训练过（没有参考图）的一份不能启用**——启用它产线整个节点装参数就失败（「模板「X」训练失败：refImage 为空」）。
+// 要启用且这一份没有参考图时拒绝（方案不变、不登记撤销、*pErr 写 untrainedEnableWhy）；训练通过时由 writeEntryModel 一并写启用，不走这里；停用任何一份都不拦
 bool setTemplateEnabled(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, bool bOn, QString* pErr);
+// 20261112 ZJH 上面拒绝的原因（页面灰掉启用勾时的悬停说明也用这一句，两处说法一致）
+QString untrainedEnableWhy();
 
 }   // namespace quartz::ui

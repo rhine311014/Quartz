@@ -152,12 +152,34 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
     }
     double dScore = 0.0;   // 20261011 ZJH 多实例取最高；单实例取 score
     bool bHave = false;    // 20261031 ZJH 多实例分数里取到过值
+    qsizetype nBest = -1;  // 20261112 ZJH 现象 E：多实例分数列表里分数最高那个实例的下标（-1 = 没有可比的）
     if (!target.strScoresKey.isEmpty()) {  // 20261031 ZJH 配了多实例分数字段
         // 20261031 ZJH 各实例的分数列表
         const QVariantList lst = res.scalars.value(target.strNode + QLatin1Char('.') + target.strScoresKey);
-        for (const QVariant& v : lst) {    // 20261031 ZJH 逐个实例比，留最高分
+        double dBestVal = 0.0;             // 20261112 ZJH 现象 E：目前见到的最高有效分数（只为定下标，不影响下面的 dScore）
+        for (qsizetype i = 0; i < lst.size(); ++i) {   // 20261031 ZJH 逐个实例比，留最高分
+            const QVariant& v = lst.at(i);   // 20261112 ZJH 这一个实例的分数
             dScore = bHave ? std::max(dScore, v.toDouble()) : v.toDouble();  // 20261031 ZJH 第一个直接取，之后取大
             bHave = true;                  // 20261031 ZJH 已取到至少一个
+            bool bConv = false;            // 20261112 ZJH 现象 E：转得出有限数才参与定下标（穴位模式的空穴是无效值，NaN 也不算）
+            const double dVal = v.isValid() ? v.toDouble(&bConv) : 0.0;
+            if (bConv && std::isfinite(dVal) && (nBest < 0 || dVal > dBestVal)) {   // 20261112 ZJH 更高才换（同分取靠前的，同节点自己排序的口径）
+                dBestVal = dVal;
+                nBest = i;
+            }
+        }
+        // 20261112 ZJH 用户走查现象 E：示教了穴位后节点把 row / col / angle 写成「第一个有料的穴」那一件，而分数取各穴最高——状态行的分数与角度来自不同的件
+        //（红框平移用的位置也是）。分数最高的那个实例确定了，位置与角度就从同一个下标取；这几列没有、长度不够、那一格是无效值就保留上面按标量取的第一个
+        if (nBest >= 0) {
+            const QString strPre = target.strNode + QLatin1Char('.');                           // 20261112 ZJH 结果表键前缀
+            const QVariantList lstRows = res.scalars.value(strPre + QStringLiteral("rows"));      // 20261112 ZJH 各实例的行
+            const QVariantList lstCols = res.scalars.value(strPre + QStringLiteral("cols"));      // 20261112 ZJH 各实例的列
+            const QVariantList lstAngles = res.scalars.value(strPre + QStringLiteral("angles"));  // 20261112 ZJH 各实例的角度（度）
+            if (nBest < lstRows.size() && nBest < lstCols.size() && lstRows.at(nBest).isValid() && lstCols.at(nBest).isValid()) {
+                o.dY = lstRows.at(nBest).toDouble();   // 20261112 ZJH 最高分那个实例的行
+                o.dX = lstCols.at(nBest).toDouble();   // 20261112 ZJH 最高分那个实例的列
+            }
+            if (nBest < lstAngles.size() && lstAngles.at(nBest).isValid()) o.dAngleDeg = lstAngles.at(nBest).toDouble();   // 20261112 ZJH 最高分那个实例的角度
         }
     }
     if (!bHave) {  // 20261031 ZJH 没有多实例分数：退回单实例分数字段

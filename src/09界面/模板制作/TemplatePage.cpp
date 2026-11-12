@@ -13,6 +13,7 @@
 #include "PreviewStrip.h"   // 自己的一份预览条
 #include "RecordView.h"     // 评估那一轮的显示数据
 #include "DisplayPack.h"    // 20261026 ZJH P2-t2：没找到时往显示包里补参考轮廓
+#include "TemplateAccess.h"      // 20261112 ZJH 现象 C：untrainedEnableWhy（没训练过的份启用勾灰掉时的悬停说明）
 #include "TemplateEffectBar.h"   // 20261026 ZJH P2-t2：图下沿效果条
 #include "TemplateExtras.h"       // 20261111 ZJH S3：「更多」会话（体检、金字塔层、模板包、标准形状、自动建议）
 #include "TemplateErase.h"       // 20261026 ZJH P2-t5：擦边的点中半径
@@ -2875,7 +2876,12 @@ void TemplatePage::syncTemplateRow() {
     m_pTplOn->setChecked(pEntry->bTemplateOn);   // 20261111 ZJH 启用勾跟线上状态
     const bool bEdit = !m_pCtl->busy() && !m_bProduction;   // 20261111 ZJH 在途 / 精简态只读
     m_pTplName->setEnabled(bEdit);   // 20261111 ZJH 名字框能不能改
-    m_pTplOn->setEnabled(bEdit);   // 20261111 ZJH 启用勾能不能改
+    // 20261112 ZJH 现象 C：没训练过的一份（没有参考图）不能「产线启用」——启用它产线整个节点装参数就失败。勾灰掉并带悬停说明；
+    // 已经是启用着的（老方案里留下的）仍可点：让人至少能把它停用
+    const bool bUntrainedOff = !pEntry->bTemplateOn && !m_pCtl->entryTrained(*pEntry);   // 20261112 ZJH 停用着、也没训练过：不能启用
+    m_pTplOn->setEnabled(bEdit && !bUntrainedOff);   // 20261111 ZJH 启用勾能不能改
+    // 20261112 ZJH 悬停说明：不能启用时说为什么；其余照原来的启用 / 停用说明
+    m_pTplOn->setToolTip(bUntrainedOff ? untrainedEnableWhy() : tr("勾上 = 产线训它、查它；去掉 = 停用（清单里照旧列着，随时能再启用）"));
     m_bTplRowSyncing = false;   // 20261111 ZJH 程序化改结束，回发恢复
     if (!bSameEntry) m_bTplNameDirty = false;   // 20261111 ZJH 换了条目：旧条目没提交的字作废
     m_strTplRowKey = pEntry->key();   // 20261111 ZJH 记下现在对着哪一条

@@ -462,10 +462,17 @@ bool renameTemplateItem(vision::Solution* pSol, const vision::ToolRegistry& regi
                            QStringLiteral("模板改名「%1」→「%2」").arg(strOld, strName));   // i18n: skip（审计照旧中文）
 }
 
+// 20261112 ZJH 没训练过的一份不能启用时说的原因（见头文件）
+QString untrainedEnableWhy() {
+    return QCoreApplication::translate("quartz::ui::TemplateAccess", "这一份还没训练：训练通过时自动启用");
+}
+
 // 20261111 ZJH S3：多模板里这一份启用 / 停用（见头文件）
 bool setTemplateEnabled(vision::Solution* pSol, const vision::ToolRegistry& registry, const TemplateEntry& e, bool bOn, QString* pErr) {
     QVector<TemplateItem> vec;   // 20261111 ZJH 多模板清单
     if (!templateSlotOf(pSol, e, &vec, pErr)) return false;   // 20261111 ZJH 找不到这一份：原因已写
+    // 20261112 ZJH 现象 C：要启用、这一份却没有参考图（没训练过）：拒绝——方案一个字不动、不登记撤销（调用方据返回值不压撤销步）
+    if (bOn && vec.at(e.nTemplate).strRefImage.isEmpty()) return failAccess(pErr, untrainedEnableWhy());
     vec[e.nTemplate].bOn = bOn;   // 20261111 ZJH 只改开关
     // 20261111 ZJH 整串写回，审计记「模板启用 / 停用」
     return pSol->setParams(e.strStation, e.strNode, QVariantMap{{keyTemplates(), serializeTemplates(vec)}}, registry, pErr, QString(),

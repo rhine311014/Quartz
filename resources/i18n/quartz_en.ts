@@ -32525,6 +32525,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>This template is no longer called "%1" (the list just changed): pick it again</translation>
         </message>
         <message>
+            <source>这一份还没训练：训练通过时自动启用</source>
+            <translation>This template is not trained yet: it is enabled automatically when training passes</translation>
+        </message>
+        <message>
             <source>模板名不能为空</source>
             <translation>The template name must not be empty</translation>
         </message>

@@ -17,6 +17,7 @@
 //   S3d（review_s3c）：tpxdeletefresh 删没训练过的份的撤销 / 重做 / tpxrenamefail 改名迁移失败回滚 / tpxdeleteredofail 重做删除收不走 / tpxdeleteowner 删除不收别人的清单 /
 //     tpxownerunknown 属主不明的清单 / tpxstdshapeundo 标准形状撤销后新拖框 / tpxstaleretrain 带标记草稿不排防抖 / tpxstdshapefresh 标准形状起新草稿 /
 //     tpxnamehide 页面藏起时名字框不改名 / tpxcrossnode 跨节点文件键碰撞下撤销改名被拒
+//   20261112 ZJH 用户走查三项：tpxgenundo（B 标准形状 / 装模板包训练生效后一次撤销整步回去）/ tpxuntrainedon（C 没训练过的份不能产线启用）/ tpxfollowmulti（E 图上有两件时红框不跟着第一个结果走）
 //   tpxbundlesplit / tpxmultisplit  钩子的 recipes 目录与全局不同：存包按钩子目录找图；「路径填着而文件不在」的说法（算子按全局路径解析，这种夹具不训练）
 //   tpxbundlectx   工作台工位与这一条对不上：标准形状 / 装包 / 点训练都不换图、不留草稿、不训
 //   tpxmultibundle 多模板的存 / 装（某一份 ↔ 单份）；停用的模板训练 / 撤回后仍停用
@@ -620,7 +621,8 @@ int scenarioBundle(const QString& strRoot) {
     // 20261111 ZJH 装进去的模板在调机图（十字）上找得到件：评估用线上那份、图是调机图
     pRig->pCtl->setImageSource(TplImageSource::Current);
     expect(waitFound(pRig), "1: the evaluation on the setup image finds the part with the imported template");
-    expect(pRig->undoIndex() == nIdx0 + 2, "1: the import is the draft step plus the training step", QStringLiteral("%1 -> %2").arg(nIdx0).arg(pRig->undoIndex()));
+    // 20261112 ZJH 修 B（用户走查「撤销一次要整步回去」）：装包 = 草稿 + 框 + 训练，在撤销栈里是一整步
+    expect(pRig->undoIndex() == nIdx0 + 1, "1: the import (draft + box + training) is one undo step", QStringLiteral("%1 -> %2").arg(nIdx0).arg(pRig->undoIndex()));
     // ---- 撤销回装入前：参数、草稿都回去，任何既有文件的字节都不变（撤销不删新写的版本文件）----
     int nUndone = 0;   // 20261111 ZJH 撤了几步
     QString strUndoWhy;
@@ -629,7 +631,7 @@ int scenarioBundle(const QString& strRoot) {
         ++nUndone;
         pRig->settle();
     }
-    expect(nUndone == 2, "1: two undo steps take the whole import back", QStringLiteral("%1 %2").arg(nUndone).arg(strUndoWhy));
+    expect(nUndone == 1, "1: one undo step takes the whole import back", QStringLiteral("%1 %2").arg(nUndone).arg(strUndoWhy));
     expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "1: undo puts the reference image param back", pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")));
     expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) != pRig->roiShape, "1: and the model box back");
     expect(!pRig->pCtl->draft().dirty(), "1: and leaves no draft behind (there was none before)");
@@ -684,7 +686,7 @@ int scenarioBundleRev(const QString& strRoot) {
     expect(assetsUnchanged(mapAssets1, pRig->strRecipes, &strChanged), "the second import did not overwrite the first one's files", strChanged);
     expect(topVersion(pRig) == 2 && pRig->pCtl->versionRows().size() == 2, "two imports = two versions", QString::number(pRig->pCtl->versionRows().size()));
     expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) == pRig->roiShape, "the second bundle's model box is the live one");
-    expect(pRig->undoIndex() - nIdx0 == 4, "two imports = two undo steps each (draft + training)", QString::number(pRig->undoIndex() - nIdx0));
+    expect(pRig->undoIndex() - nIdx0 == 2, "two imports = one undo step each (draft + box + training)", QString::number(pRig->undoIndex() - nIdx0));   // 20261112 ZJH 修 B：装包 + 训练是一整步
     int nUndone = 0;
     QString strUndoWhy;
     while (pRig->undoIndex() > nIdx0 && nUndone < 8) {
@@ -692,7 +694,7 @@ int scenarioBundleRev(const QString& strRoot) {
         ++nUndone;
         pRig->settle();
     }
-    expect(nUndone == 4 && pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "undoing everything empties 乙 again", QStringLiteral("%1 %2").arg(nUndone).arg(strUndoWhy));
+    expect(nUndone == 2 && pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "undoing everything empties 乙 again", QStringLiteral("%1 %2").arg(nUndone).arg(strUndoWhy));
     expect(assetsUnchanged(mapAssets1, pRig->strRecipes, &strChanged), "and still no existing file changed", strChanged);
     return g_nFails == 0 ? 0 : 1;
 }
@@ -726,7 +728,7 @@ int scenarioBundleDraft(const QString& strRoot) {
     expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) == pRig->roiShape, "I1: the trained box is the bundle's, not the user's old draft box");
     expect(pRig->param(QStringLiteral("乙"), QStringLiteral("maskFile")).isEmpty(), "I1: the user's old mask did not leak into the model");
     expect(!pRig->pCtl->draft().dirty(), "I1: no stale draft is left");
-    // 20261111 ZJH 撤销：训练一步、装包一步；撤完旧草稿（框 + 掩模）回来
+    // 20261112 ZJH 修 B：装包 + 训练是一整步；撤一步旧草稿（框 + 掩模）回来
     int nUndone = 0;
     QString strWhy;
     while (pRig->undoIndex() > nIdx0 && nUndone < 4) {
@@ -734,7 +736,7 @@ int scenarioBundleDraft(const QString& strRoot) {
         ++nUndone;
         pRig->settle();
     }
-    expect(nUndone == 2, "two undo steps", QStringLiteral("%1 %2").arg(nUndone).arg(strWhy));
+    expect(nUndone == 1, "one undo step (import + training are one step)", QStringLiteral("%1 %2").arg(nUndone).arg(strWhy));
     expect(pRig->pCtl->draft().bRoi && pRig->pCtl->draft().roi == roiUser && pRig->pCtl->draft().bMask, "undo brings the user's old draft (box and mask) back");
     expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "and the params are as before the import");
     return g_nFails == 0 ? 0 : 1;
@@ -1176,7 +1178,7 @@ int scenarioShape(const QString& strRoot) {
         }
         expect(pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")) == strRefBefore, "2: undo puts the reference image param back", c.strKind + QLatin1Char(' ') + strWhy);
         expect(pRig->paramMap(QStringLiteral("乙"), QStringLiteral("modelRoi")) == roiBefore, "2: undo puts the model box param back", c.strKind);
-        expect(nUndone <= 2, "2: at most the draft step and the training step to undo", QString::number(nUndone));
+        expect(nUndone == 1, "2: the standard shape (picture + box + training) is one undo step", QString::number(nUndone));   // 20261112 ZJH 修 B
         pRig->pCtl->discardDraft();   // 20261111 ZJH 草稿框（撤销放回的）丢掉，下一轮从干净的开始
     }
     // ---- 真弹出的取参数小对话框（不注入）：选圆环、点确定 → 生成并训练；十字 / 圆 / 圆环三种都覆盖到 ----
@@ -1446,6 +1448,114 @@ int scenarioMulti(const QString& strRoot) {
     expect(pDel && pDel->isEnabled(), "5: the remove-template button is on for a template");
     if (pDel) { pDel->click(); pump(100); pDel->click(); pump(400); }   // 20261111 ZJH 第一下进待确认、第二下才删
     expect(tplItemsOf(pRig).size() == 2, "5: remove (confirmed by a second click) took it away", QString::number(tplItemsOf(pRig).size()));
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxuntrainedon：没训练过的份不能「产线启用」（用户走查现象 C）
+// 新增模板得到停用、没参考图的一份；右栏「产线启用」原来能直接勾上，之后整站装参数失败（「模板「X」训练失败：refImage 为空」）
+// ============================================================================
+int scenarioUntrainedOn(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Multi), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("多"), QStringLiteral("模板A")), "template A selected");
+    // ---- 训过的份：勾亮着、启停照旧（原有行为不变）----
+    QCheckBox* pOn = pRig->pPage->findChild<QCheckBox*>(QStringLiteral("tplTplOn"));
+    expect(pOn && shown(pRig, pOn) && pOn->isEnabled() && pOn->isChecked(), "C: a trained template's enable box is live and ticked");
+    expect(clickEnableBox(pRig) && !tplItemsOf(pRig).value(0).bOn, "C: a trained template can still be disabled");
+    expect(clickEnableBox(pRig) && tplItemsOf(pRig).value(0).bOn, "C: and enabled again");
+    // ---- 新增一份：停用、没参考图；勾灰着并带悬停说明 ----
+    QPushButton* pAdd = nullptr;   // 20261112 ZJH 按字找「新增模板」
+    for (QPushButton* p : pRig->pPage->findChildren<QPushButton*>()) {
+        if (p->text() == QStringLiteral("新增模板")) pAdd = p;
+    }
+    expect(pAdd && pAdd->isEnabled(), "C: the add-template button is on");
+    if (pAdd) pAdd->click();
+    pump(500);
+    QVector<TemplateItem> vec = tplItemsOf(pRig);
+    expect(vec.size() == 3 && vec[2].strRefImage.isEmpty() && !vec[2].bOn, "C: fixture: the new template is untrained and disabled", QString::number(vec.size()));
+    expect(pRig->pCtl->current() && pRig->pCtl->current()->nTemplate == 2, "C: the new template is selected");
+    pOn = pRig->pPage->findChild<QCheckBox*>(QStringLiteral("tplTplOn"));
+    expect(pOn && shown(pRig, pOn) && !pOn->isChecked(), "C: the new template's enable box is shown and not ticked");
+    expect(pOn && !pOn->isEnabled(), "C: the enable box of an untrained template is greyed out");
+    expect(pOn && pOn->toolTip().contains(QStringLiteral("还没训练")), "C: and says why on hover", pOn ? pOn->toolTip() : QString("<no box>"));
+    // ---- 程序化点击（控制器入口 / 勾的 clicked 信号）都不生效、方案不变、有提示 ----
+    const int nIdx0 = pRig->undoIndex();
+    QString strWhy;
+    expect(!pRig->pCtl->setTemplateOn(true, &strWhy), "C: setTemplateOn(true) is refused for an untrained template");
+    expect(strWhy.contains(QStringLiteral("还没训练")), "C: with the reason", strWhy);
+    if (pOn) emit pOn->clicked(true);   // 20261112 ZJH 勾灰着点不了，但信号照发一遍：页面入口也不能放行
+    pump(300);
+    vec = tplItemsOf(pRig);
+    expect(vec.size() == 3 && !vec[2].bOn, "C: the template stays disabled in the solution");
+    expect(pRig->undoIndex() == nIdx0, "C: no undo step was recorded");
+    pOn = pRig->pPage->findChild<QCheckBox*>(QStringLiteral("tplTplOn"));
+    expect(pOn && !pOn->isChecked(), "C: the box bounced back to unticked");
+    expect(pRig->pPage->hintShown().contains(QStringLiteral("还没训练")), "C: and the page hint tells why", pRig->pPage->hintShown());
+    // ---- 训练通过后自动启用，勾亮；撤销训练后又回到停用 + 勾灰（撤销不能绕过这道闸）----
+    dragRoi(pRig, pRig->roiShape);
+    expect(trainByClick(pRig), "C: the new template trained");
+    vec = tplItemsOf(pRig);
+    expect(vec.size() == 3 && !vec[2].strRefImage.isEmpty() && vec[2].bOn, "C: training enabled it", QString::number(vec.size()));
+    pOn = pRig->pPage->findChild<QCheckBox*>(QStringLiteral("tplTplOn"));
+    expect(pOn && pOn->isEnabled() && pOn->isChecked(), "C: after training the enable box is live and ticked");
+    expect(pRig->pUndo->undo(&strWhy), "C: undo the training", strWhy);
+    pRig->settle();
+    vec = tplItemsOf(pRig);
+    bool bNoUntrainedOn = true;   // 20261112 ZJH 没有「启用着却没训练」的份
+    for (const TemplateItem& it : vec) bNoUntrainedOn = bNoUntrainedOn && !(it.bOn && it.strRefImage.isEmpty());
+    expect(bNoUntrainedOn && vec.size() == 3 && vec[2].strRefImage.isEmpty() && !vec[2].bOn, "C: undoing the training never leaves an enabled untrained template");
+    pOn = pRig->pPage->findChild<QCheckBox*>(QStringLiteral("tplTplOn"));
+    expect(pOn && !pOn->isEnabled() && !pOn->isChecked(), "C: and the box is greyed again");
+    expect(pRig->pUndo->redo(&strWhy), "C: redo the training", strWhy);
+    pRig->settle();
+    vec = tplItemsOf(pRig);
+    expect(vec.size() == 3 && vec[2].bOn && !vec[2].strRefImage.isEmpty(), "C: redo brings the trained, enabled template back");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// ============================================================================
+// 场景 tpxfollowmulti：真评估器端到端——图上有两件时，模板页红色模型框不跟着第一个结果走（用户走查现象 E）
+// 夹具：训练图 = 居中一个十字；眼前这张图 = 两个一模一样的十字并排（第一个在训练位置，第二个右移一整幅图宽）；
+// 示教的穴位里 1 号穴放在**第二个**十字上——节点把 row / col 写成 1 号穴那一件，改前红框被平移到第二个十字上（走查里被拖 / 被训练的就是它）
+// ============================================================================
+int scenarioFollowMulti(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    const HalconCpp::HImage imgOne = pRig->hoPinned;   // 20261112 ZJH 夹具参考图（480 × 360，十字居中）
+    const HalconCpp::HImage imgTwo = HalconCpp::HImage(imgOne.ConcatObj(imgOne)).TileImages(2, "horizontal");   // 20261112 ZJH 两个十字并排（960 × 360）
+    const double dRowC = (pRig->roiShape.value(QStringLiteral("r1")).toDouble() + pRig->roiShape.value(QStringLiteral("r2")).toDouble()) / 2.0;   // 20261112 ZJH 模型框中心（匹配结果就报它）
+    const double dColC = (pRig->roiShape.value(QStringLiteral("c1")).toDouble() + pRig->roiShape.value(QStringLiteral("c2")).toDouble()) / 2.0;
+    const double dWidth = static_cast<double>(imgOne.Width().L());   // 20261112 ZJH 第二个十字比第一个右移一幅图宽
+    qv::StationDef* pSt = pRig->sol.station(QString::fromLatin1(kSt));
+    qv::FlowNode* pNode = pSt ? pSt->flow.node(QStringLiteral("甲")) : nullptr;
+    expect(pNode != nullptr, "fixture: node 甲 is in the solution");
+    if (!pNode) return 1;
+    const QVariantMap roiOnline = pRig->paramMap(QStringLiteral("甲"), QStringLiteral("modelRoi"));   // 20261112 ZJH 线上模型框（训练图上的坐标）
+    // ---- 示教了穴位（1 号穴在第二个十字上）：红框留在线上模型区原位 ----
+    pNode->params.set(QStringLiteral("numMatches"), 4);
+    pNode->params.set(QStringLiteral("cavities"), QStringLiteral("[{\"r\":%1,\"c\":%2},{\"r\":%1,\"c\":%3}]").arg(dRowC).arg(dColC + dWidth).arg(dColC));
+    pRig->hoPinned = imgTwo;
+    pRig->pCtl->setImageSource(TplImageSource::Current);
+    expect(waitFor([&] { return pRig->pCtl->lastEval().bRan && pRig->pCtl->lastEval().bFound; }, 40000), "cavities: the online model finds parts on the two-cross image");
+    pRig->settle();
+    expect(pRig->pCtl->lastEval().nCount == 2, "cavities: two instances found", QString::number(pRig->pCtl->lastEval().nCount));
+    expect(std::abs(pRig->pCtl->lastEval().dX - (dColC + dWidth)) < 2.0, "cavities: the node reports the first cavity's part (the second cross) as the first result", QString::number(pRig->pCtl->lastEval().dX));
+    expect(pRig->pCtl->displayRoi() == roiOnline, "E: with taught cavities the drawn box stays on the online model area (not on the first cavity's part)");
+    // ---- 没示教穴位、查找个数放宽到 4：这次评估找到两个实例，同样不跟 ----
+    pNode->params.set(QStringLiteral("cavities"), QString());
+    pRig->pCtl->setImageSource(TplImageSource::Current);
+    expect(waitFor([&] { return pRig->pCtl->lastEval().bRan && pRig->pCtl->lastEval().bFound; }, 40000), "two instances: the online model finds parts");
+    pRig->settle();
+    expect(pRig->pCtl->lastEval().nCount == 2, "two instances: two instances found", QString::number(pRig->pCtl->lastEval().nCount));
+    expect(pRig->pCtl->displayRoi() == roiOnline, "E: with more than one instance found the drawn box stays on the online model area");
+    // ---- 不拖直接训练：训练候选的模型框就是线上的（走查里按挪过的框建了模）----
+    expect(!pRig->pCtl->draft().bRoi, "fixture: nothing was dragged");
+    expect(trainByClick(pRig), "E: training without dragging a box works on the two-cross image");
+    expect(pRig->paramMap(QStringLiteral("甲"), QStringLiteral("modelRoi")) == roiOnline, "E: and trains the online model area, not a box shifted onto another part");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2303,15 +2413,87 @@ int scenarioStdShapeUndo(const QString& strRoot) {
     expect(waitTrained(pRig, nDone0), "trained");
     expect(!pRig->param(QStringLiteral("乙"), QStringLiteral("refImage")).isEmpty(), "fixture: the shape template is trained");
     const int nAfter = pRig->undoIndex();
-    expect(nAfter > nIdx0, "fixture: steps were recorded", QString::number(nAfter - nIdx0));
-    expect(undoDownTo(pRig, nAfter - 1, 1) == 1, "the training step was undone");
-    expect(undoDownTo(pRig, nAfter - 2, 1) == 1, "and the box step");
+    // 20261112 ZJH 修 B：标准形状（合成图 + 框 + 训练）是一整步，撤一次就回到做之前、不留带标记的草稿
+    expect(nAfter == nIdx0 + 1, "fixture: the standard shape is one step", QString::number(nAfter - nIdx0));
+    expect(undoDownTo(pRig, nIdx0, 1) == 1, "the standard shape was undone in one step");
+    expect(!pRig->pCtl->draft().dirty(), "and no marked draft is left behind");
     pRig->pCtl->setImageSource(TplImageSource::Current);   // 20261112 ZJH 调机图（十字）当训练图：现在是普通图，不是合成图
     pRig->settle();
     expect(pRig->pCtl->imageSource() == TplImageSource::Current, "fixture: the picture is the setup image now");
     dragRoi(pRig, pRig->roiShape);   // 20261112 ZJH 在调机图上新拖一个框
     expect(pRig->pCtl->draft().bRoi, "fixture: the new box is in the draft");
     expect(trainByClick(pRig), "suggestion 1: training the new box on the setup image is not refused by a left-over standard-shape mark");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 场景 tpxgenundo：已训练 v2 的甲，「标准形状…」训成 v3 → 顶栏撤销一次整步回去（线上回 v2、草稿干净、图来源正常）→ 重做一次回 v3、草稿干净；「装模板包…」同测一遍
+// 20261112 ZJH 用户走查现象 B：原来撤销栈压了「框模板」+「训练」两步，撤一次只撤训练，草稿里留着合成图坐标的模型框（带 bFromGenerated），页面写「已改，还没训练」
+int genUndoCheck(TpxRig* pRig, const char* szTag, const std::function<void()>& fnDo) {
+    const QString strTag = QString::fromLatin1(szTag);   // 20261112 ZJH 断言文案里带上是哪条路
+    const TemplateEntry* pE = pRig->pCtl->current();      // 20261112 ZJH 选中的条目
+    const QString strKey = pE ? pE->key() : QString();    // 20261112 ZJH 条目键
+    const QString strRefBefore = pRig->param(QStringLiteral("甲"), QStringLiteral("refImage"));   // 20261112 ZJH 做之前线上的参考图
+    const QVariantMap roiBefore = pRig->paramMap(QStringLiteral("甲"), QStringLiteral("modelRoi"));   // 20261112 ZJH 做之前线上的模型框
+    const int nVerBefore = pRig->pCtl->onlineVersion();   // 20261112 ZJH 做之前的线上版本号
+    const int nIdx0 = pRig->undoIndex();                  // 20261112 ZJH 做之前撤销栈位置
+    expect(nVerBefore >= 2, "fixture: the node is trained (v2 or later) before the operation", strTag + QString::number(nVerBefore));
+    fnDo();   // 20261112 ZJH 做：标准形状 / 装包（里面自己等训练结束）
+    const QString strRefNew = pRig->param(QStringLiteral("甲"), QStringLiteral("refImage"));   // 20261112 ZJH 训练生效后的参考图
+    const QVariantMap roiNew = pRig->paramMap(QStringLiteral("甲"), QStringLiteral("modelRoi"));   // 20261112 ZJH 训练生效后的模型框
+    expect(pRig->pCtl->onlineVersion() == nVerBefore + 1 && strRefNew != strRefBefore, "the operation trained a new version", strTag + QStringLiteral(" v") + QString::number(pRig->pCtl->onlineVersion()));
+    expect(!pRig->pCtl->draft().dirty(), "after the training the draft is consumed", strTag);
+    expect(pRig->undoIndex() == nIdx0 + 1, "picture + box + training are one undo step", strTag + QStringLiteral(" ") + QString::number(pRig->undoIndex() - nIdx0));
+    // ---- 撤销一次 ----
+    QString strWhy;   // 20261112 ZJH 撤不动的原因
+    expect(pRig->pUndo->undo(&strWhy), "one undo works", strTag + QLatin1Char(' ') + strWhy);
+    pRig->settle();
+    expect(pRig->undoIndex() == nIdx0, "one undo is enough to be back before the operation", strTag + QStringLiteral(" ") + QString::number(pRig->undoIndex() - nIdx0));
+    expect(pRig->param(QStringLiteral("甲"), QStringLiteral("refImage")) == strRefBefore && pRig->paramMap(QStringLiteral("甲"), QStringLiteral("modelRoi")) == roiBefore,
+           "undo puts the online reference image and model box back", strTag);
+    expect(pRig->pCtl->onlineVersion() == nVerBefore, "undo puts the online version back", strTag + QStringLiteral(" v") + QString::number(pRig->pCtl->onlineVersion()));
+    expect(!pRig->pCtl->draft().dirty() && !pRig->pCtl->draft().bFromGenerated, "undo leaves a clean draft (no generated-picture box)", strTag);
+    expect(pRig->pCtl->displayRoi() == roiBefore, "the drawn box is the online model box", strTag);
+    expect(pRig->pCtl->imageSource() != TplImageSource::Generated, "the picture source is normal again", strTag);
+    expect(pRig->pCtl->pillOf(strKey) == QStringLiteral("v%1").arg(nVerBefore), "the list says the old version, not 'changed, not trained'", strTag + QLatin1Char(' ') + pRig->pCtl->pillOf(strKey));
+    // ---- 重做一次 ----
+    expect(pRig->pUndo->redo(&strWhy), "one redo works", strTag + QLatin1Char(' ') + strWhy);
+    pRig->settle();
+    expect(pRig->param(QStringLiteral("甲"), QStringLiteral("refImage")) == strRefNew && pRig->paramMap(QStringLiteral("甲"), QStringLiteral("modelRoi")) == roiNew,
+           "redo puts the new model back", strTag);
+    expect(pRig->pCtl->onlineVersion() == nVerBefore + 1, "redo goes to the new version", strTag + QStringLiteral(" v") + QString::number(pRig->pCtl->onlineVersion()));
+    expect(!pRig->pCtl->draft().dirty(), "redo leaves a clean draft", strTag);
+    expect(pRig->pCtl->displayRoi() == roiNew, "and the drawn box is the new online box", strTag);
+    return 0;   // 20261112 ZJH 断言都已记进 g_nFails
+}
+
+int scenarioGenUndo(const QString& strRoot) {
+    g_nFails = 0;
+    auto* pRig = new TpxRig();
+    expect(pRig->setUp(strRoot, Layout::Bundle), "rig set up");
+    const QString strBundle = strRoot + QStringLiteral("/bundle_circle");   // 20261112 ZJH 丙（圆）存成的包
+    expect(exportVia(pRig, QStringLiteral("丙"), QString(), strBundle), "fixture: the circle bundle is made");
+    expect(pRig->selectEntry(QStringLiteral("甲")), "node 甲 selected");
+    // 20261112 ZJH 先把甲训成 v2（手拖框再训：第一次经页面训练 = 先登记原有那份 v1、再生效 v2）
+    dragRoi(pRig, shrunkRoi(pRig->roiShape, 4.0));
+    expect(trainByClick(pRig), "fixture: 甲 trained (v2)");
+    expect(pRig->pCtl->onlineVersion() == 2, "fixture: 甲 is at v2", QString::number(pRig->pCtl->onlineVersion()));
+    pRig->pCtl->setImageSource(TplImageSource::Train);   // 20261112 ZJH 眼前看训练图（撤销后「图来源正常」就是它）
+    pRig->settle();
+    // ---- 标准形状 ----
+    pRig->pPage->setStandardShapeAsker([](StandardShapeSpec* pSpec) { pSpec->strKind = QStringLiteral("circle"); pSpec->dSize = 100.0; return true; });
+    genUndoCheck(pRig, "stdshape", [pRig] {
+        const int nDone = pRig->nTrainDone;   // 20261112 ZJH 点之前训练结束了几次
+        expect(openExtras(pRig) && clickName(pRig, "tplStdShape"), "standard shape clicked");
+        expect(waitTrained(pRig, nDone), "standard shape trained");
+    });
+    // ---- 装模板包（上面一轮重做后甲在 v3，再装一次成 v4）----
+    pRig->pCtl->setImageSource(TplImageSource::Train);
+    pRig->settle();
+    genUndoCheck(pRig, "bundle", [pRig, strBundle] {
+        const int nDone = pRig->nTrainDone;
+        expect(importVia(pRig, strBundle), "bundle import clicked");
+        expect(waitTrained(pRig, nDone), "bundle trained");
+    });
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2566,6 +2748,7 @@ int runTplExtrasUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tpxdeleteowner")) nRc = scenarioDeleteOwner(strRoot);
     else if (strScenario == QStringLiteral("tpxownerunknown")) nRc = scenarioOwnerUnknown(strRoot);
     else if (strScenario == QStringLiteral("tpxstdshapeundo")) nRc = scenarioStdShapeUndo(strRoot);
+    else if (strScenario == QStringLiteral("tpxgenundo")) nRc = scenarioGenUndo(strRoot);
     else if (strScenario == QStringLiteral("tpxstaleretrain")) nRc = scenarioStaleRetrain(strRoot);
     else if (strScenario == QStringLiteral("tpxstdshapefresh")) nRc = scenarioStdShapeFresh(strRoot);
     else if (strScenario == QStringLiteral("tpxnamehide")) nRc = scenarioNameHide(strRoot);
@@ -2588,6 +2771,8 @@ int runTplExtrasUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tpxlevel")) nRc = scenarioLevel(strRoot);
     else if (strScenario == QStringLiteral("tpxmulti")) nRc = scenarioMulti(strRoot);
     else if (strScenario == QStringLiteral("tpxsuggest")) nRc = scenarioSuggest(strRoot);
+    else if (strScenario == QStringLiteral("tpxuntrainedon")) nRc = scenarioUntrainedOn(strRoot);
+    else if (strScenario == QStringLiteral("tpxfollowmulti")) nRc = scenarioFollowMulti(strRoot);
     else if (strScenario == QStringLiteral("tpxsteps")) nRc = scenarioSteps(strRoot);
     else if (strScenario == QStringLiteral("tpxperm")) nRc = scenarioPerm(strRoot);
     else if (strScenario == QStringLiteral("tpxpermtpl")) nRc = scenarioPermTpl(strRoot);
@@ -2686,6 +2871,10 @@ TEST_CASE("S3d suggestion 1 after standard shape train / undo / undo the new box
     checkScenario("tpxstaleretrain");
 }
 
+TEST_CASE("fix B standard shape / bundle import with a trained version: picture + box + training are one undo step; one undo puts the old version back with a clean draft, one redo the new one") {
+    checkScenario("tpxgenundo");
+}
+
 TEST_CASE("S3d suggestion 2 standard shape starts a fresh draft (the bundle's mask and locating point are not trained into it)") {
     checkScenario("tpxstdshapefresh");
 }
@@ -2756,6 +2945,14 @@ TEST_CASE("S3-3 model box health in the template page: a good box shows the norm
 
 TEST_CASE("S3-4 pyramid level slider in the template page: grey without a model, top = the model's real level count, each level shows exactly that level's contours, reset on entry change") {
     checkScenario("tpxlevel");
+}
+
+TEST_CASE("fix E real evaluator, two identical parts on the picture: with taught cavities (1st cavity on the second part) or with two instances found the drawn box stays on the online model area, and training without a drag trains that area") {
+    checkScenario("tpxfollowmulti");
+}
+
+TEST_CASE("fix C an untrained template (no reference image) can not be enabled for the production line: the box is greyed with a reason, a forced click is refused with a hint and no undo step; training enables it, undoing the training never leaves it enabled") {
+    checkScenario("tpxuntrainedon");
 }
 
 TEST_CASE("S3-5 multi-template in the template page: rename (duplicate / blank / reserved refused), disable / enable with the list mark, add / remove, each one undo step") {

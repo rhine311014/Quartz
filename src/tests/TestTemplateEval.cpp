@@ -249,6 +249,48 @@ TEST_CASE("FieldSimplify P1b evaluation collects the instances when asked: two i
     CHECK(none.vecInstances.isEmpty());
 }
 
+// 20261112 ZJH 用户走查现象 E：示教了穴位后，节点把 row / col / angle 写成「第一个有料的穴」那一件，而评估的分数取各穴里的最大值——
+// 状态行的分数与角度（和平移红框用的位置）来自不同的件。评估要让分数、角度、位置都取同一个实例：分数最高的那个
+TEST_CASE("fix E evaluation with taught cavities: score, angle and position all come from the same instance (the highest-scoring one)") {
+    EvalDir d;
+    const QString strA = d.path("形状匹配.ref.png");
+    evalPart().WriteImage("png", 0, strA.toStdString().c_str());
+    // 20261112 ZJH 400×200 的图：右半（列 +200）一件原样、分数最高；左半一件绕模型中心 (100, 110) 转了 180°，圆点缩小一圈（分数略低）
+    HImage twin;
+    twin.GenImageConst("byte", 400, 200);
+    twin = twin.ScaleImage(0.0, 30.0);
+    {
+        HRegion rectB; rectB.GenRectangle1(80.0, 270.0, 119.0, 329.0);   // 20261112 ZJH 右件：与参考图同形，整体右移 200 列
+        HRegion dotB; dotB.GenCircle(70.0, 340.0, 8.0);
+        twin = twin.PaintRegion(rectB, 220.0, "fill");
+        twin = twin.PaintRegion(dotB, 220.0, "fill");
+        HRegion rectA; rectA.GenRectangle1(81.0, 91.0, 120.0, 150.0);   // 20261112 ZJH 左件：矩形绕 (100, 110) 转 180°
+        HRegion dotA; dotA.GenCircle(130.0, 80.0, 5.0);                  // 20261112 ZJH 圆点转到 (130, 80)，半径缩小
+        twin = twin.PaintRegion(rectA, 220.0, "fill");
+        twin = twin.PaintRegion(dotA, 220.0, "fill");
+    }
+    LocalTemplateEvaluator ev(evalReg());
+    // 20261112 ZJH 1 号穴在左件（转了的那件）、2 号穴在右件：节点的标量取 1 号穴那一件
+    const QVariantMap overrides{{QStringLiteral("cavities"), QStringLiteral("[{\"r\":100,\"c\":110},{\"r\":100,\"c\":310}]")},
+                                {QStringLiteral("numMatches"), 4},
+                                {QStringLiteral("angleStart"), -180.0},
+                                {QStringLiteral("angleExtent"), 360.0}};
+    EvalTarget t = evalTarget(evalFlow(strA), overrides);
+    t.nCollectInstances = 4;   // 20261112 ZJH 顺带收各实例：用它核对哪个分数最高
+    const EvalOutcome o = ev.evaluate(t, twin);
+    INFO(o.strError.toStdString());
+    REQUIRE(o.bRan);
+    REQUIRE(o.vecInstances.size() == 2);
+    const auto& best = o.vecInstances.at(0);    // 20261112 ZJH 分数最高的那个实例（已按分数从高到低排）
+    const auto& other = o.vecInstances.at(1);
+    INFO("best=(" << best.dRow << "," << best.dCol << ") s=" << best.dScore << " other=(" << other.dRow << "," << other.dCol << ") s=" << other.dScore << " angle=" << o.dAngleDeg << " x=" << o.dX << " y=" << o.dY << " score=" << o.dScore);
+    REQUIRE(best.dScore > other.dScore + 0.01);   // 20261112 ZJH 夹具自检：两件分数确实不同
+    CHECK(o.dScore == doctest::Approx(best.dScore));            // 20261112 ZJH 分数 = 最高分
+    CHECK(std::abs(o.dX - best.dCol) < 1.0);                    // 20261112 ZJH 位置 = 最高分那件的位置（改前：1 号穴那件）
+    CHECK(std::abs(o.dY - best.dRow) < 1.0);
+    CHECK(std::abs(o.dAngleDeg) < 20.0);                        // 20261112 ZJH 角度 = 最高分那件（原样放的右件）的角度（改前：转了 180° 的左件）
+}
+
 TEST_CASE("P2-t2 evaluation carries the angle, the count and the node time") {
     EvalDir d;
     const QString strA = d.path("形状匹配.ref.png");

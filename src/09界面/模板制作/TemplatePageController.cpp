@@ -859,6 +859,8 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
     } else if (nToken == m_nEvalToken && m_nMultiToken != 0 && nToken == m_nMultiToken) {   // 20261106 ZJH 现场简化 P1b：多找那一次回来了
         m_nMultiToken = 0;                       // 20261106 ZJH 没在跑了
         m_lastEval.bMultiPending = false;        // 20261106 ZJH 不再说「正在多找」
+        double dR0 = 0.0, dC0 = 0.0, dR1 = 0.0, dC1 = 0.0;   // 20261112 ZJH 现象 E：多找前后框该不该跟着挪（多找发现别处还有一件 = 不挪）
+        const bool bWas = evalShift(m_lastEval, &dR0, &dC0);   // 20261112 ZJH 多找之前
         m_lastEval.vecOthers.clear();
         // 20261106 ZJH 最高那个是线上那一次报的那一件；其余过门限的（判法同 bFound）记下——叠加图仍是线上那一次的，页面另补标记。
         // 门限取发出去的那份目标（多找那次照它抄的），不靠评估器回填
@@ -866,6 +868,8 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
         for (qsizetype i = 1; i < o.vecInstances.size(); ++i) {
             if (o.vecInstances.at(i).dScore >= dPass) m_lastEval.vecOthers.push_back(o.vecInstances.at(i));
         }
+        const bool bNow = evalShift(m_lastEval, &dR1, &dC1);   // 20261112 ZJH 现象 E：多找之后（别处还有一件过门限 = 框不再跟着挪）
+        if (bWas != bNow) ++m_nLocBaseSerial;                  // 20261112 ZJH 挪法变了：页面按新位置重挂手柄（同评估回来那一支）
         emit imageReady();  // 20261106 ZJH 通知页面重画（效果条接提醒、图上补标记）
     } else if (nToken == m_nEvalToken) {  // 20261031 ZJH 是最新那次评估
         {   // 20261110 ZJH 模型框跟着找到的位置挪：挪法变了就换代（页面按新位置重挂手柄）；只看评估与线上摘要，人拖框不算
@@ -1471,6 +1475,9 @@ void TemplatePageController::recordDraftStep(const QString& strText, const QStri
     const TemplateDraft after = m_mapDraft.value(strKey);        // 20261025 ZJH 改之后那份草稿
     if (sameDraft(bHadBefore, before, bHadAfter, after)) return;   // 20261025 ZJH 没变（停住在原处又报一次）：不压
     const QPointer<TemplatePageController> pSelf(this);   // 20261025 ZJH 控制器先没了：命令里什么都不做
+    // 20261112 ZJH 现象 B：这一步是不是「起草稿之后」的草稿步（同一条、栈顶还是上一个草稿步压完的那一个）：是就带上作废令牌，训练生效时可以把它收进训练那一步
+    const bool bGenStep = m_genOp.bValid && m_genOp.strKey == strKey && undoTopCommand() == m_genOp.pTop;
+    const std::shared_ptr<bool> pGenVoid = bGenStep ? m_genOp.pVoid : std::shared_ptr<bool>();   // 20261112 ZJH 作废令牌（不是这类步 = 空）
     // 20261025 ZJH 把这一条的草稿摆成某一份（没有 = 删掉），模板页跟上（手柄重挂、掩模 / 原点重画、状态字）；
     // 方案没动，不发 restoredByUndo（那个让运行窗口重算模板状态、读版本）
     const auto fnPut = [pSelf, strKey](bool bHad, const TemplateDraft& d) {
@@ -1491,15 +1498,43 @@ void TemplatePageController::recordDraftStep(const QString& strText, const QStri
     };
     // 20261031 ZJH 登记中性命令：撤销摆回改之前、重做摆回改之后，strMergeKey 同键 1 秒内合并
     m_pUndoSession->recordNeutralAction(strText,
-                                        [fnPut, bHadBefore, before](QString*) {
+                                        [fnPut, bHadBefore, before, pGenVoid](QString*) {
+                                            if (pGenVoid && *pGenVoid) return true;   // 20261112 ZJH 现象 B：已被训练收进那一步：空动作
                                             fnPut(bHadBefore, before);   // 20261025 ZJH 撤销：摆回改之前
                                             return true;                 // 20261025 ZJH 草稿总摆得上
                                         },
-                                        [fnPut, bHadAfter, after](QString*) {
+                                        [fnPut, bHadAfter, after, pGenVoid](QString*) {
+                                            if (pGenVoid && *pGenVoid) return true;   // 20261112 ZJH 现象 B：同上
                                             fnPut(bHadAfter, after);     // 20261025 ZJH 重做：摆回改之后
                                             return true;                 // 20261025 ZJH 草稿总摆得上
                                         },
                                         strMergeKey);   // 20261025 ZJH 框 / 建模键：同键 1 s 内合一步
+    if (bGenStep) {   // 20261112 ZJH 现象 B：记下压完之后的栈顶；栈顶换了人 = 新压了一步，记进这一段的命令表（合并 / 没压时栈顶还是原来那个，不记）
+        const QUndoCommand* pNowTop = undoTopCommand();
+        if (pNowTop != m_genOp.pTop && pNowTop) m_genOp.vecCmds.push_back(pNowTop);
+        m_genOp.pTop = pNowTop;
+    }
+}
+
+// 20261112 ZJH 现象 B：起草稿之前调——记下这条的栈位置、起草稿之前的草稿，造一枚新的作废令牌（见头文件 GenOp）
+void TemplatePageController::beginGenOp(const QString& strKey, bool bHadBefore, const TemplateDraft& before) {
+    m_genOp = GenOp();   // 20261112 ZJH 上一段（没被训练收走的）作废
+    if (!m_pUndoSession) return;   // 20261112 ZJH 没接撤销会话：没有栈可收
+    m_genOp.bValid = true;                          // 20261112 ZJH 记一段新的
+    m_genOp.strKey = strKey;                        // 20261112 ZJH 哪一条
+    m_genOp.bHadBefore = bHadBefore;                // 20261112 ZJH 起草稿之前有没有草稿
+    m_genOp.before = before;                        // 20261112 ZJH 起草稿之前那份草稿
+    m_genOp.nMarkIndex = m_pUndoSession->stack()->index();   // 20261112 ZJH 起草稿之前栈的下标
+    m_genOp.pTop = undoTopCommand();                // 20261112 ZJH 此刻的栈顶（第一个草稿步压之前）
+    m_genOp.nClearGen = m_pUndoSession->clearGeneration();   // 20261112 ZJH 栈清过几次（之后清过就不收）
+    m_genOp.pVoid = std::make_shared<bool>(false);  // 20261112 ZJH 新令牌：还没作废
+}
+
+// 20261112 ZJH 撤销栈此刻的栈顶命令（没接会话 / 栈空 = 空）
+const QUndoCommand* TemplatePageController::undoTopCommand() const {
+    if (!m_pUndoSession) return nullptr;                   // 20261112 ZJH 没接会话
+    const QUndoStack* pStack = m_pUndoSession->stack();    // 20261112 ZJH 撤销栈
+    return pStack->index() > 0 ? pStack->command(pStack->index() - 1) : nullptr;   // 20261112 ZJH 下标之前那一条就是栈顶，栈空为空
 }
 
 // 20261031 ZJH 选中条目的草稿，没有就给一份共用的空草稿
@@ -1513,6 +1548,11 @@ bool TemplatePageController::evalShift(const EvalOutcome& o, double* pRow, doubl
     const TemplateEntry* pE = current();   // 选中的条目
     if (!pE || pE->eKind != TrainKind::Template || pE->nTemplate >= 0) return false;   // 只管单模板的模板类
     if (!o.bRan || !o.bFound || !std::isfinite(o.dX) || !std::isfinite(o.dY)) return false;   // 没找到：不知道挪到哪
+    // 20261112 ZJH 用户走查现象 E（最重）：红框「跟着第一个结果走」只在「图上只有这一件、它挪了位置」时才对。下面三种情况第一个结果可能是别的件，
+    // 框平移过去后人拖框、或不拖直接点训练，模型就静默换成了另一个件（走查里基准偏 (−63, −66) px、方向翻转）——一律不平移，红框画在线上模型区原位：
+    if (m_eSource == TplImageSource::Train) return false;           // ① 眼前就是这份模板的训练图：定位点本来就在训练时的位置，永不平移
+    if (!cavitySigOf(*pE).isEmpty()) return false;                   // ② 节点示教过穴位：结果按穴号重排，第一个结果是 1 号穴那件，不一定是训练的那件
+    if (o.nCount > 1 || !o.vecOthers.isEmpty()) return false;       // ③ 这次评估找到不止一个实例（含多找那一次发现图上还有别处也过门限）：认不出哪个才是训练的那件
     const QJsonObject jo = currentModelJson();   // 线上训练摘要：训练时定位点在训练图上的位置 = 训练域重心 + 偏移
     if (!jo.contains(QStringLiteral("domainCentroidRow")) || !jo.contains(QStringLiteral("domainCentroidCol"))) return false;   // 没训过 / 老摘要
     const double dRefRow = jo.value(QStringLiteral("domainCentroidRow")).toDouble() + jo.value(QStringLiteral("originRow")).toDouble();
@@ -1699,6 +1739,8 @@ bool TemplatePageController::train() {
     const bool bTrained = isTrained(m_onlineModel);  // 20261031 ZJH 线上有没有模型
     // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：眼前这张图上框已经挪到找到的地方——没拖过框就按图上摆的那个训
     //（原来按训练图的老坐标在这张图上训，训的是框下面随便什么东西）。只是平移，不算「换了模型框」：定位点的偏移照旧
+    // 20261112 ZJH 现象 E：matchShift 在「眼前是训练图 / 节点示教过穴位 / 评估找到不止一个实例」时交回假——这三种情况下不会采用平移后的框，
+    // 只有草稿里真拖过的框（d.bRoi）才当模型区；其余（单实例、非训练图上件挪了位置）仍走这条原有路径
     const bool bShifted = !d.bRoi && matchShift(nullptr, nullptr);
     if (bShifted) {
         d.roi = displayRoi();
@@ -2138,7 +2180,8 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     // 20261025 ZJH P2-b4b：登记在喊别处之前（评审 6）；训练用掉的草稿（下面清掉）撤销时放回
     // 20261026 ZJH P2-t4 评审 I6：自动重训用掉的草稿撤销时不放回（不然下一次改别的键会把已撤的改动一起训进去）
     undoCommitTrain(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练模板「%1」（v%2）").arg(strTitle).arg(p.nVersion), baUndo, p.entry.key(),
-                    (p.bLive && !(p.draft.bMask || p.draft.bMaskCleared || p.draft.bClutter || p.draft.bClutterCleared)) ? TemplateDraft() : m_mapDraft.value(p.entry.key()));
+                    (p.bLive && !(p.draft.bMask || p.draft.bMaskCleared || p.draft.bClutter || p.draft.bClutterCleared)) ? TemplateDraft() : m_mapDraft.value(p.entry.key()),
+                    p.bFromGenerated);   // 20261112 ZJH 现象 B：合成 / 装入图的训练：把放框那几步收进来、撤销不放回合成图坐标的草稿
     emit paramsWritten(p.entry.strStation, p.entry.strNode);   // 20261102 ZJH Q2c 评审 F17：别的参数视图跟上
     const QVariantMap after = readEntryModel(m_solution, m_registry, p.entry);   // 20261011 ZJH 写进去之后的有效值（快照以它为准）
     vision::TemplateVersion v;  // 20261031 ZJH 新版本记录
@@ -2706,6 +2749,7 @@ void TemplatePageController::beginGeneratedDraft(const QString& strStep) {
     const QString strKey = m_strSelected;                       // 20261112 ZJH 条目键
     const bool bHad = m_mapDraft.contains(strKey);              // 20261112 ZJH 起之前有没有草稿
     const TemplateDraft before = m_mapDraft.value(strKey);      // 20261112 ZJH 起之前那份草稿（撤销放回）
+    beginGenOp(strKey, bHad, before);   // 20261112 ZJH 现象 B：记下栈位置与起草稿之前的草稿（训练生效时把放框那几步收进训练那一步）
     TemplateDraft fresh;                // 20261112 ZJH 新草稿：什么都没有
     fresh.bFromGenerated = true;        // 20261112 ZJH 记成按合成图做的
     m_mapDraft[strKey] = fresh;         // 20261112 ZJH 旧草稿整个作废
@@ -2785,6 +2829,7 @@ bool TemplatePageController::installBundle(const BundleContent& content, const Q
     const QString strKey = e.key();   // 20261111 ZJH 条目键
     const bool bHad = m_mapDraft.contains(strKey);   // 20261111 ZJH 装入前有没有草稿
     const TemplateDraft before = m_mapDraft.value(strKey);   // 20261111 ZJH 装入前那份草稿
+    beginGenOp(strKey, bHad, before);   // 20261112 ZJH 现象 B：记下栈位置与装入前的草稿（训练生效时把装入那一步收进训练那一步）
     m_mapDraft[strKey] = draftNew;   // 20261111 ZJH 草稿整个换成包的内容
     recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "装入模板包到「%1」").arg(entryTitle(e)), strKey, bHad, before);
     // 20261111 ZJH 包里的参考图成为眼前的图（同标准形状图：只在内存里，训练时才连同候选一起落盘）
@@ -3260,20 +3305,50 @@ void TemplatePageController::undoCommit(const QString& strText, const QByteArray
 }
 
 // 20261031 ZJH 训练生效这一步的撤销登记：撤销换回训练前并放回草稿，重做换到训练后并清草稿
-void TemplatePageController::undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed) {
+void TemplatePageController::undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsedIn, bool bFromGenerated) {
     if (baBefore.isEmpty() || !m_pUndoSession) return;   // 20261025 ZJH 不登记
     UndoSession* pSession = m_pUndoSession;                // 20261031 ZJH 会话指针抄下来给两个回调用
     const QByteArray baAfter = pSession->stepSnapshot();   // 20261025 ZJH 训练之后
     if (baAfter == baBefore) return;                        // 20261025 ZJH 方案没变：不压
+    // 20261112 ZJH 现象 B：撤销时要放回的草稿。手拖框那条路照旧放回训练用掉的那份；合成 / 装入图那条路放回的是「起草稿之前」的草稿
+    //（没有就删掉）——合成图坐标的框放回来训练图上训不了，页面还一直写「已改，还没训练」
+    TemplateDraft draftUsed = draftUsedIn;   // 20261112 ZJH 撤销放回的草稿
+    bool bUsedHad = true;                    // 20261112 ZJH 撤销时这一条有草稿可放回（假 = 删掉草稿）
+    if (bFromGenerated) {
+        draftUsed = TemplateDraft();   // 20261112 ZJH 缺省：不放回任何草稿（删掉）
+        bUsedHad = false;
+        // 20261112 ZJH 栈还是「起草稿之后压的那几步 + 栈顶」原样（没有别的命令挤进来、没人撤过）：把那几步收进训练这一步
+        const QUndoStack* pStack = pSession->stack();   // 20261112 ZJH 撤销栈
+        const int nIdx = pStack->index();               // 20261112 ZJH 此刻的下标
+        // 20261112 ZJH 核对要严：栈没被清过、没有重做尾巴、从起草稿之前到栈顶**正好**是记下的那几条命令（逐条比地址——只比栈顶会被「命令析构后新命令落在同一地址」骗过，
+        // 那样 rewindTo 会真去撤别的步）
+        bool bSame = m_genOp.bValid && m_genOp.strKey == strKey && m_genOp.pVoid && !pSession->stepping() && m_genOp.nClearGen == pSession->clearGeneration()
+                     && nIdx == pStack->count() && nIdx > m_genOp.nMarkIndex && nIdx - m_genOp.nMarkIndex == m_genOp.vecCmds.size();
+        for (qsizetype i = 0; bSame && i < m_genOp.vecCmds.size(); ++i) bSame = pStack->command(m_genOp.nMarkIndex + static_cast<int>(i)) == m_genOp.vecCmds.at(i);
+        if (bSame) {
+            *m_genOp.pVoid = true;   // 20261112 ZJH 那几步的撤销 / 重做变成空动作
+            if (pSession->rewindTo(m_genOp.nMarkIndex)) {   // 20261112 ZJH 栈拨回起草稿之前：紧接着压的训练那一步把它们（重做尾巴）顶掉
+                draftUsed = m_genOp.before;          // 20261112 ZJH 撤销放回起草稿之前的草稿
+                bUsedHad = m_genOp.bHadBefore;       // 20261112 ZJH 起草稿之前没有草稿就删掉
+            } else {
+                *m_genOp.pVoid = false;   // 20261112 ZJH 没拨动（不该发生）：那几步照旧有效，训练这一步另压
+            }
+        }
+        if (!draftUsed.dirty()) draftUsed.bFromGenerated = false;   // 20261112 ZJH 放回去的草稿不脏就不留「按合成图做的」标记（同 recordDraftStep 的 fnPut）
+        m_genOp = GenOp();   // 20261112 ZJH 这段草稿已被训练消化：令牌与位置作废
+    }
     const QPointer<TemplatePageController> pSelf(this);     // 20261031 ZJH 弱引用，控制器先没了也不悬空
     // 20261025 ZJH 撤销：只套这一步的差量（评审 4：不整份对齐——之后认下没登记的写入不被一起撤掉；只差参数热更新，加了键按结构重装），
     // 训练用掉的草稿放回（还能接着改、再训）。草稿先放：套完之后的还原监听重列时状态字就是对的；此刻已经有新草稿就不盖（评审 5）；套不成换回去
     pSession->recordAction(strText,
-                           [pSelf, pSession, baBefore, baAfter, strKey, draftUsed](QString*) {
+                           [pSelf, pSession, baBefore, baAfter, strKey, draftUsed, bUsedHad](QString*) {
                                const bool bHad = pSelf && pSelf->m_mapDraft.contains(strKey);  // 20261031 ZJH 撤销前这条有没有草稿
                                const TemplateDraft draftNow = bHad ? pSelf->m_mapDraft.value(strKey) : TemplateDraft();  // 20261031 ZJH 撤销前那份草稿
                                const bool bPut = pSelf && !draftNow.dirty();                   // 20261031 ZJH 此刻没有未训练的改动才放回
-                               if (bPut) pSelf->m_mapDraft[strKey] = draftUsed;                // 20261031 ZJH 先放回训练用掉的草稿
+                               if (bPut) {                                                      // 20261031 ZJH 先放回训练用掉的草稿
+                                   if (bUsedHad) pSelf->m_mapDraft[strKey] = draftUsed;
+                                   else pSelf->m_mapDraft.remove(strKey);                      // 20261112 ZJH 现象 B：放回的是「没有草稿」
+                               }
                                pSession->applyStep(baAfter, baBefore);  // 20261031 ZJH 只套这一步的差量：从训练后换回训练前
                                if (!pSession->stepFailedSoFar()) return true;                  // 20261031 ZJH 套成了：撤销做成
                                if (bPut) {   // 20261025 ZJH 没做成：草稿换回去

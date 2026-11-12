@@ -295,6 +295,16 @@ bool UndoSession::recordNeutralAction(const QString& strText, ActionCommand::Act
     return recordAction(strText, std::move(fnUndo), std::move(fnRedo), strMergeKey);  // 20261031 ZJH 再按普通反向命令推
 }
 
+// 20261112 ZJH 把栈拨回 nIndex（见头文件）
+bool UndoSession::rewindTo(int nIndex) {
+    if (m_bStepping || m_bBusy || nIndex < 0 || nIndex > m_stack.index()) return false;   // 20261112 ZJH 在撤 / 重做 / 清栈中，或下标越界：不动
+    m_bBusy = true;               // 20261112 ZJH 下标变化不当成新命令（onIndexChanged 不记工位、不认方案）
+    m_stack.setIndex(nIndex);     // 20261112 ZJH 逐步撤到 nIndex（调用方保证这几步的撤销是空动作）
+    m_bBusy = false;              // 20261112 ZJH 恢复按新命令认
+    noteTop();                    // 20261112 ZJH 记下此刻的下标与栈顶：之后推进来的新命令才认得出「升了」
+    return m_stack.index() == nIndex;   // 20261112 ZJH 拨到了
+}
+
 // 20261031 ZJH 合并用的时刻：有假钟用假钟，否则用单调钟
 qint64 UndoSession::nowMs() const {
     // 20261025 ZJH 合并用的时刻：缺省单调钟（墙上时间会被对时拨动）

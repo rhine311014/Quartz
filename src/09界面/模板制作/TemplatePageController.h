@@ -40,6 +40,8 @@
 #include <functional>
 #include <memory>
 
+class QUndoCommand;   // 20261112 ZJH 现象 B：GenOp 里只存它的指针（比地址），不需要完整类型
+
 namespace quartz::vision {
 class Solution;  // 20261031 ZJH 前置声明：方案（控制器读写它的节点参数）
 class ToolRegistry;  // 20261031 ZJH 前置声明：工具注册表（查参数规格）
@@ -440,7 +442,28 @@ private:
     QByteArray undoBegin();
     void undoCommit(const QString& strText, const QByteArray& baBefore);  // 20261031 ZJH 写完登记一步：strText 是撤销栈上的说法，baBefore 是改前快照
     // 20261025 ZJH P2-b4b：训练生效这一步——撤销 = 方案对齐回训练前、训练用掉的草稿放回；重做 = 对齐到训练后、草稿清掉
-    void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed);
+    // 20261112 ZJH 现象 B：bFromGenerated 真 = 这次训练用的是合成 / 装入的图（标准形状 / 装模板包）。那份草稿的框在合成图的坐标系里，撤销训练时**不放回**
+    //（放回就是「已改，还没训练」、训练图上训不了）；放回的是起草稿之前的草稿（见 GenOp）。draftUsed 只给手拖框那条路（原行为）
+    void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed, bool bFromGenerated = false);
+    // 20261112 ZJH 用户走查现象 B（「标准形状」「装模板包」训练生效后撤销一次要整步回去）：这两条路「合成 / 装入图 + 放框 + 训练」在撤销栈里该是一整步。
+    // 草稿步（放框、装入）是训练开始之前压的，训练没通过时它们要照旧留着（草稿还在、可撤）；所以不能不压，只能在训练**生效**时把它们收进训练那一步：
+    // 起草稿时（beginGeneratedDraft / installBundle）记下栈位置与作废令牌，期间这条草稿的各个草稿步都带着令牌压栈；
+    // 训练生效时核对栈还是「这几步 + 栈顶」原样没被别人动过，就把令牌置真（这几步的撤销 / 重做变成空动作）、把栈拨回起草稿之前、再压训练那一步——
+    // 训练那一步的撤销放回的是「起草稿之前的草稿」（没有就删掉）。核对不上就照旧两步（训练那一步不再放回合成图坐标的草稿，见 train 生效处）
+    struct GenOp {
+        bool                    bValid = false;       // 20261112 ZJH 有一段起草稿后的草稿步在栈上等着被训练收走
+        QString                 strKey;               // 20261112 ZJH 条目键
+        bool                    bHadBefore = false;   // 20261112 ZJH 起草稿之前这条有没有草稿
+        TemplateDraft           before;               // 20261112 ZJH 起草稿之前那份草稿（撤销放回）
+        int                     nMarkIndex = 0;       // 20261112 ZJH 起草稿之前撤销栈的下标
+        const QUndoCommand*     pTop = nullptr;       // 20261112 ZJH 这条草稿最近一个草稿步压完后的栈顶命令（只比地址，核对栈没被别人动过）
+        std::shared_ptr<bool>   pVoid;                // 20261112 ZJH 作废令牌：置真后带着它的草稿步的撤销 / 重做都是空动作
+        QVector<const QUndoCommand*> vecCmds;         // 20261112 ZJH 起草稿之后压进栈的命令（按栈内顺序，合并掉的不算）：训练生效时逐条比地址，一条对不上就不收
+        int                     nClearGen = 0;        // 20261112 ZJH 起草稿时撤销会话清过几次栈
+    };
+    void beginGenOp(const QString& strKey, bool bHadBefore, const TemplateDraft& before);   // 20261112 ZJH 起草稿之前调：记下栈位置、造新令牌
+    const QUndoCommand* undoTopCommand() const;   // 20261112 ZJH 撤销栈此刻的栈顶命令（没接会话 / 栈空 = 空）
+    GenOp m_genOp;   // 20261112 ZJH 见 GenOp
     UndoSession*          m_pUndoSession = nullptr;   // 20261025 ZJH P2-b4b：方案会话的撤销栈（没接 = 不登记）
     UndoSession*          m_pHookedSession = nullptr;  // 20261025 ZJH P2-b4b：闸与还原监听挂在哪个会话上了（只挂一次）
     // 20261025 ZJH P2-b4b2：草稿改了一下——登记成不碰方案的反向命令（撤销把这一条的草稿换回改之前；strMergeKey 非空：同键 1 s 内合成一步）
@@ -470,7 +493,9 @@ private:
     int locatorBaseState(HalconCpp::HHomMat2D* pOut) const;
     // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上模型框是训练图上的坐标；眼前这张图上件挪了位置，框还摆在老地方、
     // 匹配结果在别处（这时点「训练」训的是框下面随便什么东西）。线上那份在这张图上找到了，就把框与定位点平移到找到的地方（只平移、不转）。
-    // 交回要不要挪与挪多少（行、列）；草稿里拖过框 / 没找到 / 多模板 / 挪不到半个像素（就是训练图）= 不挪
+    // 交回要不要挪与挪多少（行、列）；草稿里拖过框 / 没找到 / 多模板 / 挪不到半个像素（就是训练图）= 不挪。
+    // 20261112 ZJH 用户走查现象 E（最重）：另有三种情况也不挪——眼前就是训练图（来源 = 训练图）、节点示教过穴位、这次评估找到不止一个实例（含多找那一次发现别处还有一件）：
+    // 这时「第一个结果」可能是别的件，框平移过去后拖框 / 直接点训练会静默把模型换成另一个件。不挪时红框画在线上模型区原位，train 也不会采用平移后的框（只有草稿里拖过的框才用）
     bool matchShift(double* pRow, double* pCol) const;
     bool evalShift(const EvalOutcome& o, double* pRow, double* pCol) const;   // 同上，只看评估结果与线上摘要（不看草稿）
     QString                              m_strLocatorRoi;   // 20261105 ZJH P6-2 几何定位正在改的框键（空 = 第一个）

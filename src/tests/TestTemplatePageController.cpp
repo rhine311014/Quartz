@@ -85,6 +85,7 @@ struct FakeScript {
     // 20261110 ZJH 用户 11-10「模板匹配结果和 ROI 框是错开的」：线上版本找到的位置（行、列；NaN = 不报位置）
     std::atomic<double> dFoundRow{std::numeric_limits<double>::quiet_NaN()};
     std::atomic<double> dFoundCol{std::numeric_limits<double>::quiet_NaN()};
+    std::atomic_int  nFoundCount{0};               // 20261112 ZJH 用户走查现象 E：线上版本在这张图上找到几个实例（0 = 不报个数，同改前）
     std::atomic_int  nMultiCalls{0};               // 20261106 ZJH 现场简化 P1b：收集实例的评估被叫了几次
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
     QStringList      lstModelFiles;                // 20261011 ZJH Q2c 评审 F6：评估收到的 modelFile 覆盖
@@ -141,6 +142,7 @@ public:
         o.bFound = o.dScore >= t.dThreshold;
         o.dY = m_p->dFoundRow.load();   // 20261110 ZJH 找到的位置（没设 = NaN）
         o.dX = m_p->dFoundCol.load();
+        if (m_p->nFoundCount.load() > 0) o.nCount = m_p->nFoundCount.load();   // 20261112 ZJH 现象 E：找到的个数（多于一个 = 图上不止一件）
         // 20261106 ZJH 现场简化 P1b：要收集实例时交回各实例（按分数从高到低）；bTwin = 图上还有一处一样的
         if (t.nCollectInstances > 0) {
             ++m_p->nMultiCalls;
@@ -3593,4 +3595,62 @@ TEST_CASE("S3c installBundle without a usable reference image says why") {
     CHECK_FALSE(rig.pCtl->installBundle(content, QStringLiteral("包"), QStringLiteral("包"), nullptr));
     CHECK_FALSE(lstMsg.isEmpty());
     CHECK(lstMsg.join(QLatin1Char(10)).contains(QStringLiteral("参考图")));
+}
+
+// 20261112 ZJH 用户走查现象 E（最重）：有穴位 / 多实例时，模板页红色模型框被「跟着找到的位置」平移到第一个结果上——那可能是别的件；
+// 此时拖框、或不拖直接点「训练」，模型会静默换成另一个件。要的行为：节点示教过穴位、这次评估找到不止一个实例、或眼前就是训练图时，红框不平移；
+// 不拖直接训练按线上模型区训；拖了就是拖到的坐标（单实例、非训练图上平移那条原有路径见上一个用例，保持不变）
+TEST_CASE("fix E model box does not follow the first result when the node has taught cavities, when more than one instance was found, or on the training image; training keeps the online box; a drag is kept as drawn") {
+    CtlRig rig;
+    {   // 20261112 ZJH 线上那份的训练摘要：训练时定位点在训练图的 (行 25, 列 25)
+        QFile f(rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 25.0}, {QStringLiteral("domainCentroidCol"), 25.0},
+                                          {QStringLiteral("originRow"), 0.0}, {QStringLiteral("originCol"), 0.0}}).toJson());
+    }
+    const auto fnRoi = [&rig] { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("modelRoi")).toMap(); };
+    // 20261112 ZJH 在 eSource 这个来源上评一次，等这一次评估报的行到了
+    const auto fnEvalAt = [&rig](double dRow, double dCol, TplImageSource eSource) {
+        rig.pScript->dFoundRow = dRow;
+        rig.pScript->dFoundCol = dCol;
+        rig.pCtl->setImageSource(eSource);
+        return ctlPumpUntil([&rig, dRow] { return rig.pCtl->lastEval().bRan && rig.pCtl->lastEval().bFound && std::abs(rig.pCtl->lastEval().dY - dRow) < 1e-9; });
+    };
+    // 20261112 ZJH 红框没被平移、定位点还在训练时的位置；不拖直接训练模型区不变；拖了就是拖到的坐标
+    const auto fnCheckNoFollow = [&rig, &fnRoi](const char* szWhy) {
+        INFO(szWhy);
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));   // 20261112 ZJH 红框就画在线上模型区原位
+        double dRow = 0.0, dCol = 0.0;
+        REQUIRE(rig.pCtl->currentOriginPoint(&dRow, &dCol));
+        CHECK(dRow == doctest::Approx(25.0));                       // 20261112 ZJH 定位点也不跟着挪
+        CHECK(dCol == doctest::Approx(25.0));
+        // 20261112 ZJH 人拖一下框：草稿里就是拖到的坐标（不是平移后的）
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        CHECK(rig.pCtl->draft().bRoi);
+        CHECK(rig.pCtl->draft().roi == ctlRoi(12, 12, 44, 44));
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(12, 12, 44, 44));
+        rig.pCtl->discardDraft();
+        CHECK(rig.pCtl->displayRoi() == ctlRoi(10, 10, 40, 40));   // 20261112 ZJH 放弃后回到线上原位
+        // 20261112 ZJH 不拖直接点训练：训练候选的模型区就是线上的，不是别处那个结果的位置
+        REQUIRE(fnRoi() == ctlRoi(10, 10, 40, 40));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        CHECK(fnRoi() == ctlRoi(10, 10, 40, 40));
+    };
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    SUBCASE("this evaluation found more than one instance (the first one may be another part)") {
+        rig.pScript->nFoundCount = 2;
+        REQUIRE(fnEvalAt(32.0, 34.0, TplImageSource::Current));
+        fnCheckNoFollow("two instances found: the box stays on the online model area");
+    }
+    SUBCASE("the node has taught cavities (results are re-ordered by cavity number)") {
+        rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("cavities"), QStringLiteral("[{\"r\":25,\"c\":25},{\"r\":25,\"c\":300}]"));
+        REQUIRE(fnEvalAt(32.0, 34.0, TplImageSource::Current));
+        fnCheckNoFollow("cavities taught: the box stays on the online model area");
+    }
+    SUBCASE("the picture is the training image itself: never follow, even if the evaluation reports another place") {
+        REQUIRE(fnEvalAt(32.0, 34.0, TplImageSource::Train));
+        fnCheckNoFollow("training image: the box stays on the online model area");
+    }
 }
