@@ -30,6 +30,7 @@
 #include "TrialComm.h"          // 20261111 ZJH S2：穴位会话试跑的通信安排（TrialDryRunFn）
 
 #include <HalconCpp.h>
+#include <QElapsedTimer>   // 20261112 ZJH 遗留修 3：坏清单自救的待确认计时
 #include <QHash>
 #include <QSet>
 #include <QJsonObject>
@@ -142,6 +143,9 @@ public:
     // 20261111 ZJH S3 修（评审 I9）：「工作台此刻选的是哪个工位」的查询（就地做时是编辑区的工位，其余交空）。点训练 / 标准形状 / 装包自动训练时选中条目不在这个工位上就不训并说原因——
     // 换了工位模板页没跟上时，不至于把上一个工位的模板改掉。闸在控制器的训练入口（页面按钮与这几条路统一走）；改了马上重训的自动重训不过这道闸（同改前）
     void setContextStationFn(std::function<QString()> fn) { m_fnContextStation = std::move(fn); }
+    // 20261112 ZJH 遗留修 1：同一资产目录下别的配方里，谁还按原名字看「工位/节点」的版本记录（交回配方名；组合根接配方库）。
+    // 单模板转多模板时有人共用就复制清单、原名字下那份留给它们；没给 / 交回空 = 照旧搬走
+    void setSharedHistoryFn(std::function<QStringList(const QString& strStation, const QString& strNode)> fn) { m_fnSharedHistory = std::move(fn); }
     QString contextMismatchWhy() const;   // 20261111 ZJH S3 修：选中条目与工作台工位对不上时的说法（对得上 / 没接查询交回空）；调用方在动图 / 草稿之前先问
     // 20261111 ZJH S3：把一张合成的图（标准形状）换成眼前的图并评估：来源变「标准形状图」；训练时它就是训练图。不是模板类 / 现场改模板（只用当前帧）/ 图没初始化交回假并说原因
     bool useGeneratedImage(const HalconCpp::HImage& hoImage, const QString& strLabel);
@@ -614,6 +618,10 @@ private:
     std::unique_ptr<CavitySession>       m_pCavity;              // 20261111 ZJH S2：穴位会话（构造里建；析构时执行器等工作线程收尾）
     std::unique_ptr<TemplateExtras>      m_pExtras;              // 20261111 ZJH S3：「更多」会话（构造里建）
     std::function<QString()>             m_fnContextStation;     // 20261111 ZJH S3 修：工作台此刻的工位（空 = 不限），训练前比对（见 setContextStationFn）
+    std::function<QStringList(const QString&, const QString&)> m_fnSharedHistory;   // 20261112 ZJH 遗留修 1：谁共用这份版本记录（见 setSharedHistoryFn）
+    // 20261112 ZJH 遗留修 3：旧版本清单坏了时「新增模板」的自救——第一次点说明原因并进待确认，10 秒内对同一条再点一次：把坏清单改名收到一边（不删）后继续
+    QString       m_strRepairArmedKey;   // 待确认的条目键（空 = 没有）
+    QElapsedTimer m_repairArmedAt;       // 进待确认的时刻
     QString                              m_strGeneratedNote;     // 20261111 ZJH S3 修：合成 / 装入的图在版本说明里的中文说法（标准形状图 / 模板包参考图）
     // 20261111 ZJH S3 修（评审 S7③）：灰度 / 形变匹配的训练摘要（参考点方言）的缓存——效果条信息行补「模型区 W×H · 参考点」用
     mutable QString                      m_strOtherJsonKey;

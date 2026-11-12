@@ -29,6 +29,30 @@ namespace quartz::vision {
 // 先按今天的错误行为（直接返回 strStartupPath）实现过一版并跑出红：
 // 「换过型」与「启动自内建缺省、之后换到具名方案」两条断言失败，另外三条绿——
 // 也就是说这条用例确实抓得住那个 bug，不是恒真式。这里才是正确版。
+// 20261112 ZJH 遗留修 1：谁和当前这份共用同一份模板版本清单（见头文件）
+QStringList RecipeManager::otherRecipesSharingTemplateHistory(const QString& strStation, const QString& strNode) const {
+    const QString strFlow = flowNameOf(m_solution);                   // 20261112 ZJH 当前方案引用的流程名
+    const QString strPrefix = assetPrefixOf(m_solution);              // 20261112 ZJH 当前这份的资产前缀
+    const QString strKey = RecipeDoc::paramKey(strStation, strNode);  // 20261112 ZJH 配方里参数表的键
+    QStringList lst;   // 20261112 ZJH 共用的配方名
+    for (const RecipeInfo& info : m_vecRecipes) {   // 20261112 ZJH 逐份看上一次扫描到的
+        if (info.strFlow.isEmpty() || info.strFlow != strFlow) continue;        // 20261112 ZJH 老整份方案 / 别的流程：不相干
+        if (QFileInfo(info.strPath) == QFileInfo(m_strCurrentPath)) continue;   // 20261112 ZJH 当前这份自己
+        RecipeDoc doc;     // 20261112 ZJH 那一份配方
+        QString strErr;    // 20261112 ZJH 读不成的原因
+        if (!doc.load(info.strPath, &strErr)) continue;   // 20261112 ZJH 读不了：跳过
+        const QString strTheirPrefix = doc.strAssetDir.isEmpty() ? QStringLiteral("assets") : doc.strAssetDir;   // 20261112 ZJH 它的资产前缀（同 assetPrefixOf 的退回规则）
+        if (QDir::cleanPath(strTheirPrefix).compare(QDir::cleanPath(strPrefix), Qt::CaseInsensitive) != 0) continue;   // 20261112 ZJH 资产目录不同：各有各的清单
+        const auto it = doc.mapParams.constFind(strKey);   // 20261112 ZJH 它存的这个节点的参数
+        if (it != doc.mapParams.constEnd()) {              // 20261112 ZJH 存了：看是不是已经多模板
+            const QJsonDocument jd = QJsonDocument::fromJson(it.value().value(QStringLiteral("templates")).toString().toUtf8());   // 20261112 ZJH templates 清单原文
+            if (jd.isArray() && !jd.array().isEmpty()) continue;   // 20261112 ZJH 它那里已经是多模板：看的是各份自己的清单，不看原名字那份
+        }
+        lst << info.strName;   // 20261112 ZJH 单模板写法（或没存参数 = 缺省单模板）：和当前这份看同一份清单
+    }
+    return lst;   // 20261112 ZJH 交回
+}
+
 QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, const QString& strNode, const ToolRegistry* pRegistry) const {
     const QString strFlow = flowNameOf(m_solution);                   // 当前方案引用的流程名
     const QString strKey  = RecipeDoc::paramKey(strStation, strNode);  // 配方里参数表的键

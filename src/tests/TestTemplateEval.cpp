@@ -274,7 +274,7 @@ TEST_CASE("FieldSimplify P1b evaluation collects the instances when asked: two i
 
 // 20261112 ZJH 用户走查现象 E：示教了穴位后，节点把 row / col / angle 写成「第一个有料的穴」那一件，而评估的分数取各穴里的最大值——
 // 状态行的分数与角度（和平移红框用的位置）来自不同的件。评估要让分数、角度、位置都取同一个实例：分数最高的那个
-TEST_CASE("fix E evaluation with taught cavities: score, angle and position all come from the same instance (the highest-scoring one)") {
+TEST_CASE("fix E evaluation with taught cavities: score, angle and position all come from the same instance (the one the line takes: the first cavity holding a part)") {
     EvalDir d;
     const QString strA = d.path("形状匹配.ref.png");
     evalPart().WriteImage("png", 0, strA.toStdString().c_str());
@@ -291,10 +291,12 @@ TEST_CASE("fix E evaluation with taught cavities: score, angle and position all 
     const auto& other = o.vecInstances.at(1);
     INFO("best=(" << best.dRow << "," << best.dCol << ") s=" << best.dScore << " other=(" << other.dRow << "," << other.dCol << ") s=" << other.dScore << " angle=" << o.dAngleDeg << " x=" << o.dX << " y=" << o.dY << " score=" << o.dScore);
     REQUIRE(best.dScore > other.dScore + 0.01);   // 20261112 ZJH 夹具自检：两件分数确实不同
-    CHECK(o.dScore == doctest::Approx(best.dScore));            // 20261112 ZJH 分数 = 最高分
-    CHECK(std::abs(o.dX - best.dCol) < 1.0);                    // 20261112 ZJH 位置 = 最高分那件的位置（改前：1 号穴那件）
-    CHECK(std::abs(o.dY - best.dRow) < 1.0);
-    CHECK(std::abs(o.dAngleDeg) < 20.0);                        // 20261112 ZJH 角度 = 最高分那件（原样放的右件）的角度（改前：转了 180° 的左件）
+    // 20261112 ZJH 遗留修 4（用户 11-12 定）：显示改成「产线下游取的那一件」——穴位模式下是第一个有料的穴（1 号穴 = 转了的左件，过门限），
+    // 分数、位置、角度三样都取它（仍然同一个实例，走查现象 E 要的「不来自不同的件」照旧成立；原来取最高分那件）
+    CHECK(o.dScore == doctest::Approx(other.dScore));           // 20261112 ZJH 分数 = 1 号穴那件的
+    CHECK(std::abs(o.dX - other.dCol) < 1.0);                   // 20261112 ZJH 位置 = 1 号穴那件的
+    CHECK(std::abs(o.dY - other.dRow) < 1.0);
+    CHECK(std::abs(std::abs(o.dAngleDeg) - 180.0) < 20.0);      // 20261112 ZJH 角度 = 1 号穴那件的（转了 180°）
     // 20261112 ZJH P1b I1：显示用的是最高分那一件，但「所有找到的实例里最大的 |角|」要覆盖到转了 180° 的左件（自动角度范围用它）
     CHECK(std::abs(o.dMaxAbsAngleDeg) > 170.0);
 }
@@ -436,10 +438,13 @@ TEST_CASE("P1b pickEvalInstance: best valid score wins (NaN and empty cavities s
     EvalInstancePick a = pickEvalInstance({dNaN, 0.8, 0.9}, {10.0, 20.0, 30.0}, {11.0, 21.0, 31.0}, {0.0, -170.0, 5.0}, 0.5);
     REQUIRE(a.nBest == 2);
     CHECK(a.dScore == doctest::Approx(0.9));
+    // 20261112 ZJH 遗留修 4：显示取「产线下游取的那一件」= 列里第一个过门限的（下标 1，0.8 分），不是最高分那件
+    CHECK(a.nShown == 1);
+    CHECK(a.dShownScore == doctest::Approx(0.8));
     REQUIRE(a.bPose);
-    CHECK(a.dRow == doctest::Approx(30.0));
-    CHECK(a.dCol == doctest::Approx(31.0));
-    CHECK(a.dAngleDeg == doctest::Approx(5.0));
+    CHECK(a.dRow == doctest::Approx(20.0));
+    CHECK(a.dCol == doctest::Approx(21.0));
+    CHECK(a.dAngleDeg == doctest::Approx(-170.0));
     CHECK(a.dMaxAbsAngleDeg == doctest::Approx(170.0));   // 20261112 ZJH 最大 |角| 与谁分数最高无关（0.8 的那个过门限）；NaN 分数的实例（下标 0）不算
     // 20261112 ZJH 空穴（无效值）不参与；同分取靠前
     EvalInstancePick b = pickEvalInstance({vNone, 0.7, 0.7}, {vNone, 5.0, 6.0}, {vNone, 7.0, 8.0}, {vNone, 1.0, 2.0}, 0.5);
@@ -448,11 +453,27 @@ TEST_CASE("P1b pickEvalInstance: best valid score wins (NaN and empty cavities s
     // 20261112 ZJH 最高分那个实例的角度格是无效值：位置与角度都不取（不能位置取这一件、角度却是别的件的）
     EvalInstancePick c = pickEvalInstance({0.5, 0.9}, {1.0, 2.0}, {3.0, 4.0}, {QVariant(10.0), vNone}, 0.4);
     CHECK(c.nBest == 1);
-    CHECK_FALSE(c.bPose);
+    CHECK(c.nShown == 0);                                 // 20261112 ZJH 遗留修 4：门限 0.4 下第一个过门限的是下标 0，它三列都可用
+    CHECK(c.bPose);
+    CHECK(c.dAngleDeg == doctest::Approx(10.0));
     CHECK(c.dMaxAbsAngleDeg == doctest::Approx(10.0));    // 20261112 ZJH 门限 0.4：0.5 分的那个过门限，它的 |角| 照给
     // 20261112 ZJH 同样的数据、判定门限 0.7：0.5 分的实例不过门限，不算；另一个角度格无效——没有可统计的角
     EvalInstancePick c2 = pickEvalInstance({0.5, 0.9}, {1.0, 2.0}, {3.0, 4.0}, {QVariant(10.0), vNone}, 0.7);
     CHECK(std::isnan(c2.dMaxAbsAngleDeg));
+    CHECK(c2.nShown == 1);                                // 20261112 ZJH 遗留修 4：门限 0.7 下第一个过门限的是下标 1；它的角度格无效：位置与角度都不取
+    CHECK_FALSE(c2.bPose);
+    // 20261112 ZJH 遗留修 4：没有一个过门限——退回最高分那件（照旧报「没找到」时的最高分）
+    EvalInstancePick h = pickEvalInstance({0.3, 0.6}, {1.0, 2.0}, {3.0, 4.0}, {5.0, 6.0}, 0.7);
+    CHECK(h.nBest == 1);
+    CHECK(h.nShown == 1);
+    CHECK(h.dShownScore == doctest::Approx(0.6));
+    CHECK(h.dRow == doctest::Approx(2.0));
+    // 20261112 ZJH 遗留修 4：按行排序的节点——列的次序就是产线的次序，第一件 0.75 分过门限 0.7，显示它（最高分 0.95 在后面）
+    EvalInstancePick k = pickEvalInstance({0.75, 0.95}, {100.0, 300.0}, {50.0, 60.0}, {1.0, 2.0}, 0.7);
+    CHECK(k.nBest == 1);
+    CHECK(k.nShown == 0);
+    CHECK(k.dShownScore == doctest::Approx(0.75));
+    CHECK(k.dRow == doctest::Approx(100.0));
     // 20261112 ZJH 只有行列、没有角度列：同样都不取
     EvalInstancePick d = pickEvalInstance({0.5, 0.9}, {1.0, 2.0}, {3.0, 4.0}, {}, 0.5);
     CHECK(d.nBest == 1);

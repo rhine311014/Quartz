@@ -58,8 +58,19 @@ EvalInstancePick pickEvalInstance(const QVariantList& lstScores, const QVariantL
         pick.dMaxAbsAngleDeg = std::isfinite(pick.dMaxAbsAngleDeg) ? std::max(pick.dMaxAbsAngleDeg, std::abs(dAng)) : std::abs(dAng);
     }
     if (pick.nBest < 0) return pick;   // 20261112 ZJH 没认出最高分的实例：没有位置可取
+    // 20261112 ZJH 遗留修 4：显示用的那一件 = 列里第一个分数有效且过判定门限的（产线下游取的就是它）；没有过门限的退回最高分那件
+    pick.nShown = pick.nBest;          // 20261112 ZJH 先按退回的情形填
+    pick.dShownScore = dBest;          // 20261112 ZJH 退回时的分数
+    for (qsizetype i = 0; i < lstScores.size(); ++i) {   // 20261112 ZJH 按列的次序（= 产线的次序）找第一个过门限的
+        bool bConv = false;   // 20261112 ZJH 转没转成数
+        const double dVal = lstScores.at(i).isValid() ? lstScores.at(i).toDouble(&bConv) : 0.0;   // 20261112 ZJH 无效值（空穴）不参与
+        if (!bConv || !std::isfinite(dVal) || dVal < dMinScore) continue;   // 20261112 ZJH 无效 / 不过门限：看下一个
+        pick.nShown = i;          // 20261112 ZJH 就是它
+        pick.dShownScore = dVal;  // 20261112 ZJH 它的分数
+        break;                    // 20261112 ZJH 只要第一个
+    }
     // 20261112 ZJH 三列在这个下标上都可用才一起取；只有一两列可用就都不取（位置与角度不能来自不同的件）
-    const qsizetype n = pick.nBest;   // 20261112 ZJH 最高分那个实例的下标
+    const qsizetype n = pick.nShown;   // 20261112 ZJH 显示用那一件的下标（遗留修 4：原来是最高分那个）
     if (n < lstRows.size() && n < lstCols.size() && n < lstAngles.size()) {   // 20261112 ZJH 三列都够长（下标没越界）
         bool bRowOk = false, bColOk = false, bAngOk = false;   // 20261112 ZJH 三格各自转没转成有限数
         const double dRow = lstRows.at(n).isValid() ? lstRows.at(n).toDouble(&bRowOk) : 0.0;        // 20261112 ZJH 行（无效格不转）
@@ -213,7 +224,8 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
         const QString strPre = target.strNode + QLatin1Char('.');   // 20261112 ZJH 结果表键前缀
         const EvalInstancePick pick = pickEvalInstance(lst, res.scalars.value(strPre + QStringLiteral("rows")), res.scalars.value(strPre + QStringLiteral("cols")),
                                                        res.scalars.value(strPre + QStringLiteral("angles")), target.dThreshold);
-        if (pick.nBest >= 0) dScore = pick.dScore;   // 20261112 ZJH 以有效最高分为准
+        // 20261112 ZJH 遗留修 4：分数也取显示用的那一件（产线下游取的）——它过门限当且仅当最高分过门限，「找没找到」的结论不变
+        if (pick.nShown >= 0) dScore = pick.dShownScore;
         if (pick.bPose) {                            // 20261112 ZJH 三列都可用：位置与角度同取最高分那个实例
             o.dY = pick.dRow;
             o.dX = pick.dCol;

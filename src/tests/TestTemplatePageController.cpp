@@ -454,6 +454,35 @@ TEST_CASE("Q2c-T8 控制器：查找期参数改了就生效、不出版本；�
     REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
 }
 
+// 20261112 ZJH 遗留修 3：旧版本清单文件坏了时「新增模板」的自救——第一次点拒绝并说「再点一次」，方案不动、坏文件不动；
+// 紧接着再点一次：坏清单改名收到一边（.orphan-*，不删）、模板加成
+TEST_CASE("leftover3 addTemplate with a corrupt version manifest: the first click refuses and says to click again (nothing touched), the second click sets the broken file aside and adds the template") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    quartz::vision::TemplateVersionStore st(rig.strRecipes, QStringLiteral("assets"));
+    const QString strManifest = st.manifestPath(QStringLiteral("工位1"), QStringLiteral("形状匹配"));
+    REQUIRE(QDir().mkpath(QFileInfo(strManifest).absolutePath()));
+    {
+        QFile f(strManifest);
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{ this is not json");
+    }
+    QStringList lstMsg;
+    QObject::connect(rig.pCtl.get(), &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
+    const QString strTemplatesBefore = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("templates")).toString();
+    CHECK_FALSE(rig.pCtl->addTemplate());   // 第一次：拒绝
+    CHECK(lstMsg.join(QLatin1Char(10)).contains(QStringLiteral("再点一次")));
+    CHECK(QFile::exists(strManifest));      // 坏文件没动
+    CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QStringLiteral("templates")).toString() == strTemplatesBefore);   // 方案没动
+    REQUIRE(rig.pCtl->addTemplate());       // 紧接着第二次：收走坏清单、加成
+    const TemplateEntry* pCur = rig.pCtl->current();
+    REQUIRE(pCur);
+    CHECK(pCur->nTemplate == 1);
+    const QStringList lstOrphans = QFileInfo(strManifest).absoluteDir().entryList(QStringList{QStringLiteral("*.orphan-*.json")}, QDir::Files);
+    CHECK(lstOrphans.size() == 1);          // 坏清单改名留着（不删）
+}
+
 TEST_CASE("Q2c-T8 控制器：多模板新增停用的空模板并选中，训练通过启用；删掉回到一份") {
     CtlRig rig;
     REQUIRE(rig.pCtl->select(rig.strKey));

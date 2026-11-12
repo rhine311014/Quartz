@@ -921,10 +921,15 @@ void RunWindow::requestRecipeSwitch(const vision::RecipeInfo& targetIn) {
     // 在跑时切完会自动重启、绕过顶栏「启动」那道 P4-6 确认，一开线就一直判 NG；读不进就不点名（真换型时会照常报读不进）
     // 20261112 ZJH P1c S1：目标配方里有「启用着却没训练」的多模板份——换过去装参数会失败、开不了线：不给「仍然切换」，说清原因后拦住（下拉拨回正在跑的那一份）
     const QStringList lstBrokenTo = enabledUntrainedTemplatesInRecipe(target.strPath, m_registry, m_strRecipeDir);
+    // 20261112 ZJH 遗留修 2：原来只能拦住，界面上就再也进不去那份配方（训练要先换过去、换过去又被拦）——给一条出路：
+    // 「停用这几份后切换」。停用放在下面的换型确认与产线复核都过了之后才做（取消换型就不动目标配方）
+    bool bDisableBrokenFirst = false;   // 20261112 ZJH 换之前要不要先在目标配方里停用这几份
     if (!lstBrokenTo.isEmpty()) {
-        showEnabledUntrainedBlock(lstBrokenTo, true);
-        refreshRecipeCombo();   // 20261112 ZJH 下拉拨回正在跑的那一份
-        return;                 // 20261112 ZJH 不换
+        if (!showEnabledUntrainedBlock(lstBrokenTo, true)) {
+            refreshRecipeCombo();   // 20261112 ZJH 下拉拨回正在跑的那一份
+            return;                 // 20261112 ZJH 不换
+        }
+        bDisableBrokenFirst = true;   // 20261112 ZJH 用户选了停用后切换
     }
     const QStringList lstUntrainedTo = untrainedTemplateNodesInRecipe(target.strPath, m_registry, m_strRecipeDir);
     QMessageBox box(this);
@@ -953,6 +958,16 @@ void RunWindow::requestRecipeSwitch(const vision::RecipeInfo& targetIn) {
             refreshRecipeCombo();                // 20261031 ZJH 下拉拨回正在跑的那一份
             return;  // 20261031 ZJH 不换
         }
+    }
+    if (bDisableBrokenFirst) {   // 20261112 ZJH 遗留修 2：在目标配方里把启用着却没训练的那几份停用、存回去（换过去之后训练好再启用）
+        QString strDisableErr;   // 20261112 ZJH 停不了的原因
+        const int nDisabled = disableEnabledUntrainedTemplatesInRecipe(target.strPath, m_registry, m_strRecipeDir, &strDisableErr);
+        if (nDisabled < 0) {     // 20261112 ZJH 读不进 / 存不下：不换
+            m_pFooter->showHint(tr("目标配方里的模板停用不了：%1").arg(strDisableErr), 8000);   // 20261112 ZJH 底栏说原因
+            refreshRecipeCombo();   // 20261112 ZJH 下拉拨回正在跑的那一份
+            return;                 // 20261112 ZJH 不换
+        }
+        m_pFooter->showHint(tr("已在目标配方里停用 %1 份没训练的模板：换过去后训练好再启用").arg(nDisabled), 8000);   // 20261112 ZJH 说做了什么
     }
     // 20261025 ZJH P2-b2b：换之前记下从哪来、这一步之前的方案；临时空方案 / 老的单文件方案不算一个可撤的方案（流程记空 → 换成了清栈）
     const QString strFromPath = m_pRecipes->currentPath();
@@ -7262,16 +7277,24 @@ void RunWindow::onToggleRun() {
 }
 
 // 20261112 ZJH P1c S1：启用着却没训练的多模板份——拦截框（见头文件）。只有一颗按钮，缺省与 Esc / × 都是它（单按钮框没有「点 × 等于另一个选项」的逃逸键陷阱）
-void RunWindow::showEnabledUntrainedBlock(const QStringList& lstBroken, bool bSwitch) {
+bool RunWindow::showEnabledUntrainedBlock(const QStringList& lstBroken, bool bSwitch) {
     constexpr int kShowMax = 6;   // 20261112 ZJH 框里最多点名几个（多了框被撑高）
     QString strList = QStringList(lstBroken.mid(0, kShowMax)).join(tr("、"));   // 20261112 ZJH 点名的几个
     if (lstBroken.size() > kShowMax) strList = tr("%1 等 %2 个").arg(strList).arg(lstBroken.size());   // 20261112 ZJH 多了说一共几个
     // 20261112 ZJH 启动前：这份模板启用着没训练，启动会失败；换型前：目标配方里有，换过去装不起来
-    const QString strText = bSwitch ? tr("目标配方里有模板启用着但没训练，换过去会装不起来：先训练或取消启用。\n%1").arg(strList)
+    const QString strText = bSwitch ? tr("目标配方里有模板启用着但没训练，换过去会装不起来：先训练或取消启用。\n%1\n\n也可以先把这几份停用再换过去，训练好之后再启用。").arg(strList)
                                     : tr("这份模板启用着但没训练，启动会失败：先训练或取消启用。\n%1").arg(strList);
-    QMessageBox box(QMessageBox::Warning, bSwitch ? tr("切换配方") : tr("启动"), strText, QMessageBox::Ok, this);   // 20261112 ZJH 只有一颗「确定」
+    QMessageBox box(QMessageBox::Warning, bSwitch ? tr("切换配方") : tr("启动"), strText, bSwitch ? QMessageBox::NoButton : QMessageBox::Ok, this);   // 20261112 ZJH 启动前只有一颗「确定」
+    QPushButton* pDisableGo = nullptr;   // 20261112 ZJH 遗留修 2：换型前的「停用这几份后切换」
+    if (bSwitch) {
+        pDisableGo = box.addButton(tr("停用这几份后切换"), QMessageBox::AcceptRole);   // 20261112 ZJH 出路
+        QPushButton* pNo = box.addButton(tr("取消"), QMessageBox::RejectRole);         // 20261112 ZJH 取消
+        box.setDefaultButton(pNo);   // 20261112 ZJH 回车 = 取消
+        box.setEscapeButton(pNo);    // 20261112 ZJH Esc / × = 取消（显式设：见记忆「QMessageBox 逃逸键陷阱」）
+    }
     if (m_fnStartConfirmHook) m_fnStartConfirmHook(box);   // 20261112 ZJH 用例口子：拿到这只框看文字与按钮（没有「仍然…」可点）
     else box.exec();                                       // 20261112 ZJH 真弹
+    return pDisableGo && box.clickedButton() == pDisableGo;   // 20261112 ZJH 只有点了「停用这几份后切换」才交回真
 }
 
 // 20261102 ZJH P4-6：开线前确认框——点名没训练的工具（多了写前 6 个加「等 N 个」）、说会一直判 NG；「仍然启动 / 取消」，

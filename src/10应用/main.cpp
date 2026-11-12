@@ -2979,6 +2979,11 @@ int main(int argc, char* argv[]) {
         return recipeMgr.otherRecipesHoldingNode(strStation, strNode, &registry);   // 20260927 ZJH ②：按有效值探（稀疏节点也算）
     });
     pRecipeMgrForDiag = &recipeMgr;   // 20260916 ZJH M8-T5：诊断包从此取当前方案路径（换型后也对）
+    // 20261112 ZJH 遗留修 1：模板页把单模板转成多模板之前，问配方库谁共用这份版本记录（同资产目录、那边还是单模板）——有就复制清单不搬走。现扫一遍目录（低频动作）
+    tplCtl.setSharedHistoryFn([&recipeMgr](const QString& strStation, const QString& strNode) {
+        if (!recipeMgr.recipeDir().isEmpty()) recipeMgr.rescan(recipeMgr.recipeDir());   // 20261112 ZJH 现扫，期间新增的配方也算上
+        return recipeMgr.otherRecipesSharingTemplateHistory(strStation, strNode);        // 20261112 ZJH 交回共用的配方名
+    });
     // 20260922 ZJH **配方层**（用户 09-22：「流程是流程配方是配方」）。注入认得两种格式的装载器：
     // `.recipe.json` 先读配方再按 flow 名读流程然后合成，老的整份 `.json` 原路不动。
     // registry 在这里是长命对象（main 的栈上，比 recipeMgr 活得久），捕引用安全

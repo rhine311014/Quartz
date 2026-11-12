@@ -2,6 +2,12 @@
 
 ## [2026-11-12]
 
+### 22:10 - 撤窗遗留四处修复
+- **修改文件**: `src/01视觉内核/模板版本/TemplateVersions.h/.cpp`、`src/01视觉内核/RecipeManager.h/.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`src/09界面/模板制作/TemplateConvert.h/.cpp`、`TemplateAccess.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`；用例 `TestTemplateConvert`、`TestRecipeManager`、`TestTemplateStatus`、`TestTemplatePageController`、`TestTemplateEval`、`TestAsmUi`
+- **修改类型**: 修改
+- **修改内容**: ① 多个配方共用资产目录时，单模板转多模板改成复制版本清单、原名字下那份留给别的配方（配方库新增 `otherRecipesSharingTemplateHistory`，撤销写回原名字、不当遗留清单收走）；② 换型被「启用着没训练」拦住时拦截框加「停用这几份后切换」（换型确认通过后才在目标配方里停用并存回，缺省仍是取消）；③ 旧版本清单文件坏了时「新增模板」10 秒内再点一次即把坏清单改名收到一边后继续（撞名的清单照旧拒绝）；④ 模板页状态行的分数 / 位置 / 角度改取产线下游取的那一件（结果列里第一个过门限的；按分数排序时与原来相同，穴位模式是第一个有料的穴）
+- **关联功能**: 节点设置窗口退役遗留（用户 11-12 定全部修掉）
+
 ### 20:40 - 合并节点设置窗口退役
 - **修改文件**: `src/09界面/模板制作/CavitySession.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`src/10应用/main.cpp`、`src/tests/TestSourceRules.cpp`、`src/tests/TestTemplatePageController.cpp`、`resources/i18n/quartz_en.ts`；删除 `src/09界面/节点设置/NodeSetupWindow.cpp`
 - **修改类型**: 合并

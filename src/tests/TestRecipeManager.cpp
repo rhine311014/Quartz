@@ -1153,6 +1153,46 @@ TEST_CASE("R2 回滚: 换型失败时，换型前的未存改动仍算脏——�
     CHECK(live.isDirty());                                    // 修复前：fromJson 把它清成了"干净"
 }
 
+// 20261112 ZJH 遗留修 1：谁和当前这份共用同一份模板版本清单——同流程、同资产目录、那边这个节点还是单模板写法（没存参数也算单模板）
+TEST_CASE("leftover1 otherRecipesSharingTemplateHistory: same flow + same asset dir + still single-template there; own asset dir, multi-template and other flows are not listed") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, const QString& strFlow, const QString& strAssetDir, const QString& strTemplates, bool bStore, int nNo) {
+        RecipeDoc doc;
+        doc.strName = strName;
+        doc.strFlow = strFlow;
+        doc.nRecipeNo = nNo;
+        doc.strAssetDir = strAssetDir;
+        if (bStore) {
+            quartz::abi::ParamSet ps;
+            ps.set(QStringLiteral("templates"), strTemplates);
+            doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("匹配")), ps);
+        }
+        QString strErr;
+        REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
+    };
+    const QString strMulti = QStringLiteral("[{\"name\":\"正\"},{\"name\":\"反\"}]");
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), QStringLiteral("流程甲"), QString(), QString(), true, 1);
+    writeRecipe(QStringLiteral("a.recipe.json"), QStringLiteral("甲"), QStringLiteral("流程甲"), QString(), QString(), true, 2);                 // 共用 assets、单模板：该列
+    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), QStringLiteral("流程甲"), QString(), QString(), false, 3);                // 共用 assets、没存参数（缺省单模板）：该列
+    writeRecipe(QStringLiteral("c.recipe.json"), QStringLiteral("丙"), QStringLiteral("流程甲"), QStringLiteral("assets/丙"), QString(), true, 4);   // 自己的资产目录：不列
+    writeRecipe(QStringLiteral("d.recipe.json"), QStringLiteral("丁"), QStringLiteral("流程甲"), QString(), strMulti, true, 5);                  // 已经多模板：不列
+    writeRecipe(QStringLiteral("e.recipe.json"), QStringLiteral("戊"), QStringLiteral("流程乙"), QString(), QString(), true, 6);                 // 别的流程：不列
+    Solution live;
+    live.strName = QStringLiteral("当前");
+    live.extra.insert(QStringLiteral("flow"), QStringLiteral("流程甲"));
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
+    mgr.rescan(dir.path());
+    QStringList lst = mgr.otherRecipesSharingTemplateHistory(QStringLiteral("工位1"), QStringLiteral("匹配"));
+    lst.sort();
+    QStringList lstWant{QStringLiteral("甲"), QStringLiteral("乙")};
+    lstWant.sort();
+    CHECK(lst == lstWant);
+    // 当前这份用自己的资产目录：没人共用
+    live.extra.insert(QStringLiteral("assetDir"), QStringLiteral("assets/当前"));
+    CHECK(mgr.otherRecipesSharingTemplateHistory(QStringLiteral("工位1"), QStringLiteral("匹配")).isEmpty());
+}
+
 // 20260925 ZJH B2（Ruling B2）：改节点名之前点名——同一流程的其它配方里，谁存着这个节点的参数
 TEST_CASE("B2 改名点名: 只列同一流程、非当前、真存着这个节点参数的配方") {
     QTemporaryDir dir;

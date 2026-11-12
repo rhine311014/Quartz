@@ -10,6 +10,7 @@
 #include "RecipeDoc.h"         // vision::assetPrefixOf
 #include "Solution.h"
 #include "TemplateAccess.h"    // readEntryModel
+#include "TemplateList.h"      // 20261112 ZJH 遗留修 2：parseTemplates（核对存回去的清单）
 #include "TemplateEntries.h"
 #include "TemplateStatus.h"    // 被测
 #include "TemplateVersions.h"
@@ -241,6 +242,37 @@ TEST_CASE("P4-6 untrainedTemplateNodes: names untrained template tools as statio
     CHECK(untrainedTemplateNodes(sol, statusReg(), QString()) == QStringList{QStringLiteral("工位1/轮廓匹配")});
     const Solution solEmpty = Solution::makeEmpty(QStringLiteral("空"));   // 20261102 ZJH 没有工位：什么都不报
     CHECK(untrainedTemplateNodes(solEmpty, statusReg(), QString()).isEmpty());
+}
+
+// 20261112 ZJH 遗留修 2：换型被「启用着没训练」拦住后的出路——按路径在目标配方里把这几份停用并存回；训过的那份照旧启用；再查一遍就不拦了
+TEST_CASE("leftover2 disableEnabledUntrainedTemplatesInRecipe disables only the enabled-but-untrained templates in the file and saves it; a second pass finds nothing; an unreadable file fails with a reason") {
+    Solution sol = statusSolution();
+    FlowNode multi = statusNode(QStringLiteral("多"), QStringLiteral("ShapeMatch"));
+    multi.params.set(QStringLiteral("templates"), QStringLiteral("[{\"name\":\"正\",\"refImage\":\"assets/工位1/多.正.ref.png\",\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40},\"on\":true},"
+                                                                 "{\"name\":\"新\",\"modelRoi\":{\"r1\":1,\"c1\":2,\"r2\":30,\"c2\":40}}]"));
+    sol.stations[0].flow.nodes << multi;
+    sol.stations[0].flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("多")};
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = tmp.path() + QStringLiteral("/目标.json");
+    {
+        QFile f(strPath);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(sol.toJson()).toJson());
+    }
+    QString strErr;
+    REQUIRE(enabledUntrainedTemplatesInRecipe(strPath, statusReg(), QString(), &strErr).size() == 1);   // 夹具自检：改前会被拦
+    CHECK_MESSAGE(disableEnabledUntrainedTemplatesInRecipe(strPath, statusReg(), QString(), &strErr) == 1, strErr.toStdString());   // 停用了 1 份
+    CHECK(enabledUntrainedTemplatesInRecipe(strPath, statusReg(), QString(), &strErr).isEmpty());        // 存回去了：再查不拦
+    Solution solAfter;
+    REQUIRE_MESSAGE(loadSolutionFile(strPath, QString(), statusReg(), &solAfter, &strErr, nullptr, nullptr, nullptr), strErr.toStdString());
+    const QVector<TemplateItem> vec = parseTemplates(solAfter.stations[0].flow.node(QStringLiteral("多"))->params.value(QStringLiteral("templates")).toString());
+    REQUIRE(vec.size() == 2);
+    CHECK(vec.at(0).bOn);          // 训过的那份照旧启用
+    CHECK_FALSE(vec.at(1).bOn);    // 没训练的那份停用了
+    CHECK(disableEnabledUntrainedTemplatesInRecipe(strPath, statusReg(), QString(), &strErr) == 0);      // 第二遍：没有要停用的
+    CHECK(disableEnabledUntrainedTemplatesInRecipe(tmp.path() + QStringLiteral("/没有这份.json"), statusReg(), QString(), &strErr) == -1);
+    CHECK_FALSE(strErr.isEmpty());
 }
 
 // 20261112 ZJH P1b I4 / P1c S1（评审：现象 C 只拦了页面入口）：老方案 / 导入 / 手改清单里「启用着却没有参考图」的那一份，产线装参数时整个节点失败

@@ -272,6 +272,58 @@ TEST_CASE("walkfix3 D moveEntryEdited: when the old manifest can not be removed 
 #endif
 }
 
+// 20261112 ZJH 遗留修 1：同一资产目录下别的配方还按原名字看这份版本记录（trace.bKeepOld）——转换是复制：原名字下那份逐字不变；
+// 撤销把改好的内容写回原名字（覆盖、不把它当遗留清单收走），新名字下那份没了；重做再复制一次
+TEST_CASE("leftover1 convertVersionsMove with a shared manifest: forward copies and leaves the old manifest byte for byte, back overwrites the old key without archiving it, redo copies again") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    qv::TemplateVersionStore store(tmp.path(), QStringLiteral("assets"));
+    QString strErr;
+    QVector<qv::TemplateVersion> vec;
+    QJsonObject last;
+    fixtureBefore(&vec, &last);
+    for (qv::TemplateVersion v : vec) REQUIRE(store.append(kSt, QStringLiteral("节点"), QStringLiteral("工位/节点"), &v, &strErr));
+    REQUIRE(store.setLastBacktest(kSt, QStringLiteral("节点"), QStringLiteral("工位/节点"), last, &strErr));
+    const TemplateEntry eOld = singleEntry();
+    const TemplateEntry eNew = slotEntry(QStringLiteral("模板"));
+    const QString strOldPath = store.manifestPath(kSt, eOld.fileKey());
+    const QString strNewPath = store.manifestPath(kSt, eNew.fileKey());
+    const auto fnBytes = [](const QString& strPath) { QFile f(strPath); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+    const QByteArray baOldOrig = fnBytes(strOldPath);
+    REQUIRE_FALSE(baOldOrig.isEmpty());
+    QVector<qv::TemplateVersion> vecOrig;
+    QJsonObject lastOrig;
+    REQUIRE(store.load(kSt, eOld.fileKey(), &vecOrig, &lastOrig, &strErr));
+    const QByteArray baOrig = dumpAll(vecOrig, lastOrig);
+    int nArchived = 0;   // 腾位回调真收走过几次（原名字下那份不许被收）
+    const SlotClearFn fnClear = [&](const TemplateEntry& eAt, QString* pArchived, QString* pWhy) {
+        if (QFile::exists(store.manifestPath(eAt.strStation, eAt.fileKey()))) ++nArchived;
+        return store.archiveEntry(eAt.strStation, eAt.fileKey(), pWhy, pArchived);
+    };
+    ConvertTrace trace;
+    trace.bKeepOld = true;   // 有别的配方共用
+    // ---- 转换：复制 ----
+    REQUIRE_MESSAGE(convertVersionsMove(store, eOld, eNew, true, autoFor(true), &trace, fnClear, &strErr), strErr.toStdString());
+    CHECK(fnBytes(strOldPath) == baOldOrig);   // 原名字下那份逐字不变（别的配方照旧看得到）
+    QVector<qv::TemplateVersion> vecNew;
+    QJsonObject lastNew;
+    REQUIRE(store.load(kSt, eNew.fileKey(), &vecNew, &lastNew, &strErr, eNew.key()));
+    CHECK(vecNew.size() == vecOrig.size() + 1);   // 新名字下：原来的版本 + 自动登记的一版
+    // ---- 撤销：写回原名字（覆盖），新名字下没了，原名字那份没被当遗留清单收走 ----
+    REQUIRE_MESSAGE(convertVersionsMove(store, eNew, eOld, false, autoFor(true), &trace, fnClear, &strErr), strErr.toStdString());
+    CHECK_FALSE(QFile::exists(strNewPath));
+    CHECK(nArchived == 0);
+    QVector<qv::TemplateVersion> vecBack;
+    QJsonObject lastBack;
+    REQUIRE(store.load(kSt, eOld.fileKey(), &vecBack, &lastBack, &strErr, eOld.key()));
+    CHECK(dumpAll(vecBack, lastBack) == baOrig);   // 内容与转换前一致
+    // ---- 重做：再复制一次 ----
+    REQUIRE_MESSAGE(convertVersionsMove(store, eOld, eNew, true, autoFor(true), &trace, fnClear, &strErr), strErr.toStdString());
+    CHECK(QFile::exists(strOldPath));
+    CHECK(QFile::exists(strNewPath));
+    CHECK(nArchived == 0);
+}
+
 TEST_CASE("walkfix3 D convertVersionsMove: forward / back move the manifest and apply the edits; a leftover at the target is set aside and put back when the step fails or is reversed") {
     QTemporaryDir tmp;
     REQUIRE(tmp.isValid());

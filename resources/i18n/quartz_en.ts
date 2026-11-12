@@ -13676,6 +13676,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <source>旧的版本清单删不掉（被占用？）：%1</source>
             <translation>The old version manifest cannot be deleted (in use?): %1</translation>
         </message>
+        <message>
+            <source>版本清单读不了（被占用？）：%1</source>
+            <translation>The version manifest cannot be read (in use?): %1</translation>
+        </message>
     </context>
     <context>
         <name>TextChannel</name>
@@ -31551,9 +31555,13 @@ Starting now will judge every part NG. Start anyway?</translation>
         </message>
         <message>
             <source>目标配方里有模板启用着但没训练，换过去会装不起来：先训练或取消启用。
-%1</source>
+%1
+
+也可以先把这几份停用再换过去，训练好之后再启用。</source>
             <translation>The target recipe has templates that are enabled but not trained; switching would fail to load them: train them or switch them off first.
-%1</translation>
+%1
+
+You can also disable these templates first, switch over, and enable them again once trained.</translation>
         </message>
         <message>
             <source>这份模板启用着但没训练，启动会失败：先训练或取消启用。
@@ -31616,6 +31624,18 @@ Starting now will judge every part NG. Start anyway?</translation>
         <message>
             <source>生产态改模板</source>
             <translation>change a template in production</translation>
+        </message>
+        <message>
+            <source>停用这几份后切换</source>
+            <translation>Disable these and switch</translation>
+        </message>
+        <message>
+            <source>目标配方里的模板停用不了：%1</source>
+            <translation>The templates in the target recipe could not be disabled: %1</translation>
+        </message>
+        <message>
+            <source>已在目标配方里停用 %1 份没训练的模板：换过去后训练好再启用</source>
+            <translation>Disabled %1 untrained template(s) in the target recipe: train them after switching, then enable them again</translation>
         </message>
     </context>
     <context>
@@ -35257,6 +35277,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>加不了：版本记录搬不过去（%1）。方案没有改动</source>
             <translation>Cannot add: the version records cannot be moved (%1). The solution was not changed</translation>
+        </message>
+        <message>
+            <source>加不了：这个模板的版本清单坏了（%1）。10 秒内再点一次「新增模板」：把坏清单改名收到一边（不删除），版本记录从头记，然后继续</source>
+            <translation>Cannot add: this template's version manifest is corrupt (%1). Click &quot;Add template&quot; again within 10 s to set the broken manifest aside (renamed, not deleted), start the version history afresh and continue</translation>
+        </message>
+        <message>
+            <source>加不了：坏的版本清单收不走（%1）</source>
+            <translation>Cannot add: the broken version manifest could not be set aside (%1)</translation>
+        </message>
+        <message>
+            <source>坏的版本清单已收到 %1，版本记录从头记</source>
+            <translation>The broken version manifest was set aside as %1; the version history starts afresh</translation>
+        </message>
+        <message>
+            <source>配方「%1」也用着这个模板的版本记录：已给它留了一份</source>
+            <translation>Recipe &quot;%1&quot; also uses this template's version history: a copy was left for it</translation>
         </message>
     </context>
     <context>

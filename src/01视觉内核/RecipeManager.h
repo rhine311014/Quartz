@@ -161,6 +161,9 @@ public:
     // 20260927 ZJH ②：pRegistry 非空时按有效值探引用（没写 imageFrom 的节点按缺省「图像源.image」也算引用了「图像源」）；
     // 本类刻意不认识注册表（见 setLoader 注释），由组合根传进来
     QStringList otherRecipesHoldingNode(const QString& strStation, const QString& strNode, const ToolRegistry* pRegistry = nullptr) const;
+    // 20261112 ZJH 遗留修 1：同一流程的其它配方里，谁和当前这份**共用资产目录**、而且「工位/节点」在它那里还是单模板写法（templates 清单为空）——
+    // 模板版本清单按「资产目录 + 节点名」定文件，这些配方看的是同一份；当前这份把节点转成多模板时不能把清单搬走。按上一次 rescan 的清单查，读不了的跳过
+    QStringList otherRecipesSharingTemplateHistory(const QString& strStation, const QString& strNode) const;
 
     // 20260922 ZJH 重命名。只改显示名（文件里的 name 与文件名），不动编号、不动参数
     // 20261029 ZJH 全仓审核 A2-12：改的就是正在跑的那一份时，内存里方案的名字一起改（老格式方案存盘按内存名整份写出）
