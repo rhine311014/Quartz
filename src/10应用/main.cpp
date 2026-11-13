@@ -2030,7 +2030,10 @@ int main(int argc, char* argv[]) {
         const quartz::abi::FramePtr pStationFrame = quartz::ui::setupImageOf(*pDef, editor.currentStation(), editor.previewFrame(), window.currentFrame(strStation)).pFrame;
         // 20261111 ZJH P4：底图取这一路相机的帧（调机图这一帧带同组其它相机的帧时挑它的；对不上退回主帧，向导里的点选照旧能用）
         bool bFrameFallback = false;   // 20261111 ZJH 这一轮没有这台相机的图
-        const quartz::abi::FramePtr pCalibFrame = strCamName.isEmpty() ? pStationFrame : quartz::ui::calibFrameOfCamera(pStationFrame, strCamName, &bFrameFallback);
+        // 20261111 ZJH 相机路各自的调机图：先问编辑器「这台相机所在那一路钉住的调机图」（多相机工位里每一路各钉各的，与选中哪个节点无关）——有就用、不提示回退；
+        // 没有（那一路没钉到图 / 来源不明）退回上面这张站里的帧 + 老的按相机挑图，回退标志照老逻辑置
+        const quartz::abi::FramePtr pCameraSetup = strCamName.isEmpty() ? quartz::abi::FramePtr() : editor.setupFrameOfCamera(strStation, strCamName);
+        const quartz::abi::FramePtr pCalibFrame = quartz::ui::calibBaseFrame(pCameraSetup, pStationFrame, strCamName, &bFrameFallback);
         if (bFrameFallback) QZ_LOGW("main", QStringLiteral("工位「%1」标定相机「%2」：调机图不是它的帧（来源不明或这一轮没有它的图），底图照用原帧").arg(strStation, strCamName));   // 20261111 ZJH 记一句
         quartz::ui::CalibWizard dlg(strStation, pCalibFrame, calibTarget.strOldPath, &window);               // 20261031 ZJH 标定向导，底图取这个工位的调机当前图（20261111 ZJH P4：已有标定 = 这台相机的）
         dlg.setCameraTarget(strCamName, calibTarget.strFileRel);   // 20261111 ZJH P4：标哪台相机、存哪个文件

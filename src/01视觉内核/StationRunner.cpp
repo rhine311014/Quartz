@@ -77,6 +77,7 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
         m_vecGroup.resize(static_cast<size_t>(m_lstGroupCams.size()));    // 20261026 ZJH 同序的空位
     }
     m_lstRoutes = imageSourceRoutesOf(def);   // 20261111 ZJH 多图像源（文件 / 文件夹）工位的各路：显示帧每一路出一份（单图像源 / 相机工位为空表，老行为）
+    m_lstDiskRoutes = diskRoutesOfCameraStation(def);   // 20261111 ZJH 混合工位的读盘路：相机帧当主帧、读盘图挂同组帧（纯相机 / 纯读盘 / 对位工位为空表，老行为）
 }
 
 const abi::ICalibView* StationRunner::calibration() const { return m_calibs.primary(); }  // 20261031 ZJH 本工位标定（20261111 ZJH P4：主相机那一份），没有为空
@@ -926,7 +927,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame, quint64 nTriggerPartNo) 
         auto pPack = std::make_shared<DisplayPack>(buildDisplayPack(rec.report, table, lstJudge));    // 20261031 ZJH 打显示包：叠加图元、检查项、节点状态
         rec.bOk = pPack->bOk;  // 20261031 ZJH 工位结论取显示包的结论
         // 20260909 ZJH 用户实测「改了图片运行还是旧图」：文件/文件夹来源下把算子实际看到的图当显示帧（相机来源不变）
-        rec.pFrame = displayFrameFor(table, lstImageSource, pFrame, m_lstRoutes);   // 20261111 ZJH 多路工位按流程顺序挑主帧、其余路挂同组帧；m_lstRoutes 空 = 老行为
+        rec.pFrame = displayFrameFor(table, lstImageSource, pFrame, m_lstRoutes, m_lstDiskRoutes);   // 20261111 ZJH 多路工位按流程顺序挑主帧、其余路挂同组帧；m_lstRoutes 空 = 老行为；混合工位：相机帧当主帧、读盘路挂同组帧
         rec.pDisplay = std::move(pPack);  // 20261031 ZJH 显示包挂进记录
     }
     // 20261015 ZJH Q13c-T2（设计 R7）：开放结果抄进记录——结果表只活在本函数栈上，回复与发布之前抄；清单锁内拷一份（界面线程可能正热换）。

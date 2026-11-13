@@ -62,6 +62,12 @@
 - **修改内容**: 11-12 真界面走查（本分支 Debug 构建、缺省配方、HALCON 刹车盘例图）走出 8 个问题，本条修其中三项，均先红后绿。①有穴位 / 多实例时红色模型框跟到别的件上、直接点「训练」会按挪过的框建模（main 原有的 evalShift，本分支把穴位搬进模板页后容易撞上）：眼前是训练图、节点示教过穴位、或这次评估多于一个实例时不再平移；评估结果的位置与角度改取分数最高的那个实例（原来分数取最大、角度取第一个，来自不同的件）。②没训练过的模板能勾「产线启用」导致整站装参数失败（本分支 S3 加启停勾时没设防）：访问层拒绝并说「这一份还没训练：训练通过时自动启用」，页面上未训练的份勾灰掉带悬停说明。③「标准形状」「装模板包」训练生效后撤销一次留下合成图坐标的脏草稿（搬功能时没搬对）：生成图 + 放框 + 训练在撤销栈里收成一整步，撤销后草稿回到起草稿之前的样子；为此 `UndoSession` 新增 `rewindTo`。按新语义改了 5 处写死「两步」的旧断言。验证：全目标构建 0 警告，12 个相关用例文件全绿（TemplatePageController 84 例、TemplateExtrasUi 54 例、AsmUi 116 例等），各关键判断手工变异均有用例变红。未评审、未跑全量
 - **关联功能**: 节点设置窗口退役、模板页、撤销
 
+### 08:29 - 调机图第三轮评审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/07适配层/LocalFlowRunner.cpp`、`src/01视觉内核/DisplayPack.cpp`、`PersistPolicy.h`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`、`TestLocalFlowRunner.cpp`、`TestDisplayPack.cpp`
+- **修改类型**: 修改
+- **修改内容**: 调机图来源签名把图像源缺的 source 键按 camera 规整（新建工位的图像源不带这个键，第一次写参数后签名变化会把调机图悄悄换掉）；相机路没有自己的资产时先从第一路钉住的那组帧里取本相机那一帧（两路同组、切工位回来不变）；运行器「清空 camera」的保护只对第一路；相机路没有图时大图摆空底图并提示、拒绝画框（原来会显示第一路相机的图）；多路一起存后顶栏结论回到第一路那张；混合工位读盘外壳不再持相机池块；「用最新一帧」的权限 / 忙检查挪到开撤销宏之前
+- **关联功能**: 多相机工位调机图、混合工位显示
+
 ### 03:25 - 清失效译文与收尾验证
 - **修改文件**: `resources/i18n/quartz_en.ts`
 - **修改类型**: 删除
@@ -88,11 +94,29 @@
 - **修改内容**: 节点设置窗口退役 S3 复审修复。改名查重改按版本文件键（净化后不分大小写）：与别的在用模板落同一个文件时拒绝并说是哪一份；只差大小写的改名原地改写清单、不再把自己的版本历史收走。改名 / 新增 / 删除的清单处理全部进撤销：撤销 / 重做里迁移失败整步作罢并说原因，被挤走的遗留清单撤销时放回；新增取名跳过盘上已有清单的名字；删除把清单收成 .orphan、撤销搬回。装包：多模板那一份装入没设原点的包时撤掉旧原点；单份包的非零定位点反推成图像坐标、不被首训自动居中盖掉；读包以 hasMask / hasClutter 为准（老包退回看文件）、存包时没有的掩模 / 负区域删掉目录里的旧文件；装包 / 标准形状的草稿带来源标记，眼前的图不是那张时训练前拒绝并说原因；训练生效后来源切回训练图（之后改参数能马上重训）；装包入口先退出看层；右栏警告在换条目 / 撤销重做 / 换方案 / 下一次装包时清掉，多模板丢掉的节点级参数只报与现值不同的；存包文件框关掉后核对选中条目没变；名字被拒时不白收涂抹会话。用例新增 16 例（改名碰撞、撤销链、删除后历史、装包原点 / 掩模 / 来源、文件框期间清单变化），变异 27 个：25 个打红，2 个存活（名字框槽的 isVisible 守卫在隐藏路径上被另外三道守卫先挡住；clearManifestSlot 的活条目检查在线性撤销历史里构造不出走到它的用例）
 - **关联功能**: 节点设置窗口退役、模板页、模板包、模板版本
 
+### 23:42 - 混合工位读盘路各自一格
+- **修改文件**: `src/01视觉内核/StationFrameSource.h/.cpp`、`DisplayPack.h/.cpp`、`StationRunner.h/.cpp`、`src/09界面/运行画面/GridTiles.h/.cpp`、`RunWindow.cpp`、`src/10应用/SolutionAssembler.cpp`、`src/10应用/存储/PersistService.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestStationFrameSource.cpp`、`TestDisplayPack.cpp`、`TestSolutionAssembler.cpp`、`TestGridTiles.cpp`、`TestPersistService.cpp`、`TestDiskJanitor.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 相机工位里另有启用的读盘图像源（混合工位）时，读盘路各自一格（diskRoutesOfCameraStation、displayFrameFor 的 lstDiskPeers）：主相机格恢复相机实时图（原来被读盘图顶掉），读盘路的图作外壳挂在同组帧里；格子标题「读盘 · 相机参数 · 节点名」，相机参数为空退到节点名；图元按节点所属图像源归格；读盘路的图存进 images_replay（文件名带 `_C<n>`，受「存仿真 / 回放图」开关约束），主帧按相机图存进生产图库（原来存进去的是盘上的图）
+- **关联功能**: 运行画面、存图、历史面板
+
+### 22:52 - 相机来源各路调机图
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp/.h`、`src/07适配层/LocalFlowRunner.cpp`、`src/09界面/标定页/CalibWizardLogic.h/.cpp`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestCameraRouteSetup.cpp`（新增）、`src/tests/CMakeLists.txt`、`TestLocalFlowRunner.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 第 2 路起是相机来源的图像源也有各自的调机图（secondaryCameraPin：本节点记下的资产 → 最新一帧里本相机那一帧 → 说明原因）；小签、从文件打开、用最新一帧、预览、取样、画 ROI、训练工作图都跟着这一路走，上一张 / 下一张对相机路置灰；第一路的「用最新一帧」在多相机工位里给各相机路一起存资产（一步撤销）；运行器让相机来源节点吃自己钉的帧；新增编辑器接口 setupFrameOfCamera（这台相机所在那一路的调机图）与 calibBaseFrame，标定入口先问接口、空则退回原取法并保持回退标志
+- **关联功能**: 多相机工位调机图、标定向导取底图
+
 ### 22:32 - 节点设置窗口整窗撤除
 - **修改文件**: 删除 `src/09界面/节点设置/` 下 NodeSetupWindow、NodeSetupBar、NodeRail、ParamSnapshots、TemplatePane、OutputPage、JudgePage、ModelPage、RegionPage、RegionRows（.h/.cpp 共 20 个）与 `src/tests/TestParamSnapshots.cpp`、`TestRegionRows.cpp`；修改 `src/10应用/main.cpp`、`SolutionAssembler.h/.cpp`、`src/01视觉内核/FramePoolPlan.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`编辑器/FlowEditController.h/.cpp`、`EditorKeys.h`、`运行画面/RunWindow.h/.cpp`、`StepPages.cpp`、`节点设置/TemplateBundle.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`resources/i18n/quartz_en.ts`、README 与若干文件的注释；用例 `TestAsmUi`、`TestUiDesignerUi`、`TestSourceRules`、`TestEditorKeys`、`TestCalcRulesPanelUi`、`TestTemplateBundle`、`TestFramePoolPlan`、`TestPoolBudget`、`TestCapture`、`TestSolutionAssembler`、`TestPermissions`
 - **修改类型**: 删除 / 修改
 - **修改内容**: 节点设置窗口退役 S5（初版，待评审）：整窗删除，工具工作区去掉「更多设置…」入口与提示；main.cpp 删窗口单例与全部接线、Debug 开窗夹具、降权回滚；删 nodeSetupRequested / advancedSetupRequested 信号、Scope::NodeSetup 与窗口键位；顶栏「模板设置」与左栏双击保留（本来就通向主界面：进调机 → 模板页对准 / 工作台选中）。**出货行为变化**：帧池不再为窗口「最近一帧」留 1 块，每台相机池块数少 1（default.json 16 → 15）；常驻试跑执行器预留 3 → 2。TemplateBundle 删原地覆盖版 importTemplate，用例改钉 readTemplateBundle。窗口用例逐条归类：随窗口消失的删（取消按快照回滚、开窗到关窗一步撤销、窗口栏按钮），主界面仍有的改写成等价断言（工作区无「更多设置」入口、键位范围只剩两个、池块数），ScopedAuditActor 守卫用例搬到 TestPermissions。quartz_en.ts 手工删 214 条失效条目
 - **关联功能**: 节点设置窗口退役
+
+### 22:08 - 盖相机名评审修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审后修 91501287：「用最新一帧」存资产改存第一路那台相机的像素（frameOfCamera 挑帧，挑不到就不存并提示）；第一路指定的相机不是相机表第一台时资产帧不盖名（修复前存下的老资产里是相机表第一台的像素）；删掉 SourceFile 分支上不起作用的盖名挂钩；pincam2 场景恢复「重载前第 2 路吃自己相机的图」的断言（原先变红是夹具里图像源没写 source 键），新增 pincamswap / pincamold / pincammixed 场景
+- **关联功能**: 多相机工位调机图
 
 ### 21:55 - 找到多个时去掉外圈
 - **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/tests/TestAsmUi.cpp`
@@ -117,6 +141,12 @@
 - **修改类型**: 修改
 - **修改内容**: 用户 11-11 定：图像源读图片 / 文件夹时的「相机」行只在本工位有两台及以上相机时显示。单相机工位没有「哪台」可选，不露；多相机工位照旧露（要指明这些图是哪台相机拍的，才能按那台的标定换算毫米）。卡片、右栏、属性面板三处同一口径，在摆行这一层按工位相机数过滤，工具的参数规格没动。运行时口径不变：多相机工位读盘没指明相机仍报不能换算。新增界面场景 idlecam（单相机读盘无相机行、改成两台后出现、相机来源照旧），srccards 场景补单相机与两台相机两种核对
 - **关联功能**: 图像源页、多相机工位、标定
+
+### 17:15 - 资产调机图盖相机名
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestLocalFlowRunner.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 多相机工位（相机 ≥2 台）从盘上 / 配方资产读出的主调机帧盖上第一路的相机名（tagSetupFrameWithFirstCamera，接入 resolvePin 两处与 pinFileAsSetupFor）；第 2 路相机来源找不到自己相机的帧时报「这一轮没有相机 X 的图」，不再静默吃主相机的图。单相机 / 读盘工位不变
+- **关联功能**: 多相机工位调机图
 
 ### 17:10 - 编辑态空白处拖图
 - **修改文件**: `src/09界面/运行画面/HalconView.h/.cpp`、`ViewGeometry.h/.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestViewGeometry.cpp`、`TestAsmUi.cpp`

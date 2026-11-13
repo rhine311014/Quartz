@@ -48,6 +48,20 @@ QStringList imageSourceRoutesOf(const StationDef& def) {
     return lstRoutes.size() >= 2 ? lstRoutes : QStringList();   // 20261111 ZJH 两路及以上才算多源；单路交空表（老行为）
 }
 
+// 20261111 ZJH 混合工位的读盘路：相机来源且有相机时，流程顺序里启用着的 file / folder 图像源（≥1 条就交）
+QStringList diskRoutesOfCameraStation(const StationDef& def) {
+    if (frameSourceOf(def).kind != FrameSourceKind::Camera) return {};   // 20261111 ZJH 文件 / 文件夹 / 装配节拍来源：不是相机工位（纯读盘多源归 imageSourceRoutesOf）
+    if (stationTriggerCameras(def).isEmpty()) return {};                 // 20261111 ZJH 工位没有相机：没有相机格可混
+    QStringList lstRoutes;   // 20261111 ZJH 收到的读盘路（图像源节点名，流程顺序）
+    for (const QString& strName : enabledImageSourcesOf(def.flow)) {   // 20261111 ZJH 启用着的图像源（流程顺序）
+        const FlowNode* pNode = def.flow.node(strName);   // 20261111 ZJH 这个图像源节点
+        if (!pNode) continue;                             // 20261111 ZJH 理论上不会：找不到就跳过
+        const QString strSource = pNode->params.value(QStringLiteral("source")).toString();   // 20261111 ZJH 这个图像源的来源键
+        if (strSource == QStringLiteral("file") || strSource == QStringLiteral("folder")) lstRoutes << strName;   // 20261111 ZJH 文件 / 文件夹才算读盘路；相机来源的图像源是相机路
+    }
+    return lstRoutes;   // 20261111 ZJH 交回（一条也没有就是空表 = 纯相机工位）
+}
+
 // 20261111 ZJH 路的帧标签：「@route/」+ 节点名（相机名里不会有 @route/ 开头的）
 QString routeFrameTag(const QString& strNode) {
     return QStringLiteral("@route/") + strNode;   // 20261111 ZJH 拼标签

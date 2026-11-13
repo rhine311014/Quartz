@@ -82,6 +82,9 @@ QString calibFileFor(const QString& strStation, const QString& strCamera);
 // 20261111 ZJH P4：向导底图——从调机图这一帧（可能带同组其它相机的帧）里挑这台相机的；对不上（这一轮没有它的图、或帧来源不明：盘上的图）
 // 退回原帧并置 *pbFallback，调用方在向导里明说（评审 I4）。没帧 / 没指定相机（单相机工位）原样、不置
 abi::FramePtr calibFrameOfCamera(const abi::FramePtr& pFrame, const QString& strCamera, bool* pbFallback);
+// 20261111 ZJH 向导底图的取法（组合根标定入口用）：先看编辑器给的「这台相机所在那一路的调机图」pCameraSetupFrame（FlowEditController::setupFrameOfCamera）——
+// 有就直接用、不置回退标志；没有（那一路没钉图 / 来源不明）退回老办法 calibFrameOfCamera(pStationFrame, …)，回退标志照老逻辑置。没指定相机（单相机工位）一律原样交站里的帧、不看 pCameraSetupFrame
+abi::FramePtr calibBaseFrame(const abi::FramePtr& pCameraSetupFrame, const abi::FramePtr& pStationFrame, const QString& strCamera, bool* pbFallback);
 double  pixelDistance(double dRow1, double dCol1, double dRow2, double dCol2);  // 20261031 ZJH 两个像素点之间的直线距离（像素），比例模式与实物校验量两点长度用
 // 20260915 ZJH 求解：读图（标定板模式）→ CalibSolver → 摘要。失败时 strError 说清是哪一步（读不了哪张图、哪个参数不合法）
 CalibWizardOutcome solveWizard(const CalibWizardInput& input, vision::CalibTable* pOut);

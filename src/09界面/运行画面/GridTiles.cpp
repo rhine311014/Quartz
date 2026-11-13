@@ -121,13 +121,16 @@ QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function
             }
             continue;   // 20261111 ZJH 这个工位摆完了
         }
+        // 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）的读盘路：相机格后面各追加一格（单相机工位也要摆）；非混合工位为空表，下面各支与从前一字不差
+        const QStringList lstDisk = vision::diskRoutesOfCameraStation(st);   // 20261111 ZJH 读盘路节点名（流程顺序）
         // 20261102 ZJH 单相机（或文件来源）工位：一格，键 = 工位名（老方案、老用例、冻结 / 弹窗照旧）
-        if (lstCams.size() < 2) {
+        if (lstCams.size() < 2 && lstDisk.isEmpty()) {
             vecTiles.push_back(GridTile{st.strName, st.strName, QString(), strTrig});  // 20261031 ZJH 一格：键与工位都是工位名、画主帧、标题条后段写触发方式
             continue;
         }
         // 20261026 ZJH 多相机：第一格键仍是工位名、画主帧，标题里写上是哪台
-        vecTiles.push_back(GridTile{st.strName, st.strName, QString(), lstCams.first() + QStringLiteral(" · ") + strTrig});   // i18n: skip（分隔符）
+        // 20261111 ZJH 单相机 + 读盘路：第一格标题照单相机那样只写触发方式（不写相机名）
+        vecTiles.push_back(GridTile{st.strName, st.strName, QString(), lstCams.size() < 2 ? strTrig : lstCams.first() + QStringLiteral(" · ") + strTrig});   // i18n: skip（分隔符）
         // 20261026 ZJH 第二台起各一格，键「工位 · 相机」
         for (qsizetype i = 1; i < lstCams.size(); ++i) {
             const QString strKey = st.strName + QStringLiteral(" · ") + lstCams.at(i);   // i18n: skip（分隔符）
@@ -137,6 +140,19 @@ QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function
             }
             setUsed.insert(strKey);   // 20261026 ZJH 用掉
             vecTiles.push_back(GridTile{strKey, st.strName, lstCams.at(i), strTrig});   // 20261026 ZJH 键、工位、相机、标题（位置初始化：同头文件字段顺序）
+        }
+        // 20261111 ZJH 读盘路各一格，排在相机格后面：键「工位 · 节点名」，相机字段放路标签（recordViewForTile 按它从同组帧里找读盘外壳）
+        for (const QString& strDiskNode : lstDisk) {   // 20261111 ZJH 按流程顺序逐条读盘路
+            const QString strKey = st.strName + QStringLiteral(" · ") + strDiskNode;   // i18n: skip（分隔符）；20261111 ZJH 格子键
+            if (setUsed.contains(strKey)) {   // 20261111 ZJH 撞名（真有工位 / 相机叫这个）：这一路不单摆格子，记一笔
+                QZ_LOGW("GridTiles", QStringLiteral("格子键「%1」与已有的工位 / 格子重名，读盘图像源 %2 不单摆格子").arg(strKey, strDiskNode));   // 20261111 ZJH 记警告：格子键撞名
+                continue;
+            }
+            setUsed.insert(strKey);   // 20261111 ZJH 用掉
+            GridTile tileDisk{strKey, st.strName, vision::routeFrameTag(strDiskNode), QCoreApplication::translate("GridTiles", "读盘") + (strTrig.isEmpty() ? QString() : QStringLiteral(" · ") + strTrig)};   // 20261111 ZJH 键、工位、路标签、标题后段（弹窗标题 = 键 · 后段；位置初始化：同头文件字段顺序）  i18n: skip（分隔符）
+            // 20261111 ZJH 整句：「工位 · 读盘 · <camera 参数> · 节点名 · 触发」；camera 参数为空退到「工位 · 读盘 · 节点名 · 触发」
+            tileDisk.strTitle = st.strName + QStringLiteral(" · ") + diskRouteLabel(st, strDiskNode) + (strTrig.isEmpty() ? QString() : QStringLiteral(" · ") + strTrig);   // i18n: skip（分隔符）
+            vecTiles.push_back(tileDisk);   // 20261111 ZJH 摆上
         }
     }
     return vecTiles;   // 20261026 ZJH 交回
@@ -187,10 +203,23 @@ QHash<QString, QString> overlayCameraOf(const vision::StationDef& st, const visi
     return mapOut;   // 20261026 ZJH 交回
 }
 
+// 20261111 ZJH 混合工位里读盘路的名字：「读盘 · <图像源 camera 参数> · 节点名」，camera 参数为空时「读盘 · 节点名」（网格格子标题、历史面板角标同一个写法）
+QString diskRouteLabel(const vision::StationDef& st, const QString& strNode) {
+    const vision::FlowNode* pNode = st.flow.node(strNode);   // 20261111 ZJH 读盘图像源节点（为读它的 camera 参数）
+    // 20261111 ZJH 这些盘上的图是哪台相机拍的（与标定同一个字段）：写进名字，免得和那台相机的实时格重名；空就不写
+    const QString strCamera = pNode ? pNode->params.value(QStringLiteral("camera")).toString().trimmed() : QString();
+    const QString strWord = QCoreApplication::translate("GridTiles", "读盘");   // 20261111 ZJH 「读盘」字样（这一路画的是盘上的图）
+    return strWord + (strCamera.isEmpty() ? QString() : QStringLiteral(" · ") + strCamera) + QStringLiteral(" · ") + strNode;   // i18n: skip（分隔符）
+}
+
 // 20261111 ZJH 一个工位的几格各画哪个「相机」：相机工位原样（stationTriggerCameras）；文件 / 文件夹多源工位 = 各路的帧标签（流程顺序）；其余空表
 QStringList tileRoutesOf(const vision::StationDef& st) {
-    const QStringList lstCams = vision::stationTriggerCameras(st);   // 20261111 ZJH 一次触发的相机表
-    if (!lstCams.isEmpty()) return lstCams;   // 20261111 ZJH 相机工位：原样交回（与原来各处直接调 stationTriggerCameras 一字不差）
+    QStringList lstCams = vision::stationTriggerCameras(st);   // 20261111 ZJH 一次触发的相机表
+    if (!lstCams.isEmpty()) {   // 20261111 ZJH 相机工位
+        // 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）：相机表后面接各读盘路的帧标签（与 planGridTiles 摆格同序）；非混合工位为空表，原样交回（与原来各处直接调 stationTriggerCameras 一字不差）
+        for (const QString& strDiskNode : vision::diskRoutesOfCameraStation(st)) lstCams << vision::routeFrameTag(strDiskNode);   // 20261111 ZJH 追加读盘路标签
+        return lstCams;   // 20261111 ZJH 交回
+    }
     QStringList lstTags;   // 20261111 ZJH 各路的帧标签
     for (const QString& strNode : vision::imageSourceRoutesOf(st)) lstTags << vision::routeFrameTag(strNode);   // 20261111 ZJH 多源工位：每一路一个标签，单源 / 其余为空表
     return lstTags;   // 20261111 ZJH 交回
@@ -199,7 +228,17 @@ QStringList tileRoutesOf(const vision::StationDef& st) {
 // 20261111 ZJH 节点 → 图元画在哪一格：相机工位原样走 overlayCameraOf；文件 / 文件夹多源工位按节点所属那一路（baseSourceNode 沿连线往上游找图像源）
 QHash<QString, QString> overlayRouteOf(const vision::StationDef& st, const vision::ToolRegistry& registry) {
     const QStringList lstRoutes = vision::imageSourceRoutesOf(st);   // 20261111 ZJH 多源工位的各路图像源
-    if (lstRoutes.isEmpty()) return overlayCameraOf(st, registry);   // 20261111 ZJH 不是多源工位：照旧（单源 / 单相机交空表）
+    if (lstRoutes.isEmpty()) {   // 20261111 ZJH 不是多源工位：相机表照旧（单源 / 单相机交空表）
+        QHash<QString, QString> mapCam = overlayCameraOf(st, registry);   // 20261111 ZJH 相机路的节点 → 相机
+        // 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）：挂在读盘图像源下面的节点（连线上游最近的图像源）改记它的路标签，相机路的节点不动——图元只画在本路那一格
+        const QStringList lstDisk = vision::diskRoutesOfCameraStation(st);   // 20261111 ZJH 读盘路（非混合工位为空表：整段不走，行为与从前一致）
+        if (lstDisk.isEmpty()) return mapCam;   // 20261111 ZJH 不是混合工位：原样交回
+        for (const vision::FlowNode& node : st.flow.nodes) {   // 20261111 ZJH 逐个节点找它挂在哪个图像源下面
+            const QString strSrc = baseSourceNode(st.flow, node.strName);   // 20261111 ZJH 这个节点所属那一路的图像源名（没有图像源 = 空）
+            if (lstDisk.contains(strSrc)) mapCam.insert(node.strName, vision::routeFrameTag(strSrc));   // 20261111 ZJH 属读盘路：盖过相机表里的记录
+        }
+        return mapCam;   // 20261111 ZJH 交回
+    }
     QHash<QString, QString> mapNodeRoute;   // 20261111 ZJH 节点 → 它所属那一路的帧标签
     for (const vision::FlowNode& node : st.flow.nodes) {   // 20261111 ZJH 逐个节点找它挂在哪个图像源下面
         const QString strSrc = baseSourceNode(st.flow, node.strName);   // 20261111 ZJH 这个节点所属那一路的图像源名（没有图像源 = 空）

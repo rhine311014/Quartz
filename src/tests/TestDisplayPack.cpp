@@ -183,3 +183,105 @@ TEST_CASE("displayFrameFor routes: main frame follows flow order not name order;
         CHECK(p->strCamera == QStringLiteral("节拍"));    // 20261111 ZJH 路数不足 2：不打标签
     }
 }
+
+// 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）的显示帧：lstDiskPeers = diskRoutesOfCameraStation。
+// 主帧仍是相机的（像素与相机同组帧都保留），读盘路的图各出一个外壳挂进同组帧；绝不走「换像素」的老分支
+TEST_CASE("displayFrameFor disk peers: the main frame keeps the camera pixels and camera peers, disk routes hang on vecPeers with route tags; a route without an image is not hung; an empty list keeps the old behaviour") {
+    REQUIRE(HalconEngine::init(nullptr));
+    // 20261111 ZJH 两台相机的组帧：主帧 Cam1（宽 200）、同组 Cam2（宽 220）
+    auto pCam2 = std::make_shared<Frame>();
+    pCam2->strCamera = QStringLiteral("Cam2");
+    pCam2->hoImage = makeRouteImage(220, 180);
+    auto pCam1 = std::make_shared<Frame>();
+    pCam1->nFrameId = 5;
+    pCam1->nPartNo = 3;
+    pCam1->strCamera = QStringLiteral("Cam1");
+    pCam1->hoImage = makeRouteImage(200, 150);
+    pCam1->vecPeers.push_back(pCam2);
+    const QStringList lstDisk{QStringLiteral("Z盘"), QStringLiteral("A盘")};   // 20261111 ZJH 读盘路：流程顺序 Z 在前
+    SUBCASE("two cameras + two disk routes with images: camera pixels and peers kept, shells appended in route order") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z盘"), 64, 48);
+        putRoute(table, QStringLiteral("A盘"), 96, 72);
+        const FramePtr p = displayFrameFor(table, {QStringLiteral("A盘"), QStringLiteral("Z盘")}, pCam1, {}, lstDisk);   // 20261111 ZJH 老参数按名字排序给，必须不被采用
+        REQUIRE(p);
+        CHECK(widthOf(p) == 200);                                     // 20261111 ZJH 主帧像素仍是相机的
+        CHECK(p->strCamera == QStringLiteral("Cam1"));                // 20261111 ZJH 主帧标签不变
+        CHECK(p->nFrameId == 5);
+        CHECK(p->nPartNo == 3);
+        REQUIRE(p->vecPeers.size() == 3);                             // 20261111 ZJH 相机同组帧 1 + 读盘外壳 2
+        CHECK(p->vecPeers.at(0)->strCamera == QStringLiteral("Cam2"));   // 20261111 ZJH 相机同组帧保留在前
+        CHECK(widthOf(p->vecPeers.at(0)) == 220);
+        CHECK(p->vecPeers.at(1)->strCamera == routeFrameTag(QStringLiteral("Z盘")));   // 20261111 ZJH 读盘外壳按路序挂在后面
+        CHECK(widthOf(p->vecPeers.at(1)) == 64);
+        CHECK(p->vecPeers.at(2)->strCamera == routeFrameTag(QStringLiteral("A盘")));
+        CHECK(widthOf(p->vecPeers.at(2)) == 96);
+        CHECK(p->vecPeers.at(1)->vecPeers.empty());                   // 20261111 ZJH 外壳不套娃
+        CHECK(p->vecPeers.at(1)->nFrameId == 5);                      // 20261111 ZJH 外壳继承元数据
+        CHECK(widthOf(pCam1) == 200);                                 // 20261111 ZJH 工位线程交来的原帧不被改
+        CHECK(pCam1->vecPeers.size() == 1);
+    }
+    SUBCASE("a disk route without an image this round is not hung") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("A盘"), 96, 72);   // 20261111 ZJH Z 盘这一轮没读到图
+        const FramePtr p = displayFrameFor(table, {}, pCam1, {}, lstDisk);
+        REQUIRE(p);
+        REQUIRE(p->vecPeers.size() == 2);
+        CHECK(p->vecPeers.at(1)->strCamera == routeFrameTag(QStringLiteral("A盘")));
+    }
+    SUBCASE("no disk route has an image: the camera frame as it is, no extra peers") {
+        ResultTable table;
+        const FramePtr p = displayFrameFor(table, {}, pCam1, {}, lstDisk);
+        REQUIRE(p);
+        CHECK(widthOf(p) == 200);
+        CHECK(p->vecPeers.size() == 1);
+    }
+    SUBCASE("a route whose sourceFile is empty counts as missing") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z盘"), 64, 48);
+        table.setScalar(QStringLiteral("Z盘"), QStringLiteral("sourceFile"), {QString()});   // 20261111 ZJH 来源文件空串
+        const FramePtr p = displayFrameFor(table, {}, pCam1, {}, lstDisk);
+        REQUIRE(p);
+        CHECK(p->vecPeers.size() == 1);
+    }
+    SUBCASE("a single-camera frame gets the disk route as its only peer, pixels untouched even when the old list names the disk source") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z盘"), 64, 48);
+        auto pSingle = std::make_shared<Frame>();
+        pSingle->strCamera = QStringLiteral("Cam1");
+        pSingle->hoImage = makeRouteImage(200, 150);
+        const FramePtr p = displayFrameFor(table, {QStringLiteral("Z盘")}, pSingle, {}, QStringList{QStringLiteral("Z盘")});
+        REQUIRE(p);
+        CHECK(widthOf(p) == 200);                                     // 20261111 ZJH 不再被读盘图顶掉
+        REQUIRE(p->vecPeers.size() == 1);
+        CHECK(widthOf(p->vecPeers.at(0)) == 64);
+        CHECK(p->vecPeers.at(0)->strCamera == routeFrameTag(QStringLiteral("Z盘")));
+    }
+    SUBCASE("empty disk list: same as before, the camera frame is returned as it is") {
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z盘"), 64, 48);
+        const FramePtr p = displayFrameFor(table, {}, pCam1);
+        CHECK(p == pCam1);                                            // 20261111 ZJH 相机来源且图像源没交文件图：原帧原样返回
+        CHECK(p->vecPeers.size() == 1);
+    }
+    // 20261112 ZJH 评审 B6：读盘外壳不继承相机帧的保活——读盘图的像素归 HALCON 自己管，存图的令牌键是「工位|路标签」、不受相机在途令牌约束；
+    // 继承了就会在盘慢时多钉相机池块。相机同组帧与主帧外壳的保活照旧
+    SUBCASE("disk route shells do not inherit the camera frame's keep-alive; the main shell and the camera peers keep theirs") {
+        auto pPoolMain = std::make_shared<int>(1);                    // 20261112 ZJH 假的「相机池」保活（主帧）
+        auto pPoolPeer = std::make_shared<int>(2);                    // 20261112 ZJH 假的「相机池」保活（同组 Cam2）
+        pCam1->pKeepAlive = pPoolMain;                                // 20261112 ZJH 主帧带保活
+        pCam2->pKeepAlive = pPoolPeer;                                // 20261112 ZJH 同组帧带保活
+        ResultTable table;
+        putRoute(table, QStringLiteral("Z盘"), 64, 48);
+        putRoute(table, QStringLiteral("A盘"), 96, 72);
+        const FramePtr p = displayFrameFor(table, {}, pCam1, {}, lstDisk);
+        REQUIRE(p);
+        REQUIRE(p->vecPeers.size() == 3);                             // 20261112 ZJH 相机同组帧 1 + 读盘外壳 2
+        CHECK(p->pKeepAlive == pPoolMain);                            // 20261112 ZJH 主帧外壳的保活还在（像素是相机池里的）
+        CHECK(p->vecPeers.at(0)->pKeepAlive == pPoolPeer);            // 20261112 ZJH 相机同组帧的保活还在
+        CHECK_FALSE(p->vecPeers.at(1)->pKeepAlive);                   // 20261112 ZJH 读盘外壳不钉相机池块
+        CHECK_FALSE(p->vecPeers.at(2)->pKeepAlive);
+        CHECK(pPoolMain.use_count() == 3);                            // 20261112 ZJH 本地一份 + pCam1 一份 + 主帧外壳一份；读盘外壳没有再多拿一份
+        CHECK(widthOf(p->vecPeers.at(1)) == 64);                      // 20261112 ZJH 外壳的像素仍在（HALCON 自己引用计数）
+    }
+}

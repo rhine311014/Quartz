@@ -436,6 +436,7 @@ private:
     void flushGroup();                                                        // 20261026 ZJH 工作线程：组里有帧就按无帧 NG 出掉（点名缺哪台、带件号）、清组
     void expireOldGroup();                                                    // 20261026 ZJH 工作线程：连续 / 硬触发的不齐组放太久就出无帧 NG
     QStringList                                m_lstRoutes;            // 20261111 ZJH 多图像源（文件 / 文件夹）工位的各路图像源节点名（imageSourceRoutesOf，流程顺序；构造时定，之后只读；空 = 不分路）
+    QStringList                                m_lstDiskRoutes;        // 20261111 ZJH 混合工位（相机来源 + 启用着的读盘图像源）的读盘路节点名（diskRoutesOfCameraStation，流程顺序；构造时定，之后只读；空 = 不是混合工位）
     bool                                       m_bGroupCams = false;   // 20261026 ZJH 要不要凑组（构造时按工位定义定，之后只读）
     QStringList                                m_lstGroupCams;         // 20261026 ZJH 凑组的相机（stationTriggerCameras：去空去重；构造时定，之后只读）
     std::vector<abi::FramePtr>                 m_vecGroup;             // 20261026 ZJH 组：与 m_lstGroupCams 同序，空 = 那台还没到（工作线程独占）
